@@ -3,7 +3,6 @@ package dns
 import (
 	"net/http"
 
-	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
 )
@@ -18,13 +17,8 @@ type challengeRequest struct {
 	DNSEnv      map[string]any `json:"dns_env,omitempty"`
 }
 
-func runtimeDNSAction(c *gin.Context, action string) {
-	node, ok := nodecontext.Node(c)
-	if !ok {
-		c.JSON(http.StatusBadGateway, gin.H{"message": "runtime node context is missing"})
-		return
-	}
-	client, err := nodecontext.Agent(c)
+func dnsChallengeAction(c *gin.Context, action string) {
+	node, client, err := nodemodule.Target(c)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
@@ -52,13 +46,13 @@ func runtimeDNSAction(c *gin.Context, action string) {
 }
 
 func PresentDNSChallenge(c *gin.Context) {
-	runtimeDNSAction(c, "dns.present")
+	dnsChallengeAction(c, "dns.present")
 }
 
 func CleanupDNSChallenge(c *gin.Context) {
-	runtimeDNSAction(c, "dns.cleanup")
+	dnsChallengeAction(c, "dns.cleanup")
 }
 
 func CheckDNSChallenge(c *gin.Context) {
-	runtimeDNSAction(c, "dns.check_txt")
+	dnsChallengeAction(c, "dns.check_txt")
 }

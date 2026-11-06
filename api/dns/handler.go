@@ -2,6 +2,7 @@ package dns
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -18,7 +19,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/cron"
 	dnsService "github.com/0xJacky/Nginx-UI/internal/dns"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
-	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/model"
 )
@@ -158,7 +158,33 @@ func ListRecords(c *gin.Context) {
 	domainID := cast.ToUint64(c.Param("id"))
 	var params recordListQuery
 	_ = c.ShouldBindQuery(&params)
-	if nodecontext.IsRuntime(c) && listRuntimeRecords(c, domainID, params) {
+
+	providerParams, ok := dnsRecordParams(c, domainID)
+	if !ok {
+		return
+	}
+	providerParams["type"] = params.Type
+	providerParams["name"] = params.Name
+	raw, moduleErr := dnsRecordModule(c, providerParams, "dns.records.list")
+	if moduleErr == nil {
+		var result struct {
+			OK      bool                `json:"ok"`
+			Error   string              `json:"error"`
+			Records []dnsService.Record `json:"records"`
+		}
+		if err := json.Unmarshal(raw, &result); err != nil {
+			writeDNSRecordError(c, err)
+			return
+		}
+		if !result.OK {
+			c.JSON(http.StatusBadRequest, gin.H{"message": result.Error})
+			return
+		}
+		c.JSON(http.StatusOK, paginateRecordList(result.Records, params))
+		return
+	}
+	if !errors.Is(moduleErr, errDNSModuleUnavailable) {
+		writeDNSRecordError(c, moduleErr)
 		return
 	}
 
@@ -178,53 +204,38 @@ func ListRecords(c *gin.Context) {
 		return
 	}
 
-	page := lo.If(params.Page < 1, 1).Else(params.Page)
-	perPage := lo.If(params.PerPage <= 0, 50).Else(params.PerPage)
-
-	total := len(records)
-	start := max((page-1)*perPage, 0)
-	end := min(start+perPage, total)
-
-	var pagedRecords []dnsService.Record
-	if total == 0 || start >= total {
-		pagedRecords = []dnsService.Record{}
-	} else {
-		pagedRecords = records[start:end]
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"data":       pagedRecords,
-		"pagination": buildPagination(page, perPage, int64(total)),
-	})
+	c.JSON(http.StatusOK, paginateRecordList(records, params))
 }
 
 func ListRecordLines(c *gin.Context) {
 	domainID := cast.ToUint64(c.Param("id"))
-	if nodecontext.IsRuntime(c) {
-		params, ok := runtimeDNSRecordParams(c, domainID)
-		if !ok {
-			return
-		}
-		raw, ok := runtimeDNSRecordAction(c, params, "dns.records.lines")
-		if !ok {
-			return
-		}
+	params, ok := dnsRecordParams(c, domainID)
+	if !ok {
+		return
+	}
+	raw, moduleErr := dnsRecordModule(c, params, "dns.records.lines")
+	if moduleErr == nil {
 		var result struct {
 			OK    bool                    `json:"ok"`
 			Error string                  `json:"error"`
 			Lines []dnsService.RecordLine `json:"lines"`
 		}
 		if err := json.Unmarshal(raw, &result); err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+			writeDNSRecordError(c, err)
 			return
 		}
 		if !result.OK {
-			c.JSON(http.StatusBadGateway, gin.H{"message": result.Error})
+			c.JSON(http.StatusBadRequest, gin.H{"message": result.Error})
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"data": result.Lines})
 		return
 	}
+	if !errors.Is(moduleErr, errDNSModuleUnavailable) {
+		writeDNSRecordError(c, moduleErr)
+		return
+	}
+
 	svc := dnsService.NewService()
 	lines, err := svc.ListRecordLines(c.Request.Context(), domainID)
 	if err != nil {
@@ -235,17 +246,12 @@ func ListRecordLines(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": lines})
 }
 
-func runtimeDNSRecordParams(c *gin.Context, domainID uint64) (map[string]any, bool) {
-	node, ok := nodecontext.Node(c)
-	if !ok {
-		c.JSON(http.StatusBadGateway, gin.H{"message": "runtime node context is missing"})
-		return nil, false
-	}
-	client, err := nodecontext.Agent(c)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-		return nil, false
-	}
+var errDNSModuleUnavailable = errors.New("dns module is unavailable")
+
+// dnsRecordParams builds the provider parameters for a domain from its stored
+// credential. The credential values travel to the module with the action, so
+// a module never reads the core database.
+func dnsRecordParams(c *gin.Context, domainID uint64) (map[string]any, bool) {
 	var domain model.DnsDomain
 	if err := model.UseDB().Preload("DnsCredential").Where("id = ?", domainID).First(&domain).Error; err != nil {
 		cosy.ErrHandler(c, err)
@@ -256,10 +262,6 @@ func runtimeDNSRecordParams(c *gin.Context, domainID uint64) (map[string]any, bo
 		c.JSON(http.StatusBadRequest, gin.H{"message": "DNS credential is missing"})
 		return nil, false
 	}
-	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-dns"); err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-		return nil, false
-	}
 	return map[string]any{
 		"provider_code": credential.ProviderCode, "domain": domain.Domain,
 		"values":     credential.Config.Configuration.Credentials,
@@ -267,18 +269,37 @@ func runtimeDNSRecordParams(c *gin.Context, domainID uint64) (map[string]any, bo
 	}, true
 }
 
-func runtimeDNSRecordAction(c *gin.Context, params map[string]any, action string) (json.RawMessage, bool) {
+// dnsRecordModule runs a record action on the DNS module of the selected node.
+// errDNSModuleUnavailable tells a local core to use the in-process service.
+func dnsRecordModule(c *gin.Context, params map[string]any, action string) (json.RawMessage, error) {
 	node, client, err := nodemodule.Target(c)
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-		return nil, false
+		return nil, err
 	}
-	raw, err := nodemodule.RunWith(c.Request.Context(), node, client, "nginx-dns", action, params, nodemodule.Options{Sensitive: true})
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-		return nil, false
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-dns"); err != nil {
+		if nodemodule.IsRemote(node) {
+			return nil, err
+		}
+		return nil, errDNSModuleUnavailable
 	}
-	return raw, true
+	return nodemodule.RunWith(c.Request.Context(), node, client, "nginx-dns", action, params, nodemodule.Options{Sensitive: true})
+}
+
+func writeDNSRecordError(c *gin.Context, err error) {
+	c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+}
+
+func paginateRecordList(records []dnsService.Record, params recordListQuery) gin.H {
+	page := lo.If(params.Page < 1, 1).Else(params.Page)
+	perPage := lo.If(params.PerPage <= 0, 50).Else(params.PerPage)
+	total := len(records)
+	start := max((page-1)*perPage, 0)
+	end := min(start+perPage, total)
+	paged := []dnsService.Record{}
+	if total > 0 && start < total {
+		paged = records[start:end]
+	}
+	return gin.H{"data": paged, "pagination": buildPagination(page, perPage, int64(total))}
 }
 
 func CreateRecord(c *gin.Context) {
@@ -287,33 +308,35 @@ func CreateRecord(c *gin.Context) {
 	if !cosy.BindAndValid(c, &payload) {
 		return
 	}
-	if nodecontext.IsRuntime(c) {
-		params, ok := runtimeDNSRecordParams(c, domainID)
-		if !ok {
-			return
-		}
-		input, _ := json.Marshal(toRecordInput(payload))
-		var mapped map[string]any
-		_ = json.Unmarshal(input, &mapped)
-		params["input"] = mapped
-		raw, ok := runtimeDNSRecordAction(c, params, "dns.records.create")
-		if !ok {
-			return
-		}
+	input, _ := json.Marshal(toRecordInput(payload))
+	var mapped map[string]any
+	_ = json.Unmarshal(input, &mapped)
+
+	params, ok := dnsRecordParams(c, domainID)
+	if !ok {
+		return
+	}
+	params["input"] = mapped
+	raw, moduleErr := dnsRecordModule(c, params, "dns.records.create")
+	if moduleErr == nil {
 		var result struct {
 			OK     bool              `json:"ok"`
 			Error  string            `json:"error"`
 			Record dnsService.Record `json:"record"`
 		}
 		if err := json.Unmarshal(raw, &result); err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+			writeDNSRecordError(c, err)
 			return
 		}
 		if !result.OK {
-			c.JSON(http.StatusBadGateway, gin.H{"message": result.Error})
+			c.JSON(http.StatusBadRequest, gin.H{"message": result.Error})
 			return
 		}
 		c.JSON(http.StatusCreated, result.Record)
+		return
+	}
+	if !errors.Is(moduleErr, errDNSModuleUnavailable) {
+		writeDNSRecordError(c, moduleErr)
 		return
 	}
 
@@ -335,34 +358,36 @@ func UpdateRecord(c *gin.Context) {
 	if !cosy.BindAndValid(c, &payload) {
 		return
 	}
-	if nodecontext.IsRuntime(c) {
-		params, ok := runtimeDNSRecordParams(c, domainID)
-		if !ok {
-			return
-		}
-		input, _ := json.Marshal(toRecordInput(payload))
-		var mapped map[string]any
-		_ = json.Unmarshal(input, &mapped)
-		params["input"] = mapped
-		params["record_id"] = recordID
-		raw, ok := runtimeDNSRecordAction(c, params, "dns.records.update")
-		if !ok {
-			return
-		}
+	input, _ := json.Marshal(toRecordInput(payload))
+	var mapped map[string]any
+	_ = json.Unmarshal(input, &mapped)
+
+	params, ok := dnsRecordParams(c, domainID)
+	if !ok {
+		return
+	}
+	params["input"] = mapped
+	params["record_id"] = recordID
+	raw, moduleErr := dnsRecordModule(c, params, "dns.records.update")
+	if moduleErr == nil {
 		var result struct {
 			OK     bool              `json:"ok"`
 			Error  string            `json:"error"`
 			Record dnsService.Record `json:"record"`
 		}
 		if err := json.Unmarshal(raw, &result); err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+			writeDNSRecordError(c, err)
 			return
 		}
 		if !result.OK {
-			c.JSON(http.StatusBadGateway, gin.H{"message": result.Error})
+			c.JSON(http.StatusBadRequest, gin.H{"message": result.Error})
 			return
 		}
 		c.JSON(http.StatusOK, result.Record)
+		return
+	}
+	if !errors.Is(moduleErr, errDNSModuleUnavailable) {
+		writeDNSRecordError(c, moduleErr)
 		return
 	}
 
@@ -379,29 +404,31 @@ func UpdateRecord(c *gin.Context) {
 func DeleteRecord(c *gin.Context) {
 	domainID := cast.ToUint64(c.Param("id"))
 	recordID := c.Param("record_id")
-	if nodecontext.IsRuntime(c) {
-		params, ok := runtimeDNSRecordParams(c, domainID)
-		if !ok {
-			return
-		}
-		params["record_id"] = recordID
-		raw, ok := runtimeDNSRecordAction(c, params, "dns.records.delete")
-		if !ok {
-			return
-		}
+
+	params, ok := dnsRecordParams(c, domainID)
+	if !ok {
+		return
+	}
+	params["record_id"] = recordID
+	raw, moduleErr := dnsRecordModule(c, params, "dns.records.delete")
+	if moduleErr == nil {
 		var result struct {
 			OK    bool   `json:"ok"`
 			Error string `json:"error"`
 		}
 		if err := json.Unmarshal(raw, &result); err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+			writeDNSRecordError(c, err)
 			return
 		}
 		if !result.OK {
-			c.JSON(http.StatusBadGateway, gin.H{"message": result.Error})
+			c.JSON(http.StatusBadRequest, gin.H{"message": result.Error})
 			return
 		}
 		c.Status(http.StatusNoContent)
+		return
+	}
+	if !errors.Is(moduleErr, errDNSModuleUnavailable) {
+		writeDNSRecordError(c, moduleErr)
 		return
 	}
 
@@ -592,65 +619,4 @@ func domainMutationHook(svc *dnsService.Service, isUpdate bool) func(ctx *cosy.C
 		ctx.Model.Description = strings.TrimSpace(ctx.Model.Description)
 		ctx.Model.DnsCredentialID = credential.ID
 	}
-}
-
-func listRuntimeRecords(c *gin.Context, domainID uint64, params recordListQuery) bool {
-	node, ok := nodecontext.Node(c)
-	if !ok {
-		c.JSON(http.StatusBadGateway, gin.H{"message": "runtime node context is missing"})
-		return true
-	}
-	client, err := nodecontext.Agent(c)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-		return true
-	}
-	var domain model.DnsDomain
-	if err := model.UseDB().Preload("DnsCredential").Where("id = ?", domainID).First(&domain).Error; err != nil {
-		cosy.ErrHandler(c, err)
-		return true
-	}
-	credential := domain.DnsCredential
-	if credential == nil || credential.Config == nil || credential.Config.Configuration == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": "DNS credential is missing"})
-		return true
-	}
-	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-dns"); err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-		return true
-	}
-	raw, err := nodemodule.RunWith(c.Request.Context(), node, client, "nginx-dns", "dns.records.list", map[string]any{
-		"provider_code": credential.ProviderCode, "domain": domain.Domain,
-		"values":     credential.Config.Configuration.Credentials,
-		"additional": credential.Config.Configuration.Additional,
-		"type":       params.Type, "name": params.Name,
-	}, nodemodule.Options{Sensitive: true})
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-		return true
-	}
-	var result struct {
-		OK      bool                `json:"ok"`
-		Error   string              `json:"error"`
-		Records []dnsService.Record `json:"records"`
-	}
-	if err := json.Unmarshal(raw, &result); err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-		return true
-	}
-	if !result.OK {
-		c.JSON(http.StatusBadGateway, gin.H{"message": result.Error})
-		return true
-	}
-	page := max(params.Page, 1)
-	perPage := lo.If(params.PerPage <= 0, 50).Else(params.PerPage)
-	total := len(result.Records)
-	start := max((page-1)*perPage, 0)
-	end := min(start+perPage, total)
-	paged := []dnsService.Record{}
-	if start < total {
-		paged = result.Records[start:end]
-	}
-	c.JSON(http.StatusOK, gin.H{"data": paged, "pagination": buildPagination(page, perPage, int64(total))})
-	return true
 }
