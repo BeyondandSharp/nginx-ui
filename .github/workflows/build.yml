@@ -335,11 +335,18 @@ jobs:
           mkdir -p dist
           go build -trimpath -tags=jsoniter -ldflags "$LD_FLAGS -X 'github.com/0xJacky/Nginx-UI/settings.buildTime=$(date +%s)'" -o dist/$BINARY_NAME -v main.go
 
+      # Modules ship next to the core so a full node can install them without a
+      # separate download. Only the platforms the container image publishes are
+      # built; the remaining architectures stay binary-only until needed.
+      - name: Build modules
+        if: env.GOOS == 'linux' && (env.GOARCH == 'amd64' || env.GOARCH == 'arm64' || env.GOARCH == 'arm' || env.GOARCH == 'riscv64')
+        run: bash .github/scripts/build-modules.sh dist/modules
+
       - name: Archive backend artifacts
         uses: ./.github/actions/upload-artifact-retry
         with:
           name: ${{ env.ARTIFACT }}
-          path: dist/${{ env.BINARY_NAME }}
+          path: dist
 
       - name: Prepare publish
         run: |
@@ -706,7 +713,9 @@ jobs:
           path: ./dist
 
       - name: Prepare Artifacts
-        run: chmod +x ./dist/nginx-ui-*/nginx-ui*
+        run: |
+          chmod +x ./dist/nginx-ui-*/nginx-ui*
+          find ./dist -path '*/modules/*/*' -type f -exec chmod +x {} +
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4

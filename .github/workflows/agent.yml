@@ -6,8 +6,10 @@ on:
       - weblate
     paths:
       - "cmd/agent/**"
+      - "cmd/nginx-*/**"
       - "internal/agent/**"
       - "internal/agentapi/**"
+      - "internal/coremodules/**"
       - "internal/agentclient/**"
       - "internal/nodeexec/**"
       - "internal/nodeauth/**"
@@ -22,8 +24,10 @@ on:
   pull_request:
     paths:
       - "cmd/agent/**"
+      - "cmd/nginx-*/**"
       - "internal/agent/**"
       - "internal/agentapi/**"
+      - "internal/coremodules/**"
       - "internal/agentclient/**"
       - "internal/nodeexec/**"
       - "internal/nodeauth/**"
@@ -75,8 +79,8 @@ jobs:
       - name: Test agent packages
         run: >-
           GOWORK=off go test -tags=unembed -count=1 ./internal/runtimecore/...
-          ./internal/agent/... ./internal/agentapi/... ./internal/nodeauth/signing/...
-          ./internal/nodeexec/... ./internal/agentclient/...
+          ./internal/agent/... ./internal/agentapi/... ./internal/coremodules/...
+          ./internal/nodeauth/signing/... ./internal/nodeexec/... ./internal/agentclient/...
 
       - name: Check dependency boundary
         run: bash .github/scripts/check-agent-deps.sh

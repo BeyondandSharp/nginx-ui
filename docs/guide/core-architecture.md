@@ -88,6 +88,22 @@ runtime API, the same module host and the same module registry. The headless
 profile exists because the agent size guard (25 MiB) cannot include the
 database and web framework stack.
 
+## Building modules
+
+```bash
+GOOS=linux GOARCH=amd64 bash .github/scripts/build-modules.sh
+```
+
+The script writes `dist/modules/<goos>-<goarch>/<module>` for every bundled
+module. The core resolves artifacts from `NGINX_UI_MODULES_DIR` (default
+`/etc/nginx-ui/modules`), so a release ships the directory next to the binary
+and the container image copies it into place.
+
+The release pipeline builds modules for the container platforms
+(linux/amd64, linux/arm64, linux/arm, linux/riscv64). The DNS and ACME modules
+are large because they link every provider, so the remaining architectures stay
+binary-only until needed.
+
 ## Storage
 
 The core owns the database. Modules that need persistence declare `migrations`
