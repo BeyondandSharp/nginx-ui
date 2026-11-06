@@ -43,6 +43,7 @@ export const enConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
             { text: 'Build', link: '/guide/build' },
             { text: 'Core Architecture', link: '/guide/core-architecture' },
             { text: 'Module Development', link: '/guide/module-development' },
+            { text: 'Module Structure', link: '/guide/module-structure' },
             { text: 'Core Migration Notes', link: '/guide/core-migration' },
             { text: 'Certificate Renewal on Nodes', link: '/guide/certificate-node-renewal' },
             { text: 'Project Structure', link: '/guide/project-structure' },

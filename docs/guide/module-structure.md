@@ -1,0 +1,272 @@
+# Module Structure (Design Baseline)
+
+> Status: design baseline. Nothing in this document is implemented yet.
+
+## Principles
+
+- Only the module host and the nginx basic functions are not modules.
+- Every other capability is a module that can be installed and uninstalled on
+  an instance. An instance is any running core, full or headless.
+- `settings` and `users-base` are mandatory modules. They cannot be uninstalled.
+- A module that only displays data or manages remote data does not depend on the
+  module that collects or stores it. It needs a reachable interface, local or
+  remote, at run time.
+- Three dependency types are possible:
+  - **Module dependency (hard)**: the modules must be installed together and
+    share local state. Example: `users-ext` needs `users-base`.
+  - **Capability dependency (runtime)**: the module needs a reachable interface,
+    local or remote. Example: `metrics-display` needs a metrics interface.
+  - **Soft dependency**: the feature degrades when the other module is missing.
+    Example: `acme` uses `notify` for renewal alerts.
+- A capability is visible on an instance only when the module that provides its
+  user-facing part is installed there. Actions resolve to the local provider, a
+  reachable remote provider, or the capability is disabled.
+
+## Core
+
+| Core | Capability |
+| --- | --- |
+| Module host | Install, uninstall, signature, dependency resolution, permissions, schedule, remote interface, module settings registration, navigation |
+| Nginx basic | `test`, `reload`, `restart`, `status` |
+| Platform primitives | Event bus, encryption parameters and module secrets, audit events, capability resolution |
+
+The nginx basic functions stay in the core so an operator can always test,
+reload or restart nginx even when every optional module is uninstalled. Process
+start/stop and supervision belong to `nginx-management`.
+
+## Capability map
+
+### Nginx
+
+| Sub-item | Module | Required | Hard dependency | Capability dependency | Uninstall effect |
+| --- | --- | --- | --- | --- | --- |
+| Basic functions | Core | Core | — | — | Cannot be uninstalled |
+| Management | `nginx-management` | No | — | File interface, settings interface | Management pages and API disappear; nginx keeps running and basic functions remain |
+| Remote interface | Core (basic) + `nginx-management` (management) | — | — | — | Basic interface remains; management interface follows the module |
+
+`nginx-management` covers process start/stop, configuration parsing, sites,
+streams, snippets, access control, upstreams, ingress, templates and maintenance
+mode.
+
+### Metrics
+
+| Sub-item | Module | Required | Hard dependency | Capability dependency | Uninstall effect |
+| --- | --- | --- | --- | --- | --- |
+| Collection | `metrics-collect` | No | — | Settings interface | No local collection or exposure |
+| Display | `metrics-display` | No | None | Metrics interface, local or remote | No metrics UI; collection is unaffected |
+| Remote interface | Exposed by `metrics-collect` | — | — | — | Follows the module |
+
+Collection covers gathering, snapshots and history, alerting and upstream
+health.
+
+### Logs
+
+| Sub-item | Module | Required | Hard dependency | Capability dependency | Uninstall effect |
+| --- | --- | --- | --- | --- | --- |
+| Store | `log-store` | No | — | Settings interface | Index store disappears |
+| Collection | `log-collect` | No | `log-store` (writes the local index) | — | Collection and indexing stop |
+| Display | `log-display` | No | None | Log interface, local or remote | Log page disappears; collection is unaffected |
+| Management | `log-management` | No | — | Log interface, local or remote | Query, search, analysis and Geo disappear |
+| Remote interface | Exposed by `log-store` | — | — | — | Follows the module |
+
+`log-display` has no module dependency: it can render a remote instance's logs.
+
+### Terminal
+
+| Sub-item | Module | Required | Hard dependency | Capability dependency | Uninstall effect |
+| --- | --- | --- | --- | --- | --- |
+| Local | `terminal` | No | — | Authentication interface | Terminal entry disappears |
+| Remote | Exposed by `terminal` | — | — | — | Same as local |
+
+### DNS
+
+| Sub-item | Module | Required | Hard dependency | Capability dependency | Uninstall effect |
+| --- | --- | --- | --- | --- | --- |
+| Store | `dns` | No | — | Settings interface | DNS store and records disappear |
+| Management | `dns` | No | — | Settings interface | Records, DDNS, providers and challenges disappear |
+| Remote interface | Exposed by `dns` | — | — | — | Follows the module |
+
+### Certificates
+
+| Sub-item | Module | Required | Hard dependency | Capability dependency | Uninstall effect |
+| --- | --- | --- | --- | --- | --- |
+| Store | `cert-store` | No | — | File interface | Certificate store disappears |
+| Basic management | `cert-store` | No | — | File interface | Import, export, revoke, archive, self-signed and deployment disappear |
+| ACME store | `acme` | No | — | Settings interface | ACME account store disappears |
+| ACME issuance | `acme` | No | — | Certificate record interface, DNS provider for DNS-01 | Issuance and renewal disappear |
+| Remote interface | Exposed by `cert-store` and `acme` | — | — | — | Follows the modules |
+
+### Self-check
+
+| Sub-item | Module | Required | Hard dependency | Capability dependency | Uninstall effect |
+| --- | --- | --- | --- | --- | --- |
+| Collection | `selfcheck` | No | — | Settings interface | Self-check execution disappears |
+| Display | `selfcheck` | No | — | Local or remote self-check interface | Self-check UI disappears |
+| Remote interface | Exposed by `selfcheck` | — | — | — | Follows the module |
+
+### Reboot
+
+| Sub-item | Module | Required | Hard dependency | Capability dependency | Uninstall effect |
+| --- | --- | --- | --- | --- | --- |
+| Local | `reboot` | No | — | Settings interface | Reboot entry disappears |
+| Remote | Exposed by `reboot` | — | — | — | Same as local |
+
+### Files
+
+| Sub-item | Module | Required | Hard dependency | Capability dependency | Uninstall effect |
+| --- | --- | --- | --- | --- | --- |
+| Management | `files` | No | — | Settings interface | File management and transactional writes disappear |
+| Remote interface | Exposed by `files` | — | — | — | Follows the module |
+
+### Users
+
+| Sub-item | Module | Required | Hard dependency | Capability dependency | Uninstall effect |
+| --- | --- | --- | --- | --- | --- |
+| Store | `users-base` | Yes | — | — | Cannot be uninstalled |
+| Management | `users-base` | Yes | — | — | Cannot be uninstalled |
+| Remote interface | `users-ext` | No | `users-base` | — | External identity and remote user interface disappear; local users are unaffected |
+
+`users-base` keeps only local user management: local accounts, sign-in,
+sessions, 2FA, passkeys, API tokens and sign-in protection. `users-ext` adds
+OIDC, CASdoor, LDAP and external directory mapping, plus an optional remote user
+interface. User management is not exposed remotely by default.
+
+## Module inventory
+
+| Module | Sub-items | Required | Hard dependency |
+| --- | --- | --- | --- |
+| Core | Nginx basic, basic remote interface, module architecture | Core | — |
+| `settings` | Settings center, module settings registration | Yes | — |
+| `users-base` | User store and management | Yes | — |
+| `users-ext` | User remote interface and external identity | No | `users-base` |
+| `nginx-management` | Nginx management and management remote interface | No | — |
+| `metrics-collect` | Metrics collection and remote interface | No | — |
+| `metrics-display` | Metrics display | No | None |
+| `log-store` | Log store and remote interface | No | — |
+| `log-collect` | Log collection | No | `log-store` |
+| `log-display` | Log display | No | None |
+| `log-management` | Log management | No | — |
+| `terminal` | Terminal local and remote | No | — |
+| `dns` | DNS store, management and remote interface | No | — |
+| `cert-store` | Certificate store, basic management and remote interface | No | — |
+| `acme` | ACME store, issuance and remote interface | No | — |
+| `selfcheck` | Self-check collection, display and remote interface | No | — |
+| `reboot` | Reboot local and remote | No | — |
+| `files` | File management and remote interface | No | — |
+
+## Additional modules
+
+These capabilities exist in the backend but are not in the ten-row capability
+table. They are still modules.
+
+| Capability | Module | Required | Capability dependency |
+| --- | --- | --- | --- |
+| Settings center | `settings` | Yes | — |
+| Nodes and clustering | `nodes` | No | File interface, certificate interface |
+| Backup, restore and auto backup | `backup` | No | File interface |
+| Upgrade, version and channel | `upgrade` | No | File interface |
+| Notifications and external notifications | `notify` | No | — |
+| Audit records and search | `audit` | No | — |
+| License | `license` | No | — |
+| LLM and MCP | `ai` | No | Authentication interface |
+| GeoIP database | `geoip` | No | Soft dependency of `log-management` |
+| Host mode over SSH | `host-mode` | No | File interface |
+
+## Dependency rules
+
+- A module with a hard dependency cannot be installed without it.
+- Uninstalling a module that has installed dependents is rejected with the list
+  of dependents, or requires an explicit cascade confirmation.
+- Mandatory modules cannot be uninstalled.
+- Capability dependencies are checked at run time: the local provider is used
+  when it is installed and healthy; otherwise a reachable remote interface is
+  used; otherwise the capability is disabled.
+- A display or management module must never list a collector or store module as
+  a hard dependency. It may only declare a capability dependency.
+- A provider module exposes its remote interface independent of whether a
+  display module is installed on the same instance.
+
+## Capability resolution
+
+```text
+local module (installed, enabled, healthy)
+        │ yes
+        ▼
+   local provider
+        │ no
+        ▼
+remote interface reachable ──► remote provider
+        │ no
+        ▼
+    disabled
+```
+
+Examples:
+
+- An instance with `metrics-display` shows local metrics when it also has
+  `metrics-collect`, and remote metrics when a reachable instance exposes the
+  metrics interface. Without either, the page reports the capability as
+  disabled.
+- An instance with `log-display` can show logs from a remote `log-store`; it
+  does not need `log-collect` installed.
+- An instance with `nginx-management` and no local file module sends the file
+  operations to a reachable file interface; without one, the action is disabled.
+
+## Uninstall behavior
+
+| Action | Result |
+| --- | --- |
+| Uninstall `nginx-management` | Site, stream, snippet, access control, upstream, ingress, template and maintenance pages and API disappear; nginx keeps running; basic test/reload/restart remain |
+| Uninstall `metrics-collect` | Local collection and the metrics remote interface stop; remote display modules lose the data source |
+| Uninstall `metrics-display` | Metrics UI disappears; collection keeps running |
+| Uninstall `log-display` | Log page disappears; collection and store are unaffected |
+| Uninstall `log-collect` | Indexing stops; existing index data remains |
+| Uninstall `cert-store` while `acme` is installed | Rejected or requires cascade confirmation |
+| Uninstall `files` while a module that needs the file interface is installed | Rejected or requires cascade confirmation |
+| Uninstall `users-base` or `settings` | Not allowed |
+
+## users-base and users-ext
+
+`users-base` (mandatory):
+
+- Local user store and management UI.
+- Password sign-in, sessions, 2FA, passkeys, recovery codes.
+- API tokens, sign-in protection, ban list.
+- No external identity provider and no remote user interface.
+
+`users-ext` (optional, hard dependency on `users-base`):
+
+- OIDC, CASdoor and LDAP providers.
+- External directory mapping and optional synchronization.
+- Optional remote user interface, disabled by default.
+
+## Implementation gap
+
+| Target module | Current state |
+| --- | --- |
+| Core nginx basic | Currently inside the `nginx-control` module; move back to the core |
+| `nginx-management` | Sites, streams, snippets, access control, config, templates, upstreams and ingress are still core: the largest gap |
+| `metrics-collect` | `nginx-performance` provides collection and the remote interface |
+| `metrics-display` | Display still lives in the frontend SPA |
+| `log-store`, `log-collect`, `log-management` | Indexer, search and analytics are core; `nginx-log` only serves the raw page |
+| `log-display` | Log page still in the frontend SPA |
+| `terminal`, `dns`, `selfcheck`, `reboot`, `files` | Existing modules, mostly aligned |
+| `cert-store` | Certificate store and deployment still in the core |
+| `acme` | Module exists for issuance; renewal, account rotation and ARI are missing |
+| `users-base`, `users-ext` | Core `api/user`; not split |
+| `settings`, `nodes`, `backup`, `upgrade`, `notify`, `audit`, `license`, `ai`, `geoip`, `host-mode` | All in the core; not modularized |
+
+## Migration order
+
+1. Extract the core services into mandatory and optional modules, starting with
+   `settings`, `users-base`, `files`.
+2. Move nginx basic functions from `nginx-control` into the core; build
+   `nginx-management` on top of the file interface.
+3. Split the metrics display and the log store, collection, management and
+   display.
+4. Move the certificate store, then add renewal, account rotation and ARI to
+   `acme`.
+5. Add the remaining modules: `nodes`, `backup`, `upgrade`, `notify`, `audit`,
+   `license`, `ai`, `geoip`, `host-mode`.
+6. Enforce the dependency rules in the module host: hard dependencies, cascade
+   uninstall, mandatory modules, capability resolution.
