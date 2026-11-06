@@ -30,6 +30,9 @@ async function load() {
     modules.value = response.modules ?? []
     audits.value = auditResponse.audits ?? []
   }
+  catch {
+    // The HTTP interceptor already reported the failure.
+  }
   finally {
     loading.value = false
   }
@@ -51,15 +54,23 @@ async function toggle(module: RegistryModule, enabled: boolean) {
       ? $gettext('Module enabled')
       : $gettext('Module disabled'))
   }
+  catch {
+    // The HTTP interceptor already reported the failure.
+  }
   finally {
     toggling.value[key] = false
   }
 }
 
 async function rollback(module: RegistryModule) {
-  await modulesApi.rollback(module.name)
-  await load()
-  message.success($gettext('Module rolled back'))
+  try {
+    await modulesApi.rollback(module.name)
+    await load()
+    message.success($gettext('Module rolled back'))
+  }
+  catch {
+    // The HTTP interceptor already reported the failure.
+  }
 }
 
 async function install(module: RegistryModule) {
@@ -73,17 +84,25 @@ async function install(module: RegistryModule) {
     refreshNavigation()
     message.success($gettext('Module installed'))
   }
+  catch {
+    // The HTTP interceptor already reported the failure.
+  }
   finally {
     installing.value[key] = false
   }
 }
 
 async function openSettings(module: RegistryModule) {
-  const response = await modulesApi.settings(module.name)
-  settingsSchema.value = response.settings ?? []
-  settingsValues.value = { ...response.values }
-  settingsModule.value = module
-  settingsOpen.value = true
+  try {
+    const response = await modulesApi.settings(module.name)
+    settingsSchema.value = response.settings ?? []
+    settingsValues.value = { ...response.values }
+    settingsModule.value = module
+    settingsOpen.value = true
+  }
+  catch {
+    // The HTTP interceptor already reported the failure.
+  }
 }
 
 function settingValue(key: string): string {
@@ -110,15 +129,25 @@ async function saveSettings() {
 }
 
 async function uninstall(module: RegistryModule) {
-  await modulesApi.uninstall(module.name)
-  await load()
-  refreshNavigation()
-  message.success($gettext('Module uninstalled'))
+  try {
+    await modulesApi.uninstall(module.name)
+    await load()
+    refreshNavigation()
+    message.success($gettext('Module uninstalled'))
+  }
+  catch {
+    // The HTTP interceptor already reported the failure.
+  }
 }
 
 async function restart(module: RegistryModule) {
-  await modulesApi.restartWorker(module.name)
-  message.success($gettext('Worker restarted'))
+  try {
+    await modulesApi.restartWorker(module.name)
+    message.success($gettext('Worker restarted'))
+  }
+  catch {
+    // The HTTP interceptor already reported the failure.
+  }
 }
 
 onMounted(load)
