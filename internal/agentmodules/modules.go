@@ -49,7 +49,7 @@ var logSpec = moduleSpec{
 }
 
 var acmeSpec = moduleSpec{
-	Features: []string{"certificates"}, Name: "nginx-acme", Version: "1.0.0", APIVersion: "action.v1",
+	Features: []string{"certificates"}, Runtime: "worker", Name: "nginx-acme", Version: "1.0.1", APIVersion: "action.v1",
 	Entry: "acme", Artifact: "nginx-acme-module",
 }
 
@@ -80,7 +80,7 @@ var rebootSpec = moduleSpec{
 }
 
 var dnsSpec = moduleSpec{
-	Features: []string{"dns"}, Name: "nginx-dns", Version: "1.0.0", APIVersion: "action.v1",
+	Features: []string{"dns"}, Runtime: "worker", Name: "nginx-dns", Version: "1.0.1", APIVersion: "action.v1",
 	Entry: "dns", Artifact: "nginx-dns-module",
 }
 

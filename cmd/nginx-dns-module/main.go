@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -28,34 +29,46 @@ type request struct {
 }
 
 func main() {
-	var req request
-	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
-		write(map[string]any{"ok": false, "error": err.Error()})
-		return
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 64<<10), 8<<20)
+	worker := os.Getenv("NGINX_UI_MODULE_WORKER") == "1"
+	for scanner.Scan() {
+		var req request
+		if err := json.Unmarshal(scanner.Bytes(), &req); err != nil {
+			write(map[string]any{"ok": false, "error": err.Error()})
+		} else {
+			write(handle(req))
+		}
+		if !worker {
+			return
+		}
 	}
+}
+
+func handle(req request) map[string]any {
 	switch req.Action {
 	case "dns.resolve":
-		write(resolve(stringParam(req.Params, "name")))
+		return resolve(stringParam(req.Params, "name"))
 	case "dns.txt":
-		write(txt(stringParam(req.Params, "name")))
+		return txt(stringParam(req.Params, "name"))
 	case "dns.check_txt":
-		write(checkTXT(stringParam(req.Params, "name"), stringParam(req.Params, "expected")))
+		return checkTXT(stringParam(req.Params, "name"), stringParam(req.Params, "expected"))
 	case "dns.records.list":
-		write(recordAction(req.Params, "list"))
+		return recordAction(req.Params, "list")
 	case "dns.records.create":
-		write(recordAction(req.Params, "create"))
+		return recordAction(req.Params, "create")
 	case "dns.records.update":
-		write(recordAction(req.Params, "update"))
+		return recordAction(req.Params, "update")
 	case "dns.records.delete":
-		write(recordAction(req.Params, "delete"))
+		return recordAction(req.Params, "delete")
 	case "dns.records.lines":
-		write(recordLines(req.Params))
+		return recordLines(req.Params)
 	case "dns.present":
-		write(providerAction(req.Params, true))
+		return providerAction(req.Params, true)
 	case "dns.cleanup":
-		write(providerAction(req.Params, false))
+		return providerAction(req.Params, false)
 	default:
-		write(map[string]any{"ok": false, "error": "unsupported action"})
+		return map[string]any{"ok": false, "error": "unsupported action"}
 	}
 }
 

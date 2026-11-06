@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -45,30 +46,39 @@ func (a *acmeAccount) GetPrivateKey() crypto.Signer           { return a.Key }
 func (a *acmeAccount) GetRegistration() *acme.ExtendedAccount { return a.Registration }
 
 func main() {
-	var req request
-	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
-		fail("invalid request: " + err.Error())
-		return
-	}
-	if req.Action == "acme.register" {
-		out, err := register(req.Params)
-		if err != nil {
-			fail(err.Error())
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 64<<10), 8<<20)
+	worker := os.Getenv("NGINX_UI_MODULE_WORKER") == "1"
+	for scanner.Scan() {
+		var req request
+		if err := json.Unmarshal(scanner.Bytes(), &req); err != nil {
+			write(map[string]any{"ok": false, "error": err.Error()})
+		} else {
+			write(handle(req))
+		}
+		if !worker {
 			return
 		}
-		write(out)
-		return
 	}
-	if req.Action != "acme.issue" {
-		fail("unsupported action: " + req.Action)
-		return
+}
+
+func handle(req request) map[string]any {
+	switch req.Action {
+	case "acme.register":
+		out, err := register(req.Params)
+		if err != nil {
+			return map[string]any{"ok": false, "error": err.Error()}
+		}
+		return out
+	case "acme.issue":
+		out, err := issue(req.Params)
+		if err != nil {
+			return map[string]any{"ok": false, "error": err.Error()}
+		}
+		return out
+	default:
+		return map[string]any{"ok": false, "error": "unsupported action: " + req.Action}
 	}
-	out, err := issue(req.Params)
-	if err != nil {
-		fail(err.Error())
-		return
-	}
-	write(out)
 }
 
 func register(params map[string]any) (map[string]any, error) {
