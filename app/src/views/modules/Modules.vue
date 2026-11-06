@@ -7,6 +7,7 @@ import { bytesToSize } from '@/lib/helper'
 import { refreshModuleFeatures } from '@/lib/node/moduleFeatures'
 
 const modules = ref<RegistryModule[]>([])
+const audits = ref<Array<{ time: string, module: string, action: string }>>([])
 const loading = ref(true)
 const toggling = ref<Record<string, boolean>>({})
 
@@ -17,8 +18,12 @@ function moduleKey(module: RegistryModule): string {
 async function load() {
   loading.value = true
   try {
-    const response = await modulesApi.registry()
+    const [response, auditResponse] = await Promise.all([
+      modulesApi.registry(),
+      modulesApi.audits(20),
+    ])
     modules.value = response.modules ?? []
+    audits.value = auditResponse.audits ?? []
   }
   finally {
     loading.value = false
@@ -132,6 +137,13 @@ onMounted(load)
           </ACard>
         </div>
       </ASpin>
+      <ACard v-if="audits.length" class="mt-4" :title="$gettext('Sensitive Module Audit')" size="small" variant="outlined">
+        <div v-for="audit in audits" :key="audit.time + audit.module + audit.action" class="flex flex-wrap items-center gap-3 text-sm">
+          <span class="op-60">{{ new Date(audit.time).toLocaleString() }}</span>
+          <ATag>{{ audit.module }}</ATag>
+          <span>{{ audit.action }}</span>
+        </div>
+      </ACard>
     </ACard>
   </div>
 </template>

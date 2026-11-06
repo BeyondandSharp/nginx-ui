@@ -30,6 +30,9 @@ export interface RuntimeModuleList {
 }
 
 const modulesApi = {
+  audits(limit = 100): Promise<{ audits: Array<{ time: string, module: string, action: string }> }> {
+    return http.get(`/modules/audits?limit=${limit}`) as Promise<{ audits: Array<{ time: string, module: string, action: string }> }>
+  },
   registry(): Promise<ModuleRegistry> {
     return http.get('/modules/registry') as Promise<ModuleRegistry>
   },
