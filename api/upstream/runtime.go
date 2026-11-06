@@ -9,6 +9,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	internalupstream "github.com/0xJacky/Nginx-UI/internal/upstream"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -26,7 +27,7 @@ func runtimeAvailability(c *gin.Context) (map[string]*internalupstream.Status, e
 	if err != nil {
 		return nil, err
 	}
-	if _, err := agentmodules.Ensure(c.Request.Context(), node, client); err != nil {
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-performance"); err != nil {
 		return nil, err
 	}
 	service := internalupstream.GetUpstreamService()
