@@ -32,11 +32,10 @@ type PerformanceInfo struct {
 
 // GetDetailStatus retrieves detailed Nginx status information
 func GetDetailStatus(c *gin.Context) {
-	if nodecontext.IsRuntime(c) {
-		runtimeDetailStatus(c)
+	response, ok := dashboardResponse(c)
+	if !ok {
 		return
 	}
-	response := performance.GetPerformanceDataContext(c.Request.Context())
 	c.JSON(http.StatusOK, response)
 }
 
