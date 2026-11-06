@@ -549,6 +549,10 @@ func (s *Server) handleModuleAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	host := s.moduleHost(request.Module)
+	if request.Sensitive && !host.Permission("secrets") {
+		agentapi.WriteError(w, http.StatusForbidden, agentapi.CodeInvalidRequest, "module lacks the secrets permission", nil)
+		return
+	}
 	if !host.Permission("action") {
 		agentapi.WriteError(w, http.StatusForbidden, agentapi.CodeInvalidRequest, "module lacks the action permission", nil)
 		return
@@ -557,6 +561,9 @@ func (s *Server) handleModuleAction(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		agentapi.WriteError(w, http.StatusConflict, agentapi.CodeInvalidRequest, err.Error(), nil)
 		return
+	}
+	if request.Sensitive {
+		s.logger.Info("sensitive module action", "module", request.Module, "action", request.Action)
 	}
 	body, _ := json.Marshal(map[string]any{"action": request.Action, "params": request.Params})
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)

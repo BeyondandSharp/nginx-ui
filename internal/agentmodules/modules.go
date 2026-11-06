@@ -228,7 +228,7 @@ func EnsureACME(ctx context.Context, node *model.Node, client *agentclient.Clien
 
 // RunACMEAction executes one ACME action on the node.
 func RunACMEAction(ctx context.Context, client *agentclient.Client, action string, params map[string]any) (json.RawMessage, error) {
-	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "nginx-acme", Action: action, Params: params})
+	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "nginx-acme", Action: action, Params: params, Sensitive: true})
 }
 
 // EnsureDNS installs the DNS diagnostics module.
@@ -238,7 +238,7 @@ func EnsureDNS(ctx context.Context, node *model.Node, client *agentclient.Client
 
 // RunDNSAction executes a DNS diagnostics action on the node.
 func RunDNSAction(ctx context.Context, client *agentclient.Client, action string, params map[string]any) (json.RawMessage, error) {
-	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "nginx-dns", Action: action, Params: params})
+	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "nginx-dns", Action: action, Params: params, Sensitive: true})
 }
 
 // EnsureTerminal installs the PTY duplex module used by the terminal gateway.

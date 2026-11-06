@@ -110,7 +110,8 @@ type ModuleCollectResponse struct {
 
 // ModuleActionRequest executes one bounded action in an installed module.
 type ModuleActionRequest struct {
-	Module string         `json:"module"`
-	Action string         `json:"action"`
-	Params map[string]any `json:"params,omitempty"`
+	Module    string         `json:"module"`
+	Action    string         `json:"action"`
+	Params    map[string]any `json:"params,omitempty"`
+	Sensitive bool           `json:"sensitive,omitempty"`
 }
