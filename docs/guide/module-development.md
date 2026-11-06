@@ -121,7 +121,8 @@ resolver := os.Getenv("NGINX_UI_SETTING_RESOLVER")
 ```
 
 Changing a value restarts the module's workers so the next action sees the new
-environment.
+environment. The same form works on a headless node: the core forwards the
+read and the write to the node that hosts the module.
 
 ## Storage
 

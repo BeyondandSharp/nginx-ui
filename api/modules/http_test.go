@@ -24,6 +24,10 @@ func (f fakeHTTPModule) Permission(string, string) bool { return f.allow }
 func (f fakeHTTPModule) Status(name string) (agentapi.ModuleState, bool) {
 	return agentapi.ModuleState{Name: name, Installed: true, Enabled: true, Active: true}, true
 }
+func (f fakeHTTPModule) Settings(string) (agentapi.ModuleSettingsPayload, bool) {
+	return agentapi.ModuleSettingsPayload{}, false
+}
+func (f fakeHTTPModule) SaveSettings(string, map[string]string) error { return nil }
 
 func newModuleContext(method, path string) (*gin.Context, *httptest.ResponseRecorder) {
 	gin.SetMode(gin.TestMode)

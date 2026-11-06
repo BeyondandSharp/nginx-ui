@@ -24,6 +24,8 @@ type LocalRunner interface {
 	Run(ctx context.Context, name, action string, params map[string]any) ([]byte, error)
 	Permission(name, permission string) bool
 	Status(name string) (agentapi.ModuleState, bool)
+	Settings(name string) (agentapi.ModuleSettingsPayload, bool)
+	SaveSettings(name string, values map[string]string) error
 }
 
 var localRunner LocalRunner
@@ -87,6 +89,44 @@ func Status(ctx context.Context, node *model.Node, client *agentclient.Client, n
 		return agentapi.ModuleState{}, false
 	}
 	return *state, state.Installed
+}
+
+// Settings returns the settings schema and effective values of a module.
+func Settings(ctx context.Context, node *model.Node, client *agentclient.Client, name string) (agentapi.ModuleSettingsPayload, bool, error) {
+	if !IsRemote(node) {
+		if localRunner == nil {
+			return agentapi.ModuleSettingsPayload{}, false, errors.New("local module host is not available")
+		}
+		payload, ok := localRunner.Settings(name)
+		return payload, ok, nil
+	}
+	payload, err := client.ModuleSettings(ctx, name)
+	if err != nil {
+		return agentapi.ModuleSettingsPayload{}, false, err
+	}
+	return *payload, true, nil
+}
+
+// SaveSettings validates and persists module settings on the selected node.
+func SaveSettings(ctx context.Context, node *model.Node, client *agentclient.Client, name string, values map[string]string) (agentapi.ModuleSettingsPayload, error) {
+	if !IsRemote(node) {
+		if localRunner == nil {
+			return agentapi.ModuleSettingsPayload{}, errors.New("local module host is not available")
+		}
+		if err := localRunner.SaveSettings(name, values); err != nil {
+			return agentapi.ModuleSettingsPayload{}, err
+		}
+		payload, ok := localRunner.Settings(name)
+		if !ok {
+			return agentapi.ModuleSettingsPayload{}, errors.New("module not found")
+		}
+		return payload, nil
+	}
+	payload, err := client.SaveModuleSettings(ctx, name, values)
+	if err != nil {
+		return agentapi.ModuleSettingsPayload{}, err
+	}
+	return *payload, nil
 }
 
 // Permission reports whether the module allows an operation on the selected

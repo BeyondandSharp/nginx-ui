@@ -14,6 +14,7 @@ const (
 	PathModuleAction   = APIPrefix + "/modules/action"
 	PathModuleRestart  = APIPrefix + "/modules/restart"
 	PathModuleRollback = APIPrefix + "/modules/rollback"
+	PathModuleSettings = APIPrefix + "/modules/settings"
 )
 
 // CapabilityModules advertises the optional collector-module host.
@@ -98,6 +99,18 @@ type ModuleState struct {
 	Dependencies  []string            `json:"dependencies,omitempty"`
 	Health        string              `json:"health,omitempty"`
 	Env           map[string]string   `json:"env,omitempty"`
+}
+
+// ModuleSettingsPayload is the settings schema and the effective values.
+type ModuleSettingsPayload struct {
+	Settings []ModuleSetting   `json:"settings"`
+	Values   map[string]string `json:"values"`
+}
+
+// ModuleSettingsRequest updates the values of one module.
+type ModuleSettingsRequest struct {
+	Name   string            `json:"name"`
+	Values map[string]string `json:"values"`
 }
 
 // ModuleInstallRequest carries the raw manifest bytes, their Ed25519 signature,

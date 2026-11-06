@@ -306,6 +306,25 @@ func (c *Client) DisableModule(ctx context.Context, name string) (*agentapi.Modu
 }
 
 // CollectModule executes the active collector module.
+// ModuleSettings returns the settings schema and effective values of a module.
+func (c *Client) ModuleSettings(ctx context.Context, name string) (*agentapi.ModuleSettingsPayload, error) {
+	var payload agentapi.ModuleSettingsPayload
+	if err := c.doJSON(ctx, http.MethodGet, agentapi.PathModuleSettings, url.Values{"name": {name}}, nil, &payload); err != nil {
+		return nil, err
+	}
+	return &payload, nil
+}
+
+// SaveModuleSettings updates the values of one module.
+func (c *Client) SaveModuleSettings(ctx context.Context, name string, values map[string]string) (*agentapi.ModuleSettingsPayload, error) {
+	var payload agentapi.ModuleSettingsPayload
+	body := agentapi.ModuleSettingsRequest{Name: name, Values: values}
+	if err := c.doJSON(ctx, http.MethodPut, agentapi.PathModuleSettings, nil, body, &payload); err != nil {
+		return nil, err
+	}
+	return &payload, nil
+}
+
 func (c *Client) CollectModule(ctx context.Context, request agentapi.ModuleCollectRequest) (*agentapi.ModuleCollectResponse, error) {
 	var response agentapi.ModuleCollectResponse
 	ctx, cancel := withDeadline(ctx, defaultTimeout)

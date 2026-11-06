@@ -170,6 +170,8 @@ func (s *Server) routes() http.Handler {
 		mux.Handle("POST "+agentapi.PathModuleAction, s.paired(http.HandlerFunc(s.handleModuleAction)))
 		mux.Handle("POST "+agentapi.PathModuleRestart, s.paired(http.HandlerFunc(s.handleModuleRestart)))
 		mux.Handle("POST "+agentapi.PathModuleRollback, s.paired(http.HandlerFunc(s.handleModuleRollback)))
+		mux.Handle("GET "+agentapi.PathModuleSettings, s.paired(http.HandlerFunc(s.handleModuleSettingsGet)))
+		mux.Handle("PUT "+agentapi.PathModuleSettings, s.paired(http.HandlerFunc(s.handleModuleSettingsPut)))
 	}
 
 	// Pairing endpoints intentionally reuse the full-node wire contract.
@@ -426,6 +428,46 @@ func (s *Server) handleModuleRestart(w http.ResponseWriter, r *http.Request) {
 	s.modules.RestartWorker(name)
 	state, _ := s.modules.Status(name)
 	agentapi.WriteData(w, http.StatusOK, state)
+}
+
+func (s *Server) handleModuleSettingsGet(w http.ResponseWriter, r *http.Request) {
+	if s.modules == nil {
+		agentapi.WriteError(w, http.StatusConflict, agentapi.CodeUnsupported, "module host is disabled", nil)
+		return
+	}
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	if name == "" {
+		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "module is required", nil)
+		return
+	}
+	settings, values, ok := s.modules.ModuleSettings(name)
+	if !ok {
+		agentapi.WriteError(w, http.StatusNotFound, agentapi.CodeNotFound, "module not found", nil)
+		return
+	}
+	agentapi.WriteData(w, http.StatusOK, agentapi.ModuleSettingsPayload{Settings: settings, Values: values})
+}
+
+func (s *Server) handleModuleSettingsPut(w http.ResponseWriter, r *http.Request) {
+	if s.modules == nil {
+		agentapi.WriteError(w, http.StatusConflict, agentapi.CodeUnsupported, "module host is disabled", nil)
+		return
+	}
+	var request agentapi.ModuleSettingsRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "invalid settings request", nil)
+		return
+	}
+	if strings.TrimSpace(request.Name) == "" {
+		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "module is required", nil)
+		return
+	}
+	if err := s.modules.SetModuleSettings(request.Name, request.Values); err != nil {
+		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, err.Error(), nil)
+		return
+	}
+	settings, values, _ := s.modules.ModuleSettings(request.Name)
+	agentapi.WriteData(w, http.StatusOK, agentapi.ModuleSettingsPayload{Settings: settings, Values: values})
 }
 
 func (s *Server) handleModuleInstall(w http.ResponseWriter, r *http.Request) {

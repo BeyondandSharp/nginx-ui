@@ -39,6 +39,23 @@ func (localRunner) Status(name string) (agentapi.ModuleState, bool) {
 	return h.Status(name)
 }
 
+func (localRunner) Settings(name string) (agentapi.ModuleSettingsPayload, bool) {
+	h, err := getHost()
+	if err != nil {
+		return agentapi.ModuleSettingsPayload{}, false
+	}
+	settings, values, ok := h.ModuleSettings(name)
+	return agentapi.ModuleSettingsPayload{Settings: settings, Values: values}, ok
+}
+
+func (localRunner) SaveSettings(name string, values map[string]string) error {
+	h, err := getHost()
+	if err != nil {
+		return err
+	}
+	return h.SetModuleSettings(name, values)
+}
+
 func (localRunner) Run(ctx context.Context, name, action string, params map[string]any) ([]byte, error) {
 	h, err := getHost()
 	if err != nil {

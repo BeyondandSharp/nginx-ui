@@ -36,6 +36,18 @@ func (f *fakeRunner) Status(name string) (agentapi.ModuleState, bool) {
 	return agentapi.ModuleState{Name: name, Installed: true, Enabled: true, Active: true}, true
 }
 
+func (f *fakeRunner) Settings(name string) (agentapi.ModuleSettingsPayload, bool) {
+	if f.payload == nil {
+		return agentapi.ModuleSettingsPayload{}, false
+	}
+	return agentapi.ModuleSettingsPayload{
+		Settings: []agentapi.ModuleSetting{{Key: "demo", Title: "Demo"}},
+		Values:   map[string]string{"demo": "1"},
+	}, true
+}
+
+func (f *fakeRunner) SaveSettings(string, map[string]string) error { return nil }
+
 func TestLocalDispatch(t *testing.T) {
 	runner := &fakeRunner{payload: []byte(`{"ok":true,"output":"done"}`)}
 	SetLocal(runner)
@@ -91,6 +103,10 @@ func (errorRunner) Permission(string, string) bool { return false }
 func (errorRunner) Status(string) (agentapi.ModuleState, bool) {
 	return agentapi.ModuleState{}, false
 }
+func (errorRunner) Settings(string) (agentapi.ModuleSettingsPayload, bool) {
+	return agentapi.ModuleSettingsPayload{}, false
+}
+func (errorRunner) SaveSettings(string, map[string]string) error { return errors.New("boom") }
 
 func TestPermissionAndStatusUseLocalRunner(t *testing.T) {
 	runner := &fakeRunner{payload: []byte(`{}`), allow: true}

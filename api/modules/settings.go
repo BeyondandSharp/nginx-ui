@@ -3,29 +3,36 @@ package modules
 import (
 	"net/http"
 
-	"github.com/0xJacky/Nginx-UI/api/plugins"
-	"github.com/0xJacky/Nginx-UI/internal/agentapi"
-	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
 )
 
-// GetSettings returns the schema and effective values of a module hosted by
-// this core.
+// GetSettings returns the schema and effective values of a module on the
+// selected node.
 func GetSettings(c *gin.Context) {
-	if settingsUnsupported(c) {
+	node, client, err := nodemodule.Target(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	schema, values, ok := plugins.LocalModuleSettings(c.Param("name"))
-	if !ok {
+	payload, found, err := nodemodule.Settings(c.Request.Context(), node, client, c.Param("name"))
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	if !found {
 		c.JSON(http.StatusNotFound, gin.H{"message": "module not found"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"settings": schema, "values": values})
+	c.JSON(http.StatusOK, payload)
 }
 
-// UpdateSettings validates and saves the user values of a module.
+// UpdateSettings validates and saves the user values of a module on the
+// selected node.
 func UpdateSettings(c *gin.Context) {
-	if settingsUnsupported(c) {
+	node, client, err := nodemodule.Target(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
 	var request struct {
@@ -35,21 +42,10 @@ func UpdateSettings(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
 		return
 	}
-	if err := plugins.SaveLocalModuleSettings(c.Param("name"), request.Values); err != nil {
+	payload, err := nodemodule.SaveSettings(c.Request.Context(), node, client, c.Param("name"), request.Values)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
 		return
 	}
-	schema, values, _ := plugins.LocalModuleSettings(c.Param("name"))
-	c.JSON(http.StatusOK, gin.H{"settings": schema, "values": values})
-}
-
-func settingsUnsupported(c *gin.Context) bool {
-	if !nodecontext.IsRuntime(c) {
-		return false
-	}
-	c.JSON(http.StatusConflict, gin.H{
-		"code":    agentapi.CodeUnsupported,
-		"message": "module settings are available on the core that hosts the module",
-	})
-	return true
+	c.JSON(http.StatusOK, payload)
 }
