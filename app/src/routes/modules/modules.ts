@@ -1,6 +1,5 @@
 import type { RouteRecordRaw } from 'vue-router'
 import { AppstoreOutlined } from '@antdv-next/icons'
-import { useSettingsStore } from '@/pinia'
 
 export const moduleRoutes: RouteRecordRaw[] = [
   {
@@ -10,7 +9,7 @@ export const moduleRoutes: RouteRecordRaw[] = [
     meta: {
       name: () => $gettext('Module Management'),
       icon: AppstoreOutlined,
-      hiddenInSidebar: (): boolean => !useSettingsStore().is_runtime_node,
+      hiddenInSidebar: false,
     },
   },
 ]

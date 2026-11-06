@@ -12,6 +12,7 @@ type LocalModuleEntry struct {
 	Runtime     string   `json:"runtime,omitempty"`
 	Features    []string `json:"features,omitempty"`
 	Permissions []string `json:"permissions,omitempty"`
+	Size        int64    `json:"size,omitempty"`
 }
 
 // LocalModuleRegistry returns controller-local plugins in the unified shape.
@@ -26,7 +27,7 @@ func LocalModuleRegistry() []LocalModuleEntry {
 			Name: plugin.Manifest.Name, Version: plugin.Manifest.Version,
 			Enabled: plugin.Enabled, Active: plugin.Enabled,
 			Kind: plugin.Manifest.Kind, Runtime: plugin.Manifest.Runtime,
-			Features: plugin.Manifest.Features, Permissions: plugin.Manifest.Permissions,
+			Features: plugin.Manifest.Features, Permissions: plugin.Manifest.Permissions, Size: 0,
 		})
 	}
 	return entries

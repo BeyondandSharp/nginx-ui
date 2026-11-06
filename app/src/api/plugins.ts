@@ -29,6 +29,12 @@ const pluginsApi = {
   install(payload: { manifest: Record<string, unknown>, artifact: string, signature?: string }): Promise<Plugin> {
     return http.post('/plugins/install', payload) as Promise<Plugin>
   },
+  enable(name: string): Promise<void> {
+    return http.post(`/plugins/${encodeURIComponent(name)}/enable`) as Promise<void>
+  },
+  disable(name: string): Promise<void> {
+    return http.post(`/plugins/${encodeURIComponent(name)}/disable`) as Promise<void>
+  },
   remove(name: string): Promise<void> {
     return http.delete(`/plugins/${encodeURIComponent(name)}`) as Promise<void>
   },

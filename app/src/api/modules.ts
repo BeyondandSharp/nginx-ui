@@ -16,11 +16,22 @@ export interface RuntimeModule {
   error?: string
 }
 
+export interface RegistryModule extends RuntimeModule {
+  scope: 'local' | 'agent'
+}
+
+export interface ModuleRegistry {
+  modules: RegistryModule[]
+}
+
 export interface RuntimeModuleList {
   modules: RuntimeModule[]
 }
 
 const modulesApi = {
+  registry(): Promise<ModuleRegistry> {
+    return http.get('/modules/registry') as Promise<ModuleRegistry>
+  },
   features(): Promise<{ features: Record<string, boolean> }> {
     return http.get('/modules/features') as Promise<{ features: Record<string, boolean> }>
   },
