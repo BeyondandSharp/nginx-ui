@@ -166,6 +166,16 @@ func Ensure(ctx context.Context, node *model.Node, client *agentclient.Client) (
 	return ensureSpec(ctx, node, client, collectorSpec)
 }
 
+// EnsureByName installs the named bundled module.
+func EnsureByName(ctx context.Context, node *model.Node, client *agentclient.Client, name string) (*agentapi.ModuleState, error) {
+	for index := range specs() {
+		if specs()[index].Name == name {
+			return ensureSpec(ctx, node, client, specs()[index])
+		}
+	}
+	return nil, fmt.Errorf("unknown module %q", name)
+}
+
 // EnsureLog installs the raw log collection module.
 func EnsureLog(ctx context.Context, node *model.Node, client *agentclient.Client) (*agentapi.ModuleState, error) {
 	return ensureSpec(ctx, node, client, logSpec)

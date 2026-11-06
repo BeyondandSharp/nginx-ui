@@ -18,6 +18,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/internal/performance"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
@@ -76,6 +77,7 @@ func InitRouter(r *gin.RouterGroup) {
 	// The dashboard prefers the collector module and falls back to the
 	// in-process implementation when the artifact is unavailable.
 	performance.SetSnapshotProvider(RunLocalCollector)
+	nodemodule.SetLocal(localRunner{})
 	g := r.Group("plugins")
 	g.GET("", List)
 	g.GET("config", Config)

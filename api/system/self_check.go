@@ -4,10 +4,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/0xJacky/Nginx-UI/api/plugins"
-	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/internal/self_check"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -16,33 +15,27 @@ import (
 )
 
 func SelfCheck(c *gin.Context) {
-	if nodecontext.IsRuntime(c) {
-		client, err := nodecontext.Agent(c)
-		if err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-			return
-		}
-		node, ok := nodecontext.Node(c)
-		if !ok {
-			c.JSON(http.StatusBadGateway, gin.H{"message": "runtime node context is missing"})
-			return
-		}
-		if _, err := agentmodules.EnsureSelfCheck(c.Request.Context(), node, client); err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-			return
-		}
-		raw, err := agentmodules.RunSelfCheckAction(c.Request.Context(), client)
-		if err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-			return
-		}
-		c.Data(http.StatusOK, "application/json; charset=utf-8", raw)
+	node, client, err := nodemodule.Target(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	if raw, err := plugins.RunLocalSelfCheck(c.Request.Context()); err == nil {
-		c.Data(http.StatusOK, "application/json; charset=utf-8", raw)
+	remote := nodemodule.IsRemote(node)
+	if ensureErr := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-selfcheck"); ensureErr == nil {
+		raw, runErr := nodemodule.Run(c.Request.Context(), node, client, "nginx-selfcheck", "self_check.run", nil)
+		if runErr == nil {
+			c.Data(http.StatusOK, "application/json; charset=utf-8", raw)
+			return
+		}
+		if remote {
+			c.JSON(http.StatusBadGateway, gin.H{"message": runErr.Error()})
+			return
+		}
+	} else if remote {
+		c.JSON(http.StatusBadGateway, gin.H{"message": ensureErr.Error()})
 		return
 	}
+	// A source build without module artifacts keeps the in-process check.
 	report := self_check.Run()
 	c.JSON(http.StatusOK, report)
 }
