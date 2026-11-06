@@ -284,6 +284,9 @@ func (h *Host) workerFor(name, entry string, manifest agentapi.ModuleManifest) (
 	return w, nil
 }
 
+// RestartWorker stops a worker; the next action starts a fresh one.
+func (h *Host) RestartWorker(name string) { h.stopWorker(name) }
+
 func (h *Host) stopWorker(name string) {
 	h.workerMu.Lock()
 	w := h.workers[name]

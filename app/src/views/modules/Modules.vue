@@ -54,6 +54,14 @@ async function toggle(module: RegistryModule, enabled: boolean) {
   }
 }
 
+async function restart(module: RegistryModule) {
+  if (module.scope === 'local')
+    await pluginsApi.restartWorker(module.name)
+  else
+    await modulesApi.restartWorker(module.name)
+  message.success($gettext('Worker restarted'))
+}
+
 onMounted(load)
 </script>
 
@@ -100,6 +108,9 @@ onMounted(load)
                   {{ module.error }}
                 </div>
               </div>
+              <AButton v-if="module.runtime === 'worker'" size="small" @click="restart(module)">
+                {{ $gettext('Restart Worker') }}
+              </AButton>
               <ASwitch
                 :checked="module.enabled"
                 :loading="toggling[moduleKey(module)]"

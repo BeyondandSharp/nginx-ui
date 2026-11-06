@@ -12,6 +12,7 @@ const (
 	PathModuleCollect = APIPrefix + "/modules/collect"
 	PathModuleWS      = APIPrefix + "/modules/ws"
 	PathModuleAction  = APIPrefix + "/modules/action"
+	PathModuleRestart = APIPrefix + "/modules/restart"
 )
 
 // CapabilityModules advertises the optional collector-module host.

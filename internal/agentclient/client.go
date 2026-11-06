@@ -247,6 +247,14 @@ func withDeadline(ctx context.Context, timeout time.Duration) (context.Context, 
 }
 
 // ModuleStatus returns the collector module state.
+func (c *Client) RestartModuleWorker(ctx context.Context, name string) (*agentapi.ModuleState, error) {
+	var state agentapi.ModuleState
+	if err := c.doJSON(ctx, http.MethodPost, agentapi.PathModuleRestart, url.Values{"name": {name}}, nil, &state); err != nil {
+		return nil, err
+	}
+	return &state, nil
+}
+
 func (c *Client) ModuleStatus(ctx context.Context) (*agentapi.ModuleState, error) {
 	return c.ModuleStatusNamed(ctx, collectorapi.ModuleName)
 }

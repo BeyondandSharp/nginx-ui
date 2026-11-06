@@ -114,6 +114,9 @@ func (h *ModuleHost) workerFor(entry string, env []string) (*moduleWorker, error
 	return h.worker, nil
 }
 
+// StopWorker stops a persistent worker; the next action starts a fresh one.
+func (h *ModuleHost) StopWorker() { h.stopWorker() }
+
 func (h *ModuleHost) stopWorker() {
 	h.workerMu.Lock()
 	worker := h.worker
