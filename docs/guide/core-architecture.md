@@ -188,6 +188,41 @@ settings, database-backed records) or features whose data model is the core's
 database. Moving them into modules needs a shared storage contract; a private
 module data directory cannot join or query core records.
 
+## Branch status
+
+The core/modules/frontend split was implemented on the `core-unification`
+branch. The phases landed incrementally, each one building and testing clean.
+
+| Phase | Status | Result |
+| --- | --- | --- |
+| 0 contract | done | Signed manifest with routes, legacy routes, menu, settings, permissions, dependencies; ADR |
+| 1 core merge | done | One module host (`coremodules`), one dispatcher (`nodemodule`), one neutral module view for local and remote nodes |
+| 2 local parity | done | Every bundled module installs and runs on a full core; lifecycle, settings and pages match a headless node |
+| 3 feature modules | partial | Module-backed: dashboard metrics, terminal, nginx control, self-check, file I/O, raw log page, DNS records and challenges. Still core: local ACME issuance, log indexing/analytics, database-backed records |
+| 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, pages and unsupported pages from the registry; no local copies of route/feature maps |
+| 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
+| 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
+
+### Verification
+
+- `GOWORK=off go build -tags=unembed ./...`
+- `GOWORK=off go test -tags=unembed -race -cover -count=1 ./...` (120 packages, no data race)
+- `GOWORK=off go vet -tags=unembed ./...`
+- `bun run lint`, `bun run typecheck`, `bun run test`, `bun run build`
+
+### Known gaps
+
+- Module state is node-local. A shared storage contract for database-backed
+  capabilities is not implemented; moving sites, users or backups into modules
+  needs that decision first.
+- Certificate issuance still runs in the core for the local node. A certificate
+  issued through a node's ACME module records no node affinity, so renewal of
+  such a certificate is not dispatched to that node yet.
+- Log indexing, search and analytics remain in the core and are unavailable on
+  a headless node.
+- Modules installed in the pre-branch per-module directories are not migrated;
+  the core reinstalls them on demand.
+
 ## Consequences
 
 - `controller`, `agent`, `runtime node` disappear from code and documentation.

@@ -2,29 +2,29 @@
 
 A headless core is the same binary as a full node, built without the database
 and the web UI. It embeds the runtime core, exposes a small authenticated API,
-and executes the modules installed on it. A full node runs the same core and
-the same modules; the only difference is the build profile.
+and runs the modules installed on it. A full core runs the same core and the
+same modules; the only difference is the build profile.
 
 ## Architecture
 
 ```text
-Browser -> Controller (nginx-ui) --signed HTTPS--> Agent (nginx-ui-agent)
-                                                        |
-                                                        v
-                                              nginx + conf/cert/log files
+Browser -> full core (nginx-ui) --signed HTTPS--> headless core (nginx-ui-agent)
+                                                          |
+                                                          v
+                                                nginx + conf/cert/log files
 ```
 
-- **Full core**: owns the database, the web UI, certificate issuance, log
-  indexing and the synchronization plan.
-- **Headless core**: a small binary. It verifies Ed25519-signed requests, pairs
-  controllers, enforces limits, and runs its modules.
-- **Runtime core**: a library inside the agent. It owns local nginx control,
-  allowlisted file transactions, bounded log reads, and host metrics. It has no
-  database and no UI.
+- **Full core**: owns the database, the web UI and the central services
+  (authentication, settings, log indexing, synchronization).
+- **Headless core**: verifies Ed25519-signed requests, pairs with a full core,
+  enforces limits and runs its modules.
+- **Runtime core**: a library inside a headless core. It owns local nginx
+  control primitives, allowlisted file transactions, bounded log reads and host
+  metrics. It has no database and no UI.
 
-The controller is the source of truth. A runtime node is a deployment target:
-the controller renders its pages and sends the resulting file/nginx operations
-to the agent.
+A full core is the source of truth for the nodes it manages. It renders the
+pages and sends the resulting module calls and file/nginx operations to each
+node.
 
 ## Build
 
@@ -34,25 +34,26 @@ GOWORK=off go build -trimpath -tags=unembed \
   -o nginx-ui-agent ./cmd/agent
 ```
 
-The binary is statically linked (`CGO_ENABLED=0` is sufficient). It contains no
-frontend assets and no controller dependencies.
+The binary is the headless profile. It is statically linked
+(`CGO_ENABLED=0` is sufficient), contains no frontend assets and no controller
+dependencies.
 
 ## Install on the nginx host
 
 1. Copy `nginx-ui-agent` to `/usr/local/bin/` and `agent.example.ini` to
    `/etc/nginx-ui-agent/agent.ini`.
-2. Set `[node] bootstrap_secret` to a long random value. The controller uses it
+2. Set `[node] bootstrap_secret` to a long random value. The full core uses it
    once for pairing; it is not used for operational requests afterwards.
-3. Configure TLS (`[tls] cert_file/key_file`) or put the agent behind a TLS
+3. Configure TLS (`[tls] cert_file/key_file`) or put the node behind a TLS
    reverse proxy. Plaintext is accepted only on a loopback address unless
    `[agent] allow_insecure = true`.
-4. Run the agent as root (or with the permissions needed to write the nginx
+4. Run it as root (or with the permissions needed to write the nginx
    configuration and signal nginx):
 
    ```ini
    # /etc/systemd/system/nginx-ui-agent.service
    [Unit]
-   Description=Nginx UI Agent
+   Description=Nginx UI Headless Core
    After=network-online.target nginx.service
 
    [Service]
@@ -71,67 +72,76 @@ frontend assets and no controller dependencies.
 
 ## Register the node
 
-1. In the controller, open **Nodes** and add a node with:
+1. In the full core, open **Nodes** and add a node with:
    - URL: `https://nginx-host:9001`
    - Kind: `runtime`
-   - Legacy secret: the same `bootstrap_secret` from the agent.
-2. Enable the node. The controller's relationship maintenance pairs the node,
-   after which operational requests use the Ed25519 credential.
+   - Legacy secret: the same `bootstrap_secret` from the node.
+2. Enable the node. The full core's relationship maintenance pairs it, after
+   which operational requests use the Ed25519 credential.
 3. Confirm the node appears online in the dashboard. `GET /agent/v1/info`
-   returns the agent/runtime versions and the directory layout the controller
-   uses to build operations.
+   returns the versions and the directory layout the full core uses to build
+   operations.
 
-## What a runtime node supports
+## What a node supports
 
-| Feature | Runtime node |
+| Feature | Headless core |
 | --- | --- |
-| Dashboard metrics and node status | Yes (agent polling) |
-| Sites, streams, snippets, access lists | Yes (controller edits, agent applies) |
+| Dashboard metrics and node status | Yes (collector module) |
+| Sites, streams, snippets, access lists | Yes (full core edits, node applies) |
 | Configuration files | Yes |
-| Certificate deployment | Yes (issuance stays on the controller) |
-| nginx test / reload / restart / status / modules | Yes |
-| Raw log page | Yes (agent reads the allowlisted file) |
-| Terminal | Yes (module) |
+| Certificate deployment and issuance | Yes (acme module on the node) |
+| nginx test / reload / restart / status / modules | Yes (control module) |
+| Raw log page | Yes (log module) |
+| Terminal | Yes (terminal module) |
 | Log search and analytics | Limited (raw reads only) |
 | MCP, LLM, node-local settings, backup, self-upgrade | No |
-| Runtime editor while the agent is offline | No |
+| Runtime editor while the node is offline | No |
 
-Unsupported pages are hidden by the controller and rejected with
+Unsupported pages are hidden by the full core and rejected with
 `capability_unsupported` if requested directly.
+
+Modules are installed on demand from the full core's artifact directory, or
+from the module manager. Disabling a module keeps its artifact; uninstalling
+removes it and its data directory.
 
 ## Security
 
-- Requests are signed with the controller's Ed25519 credential; the wire format
+- Requests are signed with the full core's Ed25519 credential; the wire format
   is the same as a full peer (`Signature-Input`/`Signature`, 60 second lifetime,
   2 minute replay window).
 - The bootstrap secret is accepted only by the pairing endpoint. After pairing,
   operational endpoints require a paired credential.
-- The agent only applies allowlisted paths (nginx config, certificate, log and
+- The node only applies allowlisted paths (nginx config, certificate, log and
   maintenance directories). Symlinks are resolved before containment checks.
-- There is no shell execution. nginx is invoked with fixed argv (`-t`,
-  `-s reload`, `-s stop`, start).
+- The node core has no shell execution. nginx is invoked with fixed argv
+  (`-t`, `-s reload`, `-s stop`, start). The optional terminal module runs a
+  shell as a module, with the node's privileges.
+- Module actions are checked against the manifest's permissions. A sensitive
+  action needs the `secrets` permission and is audited.
 - The journal in the data directory records recent applies (path, SHA-256, time)
   for drift checks and troubleshooting.
 
 ## Limitations
 
-- The agent must share the file and process namespace with nginx. In a container
+- The node must share the file and process namespace with nginx. In a container
   deployment, mount the same configuration/log directories and use a shared PID
-  namespace (`pid: host` for a sidecar, or run the agent in the nginx container).
-- Log indexing requires a full Nginx UI peer. Runtime nodes expose raw log
-  pages only.
-- The maintenance page served by nginx must point at the controller's
-  maintenance endpoint when the runtime node is used for maintenance mode.
-- TLS verification follows the controller's `[http] insecure_skip_verify`
+  namespace (`pid: host` for a sidecar, or run the node in the nginx container).
+- Log indexing, search and analytics require a full core. A headless node
+  exposes raw log pages and basic reads.
+- The maintenance page served by nginx must point at the full core's
+  maintenance endpoint when the node is used for maintenance mode.
+- TLS verification follows the full core's `[http] insecure_skip_verify`
   setting. Use a proper certificate or a private CA in production.
 
 ## Troubleshooting
 
 - **Pairing fails**: confirm the URL is reachable, the node is enabled, and the
-  bootstrap secret matches. Check the controller's node auth upgrade status and
-  the agent log for `pairing rejected`.
+  bootstrap secret matches. Check the full core's node auth upgrade status and
+  the node log for `pairing rejected`.
 - **Operations fail with `path_not_allowed`**: add the directory to `[nginx]
   log_dirs` or `[nginx] cert_dirs`, or set the correct `config_dir`.
-- **`nginx_test_failed`**: the agent restored the previous files. The response
+- **`nginx_test_failed`**: the node restored the previous files. The response
   contains the `nginx -t` output.
-- **Clock skew**: the controller and agent clocks must be within one minute.
+- **A module page is empty**: confirm the module is installed and enabled on
+  the node and declares the `http` permission.
+- **Clock skew**: the full core and the node clocks must be within one minute.
