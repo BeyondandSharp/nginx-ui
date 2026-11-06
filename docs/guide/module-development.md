@@ -1,0 +1,181 @@
+# Module Development
+
+A module is a signed executable that gives a core a capability. The core owns
+the node, the module owns the business logic, and the frontend renders whatever
+the module registry reports.
+
+## Artifact layout
+
+```text
+<modules>/<goos>-<goarch>/<artifact>
+```
+
+The core resolves a bundled module from `NGINX_UI_MODULES_DIR` (default
+`/etc/nginx-ui/modules`). `bash .github/scripts/build-modules.sh` produces the
+layout.
+
+## Manifest
+
+```json
+{
+  "name": "nginx-example",
+  "version": "1.0.0",
+  "api_version": "action.v1",
+  "goos": "linux",
+  "goarch": "amd64",
+  "entry": "example",
+  "sha256": "<hex sha256 of the artifact>",
+  "runtime": "worker",
+  "permissions": ["action", "http"],
+  "features": ["example"],
+  "dependencies": [],
+  "routes": [{ "method": "GET", "path": "example/status" }],
+  "menu": [{ "path": "/status", "title": "Example", "icon": "AppstoreOutlined" }],
+  "legacy_routes": [{ "prefix": "/api/example" }],
+  "env": { "EXAMPLE_MODE": "safe" }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `runtime` | `""` one shot, `worker` JSON lines, `collect`, `duplex` |
+| `permissions` | `action`, `http`, `secrets`, `websocket`, `collect`, `database`, `ui`, `*` |
+| `features` | Feature flags the frontend gates pages on |
+| `routes` | Routes under `/api/module-api/<name>/...` |
+| `menu` | Sidebar entries; the page is served by the module's `http` action |
+| `legacy_routes` | Existing `/api/...` prefixes the module takes over |
+| `migrations` | SQL executed when a plugin is installed on a full core |
+| `env` | Extra environment for the module process |
+
+The core refuses an artifact whose SHA-256 does not match the manifest.
+
+## Runtime protocols
+
+### One shot
+
+The core writes one JSON request to stdin and reads one JSON response from
+stdout:
+
+```json
+{ "action": "example.run", "params": { "key": "value" } }
+```
+
+### Worker
+
+Same envelope, one JSON document per line, for as long as the process lives.
+The core keeps a small pool per module and restarts it after a failure. Prefer
+this for anything called more than once a minute.
+
+### Collect
+
+The core writes a `collectorapi.CollectRequest` and reads a raw JSON snapshot.
+Collectors that set `runtime: worker` receive `{"action":"collect", ...}` and
+answer `{"ok":true,"snapshot":{...}}`.
+
+### Duplex
+
+The core pipes stdin and stdout of the process to its transport. The terminal
+module uses this for a PTY: JSON lines in, raw terminal bytes out.
+
+## HTTP responses
+
+An action with the `http` permission may return either a plain body (JSON and
+bytes are detected) or a typed envelope:
+
+```json
+{ "status": 200, "content_type": "text/html", "body": "<h1>hi</h1>" }
+```
+
+## Environment
+
+| Variable | Meaning |
+| --- | --- |
+| `NGINX_UI_MODULE_NAME` | Manifest name |
+| `NGINX_UI_MODULE_VERSION` | Installed version |
+| `NGINX_UI_MODULE_DATA_DIR` | Private data directory (see below) |
+| `NGINX_UI_MODULE_WORKER` | `1` when the process runs as a worker |
+| `NGINX_CONF_PATH`, `NGINX_CONFIG_DIR`, `NGINX_SBIN_PATH` | nginx installation |
+| `NGINX_ACCESS_LOG_PATH`, `NGINX_ERROR_LOG_PATH`, `NGINX_LOG_DIRS` | logs |
+
+## Storage
+
+A module may only write inside `NGINX_UI_MODULE_DATA_DIR`. The directory
+survives upgrades and is removed when the module is uninstalled.
+
+```go
+import "github.com/0xJacky/Nginx-UI/internal/modulekit"
+
+var state State
+found, err := modulekit.LoadJSON("state", &state)
+if !found {
+    state = defaultState()
+}
+err = modulekit.SaveJSON("state", state)
+```
+
+The core database is not exposed. A module that needs relational storage
+should keep that data in its own data directory.
+
+## Permissions
+
+| Permission | Grants |
+| --- | --- |
+| `action` | The core may invoke actions |
+| `http` | The core may serve HTTP through the module |
+| `websocket` | The core may connect a duplex WebSocket |
+| `secrets` | Actions may carry credentials (audited) |
+| `collect` | The core may ask for a collector snapshot |
+
+A module without a permission list keeps legacy access. Declare the narrowest
+list that works.
+
+## Signing and installation
+
+A controller signs the manifest with the node credential; the node verifies it
+before installing. Bundled modules on a full core are installed from the
+artifact directory without a signature because the distribution is trusted.
+Third-party plugins are installed through `POST /api/plugins/install` and may be
+signed with `NGINX_UI_PLUGIN_PUBLIC_KEY`.
+
+## Minimal worker
+
+```go
+package main
+
+import (
+    "bufio"
+    "encoding/json"
+    "os"
+)
+
+type request struct {
+    Action string         `json:"action"`
+    Params map[string]any `json:"params"`
+}
+
+func main() {
+    scanner := bufio.NewScanner(os.Stdin)
+    worker := os.Getenv("NGINX_UI_MODULE_WORKER") == "1"
+    for scanner.Scan() {
+        var req request
+        if err := json.Unmarshal(scanner.Bytes(), &req); err != nil {
+            break
+        }
+        json.NewEncoder(os.Stdout).Encode(map[string]any{"ok": true, "action": req.Action})
+        if !worker {
+            return
+        }
+    }
+}
+```
+
+## Testing a module
+
+```bash
+GOOS=linux GOARCH=amd64 bash .github/scripts/build-modules.sh
+NGINX_UI_MODULES_DIR=$PWD/dist/modules ./nginx-ui
+```
+
+The module manager lists bundled modules even before they are installed and
+offers an Install action. Feature flags, menus and pages appear as soon as the
+module is enabled.

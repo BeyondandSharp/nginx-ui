@@ -32,7 +32,7 @@ export const enConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
           items: [
             { text: 'Manage Host Nginx from Docker', link: '/guide/manage-host-nginx-from-docker' },
             { text: 'Manage Multi-Host Nginx with Cluster', link: '/guide/manage-multi-host-nginx-with-cluster' },
-            { text: 'Runtime Agent Node', link: '/guide/agent-node' }
+            { text: 'Headless Core Node', link: '/guide/agent-node' }
           ]
         },
         {
@@ -42,6 +42,7 @@ export const enConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
             { text: 'Devcontainer', link: '/guide/devcontainer' },
             { text: 'Build', link: '/guide/build' },
             { text: 'Core Architecture', link: '/guide/core-architecture' },
+            { text: 'Module Development', link: '/guide/module-development' },
             { text: 'Project Structure', link: '/guide/project-structure' },
             { text: 'Config Template', link: '/guide/nginx-ui-template' },
             { text: 'Snippets', link: '/guide/snippets' },

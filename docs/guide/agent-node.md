@@ -1,9 +1,9 @@
-# Runtime Agent Node
+# Headless Core Node
 
-Nginx UI can manage a host through a minimal **agent** instead of a
-second full Nginx UI instance. The agent embeds the runtime core, exposes a
-small authenticated API, and executes primitive file/nginx operations sent by
-the controller.
+A headless core is the same binary as a full node, built without the database
+and the web UI. It embeds the runtime core, exposes a small authenticated API,
+and executes the modules installed on it. A full node runs the same core and
+the same modules; the only difference is the build profile.
 
 ## Architecture
 
@@ -14,10 +14,10 @@ Browser -> Controller (nginx-ui) --signed HTTPS--> Agent (nginx-ui-agent)
                                               nginx + conf/cert/log files
 ```
 
-- **Controller**: the full Nginx UI application. It owns the database, the web
-  UI, certificate issuance, log indexing, and the synchronization plan.
-- **Agent**: a single small binary. It verifies Ed25519-signed requests, pairs
-  controllers, enforces limits, and calls the embedded runtime core.
+- **Full core**: owns the database, the web UI, certificate issuance, log
+  indexing and the synchronization plan.
+- **Headless core**: a small binary. It verifies Ed25519-signed requests, pairs
+  controllers, enforces limits, and runs its modules.
 - **Runtime core**: a library inside the agent. It owns local nginx control,
   allowlisted file transactions, bounded log reads, and host metrics. It has no
   database and no UI.
@@ -91,8 +91,9 @@ frontend assets and no controller dependencies.
 | Certificate deployment | Yes (issuance stays on the controller) |
 | nginx test / reload / restart / status / modules | Yes |
 | Raw log page | Yes (agent reads the allowlisted file) |
-| Log indexing, search and analytics | No (controller/full-node only) |
-| Terminal, MCP, LLM, node-local settings, backup, self-upgrade | No |
+| Terminal | Yes (module) |
+| Log search and analytics | Limited (raw reads only) |
+| MCP, LLM, node-local settings, backup, self-upgrade | No |
 | Runtime editor while the agent is offline | No |
 
 Unsupported pages are hidden by the controller and rejected with
