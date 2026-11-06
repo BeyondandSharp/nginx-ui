@@ -17,8 +17,11 @@ var localFSHookOnce sync.Once
 // nginx-apply module. Module failures fall back to the original local write so
 // a missing plugin cannot make the controller unusable.
 func EnableLocalWriteHook() {
+	invalidateReadCache()
 	localFSHookOnce.Do(func() {
+		invalidateReadCache()
 		nginx.SetLocalMutationHook(func(mutation nginx.LocalMutation) error {
+			invalidateReadCache()
 			op := agentapi.FileOp{Type: mutation.Type, Path: mutation.Path, Target: mutation.Target, From: mutation.From, To: mutation.To,
 				UID: mutation.UID, GID: mutation.GID, Mtime: mutation.Mtime.Unix(), Atime: mutation.Atime.Unix()}
 			if mutation.Type == "remove_all" {
@@ -44,6 +47,7 @@ func EnableLocalWriteHook() {
 			return nil
 		})
 		nginx.SetLocalWriteFileHook(func(path string, data []byte, mode os.FileMode) error {
+			invalidateReadCache()
 			raw, err := RunLocalApply(context.Background(), agentapi.ApplyRequest{
 				Ops: []agentapi.FileOp{{
 					Type: agentapi.OpWrite, Path: path, Content: string(data),

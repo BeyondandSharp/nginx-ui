@@ -5,10 +5,37 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 )
+
+type readCacheEntry struct {
+	at   time.Time
+	data any
+}
+
+var readCache sync.Map
+
+func cacheGet(key string) (any, bool) {
+	value, ok := readCache.Load(key)
+	if !ok {
+		return nil, false
+	}
+	entry := value.(readCacheEntry)
+	if time.Since(entry.at) > 2*time.Second {
+		readCache.Delete(key)
+		return nil, false
+	}
+	return entry.data, true
+}
+
+func cachePut(key string, data any) { readCache.Store(key, readCacheEntry{at: time.Now(), data: data}) }
+
+func invalidateReadCache() {
+	readCache.Range(func(key, _ any) bool { readCache.Delete(key); return true })
+}
 
 type moduleFileInfo struct {
 	name    string
@@ -36,11 +63,11 @@ func (d moduleDirEntry) Info() (os.FileInfo, error) { return d.info, nil }
 // significantly more expensive than a local syscall. Set
 // NGINX_UI_LOCAL_MODULE_READS=true to route reads through nginx-files.
 func EnableLocalReadHooks() {
-	if os.Getenv("NGINX_UI_LOCAL_MODULE_READS") != "true" {
-		return
-	}
 	nginx.SetLocalReadHooks(
 		func(path string) ([]byte, error) {
+			if value, ok := cacheGet("read:" + path); ok {
+				return value.([]byte), nil
+			}
 			raw, err := RunLocalFiles(context.Background(), "files.read", map[string]any{"path": path})
 			if err != nil {
 				return nil, err
@@ -52,9 +79,14 @@ func EnableLocalReadHooks() {
 			if err := json.Unmarshal(raw, &result); err != nil || !result.OK {
 				return nil, fmt.Errorf("local files module rejected read")
 			}
-			return []byte(result.Content), nil
+			data := []byte(result.Content)
+			cachePut("read:"+path, data)
+			return data, nil
 		},
 		func(path string) (os.FileInfo, error) {
+			if value, ok := cacheGet("stat:" + path); ok {
+				return value.(os.FileInfo), nil
+			}
 			raw, err := RunLocalFiles(context.Background(), "files.stat", map[string]any{"path": path})
 			if err != nil {
 				return nil, err
@@ -76,9 +108,14 @@ func EnableLocalReadHooks() {
 			if result.IsDir {
 				mode = 0o755
 			}
-			return moduleFileInfo{name: result.Name, size: result.Size, mode: mode, isDir: result.IsDir}, nil
+			info := moduleFileInfo{name: result.Name, size: result.Size, mode: mode, isDir: result.IsDir}
+			cachePut("stat:"+path, info)
+			return info, nil
 		},
 		func(path string) ([]os.DirEntry, error) {
+			if value, ok := cacheGet("dir:" + path); ok {
+				return value.([]os.DirEntry), nil
+			}
 			raw, err := RunLocalFiles(context.Background(), "files.list", map[string]any{"path": path})
 			if err != nil {
 				return nil, err
@@ -102,6 +139,7 @@ func EnableLocalReadHooks() {
 				}
 				entries = append(entries, moduleDirEntry{info: moduleFileInfo{name: entry.Name, size: entry.Size, mode: mode, isDir: entry.IsDir}})
 			}
+			cachePut("dir:"+path, entries)
 			return entries, nil
 		},
 	)
@@ -109,9 +147,6 @@ func EnableLocalReadHooks() {
 
 // EnableLocalPathHooks installs glob/eval helpers when local module reads are enabled.
 func EnableLocalPathHooks() {
-	if os.Getenv("NGINX_UI_LOCAL_MODULE_READS") != "true" {
-		return
-	}
 	nginx.SetLocalPathHooks(
 		func(pattern string) ([]string, error) {
 			raw, err := RunLocalFiles(context.Background(), "files.glob", map[string]any{"path": pattern})
@@ -146,9 +181,6 @@ func EnableLocalPathHooks() {
 
 // EnableLocalOpenHook installs the read-only Open executor.
 func EnableLocalOpenHook() {
-	if os.Getenv("NGINX_UI_LOCAL_MODULE_READS") != "true" {
-		return
-	}
 	nginx.SetLocalOpenReadHook(func(path string) ([]byte, error) {
 		raw, err := RunLocalFiles(context.Background(), "files.read", map[string]any{"path": path})
 		if err != nil {
