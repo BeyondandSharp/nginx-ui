@@ -13,6 +13,7 @@ func InitRouter(r *gin.RouterGroup) {
 	g.GET("", List)
 	g.GET("features", Features)
 	g.GET("registry", Registry)
+	g.GET("audits", Audits)
 	g.POST(":name/enable", Enable)
 	g.POST(":name/disable", Disable)
 	g.POST(":name/action", Action)

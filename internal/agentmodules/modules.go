@@ -19,6 +19,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/agentclient"
 	"github.com/0xJacky/Nginx-UI/internal/collectorapi"
+	"github.com/0xJacky/Nginx-UI/internal/moduleaudit"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/model"
 )
@@ -232,6 +233,7 @@ func EnsureACME(ctx context.Context, node *model.Node, client *agentclient.Clien
 
 // RunACMEAction executes one ACME action on the node.
 func RunACMEAction(ctx context.Context, client *agentclient.Client, action string, params map[string]any) (json.RawMessage, error) {
+	moduleaudit.Record("nginx-acme", action)
 	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "nginx-acme", Action: action, Params: params, Sensitive: true})
 }
 
@@ -242,6 +244,7 @@ func EnsureDNS(ctx context.Context, node *model.Node, client *agentclient.Client
 
 // RunDNSAction executes a DNS diagnostics action on the node.
 func RunDNSAction(ctx context.Context, client *agentclient.Client, action string, params map[string]any) (json.RawMessage, error) {
+	moduleaudit.Record("nginx-dns", action)
 	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "nginx-dns", Action: action, Params: params, Sensitive: true})
 }
 
