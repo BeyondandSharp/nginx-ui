@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/agentclient"
@@ -279,7 +280,9 @@ func Run(ctx context.Context, node *model.Node, client *agentclient.Client, name
 	return RunWith(ctx, node, client, name, action, params, Options{})
 }
 
-// RunWith executes one action with explicit options.
+// RunWith executes one action with explicit options. A local module is checked
+// against its declared permissions here; a remote node enforces the same rule
+// on arrival, so the core does not pay a second round trip for it.
 func RunWith(ctx context.Context, node *model.Node, client *agentclient.Client, name, action string, params map[string]any, opts Options) ([]byte, error) {
 	if opts.Sensitive {
 		moduleaudit.Record(name, action)
@@ -287,6 +290,16 @@ func RunWith(ctx context.Context, node *model.Node, client *agentclient.Client, 
 	if !IsRemote(node) {
 		if localRunner == nil {
 			return nil, errors.New("local module host is not available")
+		}
+		permission := "action"
+		if action == "http" {
+			permission = "http"
+		}
+		if !localRunner.Permission(name, permission) {
+			return nil, fmt.Errorf("module %q lacks the %s permission", name, permission)
+		}
+		if opts.Sensitive && !localRunner.Permission(name, "secrets") {
+			return nil, fmt.Errorf("module %q lacks the secrets permission", name)
 		}
 		return localRunner.Run(ctx, name, action, params)
 	}

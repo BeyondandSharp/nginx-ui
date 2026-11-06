@@ -58,7 +58,7 @@ func (f *fakeRunner) Rollback(name string) (agentapi.ModuleState, error) {
 }
 
 func TestLocalDispatch(t *testing.T) {
-	runner := &fakeRunner{payload: []byte(`{"ok":true,"output":"done"}`)}
+	runner := &fakeRunner{payload: []byte(`{"ok":true,"output":"done"}`), allow: true}
 	SetLocal(runner)
 	t.Cleanup(func() { SetLocal(nil) })
 
@@ -226,5 +226,30 @@ func TestUninstallUsesLocalRunner(t *testing.T) {
 	}
 	if len(runner.uninstalled) != 1 || runner.uninstalled[0] != "demo" {
 		t.Fatalf("unexpected uninstall calls %v", runner.uninstalled)
+	}
+}
+
+type permRunner struct {
+	fakeRunner
+	allowed map[string]bool
+}
+
+func (p *permRunner) Permission(_ string, permission string) bool {
+	return p.allowed[permission]
+}
+
+func TestRunWithEnforcesPermissions(t *testing.T) {
+	runner := &permRunner{allowed: map[string]bool{"http": true}, fakeRunner: fakeRunner{payload: []byte(`{}`)}}
+	SetLocal(runner)
+	t.Cleanup(func() { SetLocal(nil) })
+
+	if _, err := RunWith(context.Background(), nil, nil, "demo", "http", nil, Options{}); err != nil {
+		t.Fatalf("http action must be allowed: %v", err)
+	}
+	if _, err := RunWith(context.Background(), nil, nil, "demo", "status", nil, Options{}); err == nil {
+		t.Fatal("action without the action permission must be denied")
+	}
+	if _, err := RunWith(context.Background(), nil, nil, "demo", "http", nil, Options{Sensitive: true}); err == nil {
+		t.Fatal("sensitive action without the secrets permission must be denied")
 	}
 }

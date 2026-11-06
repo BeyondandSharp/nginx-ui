@@ -156,6 +156,10 @@ should keep that data in its own data directory.
 A module without a permission list keeps legacy access. Declare the narrowest
 list that works.
 
+An action named `http` is covered by the `http` permission; every other action
+requires `action`. A sensitive action additionally requires `secrets`, and the
+core audits it. The same rule is enforced on a full core and on a node.
+
 ## Signing and installation
 
 A controller signs the manifest with the node credential; the node verifies it

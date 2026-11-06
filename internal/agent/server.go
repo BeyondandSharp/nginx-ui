@@ -558,8 +558,14 @@ func (s *Server) handleModuleAction(w http.ResponseWriter, r *http.Request) {
 		agentapi.WriteError(w, http.StatusForbidden, agentapi.CodeInvalidRequest, "module lacks the secrets permission", nil)
 		return
 	}
-	if !s.modules.Permission(request.Module, "action") {
-		agentapi.WriteError(w, http.StatusForbidden, agentapi.CodeInvalidRequest, "module lacks the action permission", nil)
+	// A module that only serves HTTP pages declares "http" instead of "action".
+	required := "action"
+	if request.Action == "http" {
+		required = "http"
+	}
+	if !s.modules.Permission(request.Module, required) {
+		agentapi.WriteError(w, http.StatusForbidden, agentapi.CodeInvalidRequest,
+			"module lacks the "+required+" permission", nil)
 		return
 	}
 	if request.Sensitive {
