@@ -37,12 +37,13 @@ type Plugin struct {
 }
 
 type Host struct {
-	root      string
-	statePath string
-	mu        sync.Mutex
-	plugins   map[string]*Plugin
-	workerMu  sync.Mutex
-	workers   map[string]*worker
+	root       string
+	statePath  string
+	mu         sync.Mutex
+	plugins    map[string]*Plugin
+	workerMu   sync.Mutex
+	workers    map[string][]*worker
+	workerNext map[string]uint64
 }
 
 type worker struct {
@@ -59,7 +60,7 @@ func New(root string) (*Host, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, err
 	}
-	h := &Host{root: root, statePath: filepath.Join(root, "state.json"), plugins: map[string]*Plugin{}, workers: map[string]*worker{}}
+	h := &Host{root: root, statePath: filepath.Join(root, "state.json"), plugins: map[string]*Plugin{}, workers: map[string][]*worker{}, workerNext: map[string]uint64{}}
 	data, err := os.ReadFile(h.statePath)
 	if err == nil {
 		var saved state
@@ -271,9 +272,25 @@ func (h *Host) invokeWorkerOnce(ctx context.Context, name, entry string, manifes
 func (h *Host) workerFor(name, entry string, manifest agentapi.ModuleManifest) (*worker, error) {
 	h.workerMu.Lock()
 	defer h.workerMu.Unlock()
-	if existing := h.workers[name]; existing != nil {
-		return existing, nil
+	for len(h.workers[name]) < 2 {
+		w, err := h.startWorker(entry, manifest)
+		if err != nil {
+			if len(h.workers[name]) > 0 {
+				break
+			}
+			return nil, err
+		}
+		h.workers[name] = append(h.workers[name], w)
 	}
+	if len(h.workers[name]) == 0 {
+		return nil, errors.New("module worker is unavailable")
+	}
+	index := h.workerNext[name] % uint64(len(h.workers[name]))
+	h.workerNext[name]++
+	return h.workers[name][index], nil
+}
+
+func (h *Host) startWorker(entry string, manifest agentapi.ModuleManifest) (*worker, error) {
 	cmd := exec.Command(entry)
 	for key, value := range manifest.Env {
 		cmd.Env = append(cmd.Env, key+"="+value)
@@ -292,9 +309,7 @@ func (h *Host) workerFor(name, entry string, manifest agentapi.ModuleManifest) (
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	w := &worker{cmd: cmd, stdin: stdin, stdout: bufio.NewReaderSize(stdout, 64<<10)}
-	h.workers[name] = w
-	return w, nil
+	return &worker{cmd: cmd, stdin: stdin, stdout: bufio.NewReaderSize(stdout, 64<<10)}, nil
 }
 
 // Health reports whether a local plugin and its optional worker are usable.
@@ -306,10 +321,12 @@ func (h *Host) Health(name string) string {
 		return "disabled"
 	}
 	h.workerMu.Lock()
-	worker := h.workers[name]
+	pool := h.workers[name]
 	h.workerMu.Unlock()
-	if worker != nil && worker.cmd.ProcessState != nil && worker.cmd.ProcessState.Exited() {
-		return "worker-stopped"
+	for _, worker := range pool {
+		if worker.cmd.ProcessState != nil && worker.cmd.ProcessState.Exited() {
+			return "worker-stopped"
+		}
 	}
 	return "healthy"
 }
@@ -319,10 +336,11 @@ func (h *Host) RestartWorker(name string) { h.stopWorker(name) }
 
 func (h *Host) stopWorker(name string) {
 	h.workerMu.Lock()
-	w := h.workers[name]
+	pool := h.workers[name]
 	delete(h.workers, name)
+	delete(h.workerNext, name)
 	h.workerMu.Unlock()
-	if w != nil {
+	for _, w := range pool {
 		_ = w.stdin.Close()
 		_ = w.cmd.Process.Kill()
 		_ = w.cmd.Wait()
