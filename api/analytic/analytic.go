@@ -276,6 +276,13 @@ func GetNode(c *gin.Context) {
 		serveRuntimeNodeInfo(c)
 		return
 	}
+	source, _ := snapshotSourceFor(c)
+	if source != nil {
+		if snapshot, err := source(c.Request.Context()); err == nil {
+			serveNodeInfoFromSnapshot(c, snapshot)
+			return
+		}
+	}
 	cpuInfo, err := cpu.Info()
 	if err != nil {
 		logger.Error(err)
@@ -327,6 +334,24 @@ func GetNode(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, nodeInfo)
+}
+
+// serveNodeInfoFromSnapshot answers the node card from a collector snapshot so
+// a full node and a headless node report the same counters.
+func serveNodeInfoFromSnapshot(c *gin.Context, snapshot *collectorapi.Snapshot) {
+	server := snapshot.Server
+	runtimeInfo, err := version.GetRuntimeInfo()
+	if err != nil {
+		runtimeInfo = version.RuntimeInfo{OS: server.OS, Arch: server.KernelArch}
+	}
+	ver := version.GetVersionInfo()
+	c.JSON(http.StatusOK, analytic.NodeInfo{
+		NodeRuntimeInfo: runtimeInfo,
+		Version:         ver.Version,
+		CPUNum:          server.CPUNum,
+		MemoryTotal:     server.MemoryTotal,
+		DiskTotal:       server.DiskTotal,
+	})
 }
 
 func serveRuntimeNodeInfo(c *gin.Context) {
