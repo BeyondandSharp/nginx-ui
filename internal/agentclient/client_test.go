@@ -124,3 +124,72 @@ func TestApplyRetriesApplyInProgress(t *testing.T) {
 		t.Fatalf("result = %+v, attempts = %d", result, attempts)
 	}
 }
+
+func TestModuleSettingsRoundTrip(t *testing.T) {
+	var putBody agentapi.ModuleSettingsRequest
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != agentapi.PathModuleSettings {
+			t.Errorf("path = %s", r.URL.Path)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			if r.URL.Query().Get("name") != "demo" {
+				t.Errorf("query = %s", r.URL.RawQuery)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": agentapi.ModuleSettingsPayload{
+				Settings: []agentapi.ModuleSetting{{Key: "resolver", Title: "DNS resolver"}},
+				Values:   map[string]string{"resolver": "1.1.1.1"},
+			}})
+		case http.MethodPut:
+			if err := json.NewDecoder(r.Body).Decode(&putBody); err != nil {
+				t.Error(err)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": agentapi.ModuleSettingsPayload{
+				Settings: []agentapi.ModuleSetting{{Key: "resolver", Title: "DNS resolver"}},
+				Values:   putBody.Values,
+			}})
+		default:
+			t.Errorf("method = %s", r.Method)
+		}
+	})
+
+	payload, err := client.ModuleSettings(context.Background(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload.Values["resolver"] != "1.1.1.1" || len(payload.Settings) != 1 {
+		t.Fatalf("payload = %+v", payload)
+	}
+
+	saved, err := client.SaveModuleSettings(context.Background(), "demo", map[string]string{"resolver": "9.9.9.9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if putBody.Name != "demo" || putBody.Values["resolver"] != "9.9.9.9" {
+		t.Fatalf("put body = %+v", putBody)
+	}
+	if saved.Values["resolver"] != "9.9.9.9" {
+		t.Fatalf("saved = %+v", saved)
+	}
+}
+
+func TestUninstallModuleSendsName(t *testing.T) {
+	var body agentapi.ModuleDisableRequest
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != agentapi.PathModuleUninstall {
+			t.Errorf("request = %s %s", r.Method, r.URL.Path)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": agentapi.ModuleState{Name: "demo", Installed: false}})
+	})
+	state, err := client.UninstallModule(context.Background(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body.Name != "demo" || state.Name != "demo" || state.Installed {
+		t.Fatalf("body = %+v state = %+v", body, state)
+	}
+}
