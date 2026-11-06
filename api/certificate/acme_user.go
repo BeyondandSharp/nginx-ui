@@ -69,6 +69,12 @@ func CreateAcmeUser(c *gin.Context) {
 		if ctx.Model.CADir == "" {
 			ctx.Model.CADir = settings.CertSettings.GetCADir()
 		}
+		if nodecontext.IsRuntime(ctx.Context) {
+			if err := registerRuntimeAcmeUser(ctx.Context, &ctx.Model); err != nil {
+				ctx.AbortWithError(err)
+			}
+			return
+		}
 		err := ctx.Model.Register()
 		if err != nil {
 			ctx.AbortWithError(err)
@@ -93,6 +99,12 @@ func ModifyAcmeUser(c *gin.Context) {
 
 		if ctx.OriginModel.Email != ctx.Model.Email ||
 			ctx.OriginModel.CADir != ctx.Model.CADir {
+			if nodecontext.IsRuntime(ctx.Context) {
+				if err := registerRuntimeAcmeUser(ctx.Context, &ctx.Model); err != nil {
+					ctx.AbortWithError(err)
+				}
+				return
+			}
 			err := ctx.Model.Register()
 			if err != nil {
 				ctx.AbortWithError(err)
