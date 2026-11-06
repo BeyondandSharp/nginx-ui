@@ -101,7 +101,7 @@ func TestRunLocalCollector(t *testing.T) {
 	if err := os.MkdirAll(artifactDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\nprintf '%s' '{\"nginx\":{\"running\":true,\"pid\":1},\"stub_status\":{\"enabled\":true,\"raw\":\"Active connections: 2\"}}'\n"
+	script := "#!/bin/sh\nwhile read line; do printf '%s\\n' '{\"ok\":true,\"snapshot\":{\"nginx\":{\"running\":true,\"pid\":1},\"stub_status\":{\"enabled\":true,\"raw\":\"Active connections: 2\"}}}'; done\n"
 	artifact := filepath.Join(artifactDir, "nginx-performance-collector")
 	if err := os.WriteFile(artifact, []byte(script), 0o755); err != nil {
 		t.Fatal(err)

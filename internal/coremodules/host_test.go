@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -210,5 +211,40 @@ func TestRunDuplex(t *testing.T) {
 	}
 	if stdout.String() != "out:a\nout:b\n" {
 		t.Fatalf("unexpected duplex output %q", stdout.String())
+	}
+}
+
+func TestCollectUsesWorker(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	root := t.TempDir()
+	counter := filepath.Join(root, "starts")
+	host, err := New(Config{Root: filepath.Join(root, "modules"), Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := []byte("#!/bin/sh\necho start >> " + counter + "\nwhile read line; do printf '%s\\n' '{\"ok\":true,\"snapshot\":{\"nginx\":{\"running\":true}}}'; done\n")
+	manifest := shellManifest(t, "collector", "1.0.0", "collector.sh", script, "worker")
+	if _, err := host.InstallArtifact(context.Background(), manifest, script); err != nil {
+		t.Fatal(err)
+	}
+	first, err := host.Collect(context.Background(), "collector", agentapi.ModuleCollectRequest{Name: "collector"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := host.Collect(context.Background(), "collector", agentapi.ModuleCollectRequest{Name: "collector"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(first.Data), `"running":true`) || !strings.Contains(string(second.Data), `"running":true`) {
+		t.Fatalf("unexpected snapshots %q %q", first.Data, second.Data)
+	}
+	raw, err := os.ReadFile(counter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(raw), "start") != 1 {
+		t.Fatalf("worker was not reused: %q", string(raw))
 	}
 }

@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bufio"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -30,10 +31,65 @@ import (
 const defaultStubURL = "http://127.0.0.1:51820/stub_status"
 
 func main() {
-	// The optional request carries proxy targets to check from this node.
+	// A persistent worker avoids one process per dashboard tick. The one-shot
+	// path stays for older agents that collect by executing the module once.
+	if os.Getenv("NGINX_UI_MODULE_WORKER") == "1" {
+		runWorker()
+		return
+	}
 	var request collectorapi.CollectRequest
 	_ = json.NewDecoder(os.Stdin).Decode(&request)
+	encoder := json.NewEncoder(os.Stdout)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(collect(request)); err != nil {
+		fmt.Fprintln(os.Stderr, "encode snapshot:", err)
+		os.Exit(1)
+	}
+}
 
+type workerRequest struct {
+	Action string `json:"action"`
+	Params struct {
+		Include []string              `json:"include"`
+		Targets []collectorapi.Target `json:"targets"`
+	} `json:"params"`
+}
+
+func runWorker() {
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 64<<10), 8<<20)
+	for scanner.Scan() {
+		var request workerRequest
+		if err := json.Unmarshal(scanner.Bytes(), &request); err != nil {
+			writeWorkerResult(false, err.Error(), nil)
+			continue
+		}
+		if request.Action != "collect" {
+			writeWorkerResult(false, "unsupported action", nil)
+			continue
+		}
+		snapshot := collect(collectorapi.CollectRequest{
+			Include: request.Params.Include,
+			Targets: request.Params.Targets,
+		})
+		writeWorkerResult(true, "", snapshot)
+	}
+}
+
+func writeWorkerResult(ok bool, message string, snapshot any) {
+	encoder := json.NewEncoder(os.Stdout)
+	encoder.SetEscapeHTML(false)
+	result := map[string]any{"ok": ok}
+	if message != "" {
+		result["error"] = message
+	}
+	if snapshot != nil {
+		result["snapshot"] = snapshot
+	}
+	_ = encoder.Encode(result)
+}
+
+func collect(request collectorapi.CollectRequest) collectorapi.Snapshot {
 	snapshot := collectorapi.Snapshot{CollectedAt: time.Now().UTC()}
 
 	configPath := strings.TrimSpace(os.Getenv("NGINX_CONF_PATH"))
@@ -66,13 +122,7 @@ func main() {
 	snapshot.Processes = collectProcesses()
 	snapshot.Server = collectServer()
 	snapshot.Targets = probeTargets(request.Targets)
-
-	encoder := json.NewEncoder(os.Stdout)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(snapshot); err != nil {
-		fmt.Fprintln(os.Stderr, "encode snapshot:", err)
-		os.Exit(1)
-	}
+	return snapshot
 }
 
 func readPID(path string) int {

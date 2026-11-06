@@ -492,6 +492,9 @@ func (h *Host) Collect(ctx context.Context, name string, request agentapi.Module
 	if request.Name != "" && request.Name != name {
 		return nil, fmt.Errorf("module %q is not active", request.Name)
 	}
+	if manifest.Runtime == "worker" {
+		return h.collectWorker(ctx, name, manifest, request)
+	}
 	entry, err := h.entryPath(manifest)
 	if err != nil {
 		return nil, err
@@ -521,6 +524,45 @@ func (h *Host) Collect(ctx context.Context, name string, request agentapi.Module
 	return &agentapi.ModuleCollectResponse{
 		Name: name, Version: manifest.Version, CollectedAt: now,
 		Data: json.RawMessage(stdout.Bytes()),
+	}, nil
+}
+
+// collectWorker asks a persistent collector worker for a snapshot. The worker
+// speaks the standard action protocol, so a dashboard refresh costs one pipe
+// write instead of a process start.
+func (h *Host) collectWorker(ctx context.Context, name string, manifest agentapi.ModuleManifest, request agentapi.ModuleCollectRequest) (*agentapi.ModuleCollectResponse, error) {
+	params := map[string]any{"include": request.Include, "targets": request.Targets}
+	raw, err := h.RunAction(ctx, name, "collect", params)
+	if err != nil {
+		return nil, err
+	}
+	var envelope struct {
+		OK       bool            `json:"ok"`
+		Error    string          `json:"error"`
+		Snapshot json.RawMessage `json:"snapshot"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return nil, fmt.Errorf("decode collector response: %w", err)
+	}
+	if !envelope.OK {
+		if envelope.Error != "" {
+			return nil, errors.New(envelope.Error)
+		}
+		return nil, errors.New("collector failed")
+	}
+	if len(envelope.Snapshot) == 0 || !json.Valid(envelope.Snapshot) {
+		return nil, errors.New("collector returned no snapshot")
+	}
+	now := time.Now().UTC()
+	h.mu.Lock()
+	if item, ok := h.modules[name]; ok {
+		item.lastCollected = &now
+		item.lastError = ""
+		_ = h.persistLocked()
+	}
+	h.mu.Unlock()
+	return &agentapi.ModuleCollectResponse{
+		Name: name, Version: manifest.Version, CollectedAt: now, Data: envelope.Snapshot,
 	}, nil
 }
 

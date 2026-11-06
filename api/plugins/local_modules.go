@@ -32,7 +32,7 @@ type localModuleSpec struct {
 
 // localModuleSpecs is the canonical list of bundled modules.
 var localModuleSpecs = []localModuleSpec{
-	{Name: "nginx-performance", Entry: "collector", Artifact: "nginx-performance-collector", APIVersion: "collect.v1", Features: []string{"dashboard"}, Env: localCollectorEnv},
+	{Name: "nginx-performance", Entry: "collector", Artifact: "nginx-performance-collector", APIVersion: "collect.v1", Runtime: "worker", Features: []string{"dashboard"}, Env: localCollectorEnv},
 	{Name: "nginx-log", Entry: "log", Artifact: "nginx-log-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"nginx_log"}, Env: localNginxLogEnv},
 	{Name: "nginx-terminal", Entry: "terminal", Artifact: "nginx-terminal-module", APIVersion: "duplex.v1", Runtime: "duplex", Features: []string{"terminal"}, Env: localTerminalEnv},
 	{Name: "nginx-dns", Entry: "dns", Artifact: "nginx-dns-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"dns"}, Env: localNginxEnv},
@@ -218,7 +218,7 @@ func ensureLocalModule(ctx context.Context, name string) error {
 		return fmt.Errorf("unknown local module %q", name)
 	}
 	desired := localModuleVersion()
-	if existing, ok := h.Status(name); ok && existing.Enabled && existing.Version == desired {
+	if existing, ok := h.Status(name); ok && existing.Enabled && existing.Version == desired && existing.Runtime == spec.Runtime {
 		return nil
 	}
 	artifactPath := filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, spec.Artifact)

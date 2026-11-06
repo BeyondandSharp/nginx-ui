@@ -24,7 +24,7 @@ import (
 )
 
 // ModuleVersion is bumped whenever the collector artifact contract changes.
-const ModuleVersion = "1.0.0"
+const ModuleVersion = "1.1.0"
 
 const TerminalModuleVersion = "1.0.0"
 
@@ -40,7 +40,7 @@ type moduleSpec struct {
 }
 
 var collectorSpec = moduleSpec{
-	Features: []string{"dashboard"}, Name: collectorapi.ModuleName, Version: ModuleVersion, APIVersion: collectorapi.APIVersion,
+	Features: []string{"dashboard"}, Runtime: "worker", Name: collectorapi.ModuleName, Version: ModuleVersion, APIVersion: collectorapi.APIVersion,
 	Entry: collectorapi.Entry, Artifact: "nginx-performance-collector",
 }
 
