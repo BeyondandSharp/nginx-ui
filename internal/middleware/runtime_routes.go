@@ -28,6 +28,7 @@ var runtimeRoutePrefixes = []string{
 	"/api/self_check",
 	"/api/notifications",
 	"/api/modules",
+	"/api/module-api",
 	"/api/plugins",
 	"/api/dns",
 	"/api/dns_credentials",
