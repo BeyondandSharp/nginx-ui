@@ -1,0 +1,117 @@
+# Core, Modules and Frontend
+
+This document defines the target architecture of Nginx UI. It replaces the
+earlier "controller / agent" split with three layers only.
+
+## Status
+
+Accepted. Implementation is tracked by the core-unification branch.
+
+## Goal
+
+There is no control plane and data plane. Every deployment is a **core** that
+loads **modules** and optionally serves the **frontend**:
+
+```text
+frontend (single SPA, optional)
+        |
+        | /api, /ws
+        v
+core (one binary, one contract)
+        |
+        | signed manifest, action / http / ws
+        v
+modules (all business capabilities)
+```
+
+A node that runs the frontend is what used to be called the controller. A node
+that does not is what used to be called the agent. They run the same core and
+the same modules; only the build profile and the installed modules differ.
+
+## Layers
+
+### Core
+
+The core owns only the infrastructure every node needs:
+
+- HTTP and WebSocket edge, request routing and the module gateway.
+- Authentication, sessions, tokens, and a signed principal handed to modules.
+- Module lifecycle: install, signature verification, enable, disable, rollback,
+  health, worker pool and dependency resolution.
+- Node identity, core-to-core pairing, request signing, replay protection.
+- Persistence: metadata database, migrations, and a versioned storage API for
+  modules that need to store records.
+- Audit, rate limiting, and static frontend hosting.
+
+The core contains no nginx, certificate, DNS, site or log business logic.
+
+### Modules
+
+Every capability is a module. A module is a signed artifact with a manifest
+that declares:
+
+| Field | Purpose |
+| --- | --- |
+| `name`, `version`, `api_version` | Identity and contract version |
+| `runtime` | `action` (one shot), `worker` (JSON lines), `collect`, `duplex` |
+| `routes` | HTTP routes served under `/api/module-api/<name>/...` |
+| `legacy_routes` | Existing `/api/...` prefixes the module takes over |
+| `menu` | Frontend navigation entries |
+| `permissions` | `http`, `action`, `database`, `secrets`, `ws`, `*` |
+| `features` | Feature flags consumed by the frontend |
+| `dependencies` | Other modules that must be installed and enabled |
+| `migrations` | Storage migrations executed by the core |
+| `env` | Environment exposed to the module process |
+
+Modules never receive the user's session cookie. The core calls them with a
+signed principal that contains the user id, permissions, request id and the
+data scope of the request.
+
+### Frontend
+
+One SPA. It owns the shell: login, layout, error pages, preferences storage and
+the generic module page host. Routes, menus, icons and feature flags come from
+the module registry; the frontend must not hardcode a feature to route map or
+branch on the node kind.
+
+## Deployment profiles
+
+The core is built from one source tree with two profiles:
+
+| Profile | Includes | Use |
+| --- | --- | --- |
+| `full` | core + database + frontend assets | UI node, also manageable by another core |
+| `headless` | core only | minimal node on a managed host |
+
+The profiles are a compile-time choice, not a role. Both expose the same
+runtime API, the same module host and the same module registry. The headless
+profile exists because the agent size guard (25 MiB) cannot include the
+database and web framework stack.
+
+## Storage
+
+The core owns the database. Modules that need persistence declare `migrations`
+and call the storage API with a scoped namespace; a module cannot read another
+module's tables directly. Modules that only operate on files (nginx control,
+files, apply, terminal, dns checks) stay stateless.
+
+## Route compatibility
+
+Moving a capability into a module must not change the frontend in the same
+step. A module may claim an existing prefix through `legacy_routes`; the core
+dispatches matching requests to the module before the built-in handler. The
+migration order for one capability is:
+
+1. Add `legacy_routes` to the module manifest and enable the module.
+2. Verify the module serves the same requests as the built-in handler.
+3. Delete the built-in handler.
+4. Remove the prefix from `legacy_routes` once the frontend calls the module
+   API directly.
+
+## Consequences
+
+- `controller`, `agent`, `runtime node` disappear from code and documentation.
+- `IsRuntime` branches, the runtime route allowlist and node scoping are
+  deleted once the frontend talks to a node directly.
+- Feature flags are derived from installed modules; there is no separate
+  feature table.
