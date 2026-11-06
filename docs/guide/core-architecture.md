@@ -143,6 +143,8 @@ migration order for one capability is:
 - `GET /api/modules/navigation` is the single source for the node kind, feature
   flags, module menus and the pages a node cannot serve. The frontend keeps no
   local copy of that knowledge.
+- The module manager drives every node through the module API; it no longer
+  picks between a plugin endpoint and a node endpoint.
 - A module serves its page or API through `/api/modules/<name>/http/<path>`.
   The gateway works for a core-hosted module and for a remote node, so a menu
   a module declares renders wherever the module runs.

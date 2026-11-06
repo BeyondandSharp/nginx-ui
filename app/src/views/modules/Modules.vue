@@ -2,7 +2,6 @@
 import type { ModuleSetting, RegistryModule } from '@/api/modules'
 import { message } from 'antdv-next'
 import modulesApi from '@/api/modules'
-import pluginsApi from '@/api/plugins'
 import { bytesToSize } from '@/lib/helper'
 import { refreshNavigation } from '@/lib/node/navigation'
 
@@ -40,18 +39,10 @@ async function toggle(module: RegistryModule, enabled: boolean) {
   const key = moduleKey(module)
   toggling.value[key] = true
   try {
-    if (module.scope === 'local') {
-      if (enabled)
-        await pluginsApi.enable(module.name)
-      else
-        await pluginsApi.disable(module.name)
-    }
-    else {
-      if (enabled)
-        await modulesApi.enable(module.name)
-      else
-        await modulesApi.disable(module.name)
-    }
+    if (enabled)
+      await modulesApi.enable(module.name)
+    else
+      await modulesApi.disable(module.name)
     await Promise.all([
       load(),
       refreshNavigation(),
@@ -66,10 +57,7 @@ async function toggle(module: RegistryModule, enabled: boolean) {
 }
 
 async function rollback(module: RegistryModule) {
-  if (module.scope === 'local')
-    await pluginsApi.rollback(module.name)
-  else
-    await modulesApi.rollback(module.name)
+  await modulesApi.rollback(module.name)
   await load()
   message.success($gettext('Module rolled back'))
 }
@@ -78,12 +66,9 @@ async function install(module: RegistryModule) {
   const key = moduleKey(module)
   installing.value[key] = true
   try {
-    // A local module is installed from the bundled artifact; a remote module
-    // is installed by enabling it, which the node API does on demand.
-    if (module.scope === 'local')
-      await pluginsApi.installBundled(module.name)
-    else
-      await modulesApi.enable(module.name)
+    // Enabling installs a bundled module on either node: the local runner
+    // installs from the distribution, the node API does the same on demand.
+    await modulesApi.enable(module.name)
     await load()
     refreshNavigation()
     message.success($gettext('Module installed'))
@@ -132,10 +117,7 @@ async function uninstall(module: RegistryModule) {
 }
 
 async function restart(module: RegistryModule) {
-  if (module.scope === 'local')
-    await pluginsApi.restartWorker(module.name)
-  else
-    await modulesApi.restartWorker(module.name)
+  await modulesApi.restartWorker(module.name)
   message.success($gettext('Worker restarted'))
 }
 
