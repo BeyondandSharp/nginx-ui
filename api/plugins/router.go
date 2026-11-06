@@ -37,6 +37,7 @@ func getHost() (*localmodules.Host, error) {
 
 func InitRouter(r *gin.RouterGroup) {
 	EnableLocalWriteHook()
+	EnableLocalReadHooks()
 	g := r.Group("plugins")
 	g.GET("", List)
 	g.GET("config", Config)

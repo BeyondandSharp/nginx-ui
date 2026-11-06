@@ -69,6 +69,19 @@ type LocalMutation struct {
 
 var localMutationHook func(LocalMutation) error
 
+var (
+	localReadFileHook func(string) ([]byte, error)
+	localStatHook     func(string) (os.FileInfo, error)
+	localReadDirHook  func(string) ([]os.DirEntry, error)
+)
+
+// SetLocalReadHooks installs optional controller-local read executors.
+func SetLocalReadHooks(readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error), readDir func(string) ([]os.DirEntry, error)) {
+	localReadFileHook = readFile
+	localStatHook = stat
+	localReadDirHook = readDir
+}
+
 // SetLocalWriteFileHook installs the controller-local write executor.
 func SetLocalWriteFileHook(hook func(path string, data []byte, mode os.FileMode) error) {
 	localWriteFileHook = hook
@@ -86,7 +99,14 @@ func localMutation(m LocalMutation) bool {
 	return localMutationHook(m) == nil
 }
 
-func (localTargetFilesystem) ReadFile(path string) ([]byte, error) { return os.ReadFile(path) }
+func (localTargetFilesystem) ReadFile(path string) ([]byte, error) {
+	if localReadFileHook != nil {
+		if data, err := localReadFileHook(path); err == nil {
+			return data, nil
+		}
+	}
+	return os.ReadFile(path)
+}
 func (localTargetFilesystem) WriteFile(path string, data []byte, mode os.FileMode) error {
 	if localWriteFileHook != nil {
 		if err := localWriteFileHook(path, data, mode); err == nil {
@@ -95,10 +115,24 @@ func (localTargetFilesystem) WriteFile(path string, data []byte, mode os.FileMod
 	}
 	return os.WriteFile(path, data, mode)
 }
-func (localTargetFilesystem) ReadDir(path string) ([]os.DirEntry, error) { return os.ReadDir(path) }
-func (localTargetFilesystem) Stat(path string) (os.FileInfo, error)      { return os.Stat(path) }
-func (localTargetFilesystem) Lstat(path string) (os.FileInfo, error)     { return os.Lstat(path) }
-func (localTargetFilesystem) Readlink(path string) (string, error)       { return os.Readlink(path) }
+func (localTargetFilesystem) ReadDir(path string) ([]os.DirEntry, error) {
+	if localReadDirHook != nil {
+		if entries, err := localReadDirHook(path); err == nil {
+			return entries, nil
+		}
+	}
+	return os.ReadDir(path)
+}
+func (localTargetFilesystem) Stat(path string) (os.FileInfo, error) {
+	if localStatHook != nil {
+		if info, err := localStatHook(path); err == nil {
+			return info, nil
+		}
+	}
+	return os.Stat(path)
+}
+func (localTargetFilesystem) Lstat(path string) (os.FileInfo, error) { return os.Lstat(path) }
+func (localTargetFilesystem) Readlink(path string) (string, error)   { return os.Readlink(path) }
 func (localTargetFilesystem) Symlink(oldname, newname string) error {
 	if localMutation(LocalMutation{Type: "symlink", Path: newname, Target: oldname}) {
 		return nil
