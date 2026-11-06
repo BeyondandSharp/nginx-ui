@@ -162,6 +162,30 @@ migration order for one capability is:
 - `legacy_routes` in the manifest lets a module take over an existing `/api`
   prefix while the built-in handler is retired.
 
+## Capability status
+
+| Capability | Module | Local | Remote |
+| --- | --- | --- | --- |
+| Dashboard metrics | `nginx-performance` (worker) | module, in-process fallback | module |
+| Server dashboard | `nginx-performance` | module, fallback | module |
+| Web terminal | `nginx-terminal` (duplex) | module, fallback | module |
+| nginx test/reload/restart | `nginx-control` | module, fallback | module |
+| Self check | `nginx-selfcheck` | module, fallback | module |
+| Allowlisted file I/O | `nginx-files` | module hooks | module |
+| Transactional writes | `nginx-apply` | module hooks | module |
+| Raw log page | `nginx-log` | module, fallback | module |
+| DNS records and challenges | `nginx-dns` | module, fallback | module |
+| ACME issuance | `nginx-acme` | core pipeline | module |
+| Log indexing, search, analytics | none | core indexer | not available |
+| Sites, streams, snippets, config | none | core orchestration + module I/O | core orchestration |
+| Certificate store and deployment | none | core | core |
+| Users, auth, settings, backup, upgrade, notifications, MCP, LLM | none | core services | not available |
+
+The remaining core capabilities are either central services (authentication,
+settings, database-backed records) or features whose data model is the core's
+database. Moving them into modules needs a shared storage contract; a private
+module data directory cannot join or query core records.
+
 ## Consequences
 
 - `controller`, `agent`, `runtime node` disappear from code and documentation.
