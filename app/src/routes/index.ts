@@ -59,6 +59,16 @@ const mainLayoutChildren: RouteRecordRaw[] = [
   ...preferenceRoutes,
   ...backupRoutes,
   ...systemRoutes,
+  {
+    // A module page renders inside the shell so the sidebar stays available.
+    path: 'module/:name',
+    name: 'Module Page',
+    component: () => import('@/views/plugins/PluginView.vue'),
+    meta: {
+      name: () => $gettext('Module Page'),
+      hiddenInSidebar: true,
+    },
+  },
 ]
 
 // Main routes configuration
@@ -71,15 +81,6 @@ export const routes: RouteRecordRaw[] = [
       name: () => $gettext('Home'),
     },
     children: mainLayoutChildren,
-  },
-  {
-    path: '/module/:name',
-    name: 'Module Page',
-    component: () => import('@/views/plugins/PluginView.vue'),
-    meta: {
-      name: () => $gettext('Module Page'),
-      hiddenInSidebar: true,
-    },
   },
   {
     path: '/workspace',
