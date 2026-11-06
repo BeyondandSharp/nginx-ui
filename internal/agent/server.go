@@ -165,6 +165,7 @@ func (s *Server) routes() http.Handler {
 		mux.Handle("GET "+agentapi.PathModules, s.paired(http.HandlerFunc(s.handleModules)))
 		mux.Handle("POST "+agentapi.PathModuleInstall, s.paired(http.HandlerFunc(s.handleModuleInstall)))
 		mux.Handle("POST "+agentapi.PathModuleDisable, s.paired(http.HandlerFunc(s.handleModuleDisable)))
+		mux.Handle("POST "+agentapi.PathModuleUninstall, s.paired(http.HandlerFunc(s.handleModuleUninstall)))
 		mux.Handle("POST "+agentapi.PathModuleCollect, s.paired(http.HandlerFunc(s.handleModuleCollect)))
 		mux.Handle("GET "+agentapi.PathModuleWS, s.paired(http.HandlerFunc(s.handleModuleWS)))
 		mux.Handle("POST "+agentapi.PathModuleAction, s.paired(http.HandlerFunc(s.handleModuleAction)))
@@ -500,6 +501,22 @@ func (s *Server) handleModuleInstall(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleModuleDisable(w http.ResponseWriter, r *http.Request) {
+	var request agentapi.ModuleDisableRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "invalid module request", nil)
+		return
+	}
+	if err := s.modules.SetEnabled(request.Name, false); err != nil {
+		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, err.Error(), nil)
+		return
+	}
+	state, _ := s.modules.Status(request.Name)
+	agentapi.WriteData(w, http.StatusOK, state)
+}
+
+// handleModuleUninstall removes the module files. Disabling keeps them so the
+// module can be re-enabled without a download.
+func (s *Server) handleModuleUninstall(w http.ResponseWriter, r *http.Request) {
 	var request agentapi.ModuleDisableRequest
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "invalid module request", nil)

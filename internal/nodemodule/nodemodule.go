@@ -152,7 +152,7 @@ func Uninstall(ctx context.Context, node *model.Node, client *agentclient.Client
 		}
 		return localRunner.Uninstall(name)
 	}
-	_, err := client.DisableModule(ctx, name)
+	_, err := client.UninstallModule(ctx, name)
 	return err
 }
 

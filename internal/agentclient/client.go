@@ -305,6 +305,15 @@ func (c *Client) DisableModule(ctx context.Context, name string) (*agentapi.Modu
 	return &state, nil
 }
 
+// UninstallModule removes a module and its files from the node.
+func (c *Client) UninstallModule(ctx context.Context, name string) (*agentapi.ModuleState, error) {
+	var state agentapi.ModuleState
+	if err := c.doJSON(ctx, http.MethodPost, agentapi.PathModuleUninstall, nil, agentapi.ModuleDisableRequest{Name: name}, &state); err != nil {
+		return nil, err
+	}
+	return &state, nil
+}
+
 // CollectModule executes the active collector module.
 // ModuleSettings returns the settings schema and effective values of a module.
 func (c *Client) ModuleSettings(ctx context.Context, name string) (*agentapi.ModuleSettingsPayload, error) {
