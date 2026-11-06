@@ -53,9 +53,33 @@ type localTargetFilesystem struct{}
 // filesystem: callers keep using internal/nginx unchanged.
 var localWriteFileHook func(path string, data []byte, mode os.FileMode) error
 
+// LocalMutation is one local filesystem mutation delegated to a module.
+type LocalMutation struct {
+	Type   string
+	Path   string
+	Target string
+	From   string
+	To     string
+	Mode   os.FileMode
+}
+
+var localMutationHook func(LocalMutation) error
+
 // SetLocalWriteFileHook installs the controller-local write executor.
 func SetLocalWriteFileHook(hook func(path string, data []byte, mode os.FileMode) error) {
 	localWriteFileHook = hook
+}
+
+// SetLocalMutationHook installs the controller-local mutation executor.
+func SetLocalMutationHook(hook func(LocalMutation) error) {
+	localMutationHook = hook
+}
+
+func localMutation(m LocalMutation) bool {
+	if localMutationHook == nil {
+		return false
+	}
+	return localMutationHook(m) == nil
 }
 
 func (localTargetFilesystem) ReadFile(path string) ([]byte, error) { return os.ReadFile(path) }
@@ -72,17 +96,34 @@ func (localTargetFilesystem) Stat(path string) (os.FileInfo, error)      { retur
 func (localTargetFilesystem) Lstat(path string) (os.FileInfo, error)     { return os.Lstat(path) }
 func (localTargetFilesystem) Readlink(path string) (string, error)       { return os.Readlink(path) }
 func (localTargetFilesystem) Symlink(oldname, newname string) error {
+	if localMutation(LocalMutation{Type: "symlink", Path: newname, Target: oldname}) {
+		return nil
+	}
 	return os.Symlink(oldname, newname)
 }
-func (localTargetFilesystem) Remove(path string) error    { return os.Remove(path) }
+func (localTargetFilesystem) Remove(path string) error {
+	if localMutation(LocalMutation{Type: "remove", Path: path}) {
+		return nil
+	}
+	return os.Remove(path)
+}
 func (localTargetFilesystem) RemoveAll(path string) error { return os.RemoveAll(path) }
 func (localTargetFilesystem) Rename(oldpath, newpath string) error {
+	if localMutation(LocalMutation{Type: "rename", From: oldpath, To: newpath}) {
+		return nil
+	}
 	return os.Rename(oldpath, newpath)
 }
 func (localTargetFilesystem) Mkdir(path string, mode os.FileMode) error {
+	if localMutation(LocalMutation{Type: "mkdir", Path: path, Mode: mode}) {
+		return nil
+	}
 	return os.Mkdir(path, mode)
 }
 func (localTargetFilesystem) MkdirAll(path string, mode os.FileMode) error {
+	if localMutation(LocalMutation{Type: "mkdir", Path: path, Mode: mode}) {
+		return nil
+	}
 	return os.MkdirAll(path, mode)
 }
 func (localTargetFilesystem) Open(path string) (targetFile, error) { return os.Open(path) }

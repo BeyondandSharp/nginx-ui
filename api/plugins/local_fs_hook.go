@@ -18,6 +18,26 @@ var localFSHookOnce sync.Once
 // a missing plugin cannot make the controller unusable.
 func EnableLocalWriteHook() {
 	localFSHookOnce.Do(func() {
+		nginx.SetLocalMutationHook(func(mutation nginx.LocalMutation) error {
+			op := agentapi.FileOp{Type: mutation.Type, Path: mutation.Path, Target: mutation.Target, From: mutation.From, To: mutation.To}
+			if mutation.Type == agentapi.OpMkdir {
+				op.Mode = fmt.Sprintf("%04o", mutation.Mode.Perm())
+			}
+			raw, err := RunLocalApply(context.Background(), agentapi.ApplyRequest{Ops: []agentapi.FileOp{op}})
+			if err != nil {
+				return err
+			}
+			var result struct {
+				OK bool `json:"ok"`
+			}
+			if err := json.Unmarshal(raw, &result); err != nil {
+				return err
+			}
+			if !result.OK {
+				return fmt.Errorf("local apply module rejected mutation")
+			}
+			return nil
+		})
 		nginx.SetLocalWriteFileHook(func(path string, data []byte, mode os.FileMode) error {
 			raw, err := RunLocalApply(context.Background(), agentapi.ApplyRequest{
 				Ops: []agentapi.FileOp{{
