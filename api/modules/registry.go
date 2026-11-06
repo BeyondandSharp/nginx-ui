@@ -33,7 +33,7 @@ func Registry(c *gin.Context) {
 			Scope: "local", Name: plugin.Name, Version: plugin.Version,
 			Description: plugin.Description, Enabled: plugin.Enabled, Active: plugin.Active,
 			Kind: plugin.Kind, Runtime: plugin.Runtime, Features: plugin.Features, Permissions: plugin.Permissions,
-			Size: plugin.Size, Health: "healthy",
+			Size: plugin.Size, Health: plugin.Health,
 		})
 	}
 	if nodecontext.IsRuntime(c) {

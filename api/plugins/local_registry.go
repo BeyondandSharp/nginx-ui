@@ -16,6 +16,7 @@ type LocalModuleEntry struct {
 	Permissions []string               `json:"permissions,omitempty"`
 	Size        int64                  `json:"size,omitempty"`
 	Routes      []agentapi.ModuleRoute `json:"routes,omitempty"`
+	Health      string                 `json:"health,omitempty"`
 }
 
 // LocalModuleRegistry returns controller-local plugins in the unified shape.
@@ -31,6 +32,7 @@ func LocalModuleRegistry() []LocalModuleEntry {
 			Enabled: plugin.Enabled, Active: plugin.Enabled,
 			Kind: plugin.Manifest.Kind, Runtime: plugin.Manifest.Runtime,
 			Features: plugin.Manifest.Features, Permissions: plugin.Manifest.Permissions, Size: 0, Routes: plugin.Manifest.Routes,
+			Health: h.Health(plugin.Manifest.Name),
 		})
 	}
 	return entries

@@ -297,6 +297,23 @@ func (h *Host) workerFor(name, entry string, manifest agentapi.ModuleManifest) (
 	return w, nil
 }
 
+// Health reports whether a local plugin and its optional worker are usable.
+func (h *Host) Health(name string) string {
+	h.mu.Lock()
+	plugin, ok := h.plugins[name]
+	h.mu.Unlock()
+	if !ok || !plugin.Enabled {
+		return "disabled"
+	}
+	h.workerMu.Lock()
+	worker := h.workers[name]
+	h.workerMu.Unlock()
+	if worker != nil && worker.cmd.ProcessState != nil && worker.cmd.ProcessState.Exited() {
+		return "worker-stopped"
+	}
+	return "healthy"
+}
+
 // RestartWorker stops a worker; the next action starts a fresh one.
 func (h *Host) RestartWorker(name string) { h.stopWorker(name) }
 
