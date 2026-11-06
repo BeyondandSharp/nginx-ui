@@ -65,12 +65,12 @@ var filesSpec = moduleSpec{
 }
 
 var controlSpec = moduleSpec{
-	Features: []string{"nginx_control"}, Name: "nginx-control", Version: "1.0.0", APIVersion: "action.v1",
+	Features: []string{"nginx_control"}, Runtime: "worker", Name: "nginx-control", Version: "1.0.1", APIVersion: "action.v1",
 	Entry: "control", Artifact: "nginx-control-module",
 }
 
 var selfcheckSpec = moduleSpec{
-	Features: []string{"selfcheck"}, Name: "nginx-selfcheck", Version: "1.0.0", APIVersion: "action.v1",
+	Features: []string{"selfcheck"}, Runtime: "worker", Name: "nginx-selfcheck", Version: "1.0.1", APIVersion: "action.v1",
 	Entry: "selfcheck", Artifact: "nginx-selfcheck-module",
 }
 

@@ -43,7 +43,8 @@ func installLocalModule(h *localmodules.Host, name, entry, artifactFile string, 
 	sum := sha256.Sum256(artifact)
 	sha := hex.EncodeToString(sum[:])
 	workerRuntime := ""
-	if name == "nginx-files" {
+	switch name {
+	case "nginx-files", "nginx-control", "nginx-selfcheck":
 		workerRuntime = "worker"
 	}
 	if existing, ok := h.Get(name); ok && existing.Manifest.SHA256 == sha && existing.Manifest.Runtime == workerRuntime {

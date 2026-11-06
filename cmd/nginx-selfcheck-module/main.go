@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -25,16 +26,20 @@ type report struct {
 }
 
 func main() {
-	var req request
-	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
-		write([]report{})
-		return
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 64<<10), 4<<20)
+	worker := os.Getenv("NGINX_UI_MODULE_WORKER") == "1"
+	for scanner.Scan() {
+		var req request
+		if err := json.Unmarshal(scanner.Bytes(), &req); err != nil || req.Action != "self_check.run" {
+			write([]report{})
+		} else {
+			write(run())
+		}
+		if !worker {
+			return
+		}
 	}
-	if req.Action != "self_check.run" {
-		write([]report{})
-		return
-	}
-	write(run())
 }
 
 func run() []report {

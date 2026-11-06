@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"os"
@@ -14,11 +15,23 @@ type request struct {
 }
 
 func main() {
-	var req request
-	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
-		write(map[string]any{"ok": false, "error": err.Error()})
-		return
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 64<<10), 1<<20)
+	worker := os.Getenv("NGINX_UI_MODULE_WORKER") == "1"
+	for scanner.Scan() {
+		var req request
+		if err := json.Unmarshal(scanner.Bytes(), &req); err != nil {
+			write(map[string]any{"ok": false, "error": err.Error()})
+		} else {
+			write(handle(req))
+		}
+		if !worker {
+			return
+		}
 	}
+}
+
+func handle(req request) map[string]any {
 	sbin := env("NGINX_SBIN_PATH", "nginx")
 	conf := env("NGINX_CONF_PATH", "")
 	switch req.Action {
@@ -28,30 +41,26 @@ func main() {
 			args = append(args, "-c", conf)
 		}
 		ok, output := run(sbin, args...)
-		write(map[string]any{"ok": ok, "output": output})
+		return map[string]any{"ok": ok, "output": output}
 	case "restart":
 		if ok, output := run("rc-service", "nginx", "restart"); ok {
-			write(map[string]any{"ok": true, "output": output})
-			return
+			return map[string]any{"ok": true, "output": output}
 		}
 		if ok, output := run("systemctl", "restart", "nginx"); ok {
-			write(map[string]any{"ok": true, "output": output})
-			return
+			return map[string]any{"ok": true, "output": output}
 		}
-		write(map[string]any{"ok": false, "error": "nginx restart failed"})
+		return map[string]any{"ok": false, "error": "nginx restart failed"}
 	case "reload":
 		if ok, output := run("rc-service", "nginx", "reload"); ok {
-			write(map[string]any{"ok": true, "output": output})
-			return
+			return map[string]any{"ok": true, "output": output}
 		}
 		if ok, output := run("systemctl", "reload", "nginx"); ok {
-			write(map[string]any{"ok": true, "output": output})
-			return
+			return map[string]any{"ok": true, "output": output}
 		}
 		ok, output := run(sbin, "-s", "reload")
-		write(map[string]any{"ok": ok, "output": output})
+		return map[string]any{"ok": ok, "output": output}
 	default:
-		write(map[string]any{"ok": false, "error": "unsupported action"})
+		return map[string]any{"ok": false, "error": "unsupported action"}
 	}
 }
 
