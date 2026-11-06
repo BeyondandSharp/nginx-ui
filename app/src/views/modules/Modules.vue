@@ -78,7 +78,12 @@ async function install(module: RegistryModule) {
   const key = moduleKey(module)
   installing.value[key] = true
   try {
-    await pluginsApi.installBundled(module.name)
+    // A local module is installed from the bundled artifact; a remote module
+    // is installed by enabling it, which the node API does on demand.
+    if (module.scope === 'local')
+      await pluginsApi.installBundled(module.name)
+    else
+      await modulesApi.enable(module.name)
     await load()
     refreshNavigation()
     message.success($gettext('Module installed'))
@@ -180,7 +185,7 @@ onMounted(load)
                 </div>
               </div>
               <AButton
-                v-if="module.scope === 'local' && module.installed === false"
+                v-if="module.installed === false"
                 size="small"
                 type="primary"
                 :disabled="module.available === false"

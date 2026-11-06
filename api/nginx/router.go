@@ -44,7 +44,7 @@ func InitWebSocketRouter(r *gin.RouterGroup) {
 // It is separate from InitRouter so generic route audits can opt in explicitly.
 func InitPerformanceModuleRouter(r *gin.RouterGroup) {
 	o := r.Group("", middleware.RequireSecureSession())
-	o.GET("nginx/performance/module", runtimePerformanceModuleStatus)
-	o.POST("nginx/performance/module/enable", enableRuntimePerformanceModule)
-	o.POST("nginx/performance/module/disable", disableRuntimePerformanceModule)
+	o.GET("nginx/performance/module", performanceModuleStatus)
+	o.POST("nginx/performance/module/enable", enablePerformanceModule)
+	o.POST("nginx/performance/module/disable", disablePerformanceModule)
 }

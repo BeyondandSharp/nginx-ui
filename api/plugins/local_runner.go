@@ -56,6 +56,22 @@ func (localRunner) SaveSettings(name string, values map[string]string) error {
 	return h.SetModuleSettings(name, values)
 }
 
+func (localRunner) SetEnabled(ctx context.Context, name string, enabled bool) error {
+	h, err := getHost()
+	if err != nil {
+		return err
+	}
+	if _, ok := h.Status(name); !ok {
+		if !enabled {
+			return nil
+		}
+		if err := ensureLocalModule(ctx, name); err != nil {
+			return err
+		}
+	}
+	return h.SetEnabled(name, enabled)
+}
+
 func (localRunner) Run(ctx context.Context, name, action string, params map[string]any) ([]byte, error) {
 	h, err := getHost()
 	if err != nil {

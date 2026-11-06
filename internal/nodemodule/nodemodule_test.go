@@ -3,6 +3,7 @@ package nodemodule
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
@@ -46,7 +47,8 @@ func (f *fakeRunner) Settings(name string) (agentapi.ModuleSettingsPayload, bool
 	}, true
 }
 
-func (f *fakeRunner) SaveSettings(string, map[string]string) error { return nil }
+func (f *fakeRunner) SaveSettings(string, map[string]string) error   { return nil }
+func (f *fakeRunner) SetEnabled(context.Context, string, bool) error { return nil }
 
 func TestLocalDispatch(t *testing.T) {
 	runner := &fakeRunner{payload: []byte(`{"ok":true,"output":"done"}`)}
@@ -106,7 +108,8 @@ func (errorRunner) Status(string) (agentapi.ModuleState, bool) {
 func (errorRunner) Settings(string) (agentapi.ModuleSettingsPayload, bool) {
 	return agentapi.ModuleSettingsPayload{}, false
 }
-func (errorRunner) SaveSettings(string, map[string]string) error { return errors.New("boom") }
+func (errorRunner) SaveSettings(string, map[string]string) error   { return errors.New("boom") }
+func (errorRunner) SetEnabled(context.Context, string, bool) error { return errors.New("boom") }
 
 func TestPermissionAndStatusUseLocalRunner(t *testing.T) {
 	runner := &fakeRunner{payload: []byte(`{}`), allow: true}
@@ -135,5 +138,30 @@ func TestPermissionWithoutRunner(t *testing.T) {
 	}
 	if _, ok := Status(context.Background(), nil, nil, "demo"); ok {
 		t.Fatal("status must be unavailable without a local runner")
+	}
+}
+
+type enableRunner struct {
+	fakeRunner
+	calls []string
+}
+
+func (e *enableRunner) SetEnabled(_ context.Context, name string, enabled bool) error {
+	e.calls = append(e.calls, fmt.Sprintf("%s=%t", name, enabled))
+	return nil
+}
+
+func TestSetEnabledUsesLocalRunner(t *testing.T) {
+	runner := &enableRunner{}
+	SetLocal(runner)
+	t.Cleanup(func() { SetLocal(nil) })
+	if err := SetEnabled(context.Background(), nil, nil, "demo", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetEnabled(context.Background(), nil, nil, "demo", false); err != nil {
+		t.Fatal(err)
+	}
+	if len(runner.calls) != 2 || runner.calls[0] != "demo=true" || runner.calls[1] != "demo=false" {
+		t.Fatalf("unexpected calls %v", runner.calls)
 	}
 }

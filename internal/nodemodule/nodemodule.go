@@ -26,6 +26,7 @@ type LocalRunner interface {
 	Status(name string) (agentapi.ModuleState, bool)
 	Settings(name string) (agentapi.ModuleSettingsPayload, bool)
 	SaveSettings(name string, values map[string]string) error
+	SetEnabled(ctx context.Context, name string, enabled bool) error
 }
 
 var localRunner LocalRunner
@@ -89,6 +90,18 @@ func Status(ctx context.Context, node *model.Node, client *agentclient.Client, n
 		return agentapi.ModuleState{}, false
 	}
 	return *state, state.Installed
+}
+
+// SetEnabled installs or enables a module on the selected node.
+func SetEnabled(ctx context.Context, node *model.Node, client *agentclient.Client, name string, enabled bool) error {
+	if !IsRemote(node) {
+		if localRunner == nil {
+			return errors.New("local module host is not available")
+		}
+		return localRunner.SetEnabled(ctx, name, enabled)
+	}
+	_, err := agentmodules.SetEnabled(ctx, node, client, name, enabled)
+	return err
 }
 
 // Settings returns the settings schema and effective values of a module.
