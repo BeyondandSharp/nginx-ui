@@ -108,6 +108,16 @@ migration order for one capability is:
 4. Remove the prefix from `legacy_routes` once the frontend calls the module
    API directly.
 
+## Implementation status
+
+- `internal/coremodules` hosts modules for both a full node and a headless
+  node. It owns install, version retention, rollback, workers, permissions,
+  health and collect.
+- `internal/localmodules` is gone; the controller's local modules use the same
+  host as a headless node.
+- `legacy_routes` in the manifest lets a module take over an existing `/api`
+  prefix while the built-in handler is retired.
+
 ## Consequences
 
 - `controller`, `agent`, `runtime node` disappear from code and documentation.

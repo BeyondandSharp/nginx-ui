@@ -28,14 +28,14 @@ func LocalModuleRegistry() []LocalModuleEntry {
 		return nil
 	}
 	entries := make([]LocalModuleEntry, 0)
-	for _, plugin := range h.List() {
+	for _, state := range h.List() {
 		entries = append(entries, LocalModuleEntry{
-			Name: plugin.Manifest.Name, Version: plugin.Manifest.Version,
-			Enabled: plugin.Enabled, Active: plugin.Enabled,
-			Kind: plugin.Manifest.Kind, Runtime: plugin.Manifest.Runtime,
-			Features: plugin.Manifest.Features, Permissions: plugin.Manifest.Permissions, Size: 0, Routes: plugin.Manifest.Routes,
-			LegacyRoutes: plugin.Manifest.LegacyRoutes,
-			Health:       h.Health(plugin.Manifest.Name), Dependencies: plugin.Manifest.Dependencies,
+			Name: state.Name, Version: state.Version,
+			Enabled: state.Enabled, Active: state.Active,
+			Kind: state.Kind, Runtime: state.Runtime,
+			Features: state.Features, Permissions: state.Permissions, Size: 0, Routes: state.Routes,
+			LegacyRoutes: state.LegacyRoutes,
+			Health:       state.Health, Dependencies: state.Dependencies,
 		})
 	}
 	return entries

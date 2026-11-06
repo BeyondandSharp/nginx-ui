@@ -59,8 +59,9 @@
 .
 ├─ internal             # internal packages
 │  ├─ runtimecore       # embedded runtime core (no DB/UI)
-│  ├─ agent             # minimal agent HTTP edge
-│  └─ agentapi          # controller <-> agent wire contract
+│  ├─ coremodules       # module host: install, workers, rollback, collect
+│  ├─ agent             # minimal node HTTP edge
+│  └─ agentapi          # node <-> node wire contract
 ├─ cmd/agent            # nginx-ui-agent entrypoint
 ├─ api                  # api for frontend
 ├─ model                # models of database

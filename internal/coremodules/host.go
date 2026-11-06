@@ -1,0 +1,750 @@
+// Package coremodules hosts capability modules for a core node. The same host
+// runs on a full node and on a headless node; only the verifier and the
+// artifact source differ. A module is a signed executable with a manifest that
+// declares its routes, menu, permissions, features and runtime.
+package coremodules
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+)
+
+const (
+	// MaxArtifactSize bounds one module artifact.
+	MaxArtifactSize = 128 << 20
+	// MaxOutputSize bounds the one-shot action output.
+	MaxOutputSize = 8 << 20
+	// MaxErrorSize bounds the captured stderr of a failing action.
+	MaxErrorSize = 64 << 10
+
+	defaultExecTimeout   = 60 * time.Second
+	defaultCollectTimeo  = 15 * time.Second
+	defaultWorkerTimeout = 10 * time.Minute
+	defaultWorkers       = 2
+)
+
+var (
+	namePattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	versionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+)
+
+// ErrNotEnabled reports an action on a module that is not installed or not
+// enabled.
+var ErrNotEnabled = errors.New("module is not enabled")
+
+// ErrEntryMissing reports a module whose entry executable disappeared.
+var ErrEntryMissing = errors.New("module entry is missing")
+
+// Verifier validates a signed module manifest before installation. A nil
+// verifier means the caller trusts the artifact source, which is the case for
+// modules shipped with the core.
+type Verifier func(ctx context.Context, manifest, signature []byte) error
+
+// Config configures a module host.
+type Config struct {
+	Root           string
+	Env            []string
+	Verify         Verifier
+	ExecTimeout    time.Duration
+	CollectTimeout time.Duration
+	WorkerTimeout  time.Duration
+	MaxArtifact    int64
+	Workers        int
+}
+
+type module struct {
+	manifest      agentapi.ModuleManifest
+	enabled       bool
+	installedAt   time.Time
+	lastCollected *time.Time
+	lastError     string
+}
+
+type stateRecord struct {
+	Manifest    agentapi.ModuleManifest `json:"manifest"`
+	Enabled     bool                    `json:"enabled"`
+	InstalledAt time.Time               `json:"installed_at,omitempty"`
+}
+
+type stateFile struct {
+	Modules map[string]stateRecord `json:"modules"`
+}
+
+// Host installs and runs modules below one root directory.
+type Host struct {
+	cfg       Config
+	statePath string
+
+	mu      sync.Mutex
+	modules map[string]*module
+
+	workerMu   sync.Mutex
+	workers    map[string][]*worker
+	workerNext map[string]uint64
+}
+
+// New creates a module host and loads its persisted state.
+func New(cfg Config) (*Host, error) {
+	if cfg.Root == "" {
+		return nil, errors.New("module root is required")
+	}
+	if err := os.MkdirAll(cfg.Root, 0o700); err != nil {
+		return nil, fmt.Errorf("create module root: %w", err)
+	}
+	if cfg.ExecTimeout <= 0 {
+		cfg.ExecTimeout = defaultExecTimeout
+	}
+	if cfg.CollectTimeout <= 0 {
+		cfg.CollectTimeout = defaultCollectTimeo
+	}
+	if cfg.WorkerTimeout <= 0 {
+		cfg.WorkerTimeout = defaultWorkerTimeout
+	}
+	if cfg.MaxArtifact <= 0 {
+		cfg.MaxArtifact = MaxArtifactSize
+	}
+	if cfg.Workers <= 0 {
+		cfg.Workers = defaultWorkers
+	}
+	host := &Host{
+		cfg:        cfg,
+		statePath:  filepath.Join(cfg.Root, "state.json"),
+		modules:    make(map[string]*module),
+		workers:    make(map[string][]*worker),
+		workerNext: make(map[string]uint64),
+	}
+	if err := host.load(); err != nil {
+		return nil, err
+	}
+	return host, nil
+}
+
+// Root returns the host storage root.
+func (h *Host) Root() string { return h.cfg.Root }
+
+// List returns every installed module, sorted by name.
+func (h *Host) List() []agentapi.ModuleState {
+	h.mu.Lock()
+	names := make([]string, 0, len(h.modules))
+	for name := range h.modules {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	states := make([]agentapi.ModuleState, 0, len(names))
+	for _, name := range names {
+		states = append(states, h.stateLocked(h.modules[name]))
+	}
+	h.mu.Unlock()
+	for index := range states {
+		states[index].Health = h.Health(states[index].Name)
+	}
+	return states
+}
+
+// Status returns the state of one module.
+func (h *Host) Status(name string) (agentapi.ModuleState, bool) {
+	h.mu.Lock()
+	item, ok := h.modules[name]
+	if !ok {
+		h.mu.Unlock()
+		return agentapi.ModuleState{Name: name, Enabled: false, Active: false}, false
+	}
+	state := h.stateLocked(item)
+	h.mu.Unlock()
+	state.Health = h.Health(name)
+	return state, true
+}
+
+func (h *Host) stateLocked(item *module) agentapi.ModuleState {
+	state := agentapi.ModuleState{
+		Name:          item.manifest.Name,
+		Version:       item.manifest.Version,
+		APIVersion:    item.manifest.APIVersion,
+		Enabled:       item.enabled,
+		Active:        item.enabled,
+		SHA256:        strings.ToLower(item.manifest.SHA256),
+		Entry:         item.manifest.Entry,
+		Kind:          item.manifest.Kind,
+		Runtime:       item.manifest.Runtime,
+		Routes:        item.manifest.Routes,
+		LegacyRoutes:  item.manifest.LegacyRoutes,
+		Menu:          item.manifest.Menu,
+		Migrations:    item.manifest.Migrations,
+		Permissions:   item.manifest.Permissions,
+		Features:      item.manifest.Features,
+		Dependencies:  item.manifest.Dependencies,
+		Env:           item.manifest.Env,
+		LastError:     item.lastError,
+		LastCollected: item.lastCollected,
+	}
+	if !item.installedAt.IsZero() {
+		installed := item.installedAt
+		state.InstalledAt = &installed
+	}
+	if state.Enabled {
+		if _, err := h.entryPath(item.manifest); err != nil {
+			state.Active = false
+			state.Enabled = false
+			state.LastError = err.Error()
+		}
+	}
+	return state
+}
+
+// entryPath returns the entry executable of an installed manifest.
+func (h *Host) entryPath(manifest agentapi.ModuleManifest) (string, error) {
+	if manifest.Name == "" || manifest.Version == "" || manifest.Entry == "" {
+		return "", ErrEntryMissing
+	}
+	path := filepath.Join(h.cfg.Root, manifest.Name, manifest.Version, filepath.Base(manifest.Entry))
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return "", ErrEntryMissing
+	}
+	return path, nil
+}
+
+// Executable returns the active entry path for a module.
+func (h *Host) Executable(name string) (string, error) {
+	h.mu.Lock()
+	item, ok := h.modules[name]
+	if !ok || !item.enabled {
+		h.mu.Unlock()
+		return "", ErrNotEnabled
+	}
+	manifest := item.manifest
+	h.mu.Unlock()
+	return h.entryPath(manifest)
+}
+
+// Permission reports whether an enabled module allows an operation. Modules
+// without a permission list keep legacy access.
+func (h *Host) Permission(name, permission string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	item, ok := h.modules[name]
+	if !ok || !item.enabled {
+		return false
+	}
+	if len(item.manifest.Permissions) == 0 {
+		return true
+	}
+	for _, allowed := range item.manifest.Permissions {
+		if allowed == permission || allowed == "*" {
+			return true
+		}
+	}
+	return false
+}
+
+// Health reports whether a module and its worker are usable.
+func (h *Host) Health(name string) string {
+	h.mu.Lock()
+	item, ok := h.modules[name]
+	if !ok {
+		h.mu.Unlock()
+		return "missing"
+	}
+	enabled := item.enabled
+	manifest := item.manifest
+	h.mu.Unlock()
+	if !enabled {
+		return "disabled"
+	}
+	if _, err := h.entryPath(manifest); err != nil {
+		return "missing-entry"
+	}
+	h.workerMu.Lock()
+	pool := append([]*worker(nil), h.workers[name]...)
+	h.workerMu.Unlock()
+	for _, item := range pool {
+		if item.cmd.ProcessState != nil && item.cmd.ProcessState.Exited() {
+			return "worker-stopped"
+		}
+	}
+	return "healthy"
+}
+
+// Install verifies and activates a signed module artifact.
+func (h *Host) Install(ctx context.Context, manifestRaw, signature, artifact []byte) (agentapi.ModuleState, error) {
+	if h.cfg.Verify != nil {
+		if err := h.cfg.Verify(ctx, manifestRaw, signature); err != nil {
+			return agentapi.ModuleState{}, err
+		}
+	}
+	var manifest agentapi.ModuleManifest
+	if err := json.Unmarshal(manifestRaw, &manifest); err != nil {
+		return agentapi.ModuleState{}, fmt.Errorf("decode module manifest: %w", err)
+	}
+	return h.InstallArtifact(ctx, manifest, artifact)
+}
+
+// InstallArtifact activates an artifact from a trusted source, such as the
+// artifacts shipped with the core.
+func (h *Host) InstallArtifact(_ context.Context, manifest agentapi.ModuleManifest, artifact []byte) (agentapi.ModuleState, error) {
+	if int64(len(artifact)) > h.cfg.MaxArtifact {
+		return agentapi.ModuleState{}, fmt.Errorf("module artifact exceeds %d bytes", h.cfg.MaxArtifact)
+	}
+	if err := validateManifest(manifest); err != nil {
+		return agentapi.ModuleState{}, err
+	}
+	sum := sha256.Sum256(artifact)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), manifest.SHA256) {
+		return agentapi.ModuleState{}, errors.New("module artifact checksum mismatch")
+	}
+
+	versionDir := filepath.Join(h.cfg.Root, manifest.Name, manifest.Version)
+	if err := os.MkdirAll(versionDir, 0o700); err != nil {
+		return agentapi.ModuleState{}, fmt.Errorf("create module version directory: %w", err)
+	}
+	entryPath := filepath.Join(versionDir, manifest.Entry)
+	if err := os.WriteFile(entryPath, artifact, 0o755); err != nil {
+		return agentapi.ModuleState{}, fmt.Errorf("write module entry: %w", err)
+	}
+	raw, _ := json.Marshal(manifest)
+	if err := os.WriteFile(filepath.Join(versionDir, ".manifest.json"), raw, 0o600); err != nil {
+		return agentapi.ModuleState{}, fmt.Errorf("write module manifest: %w", err)
+	}
+
+	h.mu.Lock()
+	item, exists := h.modules[manifest.Name]
+	if !exists {
+		item = &module{}
+		h.modules[manifest.Name] = item
+	}
+	item.manifest = manifest
+	item.enabled = true
+	item.installedAt = time.Now().UTC()
+	item.lastError = ""
+	h.stopWorkerLocked(manifest.Name)
+	state := h.stateLocked(item)
+	err := h.persistLocked()
+	h.mu.Unlock()
+	if err != nil {
+		return agentapi.ModuleState{}, err
+	}
+	state.Health = h.Health(manifest.Name)
+	return state, nil
+}
+
+// Rollback activates the newest retained version that is not the current one.
+func (h *Host) Rollback(name string) (agentapi.ModuleState, error) {
+	h.mu.Lock()
+	state, err := h.rollbackLocked(name)
+	h.mu.Unlock()
+	if err != nil {
+		return agentapi.ModuleState{}, err
+	}
+	state.Health = h.Health(name)
+	return state, nil
+}
+
+// rollbackLocked implements Rollback. The caller holds h.mu and must not call
+// Health, which takes the same lock.
+func (h *Host) rollbackLocked(name string) (agentapi.ModuleState, error) {
+	item, ok := h.modules[name]
+	if !ok {
+		return agentapi.ModuleState{}, errors.New("module is not installed")
+	}
+	current := item.manifest.Version
+	entries, err := os.ReadDir(filepath.Join(h.cfg.Root, name))
+	if err != nil {
+		return agentapi.ModuleState{}, err
+	}
+	var selected agentapi.ModuleManifest
+	var selectedInfo os.FileInfo
+	for _, entry := range entries {
+		if !entry.IsDir() || entry.Name() == current {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(h.cfg.Root, name, entry.Name(), ".manifest.json"))
+		if err != nil {
+			continue
+		}
+		var manifest agentapi.ModuleManifest
+		if json.Unmarshal(raw, &manifest) != nil || validateManifest(manifest) != nil || manifest.Name != name {
+			continue
+		}
+		if selectedInfo == nil || info.ModTime().After(selectedInfo.ModTime()) {
+			selected = manifest
+			selectedInfo = info
+		}
+	}
+	if selectedInfo == nil {
+		return agentapi.ModuleState{}, errors.New("no retained module version")
+	}
+	h.stopWorkerLocked(name)
+	item.manifest = selected
+	item.enabled = true
+	state := h.stateLocked(item)
+	if err := h.persistLocked(); err != nil {
+		return agentapi.ModuleState{}, err
+	}
+	return state, nil
+}
+
+// Disable uninstalls a module and stops its workers.
+func (h *Host) Disable(name string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	item, ok := h.modules[name]
+	if !ok {
+		return nil
+	}
+	h.stopWorkerLocked(name)
+	if err := os.RemoveAll(filepath.Join(h.cfg.Root, item.manifest.Name)); err != nil {
+		return fmt.Errorf("remove module: %w", err)
+	}
+	delete(h.modules, name)
+	return h.persistLocked()
+}
+
+// SetEnabled toggles a module without removing its files.
+func (h *Host) SetEnabled(name string, enabled bool) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	item, ok := h.modules[name]
+	if !ok {
+		return fmt.Errorf("unknown module %q", name)
+	}
+	item.enabled = enabled
+	if !enabled {
+		h.stopWorkerLocked(name)
+	}
+	return h.persistLocked()
+}
+
+// RestartWorker stops the worker pool of a module; the next action starts a
+// fresh one.
+func (h *Host) RestartWorker(name string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.stopWorkerLocked(name)
+}
+
+// RunAction executes one action on a module.
+func (h *Host) RunAction(ctx context.Context, name, action string, params map[string]any) ([]byte, error) {
+	entry, env, runtimeType, err := h.execution(name)
+	if err != nil {
+		return nil, err
+	}
+	request, _ := json.Marshal(map[string]any{"action": action, "params": params})
+	return h.run(ctx, name, entry, env, runtimeType, request)
+}
+
+// InvokeHTTP executes one HTTP-semantics request through the module action
+// protocol.
+func (h *Host) InvokeHTTP(ctx context.Context, name, method, path, query string, body []byte) ([]byte, error) {
+	return h.RunAction(ctx, name, "http", map[string]any{
+		"method": method, "path": path, "query": query, "body": string(body),
+	})
+}
+
+// Collect runs a one-shot collector module and returns its raw JSON snapshot.
+func (h *Host) Collect(ctx context.Context, name string, request agentapi.ModuleCollectRequest) (*agentapi.ModuleCollectResponse, error) {
+	h.mu.Lock()
+	item, ok := h.modules[name]
+	if !ok || !item.enabled {
+		h.mu.Unlock()
+		return nil, ErrNotEnabled
+	}
+	manifest := item.manifest
+	h.mu.Unlock()
+	if request.Name != "" && request.Name != name {
+		return nil, fmt.Errorf("module %q is not active", request.Name)
+	}
+	entry, err := h.entryPath(manifest)
+	if err != nil {
+		return nil, err
+	}
+	body, _ := json.Marshal(request)
+	runCtx, cancel := context.WithTimeout(ctx, h.cfg.CollectTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, entry)
+	cmd.Dir = filepath.Dir(entry)
+	cmd.Env = append(os.Environ(), h.moduleEnv(manifest)...)
+	cmd.Stdin = bytes.NewReader(body)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &limitedWriter{w: &stdout, limit: MaxOutputSize}
+	cmd.Stderr = &limitedWriter{w: &stderr, limit: MaxErrorSize}
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("module collect failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	if !json.Valid(stdout.Bytes()) {
+		return nil, errors.New("module returned invalid JSON")
+	}
+	now := time.Now().UTC()
+	h.mu.Lock()
+	item.lastCollected = &now
+	item.lastError = ""
+	_ = h.persistLocked()
+	h.mu.Unlock()
+	return &agentapi.ModuleCollectResponse{
+		Name: name, Version: manifest.Version, CollectedAt: now,
+		Data: json.RawMessage(stdout.Bytes()),
+	}, nil
+}
+
+// execution resolves the entry, environment and runtime of a module.
+func (h *Host) execution(name string) (entry string, env []string, runtimeType string, err error) {
+	h.mu.Lock()
+	item, ok := h.modules[name]
+	if !ok || !item.enabled {
+		h.mu.Unlock()
+		return "", nil, "", ErrNotEnabled
+	}
+	manifest := item.manifest
+	h.mu.Unlock()
+	entry, err = h.entryPath(manifest)
+	if err != nil {
+		return "", nil, "", err
+	}
+	return entry, h.moduleEnv(manifest), manifest.Runtime, nil
+}
+
+func (h *Host) moduleEnv(manifest agentapi.ModuleManifest) []string {
+	env := append([]string(nil), h.cfg.Env...)
+	keys := make([]string, 0, len(manifest.Env))
+	for key := range manifest.Env {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		env = append(env, key+"="+manifest.Env[key])
+	}
+	return env
+}
+
+func (h *Host) run(ctx context.Context, name, entry string, env []string, runtimeType string, request []byte) ([]byte, error) {
+	if runtimeType == "worker" {
+		return h.runWorker(ctx, name, entry, env, request)
+	}
+	runCtx, cancel := context.WithTimeout(ctx, h.cfg.ExecTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, entry)
+	cmd.Dir = filepath.Dir(entry)
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdin = bytes.NewReader(request)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &limitedWriter{w: &stdout, limit: MaxOutputSize}
+	cmd.Stderr = &limitedWriter{w: &stderr, limit: MaxErrorSize}
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("module action failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.Bytes(), nil
+}
+
+func (h *Host) runWorker(ctx context.Context, name, entry string, env []string, request []byte) ([]byte, error) {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		result, err := h.runWorkerOnce(ctx, name, entry, env, request)
+		if err == nil {
+			return result, nil
+		}
+		lastErr = err
+		h.RestartWorker(name)
+	}
+	return nil, lastErr
+}
+
+func (h *Host) runWorkerOnce(ctx context.Context, name, entry string, env []string, request []byte) ([]byte, error) {
+	worker, err := h.workerFor(name, entry, env)
+	if err != nil {
+		return nil, err
+	}
+	worker.mu.Lock()
+	defer worker.mu.Unlock()
+	if _, err := worker.stdin.Write(append(request, '\n')); err != nil {
+		h.RestartWorker(name)
+		return nil, err
+	}
+	type result struct {
+		line []byte
+		err  error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		line, err := worker.stdout.ReadBytes('\n')
+		ch <- result{line: line, err: err}
+	}()
+	select {
+	case result := <-ch:
+		if result.err != nil {
+			h.RestartWorker(name)
+			return nil, result.err
+		}
+		return bytes.TrimSpace(result.line), nil
+	case <-ctx.Done():
+		h.RestartWorker(name)
+		return nil, ctx.Err()
+	case <-time.After(h.cfg.WorkerTimeout):
+		h.RestartWorker(name)
+		return nil, errors.New("module worker timeout")
+	}
+}
+
+func (h *Host) workerFor(name, entry string, env []string) (*worker, error) {
+	h.workerMu.Lock()
+	defer h.workerMu.Unlock()
+	for len(h.workers[name]) < h.cfg.Workers {
+		item, err := startWorker(entry, env)
+		if err != nil {
+			if len(h.workers[name]) > 0 {
+				break
+			}
+			return nil, err
+		}
+		h.workers[name] = append(h.workers[name], item)
+	}
+	if len(h.workers[name]) == 0 {
+		return nil, errors.New("module worker is unavailable")
+	}
+	index := h.workerNext[name] % uint64(len(h.workers[name]))
+	h.workerNext[name]++
+	return h.workers[name][index], nil
+}
+
+type worker struct {
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	stdout *bufio.Reader
+	mu     sync.Mutex
+}
+
+func startWorker(entry string, env []string) (*worker, error) {
+	cmd := exec.Command(entry)
+	cmd.Dir = filepath.Dir(entry)
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = append(cmd.Env, "NGINX_UI_MODULE_WORKER=1")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return &worker{cmd: cmd, stdin: stdin, stdout: bufio.NewReaderSize(stdout, 64<<10)}, nil
+}
+
+// stopWorkerLocked stops the workers of one module. The caller holds h.mu.
+func (h *Host) stopWorkerLocked(name string) {
+	h.workerMu.Lock()
+	pool := h.workers[name]
+	delete(h.workers, name)
+	delete(h.workerNext, name)
+	h.workerMu.Unlock()
+	for _, item := range pool {
+		_ = item.stdin.Close()
+		_ = item.cmd.Process.Kill()
+		_ = item.cmd.Wait()
+	}
+}
+
+func (h *Host) load() error {
+	raw, err := os.ReadFile(h.statePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var file stateFile
+	if err := json.Unmarshal(raw, &file); err != nil {
+		return fmt.Errorf("decode module state: %w", err)
+	}
+	for name, record := range file.Modules {
+		h.modules[name] = &module{
+			manifest:    record.Manifest,
+			enabled:     record.Enabled,
+			installedAt: record.InstalledAt,
+		}
+	}
+	return nil
+}
+
+func (h *Host) persistLocked() error {
+	file := stateFile{Modules: make(map[string]stateRecord, len(h.modules))}
+	for name, item := range h.modules {
+		file.Modules[name] = stateRecord{
+			Manifest: item.manifest, Enabled: item.enabled, InstalledAt: item.installedAt,
+		}
+	}
+	raw, err := json.Marshal(file)
+	if err != nil {
+		return err
+	}
+	tmp := h.statePath + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, h.statePath)
+}
+
+func validateManifest(manifest agentapi.ModuleManifest) error {
+	if !namePattern.MatchString(manifest.Name) {
+		return errors.New("invalid module name")
+	}
+	if !versionPattern.MatchString(manifest.Version) {
+		return errors.New("invalid module version")
+	}
+	if manifest.APIVersion == "" {
+		return errors.New("module api version is required")
+	}
+	if manifest.GOOS != "" && manifest.GOARCH != "" &&
+		(manifest.GOOS != runtime.GOOS || manifest.GOARCH != runtime.GOARCH) {
+		return fmt.Errorf("module targets %s/%s, core is %s/%s", manifest.GOOS, manifest.GOARCH, runtime.GOOS, runtime.GOARCH)
+	}
+	if manifest.Entry == "" || filepath.IsAbs(manifest.Entry) || strings.Contains(manifest.Entry, "..") {
+		return errors.New("invalid module entry")
+	}
+	if len(manifest.SHA256) != sha256.Size*2 {
+		return errors.New("invalid module checksum")
+	}
+	return nil
+}
+
+type limitedWriter struct {
+	w     io.Writer
+	limit int64
+	seen  int64
+}
+
+func (w *limitedWriter) Write(p []byte) (int, error) {
+	remaining := w.limit - w.seen
+	if remaining <= 0 {
+		return 0, errors.New("output limit exceeded")
+	}
+	if int64(len(p)) > remaining {
+		p = p[:remaining]
+	}
+	n, err := w.w.Write(p)
+	w.seen += int64(n)
+	return n, err
+}

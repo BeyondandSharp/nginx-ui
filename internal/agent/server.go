@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/collectorapi"
+	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth/signing"
 	"github.com/0xJacky/Nginx-UI/internal/runtimecore/config"
 	"github.com/google/uuid"
@@ -49,25 +51,16 @@ type Core interface {
 
 // Server is the agent HTTP edge.
 type Server struct {
-	cfg       *config.Config
-	core      Core
-	store     *Store
-	verifier  *signing.Verifier
-	logger    *slog.Logger
-	version   string
-	modules   *ModuleHost
-	duplex    *ModuleHost
-	logs      *ModuleHost
-	dns       *ModuleHost
-	acme      *ModuleHost
-	reboot    *ModuleHost
-	selfcheck *ModuleHost
-	control   *ModuleHost
-	files     *ModuleHost
-	apply     *ModuleHost
-	limiter   *rateLimiter
-	handler   http.Handler
-	http      *http.Server
+	cfg      *config.Config
+	core     Core
+	store    *Store
+	verifier *signing.Verifier
+	logger   *slog.Logger
+	version  string
+	modules  *coremodules.Host
+	limiter  *rateLimiter
+	handler  http.Handler
+	http     *http.Server
 }
 
 // New creates the agent server. version is advertised in Info and health.
@@ -87,72 +80,31 @@ func New(cfg *config.Config, core Core, store *Store, version string, logger *sl
 		limiter: newRateLimiter(20, 40),
 	}
 	if cfg.Agent.Modules {
-		moduleEnv := []string{
-			"NGINX_CONF_PATH=" + cfg.Nginx.ConfigPath,
-			"NGINX_PID_PATH=" + cfg.Nginx.PIDPath,
-			"NGINX_STUB_STATUS_URL=http://127.0.0.1:51820/stub_status",
-			"NGINX_LOG_DIRS=" + strings.Join(cfg.Nginx.LogDirs, ","),
-			"NGINX_ACCESS_LOG_PATH=" + cfg.Nginx.AccessLogPath,
-			"NGINX_ERROR_LOG_PATH=" + cfg.Nginx.ErrorLogPath,
-			"NGINX_CONFIG_DIR=" + cfg.Nginx.ConfigDir,
-			"NGINX_SITES_AVAILABLE=" + cfg.Nginx.SitesAvailableDir,
-			"NGINX_SITES_ENABLED=" + cfg.Nginx.SitesEnabledDir,
-			"NGINX_STREAMS_AVAILABLE=" + cfg.Nginx.StreamsAvailableDir,
-			"NGINX_STREAMS_ENABLED=" + cfg.Nginx.StreamsEnabledDir,
-			"NGINX_SBIN_PATH=" + cfg.Nginx.SbinPath,
-			"NGINX_UI_FILE_ROOTS=" + fileRoots(cfg.Nginx),
-		}
-		moduleHost, err := NewModuleHost(cfg.Node.DataDir, store, moduleEnv)
-		if err != nil {
-			return nil, err
-		}
-		duplexHost, err := NewModuleHostWithRoot(filepath.Join(cfg.Node.DataDir, "modules-terminal"), store, moduleEnv)
-		if err != nil {
-			return nil, err
-		}
-		logsHost, err := NewModuleHostWithRoot(filepath.Join(cfg.Node.DataDir, "modules-logs"), store, moduleEnv)
+		moduleHost, err := coremodules.New(coremodules.Config{
+			Root: filepath.Join(cfg.Node.DataDir, "modules"),
+			Env: []string{
+				"NGINX_CONF_PATH=" + cfg.Nginx.ConfigPath,
+				"NGINX_PID_PATH=" + cfg.Nginx.PIDPath,
+				"NGINX_STUB_STATUS_URL=http://127.0.0.1:51820/stub_status",
+				"NGINX_LOG_DIRS=" + strings.Join(cfg.Nginx.LogDirs, ","),
+				"NGINX_ACCESS_LOG_PATH=" + cfg.Nginx.AccessLogPath,
+				"NGINX_ERROR_LOG_PATH=" + cfg.Nginx.ErrorLogPath,
+				"NGINX_CONFIG_DIR=" + cfg.Nginx.ConfigDir,
+				"NGINX_SITES_AVAILABLE=" + cfg.Nginx.SitesAvailableDir,
+				"NGINX_SITES_ENABLED=" + cfg.Nginx.SitesEnabledDir,
+				"NGINX_STREAMS_AVAILABLE=" + cfg.Nginx.StreamsAvailableDir,
+				"NGINX_STREAMS_ENABLED=" + cfg.Nginx.StreamsEnabledDir,
+				"NGINX_SBIN_PATH=" + cfg.Nginx.SbinPath,
+				"NGINX_UI_FILE_ROOTS=" + fileRoots(cfg.Nginx),
+			},
+			Verify: server.verifyModuleSignature,
+		})
 		if err != nil {
 			return nil, err
 		}
 		server.modules = moduleHost
-		server.duplex = duplexHost
-		dnsHost, err := NewModuleHostWithRoot(filepath.Join(cfg.Node.DataDir, "modules-dns"), store, moduleEnv)
-		if err != nil {
-			return nil, err
-		}
-		server.logs = logsHost
-		acmeHost, err := NewModuleHostWithRoot(filepath.Join(cfg.Node.DataDir, "modules-acme"), store, moduleEnv)
-		if err != nil {
-			return nil, err
-		}
-		server.dns = dnsHost
-		rebootHost, err := NewModuleHostWithRoot(filepath.Join(cfg.Node.DataDir, "modules-reboot"), store, moduleEnv)
-		if err != nil {
-			return nil, err
-		}
-		server.acme = acmeHost
-		selfcheckHost, err := NewModuleHostWithRoot(filepath.Join(cfg.Node.DataDir, "modules-selfcheck"), store, moduleEnv)
-		if err != nil {
-			return nil, err
-		}
-		server.reboot = rebootHost
-		controlHost, err := NewModuleHostWithRoot(filepath.Join(cfg.Node.DataDir, "modules-control"), store, moduleEnv)
-		if err != nil {
-			return nil, err
-		}
-		server.selfcheck = selfcheckHost
-		filesHost, err := NewModuleHostWithRoot(filepath.Join(cfg.Node.DataDir, "modules-files"), store, moduleEnv)
-		if err != nil {
-			return nil, err
-		}
-		server.control = controlHost
-		applyHost, err := NewModuleHostWithRoot(filepath.Join(cfg.Node.DataDir, "modules-apply"), store, moduleEnv)
-		if err != nil {
-			return nil, err
-		}
-		server.files = filesHost
-		server.apply = applyHost
 	}
+
 	server.verifier = &signing.Verifier{
 		Store:        store,
 		InstanceID:   store.InstanceID(),
@@ -451,15 +403,16 @@ func remoteHost(r *http.Request) string {
 }
 
 func (s *Server) handleModules(w http.ResponseWriter, r *http.Request) {
-	host := s.moduleHost(r.URL.Query().Get("name"))
-	state := host.Status()
-	state.Health = host.Health()
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	if name == "" {
+		name = collectorapi.ModuleName
+	}
+	state, _ := s.modules.Status(name)
 	agentapi.WriteData(w, http.StatusOK, state)
 }
 
 func (s *Server) handleModuleRollback(w http.ResponseWriter, r *http.Request) {
-	host := s.moduleHost(r.URL.Query().Get("name"))
-	state, err := host.Rollback(r.URL.Query().Get("name"))
+	state, err := s.modules.Rollback(r.URL.Query().Get("name"))
 	if err != nil {
 		agentapi.WriteError(w, http.StatusConflict, agentapi.CodeInvalidRequest, err.Error(), nil)
 		return
@@ -468,34 +421,10 @@ func (s *Server) handleModuleRollback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleModuleRestart(w http.ResponseWriter, r *http.Request) {
-	host := s.moduleHost(r.URL.Query().Get("name"))
-	host.StopWorker()
-	agentapi.WriteData(w, http.StatusOK, host.Status())
-}
-
-func (s *Server) moduleHost(name string) *ModuleHost {
-	switch name {
-	case "nginx-terminal":
-		return s.duplex
-	case "nginx-log":
-		return s.logs
-	case "nginx-dns":
-		return s.dns
-	case "nginx-acme":
-		return s.acme
-	case "nginx-reboot":
-		return s.reboot
-	case "nginx-selfcheck":
-		return s.selfcheck
-	case "nginx-control":
-		return s.control
-	case "nginx-files":
-		return s.files
-	case "nginx-apply":
-		return s.apply
-	default:
-		return s.modules
-	}
+	name := r.URL.Query().Get("name")
+	s.modules.RestartWorker(name)
+	state, _ := s.modules.Status(name)
+	agentapi.WriteData(w, http.StatusOK, state)
 }
 
 func (s *Server) handleModuleInstall(w http.ResponseWriter, r *http.Request) {
@@ -519,14 +448,12 @@ func (s *Server) handleModuleInstall(w http.ResponseWriter, r *http.Request) {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "invalid artifact encoding", nil)
 		return
 	}
-	var parsed agentapi.ModuleManifest
-	_ = json.Unmarshal(manifest, &parsed)
-	host := s.moduleHost(parsed.Name)
-	if err := host.Install(r.Context(), manifest, signature, artifact); err != nil {
+	state, err := s.modules.Install(r.Context(), manifest, signature, artifact)
+	if err != nil {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, err.Error(), nil)
 		return
 	}
-	agentapi.WriteData(w, http.StatusOK, host.Status())
+	agentapi.WriteData(w, http.StatusOK, state)
 }
 
 func (s *Server) handleModuleDisable(w http.ResponseWriter, r *http.Request) {
@@ -535,12 +462,12 @@ func (s *Server) handleModuleDisable(w http.ResponseWriter, r *http.Request) {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "invalid module request", nil)
 		return
 	}
-	host := s.moduleHost(request.Name)
-	if err := host.Disable(request.Name); err != nil {
+	if err := s.modules.Disable(request.Name); err != nil {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, err.Error(), nil)
 		return
 	}
-	agentapi.WriteData(w, http.StatusOK, host.Status())
+	state, _ := s.modules.Status(request.Name)
+	agentapi.WriteData(w, http.StatusOK, state)
 }
 
 func (s *Server) handleModuleCollect(w http.ResponseWriter, r *http.Request) {
@@ -549,11 +476,11 @@ func (s *Server) handleModuleCollect(w http.ResponseWriter, r *http.Request) {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "invalid collect request", nil)
 		return
 	}
-	if !s.modules.Permission("collect") {
+	if !s.modules.Permission(collectorapi.ModuleName, "collect") {
 		agentapi.WriteError(w, http.StatusForbidden, agentapi.CodeInvalidRequest, "module lacks the collect permission", nil)
 		return
 	}
-	result, err := s.modules.Collect(r.Context(), request)
+	result, err := s.modules.Collect(r.Context(), collectorapi.ModuleName, request)
 	if err != nil {
 		agentapi.WriteError(w, http.StatusConflict, agentapi.CodeInvalidRequest, err.Error(), nil)
 		return
@@ -567,19 +494,18 @@ func (s *Server) handleModuleAction(w http.ResponseWriter, r *http.Request) {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "invalid action request", nil)
 		return
 	}
-	host := s.moduleHost(request.Module)
-	if request.Sensitive && !host.Permission("secrets") {
+	if request.Sensitive && !s.modules.Permission(request.Module, "secrets") {
 		agentapi.WriteError(w, http.StatusForbidden, agentapi.CodeInvalidRequest, "module lacks the secrets permission", nil)
 		return
 	}
-	if !host.Permission("action") {
+	if !s.modules.Permission(request.Module, "action") {
 		agentapi.WriteError(w, http.StatusForbidden, agentapi.CodeInvalidRequest, "module lacks the action permission", nil)
 		return
 	}
 	if request.Sensitive {
 		s.logger.Info("sensitive module action", "module", request.Module, "action", request.Action)
 	}
-	result, err := host.RunAction(r.Context(), request.Action, request.Params)
+	result, err := s.modules.RunAction(r.Context(), request.Module, request.Action, request.Params)
 	if err != nil {
 		agentapi.WriteError(w, http.StatusBadGateway, agentapi.CodeInternal, err.Error(), nil)
 		return
@@ -597,11 +523,11 @@ func (s *Server) handleModuleWS(w http.ResponseWriter, r *http.Request) {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "module is required", nil)
 		return
 	}
-	if !s.duplex.Permission("websocket") {
+	if !s.modules.Permission("nginx-terminal", "websocket") {
 		agentapi.WriteError(w, http.StatusForbidden, agentapi.CodeInvalidRequest, "module lacks the websocket permission", nil)
 		return
 	}
-	entry, err := s.duplex.Executable(name)
+	entry, err := s.modules.Executable(name)
 	if err != nil {
 		agentapi.WriteError(w, http.StatusConflict, agentapi.CodeInvalidRequest, err.Error(), nil)
 		return

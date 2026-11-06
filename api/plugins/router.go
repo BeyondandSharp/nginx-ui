@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
-	"github.com/0xJacky/Nginx-UI/internal/localmodules"
+	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -24,14 +24,38 @@ import (
 
 var (
 	hostOnce sync.Once
-	host     *localmodules.Host
+	host     *coremodules.Host
 	hostErr  error
 )
 
-func getHost() (*localmodules.Host, error) {
+// Plugin is the controller-facing view of a local module.
+type Plugin struct {
+	Manifest agentapi.ModuleManifest `json:"manifest"`
+	Enabled  bool                    `json:"enabled"`
+	Health   string                  `json:"health,omitempty"`
+}
+
+func pluginFromState(state agentapi.ModuleState) Plugin {
+	return Plugin{
+		Manifest: agentapi.ModuleManifest{
+			Name: state.Name, Version: state.Version, APIVersion: state.APIVersion,
+			Kind: state.Kind, Runtime: state.Runtime, Routes: state.Routes,
+			LegacyRoutes: state.LegacyRoutes, Menu: state.Menu, Permissions: state.Permissions,
+			Features: state.Features, Dependencies: state.Dependencies, SHA256: state.SHA256,
+			Entry: state.Entry, Env: state.Env,
+		},
+		Enabled: state.Enabled,
+		Health:  state.Health,
+	}
+}
+
+func getHost() (*coremodules.Host, error) {
 	hostOnce.Do(func() {
 		root := os.Getenv("NGINX_UI_PLUGINS_DIR")
-		host, hostErr = localmodules.New(root)
+		if root == "" {
+			root = "/etc/nginx-ui/plugins"
+		}
+		host, hostErr = coremodules.New(coremodules.Config{Root: root})
 	})
 	return host, hostErr
 }
@@ -70,7 +94,12 @@ func List(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"plugins": h.List()})
+	states := h.List()
+	plugins := make([]Plugin, 0, len(states))
+	for _, state := range states {
+		plugins = append(plugins, pluginFromState(state))
+	}
+	c.JSON(http.StatusOK, gin.H{"plugins": plugins})
 }
 
 func Get(c *gin.Context) {
@@ -79,13 +108,12 @@ func Get(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
 		return
 	}
-	for _, plugin := range h.List() {
-		if plugin.Manifest.Name == c.Param("name") {
-			c.JSON(http.StatusOK, plugin)
-			return
-		}
+	state, ok := h.Status(c.Param("name"))
+	if !ok {
+		c.JSON(http.StatusNotFound, gin.H{"message": "plugin not found"})
+		return
 	}
-	c.JSON(http.StatusNotFound, gin.H{"message": "plugin not found"})
+	c.JSON(http.StatusOK, pluginFromState(state))
 }
 
 type installRequest struct {
@@ -175,12 +203,12 @@ func Install(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"message": "plugin menu requires the ui permission"})
 		return
 	}
-	plugin, err := h.Install(manifest, artifact)
+	state, err := h.InstallArtifact(c.Request.Context(), manifest, artifact)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, plugin)
+	c.JSON(http.StatusOK, pluginFromState(state))
 }
 
 func Remove(c *gin.Context) {
@@ -189,7 +217,7 @@ func Remove(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
 		return
 	}
-	if err := h.Remove(c.Param("name")); err != nil {
+	if err := h.Disable(c.Param("name")); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
 		return
 	}
@@ -240,7 +268,7 @@ func Proxy(c *gin.Context) {
 		return
 	}
 	body, _ := io.ReadAll(io.LimitReader(c.Request.Body, 16<<20))
-	result, err := h.Invoke(c.Request.Context(), c.Param("name"), c.Request.Method,
+	result, err := h.InvokeHTTP(c.Request.Context(), c.Param("name"), c.Request.Method,
 		strings.TrimPrefix(c.Param("path"), "/"), c.Request.URL.RawQuery, body)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})

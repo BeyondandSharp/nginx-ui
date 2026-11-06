@@ -14,5 +14,5 @@ func RunLocalHTTP(ctx context.Context, name, method, path, query string, body []
 	if !h.Permission(name, "http") {
 		return nil, errors.New("plugin lacks the http permission")
 	}
-	return h.Invoke(ctx, name, method, path, query, body)
+	return h.InvokeHTTP(ctx, name, method, path, query, body)
 }

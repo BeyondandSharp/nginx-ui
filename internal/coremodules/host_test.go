@@ -1,0 +1,191 @@
+package coremodules
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+)
+
+func shellManifest(t *testing.T, name, version, entry string, script []byte, runtimeType string) agentapi.ModuleManifest {
+	t.Helper()
+	sum := sha256.Sum256(script)
+	return agentapi.ModuleManifest{
+		Name: name, Version: version, APIVersion: "action.v1",
+		Entry: entry, SHA256: hex.EncodeToString(sum[:]), Runtime: runtimeType,
+	}
+}
+
+func TestInstallInvokeDisable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	host, err := New(Config{Root: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := []byte("#!/bin/sh\nread line\nprintf '%s' \"$line\"\n")
+	manifest := shellManifest(t, "demo", "1.0.0", "demo.sh", script, "")
+	if _, err := host.InstallArtifact(context.Background(), manifest, script); err != nil {
+		t.Fatal(err)
+	}
+	out, err := host.RunAction(context.Background(), "demo", "ping", map[string]any{"x": "y"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) == 0 {
+		t.Fatal("empty module output")
+	}
+	if err := host.SetEnabled("demo", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.RunAction(context.Background(), "demo", "ping", nil); !errors.Is(err, ErrNotEnabled) {
+		t.Fatalf("disabled module was invoked: %v", err)
+	}
+	if err := host.Disable("demo"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(host.Root() + "/demo"); !os.IsNotExist(err) {
+		t.Fatal("module directory survived removal")
+	}
+}
+
+func TestWorkerModuleReusesProcess(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	host, err := New(Config{Root: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := []byte("#!/bin/sh\nwhile read line; do printf '%s\\n' \"$line\"; done\n")
+	manifest := shellManifest(t, "worker", "1.0.0", "worker.sh", script, "worker")
+	if _, err := host.InstallArtifact(context.Background(), manifest, script); err != nil {
+		t.Fatal(err)
+	}
+	first, err := host.RunAction(context.Background(), "worker", "one", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := host.RunAction(context.Background(), "worker", "two", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(first), `"action":"one"`) || !strings.Contains(string(second), `"action":"two"`) {
+		t.Fatalf("unexpected worker responses %q %q", first, second)
+	}
+}
+
+func TestWorkerRestartsAfterExit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	host, err := New(Config{Root: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := []byte("#!/bin/sh\nread line\nprintf '%s\\n' \"$line\"\nexit 0\n")
+	manifest := shellManifest(t, "crash", "1.0.0", "crash.sh", script, "worker")
+	if _, err := host.InstallArtifact(context.Background(), manifest, script); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.RunAction(context.Background(), "crash", "one", nil); err != nil {
+		t.Fatal(err)
+	}
+	second, err := host.RunAction(context.Background(), "crash", "two", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(second), `"action":"two"`) {
+		t.Fatalf("unexpected response %q", second)
+	}
+}
+
+func TestSignatureVerifier(t *testing.T) {
+	host, err := New(Config{
+		Root: t.TempDir(),
+		Verify: func(_ context.Context, manifest, signature []byte) error {
+			if string(signature) != "good" {
+				return errors.New("bad signature")
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := []byte("#!/bin/sh\nread line\nprintf '%s' \"$line\"\n")
+	raw, err := json.Marshal(shellManifest(t, "signed", "1.0.0", "signed.sh", script, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.Install(context.Background(), raw, []byte("bad"), script); err == nil {
+		t.Fatal("invalid signature accepted")
+	}
+	if _, err := host.Install(context.Background(), raw, []byte("good"), script); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRollbackActivatesPreviousVersion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	host, err := New(Config{Root: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := []byte("#!/bin/sh\nread line\nprintf 'v1'\n")
+	second := []byte("#!/bin/sh\nread line\nprintf 'v2'\n")
+	if _, err := host.InstallArtifact(context.Background(), shellManifest(t, "roll", "1.0.0", "roll.sh", first, ""), first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.InstallArtifact(context.Background(), shellManifest(t, "roll", "2.0.0", "roll.sh", second, ""), second); err != nil {
+		t.Fatal(err)
+	}
+	state, err := host.Rollback("roll")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Version != "1.0.0" {
+		t.Fatalf("unexpected rollback version %q", state.Version)
+	}
+	out, err := host.RunAction(context.Background(), "roll", "ping", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != "v1" {
+		t.Fatalf("unexpected rollback output %q", out)
+	}
+}
+
+func TestListIsSorted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	host, err := New(Config{Root: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := []byte("#!/bin/sh\nread line\nprintf '%s' \"$line\"\n")
+	for _, name := range []string{"zeta", "alpha"} {
+		manifest := shellManifest(t, name, "1.0.0", name+".sh", script, "")
+		if _, err := host.InstallArtifact(context.Background(), manifest, script); err != nil {
+			t.Fatal(err)
+		}
+	}
+	states := host.List()
+	if len(states) != 2 || states[0].Name != "alpha" || states[1].Name != "zeta" {
+		t.Fatalf("unexpected list order %+v", states)
+	}
+	if states[0].Health != "healthy" {
+		t.Fatalf("unexpected health %q", states[0].Health)
+	}
+}

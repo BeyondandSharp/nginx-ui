@@ -9,7 +9,7 @@ import (
 	"runtime"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
-	"github.com/0xJacky/Nginx-UI/internal/localmodules"
+	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 )
 
 // RunLocalControl executes a controller-local Nginx control action.
@@ -19,18 +19,18 @@ func RunLocalControl(ctx context.Context, action string) ([]byte, error) {
 		return nil, err
 	}
 	name := "nginx-control"
-	if _, err := h.Entry(name); err != nil {
-		if err := installLocalModule(h, name, "control", "nginx-control-module", map[string]string{
+	if _, err := h.Executable(name); err != nil {
+		if err := installLocalModule(ctx, h, name, "control", "nginx-control-module", map[string]string{
 			"NGINX_CONF_PATH": "/etc/nginx/nginx.conf",
 			"NGINX_SBIN_PATH": "/usr/sbin/nginx",
 		}); err != nil {
 			return nil, err
 		}
 	}
-	return h.InvokeAction(ctx, name, action, nil)
+	return h.RunAction(ctx, name, action, nil)
 }
 
-func installLocalModule(h *localmodules.Host, name, entry, artifactFile string, env map[string]string) error {
+func installLocalModule(ctx context.Context, h *coremodules.Host, name, entry, artifactFile string, env map[string]string) error {
 	root := os.Getenv("NGINX_UI_MODULES_DIR")
 	if root == "" {
 		root = "/etc/nginx-ui/modules"
@@ -47,10 +47,10 @@ func installLocalModule(h *localmodules.Host, name, entry, artifactFile string, 
 	case "nginx-files", "nginx-control", "nginx-selfcheck", "nginx-apply":
 		workerRuntime = "worker"
 	}
-	if existing, ok := h.Get(name); ok && existing.Manifest.SHA256 == sha && existing.Manifest.Runtime == workerRuntime {
+	if existing, ok := h.Status(name); ok && existing.SHA256 == sha && existing.Runtime == workerRuntime {
 		return nil
 	}
-	_, err = h.Install(agentapi.ModuleManifest{
+	_, err = h.InstallArtifact(ctx, agentapi.ModuleManifest{
 		Name: name, Version: "1.0.0", APIVersion: "action.v1",
 		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
 		SHA256: sha, Env: env, Features: localModuleFeatures[name], Runtime: workerRuntime,

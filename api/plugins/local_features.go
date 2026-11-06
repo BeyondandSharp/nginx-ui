@@ -14,13 +14,13 @@ func LocalFeatureState() map[string]bool {
 	if err != nil {
 		return state
 	}
-	for _, plugin := range h.List() {
-		features := plugin.Manifest.Features
+	for _, module := range h.List() {
+		features := module.Features
 		if len(features) == 0 {
-			features = localModuleFeatures[plugin.Manifest.Name]
+			features = localModuleFeatures[module.Name]
 		}
 		for _, feature := range features {
-			state[feature] = plugin.Enabled
+			state[feature] = module.Enabled
 		}
 	}
 	return state

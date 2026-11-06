@@ -23,7 +23,7 @@ func WebSocket(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"message": "plugin lacks the websocket permission"})
 		return
 	}
-	entry, err := h.Entry(c.Param("name"))
+	entry, err := h.Executable(c.Param("name"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
 		return

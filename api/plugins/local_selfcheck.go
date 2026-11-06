@@ -10,7 +10,7 @@ import (
 	"runtime"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
-	"github.com/0xJacky/Nginx-UI/internal/localmodules"
+	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 )
 
 // RunLocalSelfCheck executes the controller-local self-check module. The
@@ -21,15 +21,15 @@ func RunLocalSelfCheck(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 	name := "nginx-selfcheck"
-	if _, err := h.Entry(name); err != nil {
-		if err := installLocalSelfCheck(h); err != nil {
+	if _, err := h.Executable(name); err != nil {
+		if err := installLocalSelfCheck(ctx, h); err != nil {
 			return nil, err
 		}
 	}
-	return h.InvokeAction(ctx, name, "self_check.run", nil)
+	return h.RunAction(ctx, name, "self_check.run", nil)
 }
 
-func installLocalSelfCheck(h *localmodules.Host) error {
+func installLocalSelfCheck(ctx context.Context, h *coremodules.Host) error {
 	root := os.Getenv("NGINX_UI_MODULES_DIR")
 	if root == "" {
 		root = "/etc/nginx-ui/modules"
@@ -51,7 +51,7 @@ func installLocalSelfCheck(h *localmodules.Host) error {
 			"NGINX_SBIN_PATH": "/usr/sbin/nginx",
 		},
 	}
-	_, err = h.Install(manifest, artifact)
+	_, err = h.InstallArtifact(ctx, manifest, artifact)
 	return err
 }
 

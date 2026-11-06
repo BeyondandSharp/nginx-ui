@@ -9,10 +9,10 @@ func Rollback(c *gin.Context) {
 		c.JSON(500, gin.H{"message": err.Error()})
 		return
 	}
-	plugin, err := h.Rollback(c.Param("name"))
+	state, err := h.Rollback(c.Param("name"))
 	if err != nil {
 		c.JSON(400, gin.H{"message": err.Error()})
 		return
 	}
-	c.JSON(200, plugin)
+	c.JSON(200, pluginFromState(state))
 }
