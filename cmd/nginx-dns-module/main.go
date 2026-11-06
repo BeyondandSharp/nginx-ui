@@ -12,6 +12,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/dns"
+	_ "github.com/0xJacky/Nginx-UI/internal/dns/providers/alidns"
+	_ "github.com/0xJacky/Nginx-UI/internal/dns/providers/azuredns"
+	_ "github.com/0xJacky/Nginx-UI/internal/dns/providers/cloudflare"
+	_ "github.com/0xJacky/Nginx-UI/internal/dns/providers/huaweicloud"
+	_ "github.com/0xJacky/Nginx-UI/internal/dns/providers/tencentcloud"
 	"github.com/go-acme/lego/v5/challenge"
 	dnsproviders "github.com/go-acme/lego/v5/providers/dns"
 )
@@ -34,6 +40,8 @@ func main() {
 		write(txt(stringParam(req.Params, "name")))
 	case "dns.check_txt":
 		write(checkTXT(stringParam(req.Params, "name"), stringParam(req.Params, "expected")))
+	case "dns.records.list":
+		write(listRecords(req.Params))
 	case "dns.present":
 		write(providerAction(req.Params, true))
 	case "dns.cleanup":
@@ -146,3 +154,33 @@ func providerAction(params map[string]any, present bool) map[string]any {
 }
 
 var _ challenge.Provider = nil
+
+func listRecords(params map[string]any) map[string]any {
+	code := stringParam(params, "provider_code")
+	domainName := stringParam(params, "domain")
+	if code == "" || domainName == "" {
+		return map[string]any{"ok": false, "error": "provider_code and domain are required"}
+	}
+	values := map[string]string{}
+	if raw, ok := params["values"].(map[string]any); ok {
+		for key, value := range raw {
+			values[key] = fmt.Sprint(value)
+		}
+	}
+	additional := map[string]string{}
+	if raw, ok := params["additional"].(map[string]any); ok {
+		for key, value := range raw {
+			additional[key] = fmt.Sprint(value)
+		}
+	}
+	provider, err := dns.NewProvider(code, &dns.Credential{Code: code, Values: values, Additional: additional})
+	if err != nil {
+		return map[string]any{"ok": false, "error": err.Error()}
+	}
+	filter := dns.RecordFilter{Type: stringParam(params, "type"), Name: stringParam(params, "name")}
+	records, err := provider.ListRecords(context.Background(), domainName, filter)
+	if err != nil {
+		return map[string]any{"ok": false, "error": err.Error()}
+	}
+	return map[string]any{"ok": true, "records": records}
+}

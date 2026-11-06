@@ -1,6 +1,7 @@
 package dns
 
 import (
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,10 +14,12 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	agentmodules "github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	certdns "github.com/0xJacky/Nginx-UI/internal/cert/dns"
 	"github.com/0xJacky/Nginx-UI/internal/cron"
 	dnsService "github.com/0xJacky/Nginx-UI/internal/dns"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/model"
 )
 
@@ -155,6 +158,9 @@ func ListRecords(c *gin.Context) {
 	domainID := cast.ToUint64(c.Param("id"))
 	var params recordListQuery
 	_ = c.ShouldBindQuery(&params)
+	if nodecontext.IsRuntime(c) && listRuntimeRecords(c, domainID, params) {
+		return
+	}
 
 	svc := dnsService.NewService()
 	records, err := svc.ListRecords(
@@ -431,4 +437,65 @@ func domainMutationHook(svc *dnsService.Service, isUpdate bool) func(ctx *cosy.C
 		ctx.Model.Description = strings.TrimSpace(ctx.Model.Description)
 		ctx.Model.DnsCredentialID = credential.ID
 	}
+}
+
+func listRuntimeRecords(c *gin.Context, domainID uint64, params recordListQuery) bool {
+	node, ok := nodecontext.Node(c)
+	if !ok {
+		c.JSON(http.StatusBadGateway, gin.H{"message": "runtime node context is missing"})
+		return true
+	}
+	client, err := nodecontext.Agent(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return true
+	}
+	var domain model.DnsDomain
+	if err := model.UseDB().Preload("DnsCredential").Where("id = ?", domainID).First(&domain).Error; err != nil {
+		cosy.ErrHandler(c, err)
+		return true
+	}
+	credential := domain.DnsCredential
+	if credential == nil || credential.Config == nil || credential.Config.Configuration == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "DNS credential is missing"})
+		return true
+	}
+	if _, err := agentmodules.EnsureDNS(c.Request.Context(), node, client); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return true
+	}
+	raw, err := agentmodules.RunDNSAction(c.Request.Context(), client, "dns.records.list", map[string]any{
+		"provider_code": credential.ProviderCode, "domain": domain.Domain,
+		"values":     credential.Config.Configuration.Credentials,
+		"additional": credential.Config.Configuration.Additional,
+		"type":       params.Type, "name": params.Name,
+	})
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return true
+	}
+	var result struct {
+		OK      bool                `json:"ok"`
+		Error   string              `json:"error"`
+		Records []dnsService.Record `json:"records"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return true
+	}
+	if !result.OK {
+		c.JSON(http.StatusBadGateway, gin.H{"message": result.Error})
+		return true
+	}
+	page := max(params.Page, 1)
+	perPage := lo.If(params.PerPage <= 0, 50).Else(params.PerPage)
+	total := len(result.Records)
+	start := max((page-1)*perPage, 0)
+	end := min(start+perPage, total)
+	paged := []dnsService.Record{}
+	if start < total {
+		paged = result.Records[start:end]
+	}
+	c.JSON(http.StatusOK, gin.H{"data": paged, "pagination": buildPagination(page, perPage, int64(total))})
+	return true
 }
