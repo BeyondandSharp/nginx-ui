@@ -6,11 +6,14 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
 )
 
 func TestRegistryListsBundledModules(t *testing.T) {
 	t.Setenv("NGINX_UI_PLUGINS_DIR", t.TempDir())
+	nodemodule.SetLocal(emptyRunner{})
+	t.Cleanup(func() { nodemodule.SetLocal(nil) })
 	t.Setenv("NGINX_UI_MODULES_DIR", t.TempDir())
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()

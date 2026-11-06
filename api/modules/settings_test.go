@@ -36,6 +36,7 @@ func (f *fakeSettingsModule) SaveSettings(_ string, values map[string]string) er
 	return nil
 }
 func (f *fakeSettingsModule) SetEnabled(context.Context, string, bool) error { return nil }
+func (f *fakeSettingsModule) Modules() []nodemodule.Module                   { return nil }
 
 func settingsContext(method, body string) (*gin.Context, *httptest.ResponseRecorder) {
 	gin.SetMode(gin.TestMode)

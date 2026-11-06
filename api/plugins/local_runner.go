@@ -4,7 +4,29 @@ import (
 	"context"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 )
+
+// Modules lists the modules this core hosts in the neutral shape.
+func (localRunner) Modules() []nodemodule.Module {
+	h, err := getHost()
+	if err != nil {
+		return nil
+	}
+	states := h.List()
+	modules := make([]nodemodule.Module, 0, len(states))
+	for _, state := range states {
+		modules = append(modules, nodemodule.Module{
+			Scope: "local", Name: state.Name, Version: state.Version,
+			Installed: true, Enabled: state.Enabled, Active: state.Active,
+			Kind: state.Kind, Runtime: state.Runtime, Routes: state.Routes,
+			LegacyRoutes: state.LegacyRoutes, Menu: state.Menu, Permissions: state.Permissions,
+			Features: state.Features, Dependencies: state.Dependencies, Settings: state.Settings,
+			Health: state.Health,
+		})
+	}
+	return modules
+}
 
 // localRunner adapts the controller-local module host to the nodemodule
 // dispatcher, so a handler can run one action against either node kind.

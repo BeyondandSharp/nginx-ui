@@ -4,8 +4,8 @@ import (
 	"net/http"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
-	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
 )
 
@@ -29,39 +29,42 @@ func InitRouter(r *gin.RouterGroup) {
 }
 
 func List(c *gin.Context) {
-	_, client, ok := runtimeClient(c)
-	if !ok {
+	node, client, err := nodemodule.Target(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"modules": agentmodules.List(c.Request.Context(), client)})
+	modules, err := nodemodule.List(c.Request.Context(), node, client)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"modules": modules})
 }
 
 func Enable(c *gin.Context) {
-	node, client, ok := runtimeClient(c)
-	if !ok {
-		return
-	}
-	info, err := agentmodules.SetEnabled(c.Request.Context(), node, client, c.Param("name"), true)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-		return
-	}
-	ResetClaimCache(node.ID)
-	c.JSON(http.StatusOK, info)
+	setEnabled(c, true)
 }
 
 func Disable(c *gin.Context) {
-	node, client, ok := runtimeClient(c)
-	if !ok {
-		return
-	}
-	info, err := agentmodules.SetEnabled(c.Request.Context(), node, client, c.Param("name"), false)
+	setEnabled(c, false)
+}
+
+func setEnabled(c *gin.Context, enabled bool) {
+	node, client, err := nodemodule.Target(c)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	ResetClaimCache(node.ID)
-	c.JSON(http.StatusOK, info)
+	if err := nodemodule.SetEnabled(c.Request.Context(), node, client, c.Param("name"), enabled); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	if node != nil {
+		ResetClaimCache(node.ID)
+	}
+	state, _ := nodemodule.Status(c.Request.Context(), node, client, c.Param("name"))
+	c.JSON(http.StatusOK, state)
 }
 
 type moduleActionRequest struct {

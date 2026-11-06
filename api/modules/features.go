@@ -4,8 +4,8 @@ import (
 	"net/http"
 
 	"github.com/0xJacky/Nginx-UI/api/plugins"
-	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
 )
 
@@ -28,12 +28,18 @@ func featureMap(c *gin.Context) (map[string]bool, bool) {
 		}
 		return features, true
 	}
-	_, client, ok := runtimeClient(c)
-	if !ok {
+	node, client, err := nodemodule.Target(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return nil, false
+	}
+	modules, err := nodemodule.List(c.Request.Context(), node, client)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return nil, false
 	}
 	result := map[string]bool{}
-	for _, module := range agentmodules.List(c.Request.Context(), client) {
+	for _, module := range modules {
 		for _, feature := range module.Features {
 			if _, exists := result[feature]; !exists {
 				result[feature] = false

@@ -18,8 +18,57 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// Module is the neutral view of one module on a node. Local and remote
+// modules are mapped to this shape so the platform layer never branches on the
+// node kind.
+type Module struct {
+	Scope        string
+	Name         string
+	Version      string
+	Description  string
+	Installed    bool
+	Enabled      bool
+	Active       bool
+	Kind         string
+	Runtime      string
+	Routes       []agentapi.ModuleRoute
+	LegacyRoutes []agentapi.ModuleLegacyRoute
+	Menu         []agentapi.ModuleMenu
+	Permissions  []string
+	Features     []string
+	Dependencies []string
+	Settings     []agentapi.ModuleSetting
+	Health       string
+	Error        string
+	Size         int64
+}
+
+// List returns the modules of the selected node in one shape.
+func List(ctx context.Context, node *model.Node, client *agentclient.Client) ([]Module, error) {
+	if !IsRemote(node) {
+		if localRunner == nil {
+			return nil, errors.New("local module host is not available")
+		}
+		return localRunner.Modules(), nil
+	}
+	items := agentmodules.List(ctx, client)
+	modules := make([]Module, 0, len(items))
+	for _, item := range items {
+		modules = append(modules, Module{
+			Scope: "node", Name: item.Name, Version: item.Version, Description: item.Description,
+			Installed: item.Installed, Enabled: item.Enabled, Active: item.Active,
+			Kind: item.Kind, Runtime: item.Runtime, Routes: item.Routes,
+			LegacyRoutes: item.LegacyRoutes, Menu: item.Menu, Permissions: item.Permissions,
+			Features: item.Features, Dependencies: item.Dependencies, Settings: item.Settings,
+			Health: item.Health, Error: item.Error, Size: item.Size,
+		})
+	}
+	return modules, nil
+}
+
 // LocalRunner runs modules hosted by this core.
 type LocalRunner interface {
+	Modules() []Module
 	Ensure(ctx context.Context, name string) error
 	Run(ctx context.Context, name, action string, params map[string]any) ([]byte, error)
 	Permission(name, permission string) bool

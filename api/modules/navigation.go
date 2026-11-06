@@ -3,9 +3,8 @@ package modules
 import (
 	"net/http"
 
-	"github.com/0xJacky/Nginx-UI/api/plugins"
-	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
 )
 
@@ -55,29 +54,23 @@ func navigationUnsupportedPages(c *gin.Context) []string {
 }
 
 func navigationMenus(c *gin.Context) []NavigationMenu {
+	node, client, err := nodemodule.Target(c)
+	if err != nil {
+		return nil
+	}
+	modules, err := nodemodule.List(c.Request.Context(), node, client)
+	if err != nil {
+		return nil
+	}
 	menus := make([]NavigationMenu, 0)
-	for _, plugin := range plugins.LocalModuleRegistry() {
-		if !plugin.Enabled {
+	for _, module := range modules {
+		if !module.Installed || !module.Enabled || !module.Active || module.Error != "" {
 			continue
 		}
-		for _, item := range plugin.Menu {
+		for _, item := range module.Menu {
 			menus = append(menus, NavigationMenu{
-				Module: plugin.Name, Path: item.Path, Title: item.Title, Icon: item.Icon,
+				Module: module.Name, Path: item.Path, Title: item.Title, Icon: item.Icon,
 			})
-		}
-	}
-	if nodecontext.IsRuntime(c) {
-		if _, client, ok := runtimeClient(c); ok {
-			for _, module := range agentmodules.List(c.Request.Context(), client) {
-				if !module.Enabled || !module.Active || module.Error != "" {
-					continue
-				}
-				for _, item := range module.Menu {
-					menus = append(menus, NavigationMenu{
-						Module: module.Name, Path: item.Path, Title: item.Title, Icon: item.Icon,
-					})
-				}
-			}
 		}
 	}
 	return menus

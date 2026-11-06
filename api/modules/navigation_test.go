@@ -6,11 +6,14 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
 )
 
 func TestNavigationForLocalNode(t *testing.T) {
 	t.Setenv("NGINX_UI_PLUGINS_DIR", t.TempDir())
+	nodemodule.SetLocal(emptyRunner{})
+	t.Cleanup(func() { nodemodule.SetLocal(nil) })
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()
 	context, _ := gin.CreateTestContext(recorder)

@@ -49,6 +49,7 @@ func (f *fakeRunner) Settings(name string) (agentapi.ModuleSettingsPayload, bool
 
 func (f *fakeRunner) SaveSettings(string, map[string]string) error   { return nil }
 func (f *fakeRunner) SetEnabled(context.Context, string, bool) error { return nil }
+func (f *fakeRunner) Modules() []Module                              { return nil }
 
 func TestLocalDispatch(t *testing.T) {
 	runner := &fakeRunner{payload: []byte(`{"ok":true,"output":"done"}`)}
@@ -110,6 +111,7 @@ func (errorRunner) Settings(string) (agentapi.ModuleSettingsPayload, bool) {
 }
 func (errorRunner) SaveSettings(string, map[string]string) error   { return errors.New("boom") }
 func (errorRunner) SetEnabled(context.Context, string, bool) error { return errors.New("boom") }
+func (errorRunner) Modules() []Module                              { return nil }
 
 func TestPermissionAndStatusUseLocalRunner(t *testing.T) {
 	runner := &fakeRunner{payload: []byte(`{}`), allow: true}
