@@ -223,6 +223,21 @@ branch. The phases landed incrementally, each one building and testing clean.
 - Modules installed in the pre-branch per-module directories are not migrated;
   the core reinstalls them on demand.
 
+## Reviewing this branch
+
+The implementation is concentrated in a few packages:
+
+| Path | Role |
+| --- | --- |
+| `internal/coremodules` | Module host: install, validation, workers, rollback, settings, data directories |
+| `internal/nodemodule` | Dispatcher: neutral module view, actions, permissions, lifecycle |
+| `internal/agent`, `internal/agentapi`, `internal/agentclient` | Node API, wire contract, client |
+| `api/modules` | Registry, navigation, HTTP gateway, settings, legacy dispatch |
+| `api/plugins` | bundled module table, local runner, file/read hooks, third-party plugin host |
+| `app/src/lib/node/navigation.ts` | Frontend navigation, feature flags and page gating |
+| `.github/scripts/build-modules.sh` | Bundled module artifacts |
+| `docs/guide/module-development.md`, `docs/guide/core-migration.md` | Module contract and upgrade notes |
+
 ## Consequences
 
 - `controller`, `agent`, `runtime node` disappear from code and documentation.
