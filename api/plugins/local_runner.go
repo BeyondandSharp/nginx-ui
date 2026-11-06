@@ -78,6 +78,22 @@ func (localRunner) SaveSettings(name string, values map[string]string) error {
 	return h.SetModuleSettings(name, values)
 }
 
+func (localRunner) RestartWorker(name string) {
+	h, err := getHost()
+	if err != nil {
+		return
+	}
+	h.RestartWorker(name)
+}
+
+func (localRunner) Rollback(name string) (agentapi.ModuleState, error) {
+	h, err := getHost()
+	if err != nil {
+		return agentapi.ModuleState{}, err
+	}
+	return h.Rollback(name)
+}
+
 func (localRunner) SetEnabled(ctx context.Context, name string, enabled bool) error {
 	h, err := getHost()
 	if err != nil {

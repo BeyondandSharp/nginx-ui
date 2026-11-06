@@ -38,6 +38,11 @@ func (f *fakeSettingsModule) SaveSettings(_ string, values map[string]string) er
 func (f *fakeSettingsModule) SetEnabled(context.Context, string, bool) error { return nil }
 func (f *fakeSettingsModule) Modules() []nodemodule.Module                   { return nil }
 
+func (f *fakeSettingsModule) RestartWorker(string) {}
+func (f *fakeSettingsModule) Rollback(name string) (agentapi.ModuleState, error) {
+	return agentapi.ModuleState{Name: name, Installed: true, Enabled: true, Active: true}, nil
+}
+
 func settingsContext(method, body string) (*gin.Context, *httptest.ResponseRecorder) {
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()

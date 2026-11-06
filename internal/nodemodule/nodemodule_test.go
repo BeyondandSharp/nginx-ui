@@ -51,6 +51,11 @@ func (f *fakeRunner) SaveSettings(string, map[string]string) error   { return ni
 func (f *fakeRunner) SetEnabled(context.Context, string, bool) error { return nil }
 func (f *fakeRunner) Modules() []Module                              { return nil }
 
+func (f *fakeRunner) RestartWorker(string) {}
+func (f *fakeRunner) Rollback(name string) (agentapi.ModuleState, error) {
+	return agentapi.ModuleState{Name: name, Installed: true, Enabled: true, Active: true}, nil
+}
+
 func TestLocalDispatch(t *testing.T) {
 	runner := &fakeRunner{payload: []byte(`{"ok":true,"output":"done"}`)}
 	SetLocal(runner)
@@ -113,6 +118,11 @@ func (errorRunner) SaveSettings(string, map[string]string) error   { return erro
 func (errorRunner) SetEnabled(context.Context, string, bool) error { return errors.New("boom") }
 func (errorRunner) Modules() []Module                              { return nil }
 
+func (errorRunner) RestartWorker(string) {}
+func (errorRunner) Rollback(string) (agentapi.ModuleState, error) {
+	return agentapi.ModuleState{}, errors.New("boom")
+}
+
 func TestPermissionAndStatusUseLocalRunner(t *testing.T) {
 	runner := &fakeRunner{payload: []byte(`{}`), allow: true}
 	SetLocal(runner)
@@ -145,12 +155,43 @@ func TestPermissionWithoutRunner(t *testing.T) {
 
 type enableRunner struct {
 	fakeRunner
-	calls []string
+	calls      []string
+	restarted  []string
+	rolledBack []string
 }
 
 func (e *enableRunner) SetEnabled(_ context.Context, name string, enabled bool) error {
 	e.calls = append(e.calls, fmt.Sprintf("%s=%t", name, enabled))
 	return nil
+}
+
+func (e *enableRunner) Status(name string) (agentapi.ModuleState, bool) {
+	return agentapi.ModuleState{Name: name, Installed: true, Enabled: true, Active: true}, true
+}
+
+func (e *enableRunner) RestartWorker(name string) { e.restarted = append(e.restarted, name) }
+
+func (e *enableRunner) Rollback(name string) (agentapi.ModuleState, error) {
+	e.rolledBack = append(e.rolledBack, name)
+	return agentapi.ModuleState{Name: name, Installed: true, Enabled: true, Active: true}, nil
+}
+
+func TestRestartAndRollbackUseLocalRunner(t *testing.T) {
+	runner := &enableRunner{}
+	SetLocal(runner)
+	t.Cleanup(func() { SetLocal(nil) })
+
+	state, err := RestartWorker(context.Background(), nil, nil, "demo")
+	if err != nil || state.Name != "demo" {
+		t.Fatalf("unexpected restart result %+v err=%v", state, err)
+	}
+	state, err = Rollback(context.Background(), nil, nil, "demo")
+	if err != nil || state.Name != "demo" {
+		t.Fatalf("unexpected rollback result %+v err=%v", state, err)
+	}
+	if len(runner.restarted) != 1 || len(runner.rolledBack) != 1 {
+		t.Fatalf("unexpected calls %v %v", runner.restarted, runner.rolledBack)
+	}
 }
 
 func TestSetEnabledUsesLocalRunner(t *testing.T) {

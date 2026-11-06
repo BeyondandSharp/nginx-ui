@@ -31,6 +31,11 @@ func (f fakeHTTPModule) SaveSettings(string, map[string]string) error   { return
 func (f fakeHTTPModule) SetEnabled(context.Context, string, bool) error { return nil }
 func (f fakeHTTPModule) Modules() []nodemodule.Module                   { return nil }
 
+func (f fakeHTTPModule) RestartWorker(string) {}
+func (f fakeHTTPModule) Rollback(name string) (agentapi.ModuleState, error) {
+	return agentapi.ModuleState{Name: name, Installed: true, Enabled: true, Active: true}, nil
+}
+
 func newModuleContext(method, path string) (*gin.Context, *httptest.ResponseRecorder) {
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()

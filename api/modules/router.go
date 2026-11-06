@@ -3,7 +3,6 @@ package modules
 import (
 	"net/http"
 
-	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
@@ -75,8 +74,9 @@ type moduleActionRequest struct {
 // Action runs a bounded module action. Modules remain responsible for their
 // own validation; the controller only forwards to an enabled module.
 func Action(c *gin.Context) {
-	_, client, ok := runtimeClient(c)
-	if !ok {
+	node, client, err := nodemodule.Target(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
 	name := c.Param("name")
@@ -85,14 +85,21 @@ func Action(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
 		return
 	}
-	state, err := client.ModuleStatusNamed(c.Request.Context(), name)
-	if err != nil || !state.Enabled || !state.Active {
+	state, ok := nodemodule.Status(c.Request.Context(), node, client, name)
+	if !ok || !state.Enabled || !state.Active {
 		c.JSON(http.StatusConflict, gin.H{"message": "module is not enabled"})
 		return
 	}
-	result, err := client.RunModuleAction(c.Request.Context(), agentapi.ModuleActionRequest{
-		Module: name, Action: request.Action, Params: request.Params,
-	})
+	allowed, err := nodemodule.Permission(c.Request.Context(), node, client, name, "action")
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	if !allowed {
+		c.JSON(http.StatusForbidden, gin.H{"message": "module lacks the action permission"})
+		return
+	}
+	result, err := nodemodule.Run(c.Request.Context(), node, client, name, request.Action, request.Params)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return

@@ -25,3 +25,7 @@ func (emptyRunner) Settings(string) (agentapi.ModuleSettingsPayload, bool) {
 }
 func (emptyRunner) SaveSettings(string, map[string]string) error   { return nil }
 func (emptyRunner) SetEnabled(context.Context, string, bool) error { return nil }
+func (emptyRunner) RestartWorker(string)                           {}
+func (emptyRunner) Rollback(name string) (agentapi.ModuleState, error) {
+	return agentapi.ModuleState{Name: name, Installed: true, Enabled: true, Active: true}, nil
+}

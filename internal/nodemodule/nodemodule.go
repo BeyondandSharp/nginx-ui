@@ -76,6 +76,8 @@ type LocalRunner interface {
 	Settings(name string) (agentapi.ModuleSettingsPayload, bool)
 	SaveSettings(name string, values map[string]string) error
 	SetEnabled(ctx context.Context, name string, enabled bool) error
+	RestartWorker(name string)
+	Rollback(name string) (agentapi.ModuleState, error)
 }
 
 var localRunner LocalRunner
@@ -139,6 +141,41 @@ func Status(ctx context.Context, node *model.Node, client *agentclient.Client, n
 		return agentapi.ModuleState{}, false
 	}
 	return *state, state.Installed
+}
+
+// RestartWorker stops a module worker so the next action starts a fresh one.
+func RestartWorker(ctx context.Context, node *model.Node, client *agentclient.Client, name string) (agentapi.ModuleState, error) {
+	if !IsRemote(node) {
+		if localRunner == nil {
+			return agentapi.ModuleState{}, errors.New("local module host is not available")
+		}
+		localRunner.RestartWorker(name)
+		state, ok := localRunner.Status(name)
+		if !ok {
+			return agentapi.ModuleState{}, errors.New("module not found")
+		}
+		return state, nil
+	}
+	state, err := client.RestartModuleWorker(ctx, name)
+	if err != nil {
+		return agentapi.ModuleState{}, err
+	}
+	return *state, nil
+}
+
+// Rollback activates the newest retained module version.
+func Rollback(ctx context.Context, node *model.Node, client *agentclient.Client, name string) (agentapi.ModuleState, error) {
+	if !IsRemote(node) {
+		if localRunner == nil {
+			return agentapi.ModuleState{}, errors.New("local module host is not available")
+		}
+		return localRunner.Rollback(name)
+	}
+	state, err := client.RollbackModule(ctx, name)
+	if err != nil {
+		return agentapi.ModuleState{}, err
+	}
+	return *state, nil
 }
 
 // SetEnabled installs or enables a module on the selected node.
