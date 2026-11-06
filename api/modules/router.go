@@ -41,6 +41,7 @@ func Enable(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
+	ResetClaimCache(node.ID)
 	c.JSON(http.StatusOK, info)
 }
 
@@ -54,6 +55,7 @@ func Disable(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
+	ResetClaimCache(node.ID)
 	c.JSON(http.StatusOK, info)
 }
 

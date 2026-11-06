@@ -14,22 +14,23 @@ import (
 
 // ModuleInfo is one runtime module shown by the controller module manager.
 type ModuleInfo struct {
-	Name         string                 `json:"name"`
-	Version      string                 `json:"version"`
-	Description  string                 `json:"description"`
-	Enabled      bool                   `json:"enabled"`
-	Active       bool                   `json:"active"`
-	InstalledAt  string                 `json:"installed_at,omitempty"`
-	Size         int64                  `json:"size"`
-	Kind         string                 `json:"kind,omitempty"`
-	Runtime      string                 `json:"runtime,omitempty"`
-	Routes       []agentapi.ModuleRoute `json:"routes,omitempty"`
-	Menu         []agentapi.ModuleMenu  `json:"menu,omitempty"`
-	Permissions  []string               `json:"permissions,omitempty"`
-	Features     []string               `json:"features,omitempty"`
-	Dependencies []string               `json:"dependencies,omitempty"`
-	Health       string                 `json:"health,omitempty"`
-	Error        string                 `json:"error,omitempty"`
+	Name         string                       `json:"name"`
+	Version      string                       `json:"version"`
+	Description  string                       `json:"description"`
+	Enabled      bool                         `json:"enabled"`
+	Active       bool                         `json:"active"`
+	InstalledAt  string                       `json:"installed_at,omitempty"`
+	Size         int64                        `json:"size"`
+	Kind         string                       `json:"kind,omitempty"`
+	Runtime      string                       `json:"runtime,omitempty"`
+	Routes       []agentapi.ModuleRoute       `json:"routes,omitempty"`
+	LegacyRoutes []agentapi.ModuleLegacyRoute `json:"legacy_routes,omitempty"`
+	Menu         []agentapi.ModuleMenu        `json:"menu,omitempty"`
+	Permissions  []string                     `json:"permissions,omitempty"`
+	Features     []string                     `json:"features,omitempty"`
+	Dependencies []string                     `json:"dependencies,omitempty"`
+	Health       string                       `json:"health,omitempty"`
+	Error        string                       `json:"error,omitempty"`
 }
 
 var moduleDescriptions = map[string]string{
@@ -72,6 +73,7 @@ func List(ctx context.Context, client *agentclient.Client) []ModuleInfo {
 		item.Kind = state.Kind
 		item.Runtime = state.Runtime
 		item.Routes = state.Routes
+		item.LegacyRoutes = state.LegacyRoutes
 		item.Menu = state.Menu
 		item.Permissions = state.Permissions
 		item.Health = state.Health

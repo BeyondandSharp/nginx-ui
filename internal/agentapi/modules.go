@@ -25,6 +25,13 @@ type ModuleRoute struct {
 	Path   string `json:"path"`
 }
 
+// ModuleLegacyRoute lets a module claim an existing API prefix so the core can
+// retire the built-in handler without changing the frontend. Matching is by
+// path prefix; the module receives the original request path.
+type ModuleLegacyRoute struct {
+	Prefix string `json:"prefix"`
+}
+
 // ModuleMenu describes a frontend page contributed by a module.
 type ModuleMenu struct {
 	Path  string `json:"path"`
@@ -34,46 +41,48 @@ type ModuleMenu struct {
 
 // ModuleManifest is the signed description of one module artifact.
 type ModuleManifest struct {
-	Name         string            `json:"name"`
-	Version      string            `json:"version"`
-	APIVersion   string            `json:"api_version"`
-	GOOS         string            `json:"goos"`
-	GOARCH       string            `json:"goarch"`
-	Entry        string            `json:"entry"`
-	SHA256       string            `json:"sha256"`
-	Kind         string            `json:"kind,omitempty"`    // agent, controller, both
-	Runtime      string            `json:"runtime,omitempty"` // action, collect, duplex, http
-	Routes       []ModuleRoute     `json:"routes,omitempty"`
-	Menu         []ModuleMenu      `json:"menu,omitempty"`
-	Migrations   []string          `json:"migrations,omitempty"`
-	Permissions  []string          `json:"permissions,omitempty"`
-	Features     []string          `json:"features,omitempty"`
-	Dependencies []string          `json:"dependencies,omitempty"`
-	Env          map[string]string `json:"env,omitempty"`
+	Name         string              `json:"name"`
+	Version      string              `json:"version"`
+	APIVersion   string              `json:"api_version"`
+	GOOS         string              `json:"goos"`
+	GOARCH       string              `json:"goarch"`
+	Entry        string              `json:"entry"`
+	SHA256       string              `json:"sha256"`
+	Kind         string              `json:"kind,omitempty"`    // agent, controller, both
+	Runtime      string              `json:"runtime,omitempty"` // action, collect, duplex, http
+	Routes       []ModuleRoute       `json:"routes,omitempty"`
+	LegacyRoutes []ModuleLegacyRoute `json:"legacy_routes,omitempty"`
+	Menu         []ModuleMenu        `json:"menu,omitempty"`
+	Migrations   []string            `json:"migrations,omitempty"`
+	Permissions  []string            `json:"permissions,omitempty"`
+	Features     []string            `json:"features,omitempty"`
+	Dependencies []string            `json:"dependencies,omitempty"`
+	Env          map[string]string   `json:"env,omitempty"`
 }
 
 // ModuleState is the public lifecycle state of the installed module.
 type ModuleState struct {
-	Name          string            `json:"name"`
-	Version       string            `json:"version,omitempty"`
-	APIVersion    string            `json:"api_version,omitempty"`
-	Enabled       bool              `json:"enabled"`
-	Active        bool              `json:"active"`
-	SHA256        string            `json:"sha256,omitempty"`
-	Entry         string            `json:"entry,omitempty"`
-	InstalledAt   *time.Time        `json:"installed_at,omitempty"`
-	LastCollected *time.Time        `json:"last_collected_at,omitempty"`
-	LastError     string            `json:"last_error,omitempty"`
-	Kind          string            `json:"kind,omitempty"`
-	Runtime       string            `json:"runtime,omitempty"`
-	Routes        []ModuleRoute     `json:"routes,omitempty"`
-	Menu          []ModuleMenu      `json:"menu,omitempty"`
-	Migrations    []string          `json:"migrations,omitempty"`
-	Permissions   []string          `json:"permissions,omitempty"`
-	Features      []string          `json:"features,omitempty"`
-	Dependencies  []string          `json:"dependencies,omitempty"`
-	Health        string            `json:"health,omitempty"`
-	Env           map[string]string `json:"env,omitempty"`
+	Name          string              `json:"name"`
+	Version       string              `json:"version,omitempty"`
+	APIVersion    string              `json:"api_version,omitempty"`
+	Enabled       bool                `json:"enabled"`
+	Active        bool                `json:"active"`
+	SHA256        string              `json:"sha256,omitempty"`
+	Entry         string              `json:"entry,omitempty"`
+	InstalledAt   *time.Time          `json:"installed_at,omitempty"`
+	LastCollected *time.Time          `json:"last_collected_at,omitempty"`
+	LastError     string              `json:"last_error,omitempty"`
+	Kind          string              `json:"kind,omitempty"`
+	Runtime       string              `json:"runtime,omitempty"`
+	Routes        []ModuleRoute       `json:"routes,omitempty"`
+	LegacyRoutes  []ModuleLegacyRoute `json:"legacy_routes,omitempty"`
+	Menu          []ModuleMenu        `json:"menu,omitempty"`
+	Migrations    []string            `json:"migrations,omitempty"`
+	Permissions   []string            `json:"permissions,omitempty"`
+	Features      []string            `json:"features,omitempty"`
+	Dependencies  []string            `json:"dependencies,omitempty"`
+	Health        string              `json:"health,omitempty"`
+	Env           map[string]string   `json:"env,omitempty"`
 }
 
 // ModuleInstallRequest carries the raw manifest bytes, their Ed25519 signature,

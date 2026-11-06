@@ -108,6 +108,10 @@ func InitRouter() {
 
 		// Authorization required and not websocket request
 		g := root.Group("/", middleware.AuthRequired(), middleware.Proxy())
+		// A module that claims an existing prefix takes the request before the
+		// built-in handler, which lets a capability move into a module without
+		// changing the frontend in the same step.
+		g.Use(modules.LegacyDispatch())
 		{
 			debug.InitRouter(g)
 			analytic.InitRouter(g)

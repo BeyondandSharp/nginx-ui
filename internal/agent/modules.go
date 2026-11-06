@@ -214,6 +214,7 @@ func (h *ModuleHost) Install(ctx context.Context, manifestRaw, signature, artifa
 		Kind:         manifest.Kind,
 		Runtime:      manifest.Runtime,
 		Routes:       manifest.Routes,
+		LegacyRoutes: manifest.LegacyRoutes,
 		Menu:         manifest.Menu,
 		Migrations:   manifest.Migrations,
 		Permissions:  manifest.Permissions,
@@ -275,7 +276,7 @@ func (h *ModuleHost) Rollback(name string) (agentapi.ModuleState, error) {
 		Name: selected.Name, Version: selected.Version, APIVersion: selected.APIVersion,
 		Enabled: true, Active: true, SHA256: strings.ToLower(selected.SHA256),
 		Entry: selected.Entry, InstalledAt: &now, Kind: selected.Kind, Runtime: selected.Runtime,
-		Routes: selected.Routes, Menu: selected.Menu, Migrations: selected.Migrations,
+		Routes: selected.Routes, LegacyRoutes: selected.LegacyRoutes, Menu: selected.Menu, Migrations: selected.Migrations,
 		Permissions: selected.Permissions, Features: selected.Features, Env: selected.Env,
 	}
 	if err := h.persistLocked(); err != nil {
