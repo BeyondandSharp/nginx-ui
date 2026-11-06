@@ -33,7 +33,7 @@ func GetDetailStatus(c *gin.Context) {
 		runtimeDetailStatus(c)
 		return
 	}
-	response := performance.GetPerformanceData()
+	response := performance.GetPerformanceDataContext(c.Request.Context())
 	c.JSON(http.StatusOK, response)
 }
 

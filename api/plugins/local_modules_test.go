@@ -87,3 +87,35 @@ func TestEnsureLocalModuleInstallsBundledArtifact(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRunLocalCollector(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	root := t.TempDir()
+	modulesRoot := filepath.Join(root, "modules")
+	artifactDir := filepath.Join(modulesRoot, runtime.GOOS+"-"+runtime.GOARCH)
+	if err := os.MkdirAll(artifactDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nprintf '%s' '{\"nginx\":{\"running\":true,\"pid\":1},\"stub_status\":{\"enabled\":true,\"raw\":\"Active connections: 2\"}}'\n"
+	artifact := filepath.Join(artifactDir, "nginx-performance-collector")
+	if err := os.WriteFile(artifact, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NGINX_UI_MODULES_DIR", modulesRoot)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(root, "plugins"))
+
+	snapshot, err := RunLocalCollector(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snapshot.Nginx.Running || !snapshot.StubStatus.Enabled {
+		t.Fatalf("unexpected snapshot %+v", snapshot)
+	}
+	if snapshot.CollectedAt.IsZero() {
+		t.Fatal("collector timestamp is missing")
+	}
+}

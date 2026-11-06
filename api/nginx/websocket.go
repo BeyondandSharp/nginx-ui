@@ -157,7 +157,9 @@ func (h *PerformanceHub) sendPerformanceDataToClient(client *PerformanceClient) 
 	default:
 	}
 
-	response := performance.GetPerformanceData()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	response := performance.GetPerformanceDataContext(ctx)
+	cancel()
 
 	if !client.trySend(response) {
 		// Channel is full, remove client
@@ -172,7 +174,9 @@ func (h *PerformanceHub) broadcastPerformanceData() {
 		return
 	}
 
-	response := performance.GetPerformanceData()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	response := performance.GetPerformanceDataContext(ctx)
+	cancel()
 
 	for _, client := range clients {
 		if client.trySend(response) {

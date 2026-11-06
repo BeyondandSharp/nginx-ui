@@ -123,6 +123,16 @@ func NewRuntimeSampler() *RuntimeSampler {
 	return &RuntimeSampler{snapshots: make(map[uint64]*collectorapi.Snapshot)}
 }
 
+// Build records snapshot as the latest observation for nodeID and returns the
+// response shape the dashboard consumes.
+func (s *RuntimeSampler) Build(nodeID uint64, snapshot *collectorapi.Snapshot) NginxPerformanceResponse {
+	s.mu.Lock()
+	previous := s.snapshots[nodeID]
+	s.snapshots[nodeID] = snapshot
+	s.mu.Unlock()
+	return BuildFromSnapshot(snapshot, previous)
+}
+
 func (s *RuntimeSampler) Collect(ctx context.Context, nodeID uint64, client *agentclient.Client) (NginxPerformanceResponse, error) {
 	snapshot, err := agentmodules.Collect(ctx, client)
 	if err != nil {
