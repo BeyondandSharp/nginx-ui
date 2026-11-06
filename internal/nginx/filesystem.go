@@ -205,13 +205,28 @@ func (localTargetFilesystem) OpenFile(path string, flag int, mode os.FileMode) (
 			return &moduleReadFile{bytes.NewReader(data)}, nil
 		}
 	}
-	if flag == os.O_WRONLY|os.O_CREATE|os.O_EXCL && localWriteFileHook != nil {
-		if _, err := os.Stat(path); err == nil {
-			return nil, os.ErrExist
-		} else if !os.IsNotExist(err) {
-			return nil, err
+	if flag&(os.O_WRONLY|os.O_RDWR) != 0 && localWriteFileHook != nil {
+		var data []byte
+		if flag&os.O_EXCL != 0 {
+			if _, err := os.Stat(path); err == nil {
+				return nil, os.ErrExist
+			} else if !os.IsNotExist(err) {
+				return nil, err
+			}
+		} else if flag&os.O_TRUNC == 0 {
+			if existing, err := os.ReadFile(path); err == nil {
+				data = existing
+			} else if !os.IsNotExist(err) || flag&os.O_CREATE == 0 {
+				return nil, err
+			}
 		}
-		return &moduleWriteFile{path: path, mode: mode}, nil
+		pos := int64(0)
+		if flag&os.O_APPEND != 0 {
+			pos = int64(len(data))
+		}
+		file := &moduleWriteFile{path: path, mode: mode, pos: pos}
+		file.buf.Write(data)
+		return file, nil
 	}
 	return os.OpenFile(path, flag, mode)
 }
