@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +23,9 @@ type Entry struct {
 var mu sync.Mutex
 
 func path() string {
+	if custom := strings.TrimSpace(os.Getenv("NGINX_UI_MODULE_AUDIT_PATH")); custom != "" {
+		return custom
+	}
 	dir := filepath.Dir(cosysettings.ConfPath)
 	if dir == "." || dir == "" {
 		dir = "."

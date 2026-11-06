@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"testing"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
@@ -239,6 +240,7 @@ func (p *permRunner) Permission(_ string, permission string) bool {
 }
 
 func TestRunWithEnforcesPermissions(t *testing.T) {
+	t.Setenv("NGINX_UI_MODULE_AUDIT_PATH", filepath.Join(t.TempDir(), "audit.jsonl"))
 	runner := &permRunner{allowed: map[string]bool{"http": true}, fakeRunner: fakeRunner{payload: []byte(`{}`)}}
 	SetLocal(runner)
 	t.Cleanup(func() { SetLocal(nil) })

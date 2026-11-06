@@ -41,3 +41,4 @@ cloudflare/.wrangler/
 # Cross-compiled binary that cloudflare/build-binary.sh drops in for demo.Dockerfile
 nginx-ui-linux-*/
 app/.env
+module-audit.jsonl
