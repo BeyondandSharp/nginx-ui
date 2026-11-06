@@ -205,7 +205,56 @@ func (localTargetFilesystem) OpenFile(path string, flag int, mode os.FileMode) (
 			return &moduleReadFile{bytes.NewReader(data)}, nil
 		}
 	}
+	if flag == os.O_WRONLY|os.O_CREATE|os.O_EXCL && localWriteFileHook != nil {
+		if _, err := os.Stat(path); err == nil {
+			return nil, os.ErrExist
+		} else if !os.IsNotExist(err) {
+			return nil, err
+		}
+		return &moduleWriteFile{path: path, mode: mode}, nil
+	}
 	return os.OpenFile(path, flag, mode)
+}
+
+type moduleWriteFile struct {
+	path string
+	mode os.FileMode
+	buf  bytes.Buffer
+	pos  int64
+}
+
+func (m *moduleWriteFile) Read(p []byte) (int, error) {
+	return m.ReadAt(p, m.pos)
+}
+func (m *moduleWriteFile) ReadAt(p []byte, off int64) (int, error) {
+	r := bytes.NewReader(m.buf.Bytes())
+	n, err := r.ReadAt(p, off)
+	m.pos += int64(n)
+	return n, err
+}
+func (m *moduleWriteFile) Seek(offset int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekStart:
+		m.pos = offset
+	case io.SeekCurrent:
+		m.pos += offset
+	case io.SeekEnd:
+		m.pos = int64(m.buf.Len()) + offset
+	}
+	return m.pos, nil
+}
+func (m *moduleWriteFile) Write(p []byte) (int, error) {
+	n, err := m.buf.Write(p)
+	m.pos += int64(n)
+	return n, err
+}
+func (m *moduleWriteFile) Close() error {
+	if localWriteFileHook != nil {
+		if err := localWriteFileHook(m.path, m.buf.Bytes(), m.mode); err == nil {
+			return nil
+		}
+	}
+	return os.WriteFile(m.path, m.buf.Bytes(), m.mode)
 }
 func (localTargetFilesystem) Chown(path string, uid, gid int) error {
 	if localMutation(LocalMutation{Type: "chown", Path: path, UID: uid, GID: gid}) {
