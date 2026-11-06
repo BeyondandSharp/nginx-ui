@@ -40,6 +40,20 @@ func main() {
 			return
 		}
 		write(map[string]any{"ok": true, "exists": true, "path": path, "name": info.Name(), "is_dir": info.IsDir(), "size": info.Size(), "mode": info.Mode().String(), "modified_at": info.ModTime().UTC().Format("2006-01-02T15:04:05Z07:00")})
+	case "files.glob":
+		matches, err := filepath.Glob(path)
+		if err != nil {
+			write(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		write(map[string]any{"ok": true, "matches": matches})
+	case "files.eval_symlinks":
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			write(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		write(map[string]any{"ok": true, "path": resolved})
 	case "files.list":
 		entries, err := os.ReadDir(path)
 		if err != nil {

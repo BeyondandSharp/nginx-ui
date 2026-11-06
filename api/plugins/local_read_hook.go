@@ -106,3 +106,40 @@ func EnableLocalReadHooks() {
 		},
 	)
 }
+
+// EnableLocalPathHooks installs glob/eval helpers when local module reads are enabled.
+func EnableLocalPathHooks() {
+	if os.Getenv("NGINX_UI_LOCAL_MODULE_READS") != "true" {
+		return
+	}
+	nginx.SetLocalPathHooks(
+		func(pattern string) ([]string, error) {
+			raw, err := RunLocalFiles(context.Background(), "files.glob", map[string]any{"path": pattern})
+			if err != nil {
+				return nil, err
+			}
+			var result struct {
+				OK      bool     `json:"ok"`
+				Matches []string `json:"matches"`
+			}
+			if err := json.Unmarshal(raw, &result); err != nil || !result.OK {
+				return nil, fmt.Errorf("local files module rejected glob")
+			}
+			return result.Matches, nil
+		},
+		func(path string) (string, error) {
+			raw, err := RunLocalFiles(context.Background(), "files.eval_symlinks", map[string]any{"path": path})
+			if err != nil {
+				return "", err
+			}
+			var result struct {
+				OK   bool   `json:"ok"`
+				Path string `json:"path"`
+			}
+			if err := json.Unmarshal(raw, &result); err != nil || !result.OK {
+				return "", fmt.Errorf("local files module rejected eval")
+			}
+			return result.Path, nil
+		},
+	)
+}

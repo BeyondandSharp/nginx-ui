@@ -73,6 +73,8 @@ var (
 	localReadFileHook func(string) ([]byte, error)
 	localStatHook     func(string) (os.FileInfo, error)
 	localReadDirHook  func(string) ([]os.DirEntry, error)
+	localGlobHook     func(string) ([]string, error)
+	localEvalHook     func(string) (string, error)
 )
 
 // SetLocalReadHooks installs optional controller-local read executors.
@@ -80,6 +82,12 @@ func SetLocalReadHooks(readFile func(string) ([]byte, error), stat func(string) 
 	localReadFileHook = readFile
 	localStatHook = stat
 	localReadDirHook = readDir
+}
+
+// SetLocalPathHooks installs optional controller-local path helpers.
+func SetLocalPathHooks(glob func(string) ([]string, error), eval func(string) (string, error)) {
+	localGlobHook = glob
+	localEvalHook = eval
 }
 
 // SetLocalWriteFileHook installs the controller-local write executor.
@@ -192,9 +200,19 @@ func (localTargetFilesystem) Chtimes(path string, atime, mtime time.Time) error 
 	return os.Chtimes(path, atime, mtime)
 }
 func (localTargetFilesystem) Glob(pattern string) ([]string, error) {
+	if localGlobHook != nil {
+		if matches, err := localGlobHook(pattern); err == nil {
+			return matches, nil
+		}
+	}
 	return filepath.Glob(pattern)
 }
 func (localTargetFilesystem) EvalSymlinks(path string) (string, error) {
+	if localEvalHook != nil {
+		if resolved, err := localEvalHook(path); err == nil {
+			return resolved, nil
+		}
+	}
 	return filepath.EvalSymlinks(path)
 }
 
