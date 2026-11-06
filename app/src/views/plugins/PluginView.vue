@@ -3,6 +3,7 @@ import type { App as VueApp } from 'vue'
 import type { Plugin } from '@/api/plugins'
 import { createApp } from 'vue'
 import pluginsApi from '@/api/plugins'
+import { getAPIBase } from '@/lib/runtime'
 
 const route = useRoute()
 const pluginName = computed(() => String(route.params.name ?? ''))
@@ -15,7 +16,7 @@ let app: VueApp | null = null
 
 const proxyUrl = computed(() => {
   const path = menuPath.value.replace(/^\//, '')
-  return `/api/plugins/${encodeURIComponent(pluginName.value)}/proxy/${path}`
+  return `${getAPIBase()}/plugins/${encodeURIComponent(pluginName.value)}/proxy/${path}`
 })
 
 async function mountPlugin() {

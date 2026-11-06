@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"os"
 
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
@@ -42,7 +43,11 @@ func ensureSecureSessionCookie(c *gin.Context) {
 		return
 	}
 
-	c.SetSameSite(http.SameSiteLaxMode)
+	sameSite := http.SameSiteLaxMode
+	if os.Getenv("NGINX_UI_CROSS_ORIGIN") == "true" && cSettings.ServerSettings.EnableHTTPS {
+		sameSite = http.SameSiteNoneMode
+	}
+	c.SetSameSite(sameSite)
 	c.SetCookie(
 		cookieName,
 		hex.EncodeToString(b),

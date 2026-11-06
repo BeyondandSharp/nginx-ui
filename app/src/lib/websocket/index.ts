@@ -1,6 +1,7 @@
 import type { UseWebSocketOptions, UseWebSocketReturn } from '@vueuse/core'
 import { useWebSocket as vueUseWebSocket } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
+import { getWebSocketBase } from '@/lib/runtime'
 import { useSettingsStore, useUserStore } from '@/pinia'
 
 // Controller-wide live feeds that have no runtime-agent equivalent. Analytics,
@@ -35,6 +36,9 @@ function normalizeWebSocketEndpoint(url: string): string {
 }
 
 function buildWebSocketBaseUrl(protocol: string): string {
+  const configured = getWebSocketBase(protocol)
+  if (configured)
+    return configured
   if (import.meta.env.DEV) {
     return `${protocol}//${window.location.host}/`
   }

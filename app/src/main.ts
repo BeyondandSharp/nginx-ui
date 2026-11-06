@@ -8,6 +8,7 @@ import VueDOMPurifyHTML from 'vue-dompurify-html'
 import { getBrowserLanguage } from '@/lib/helper'
 import { setupInterceptors } from '@/lib/http/interceptors'
 import { initPWAThemeColor, watchThemeChanges } from '@/lib/pwa'
+import { getAPIBase } from '@/lib/runtime'
 import { installPaneBridge } from '@/lib/workspace/bridge'
 import { paneTabId } from '@/lib/workspace/env'
 import { useSettingsStore } from '@/pinia'
@@ -30,7 +31,8 @@ function setupTranslations() {
 }
 
 createRequestConfig({
-  baseURL: './api',
+  baseURL: getAPIBase(),
+  withCredentials: true,
 })
 
 pinia.use(piniaPluginPersistedstate)

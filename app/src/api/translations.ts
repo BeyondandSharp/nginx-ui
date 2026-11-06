@@ -1,9 +1,10 @@
 import type { RouteLocationNormalizedLoadedGeneric } from 'vue-router'
 import gettext from '@/gettext'
+import { getAPIBase } from '@/lib/runtime'
 
 export default async function loadTranslations(route: RouteLocationNormalizedLoadedGeneric) {
   if (gettext.current !== 'en') {
-    await fetch(`${import.meta.env.VITE_API_ROOT}/translation/${gettext.current}`).then(async r => {
+    await fetch(`${getAPIBase()}/translation/${gettext.current}`).then(async r => {
       gettext.translations[gettext.current] = await r.json()
     })
 
