@@ -8,6 +8,8 @@ export const useSettingsStore = defineStore('settings', {
     node: {
       id: 0,
       name: 'Local',
+      kind: 'full' as 'full' | 'runtime',
+      capabilities: [] as string[],
     },
     server_name: '',
     route_path: '',
@@ -15,6 +17,9 @@ export const useSettingsStore = defineStore('settings', {
   getters: {
     is_remote(): boolean {
       return this.node.id !== 0
+    },
+    is_runtime_node(): boolean {
+      return this.node.kind === 'runtime'
     },
   },
   actions: {
@@ -34,6 +39,8 @@ export const useSettingsStore = defineStore('settings', {
     clear_node() {
       this.node.id = 0
       this.node.name = 'Local'
+      this.node.kind = 'full'
+      this.node.capabilities = []
     },
   },
   persist: [

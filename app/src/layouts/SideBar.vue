@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 import type { NgxModule } from '@/api/ngx'
+import type { Plugin } from '@/api/plugins'
 import { RouterLink } from 'vue-router'
 import ngx from '@/api/ngx'
+import pluginsApi from '@/api/plugins'
 import Logo from '@/components/Logo'
 import NodeIndicator from '@/components/NodeIndicator'
+import { isRuntimeRouteSupported } from '@/lib/node/runtimeRoutes'
+import { useSettingsStore } from '@/pinia'
 import { useGlobalStore } from '@/pinia/moudule/global'
 import { routes } from '@/routes'
 
@@ -48,10 +52,19 @@ interface Sidebar {
   name: string
   meta: Meta
   children: Sidebar[]
+  pluginPath?: string
 }
 
 const globalStore = useGlobalStore()
+const settingsStore = useSettingsStore()
 const { modules, modulesMap } = storeToRefs(globalStore)
+const controllerPlugins = ref<Plugin[]>([])
+
+onMounted(() => {
+  pluginsApi.list().then(r => {
+    controllerPlugins.value = (r.plugins ?? []).filter(plugin => plugin.enabled)
+  }).catch(() => {})
+})
 
 onMounted(() => {
   ngx.get_modules().then(r => {
@@ -67,6 +80,9 @@ const visible: ComputedRef<Sidebar[]> = computed(() => {
   const res: Sidebar[] = [];
 
   (sidebars.value || []).forEach(s => {
+    if (settingsStore.is_runtime_node && !isRuntimeRouteSupported(s.path)) {
+      return
+    }
     if (s.meta && ((typeof s.meta.hiddenInSidebar === 'boolean' && s.meta.hiddenInSidebar)
       || (typeof s.meta.hiddenInSidebar === 'function' && s.meta.hiddenInSidebar()))) {
       return
@@ -90,6 +106,9 @@ const visible: ComputedRef<Sidebar[]> = computed(() => {
     };
 
     (s.children || []).forEach(c => {
+      if (settingsStore.is_runtime_node && !isRuntimeRouteSupported(c.path)) {
+        return
+      }
       if (c.meta && ((typeof c.meta.hiddenInSidebar === 'boolean' && c.meta.hiddenInSidebar)
         || (typeof c.meta.hiddenInSidebar === 'function' && c.meta.hiddenInSidebar()))) {
         return
@@ -105,6 +124,23 @@ const visible: ComputedRef<Sidebar[]> = computed(() => {
     res.push(t)
   })
 
+  controllerPlugins.value.forEach(plugin => {
+    ;(plugin.manifest.menu ?? []).forEach(item => {
+      res.push({
+        path: `plugins/${plugin.manifest.name}`,
+        name: `Plugin-${plugin.manifest.name}-${item.path}`,
+        meta: {
+          icon: undefined,
+          name: () => item.title,
+          hiddenInSidebar: false,
+          hideChildren: true,
+        } as unknown as Meta,
+        children: [],
+        pluginPath: item.path,
+      } as Sidebar)
+    })
+  })
+
   return res
 })
 
@@ -117,7 +153,15 @@ const menuItems = computed(() => {
         key: s.name,
         icon: s.meta.icon,
         label: s.meta?.name(),
-        onClick: () => router.push(`/${s.path}`).catch(() => {}),
+        onClick: () => router.push(s.pluginPath
+          ? {
+              name: 'Plugin Page',
+              params: {
+                name: s.path.replace('plugins/', ''),
+              },
+              query: { path: s.pluginPath },
+            }
+          : `/${s.path}`).catch(() => {}),
       }
     }
 

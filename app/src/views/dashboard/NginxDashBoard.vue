@@ -6,7 +6,7 @@ import { useNginxPerformance } from '@/composables/useNginxPerformance'
 import { NginxStatus } from '@/constants'
 import { useWebSocket } from '@/lib/websocket'
 import { useConnectionSupervisor } from '@/lib/websocket/useConnectionSupervisor'
-import { useGlobalStore } from '@/pinia'
+import { useGlobalStore, useSettingsStore } from '@/pinia'
 import ConnectionMetricsCard from './components/ConnectionMetricsCard.vue'
 import ParamsOptimization from './components/ParamsOptimization.vue'
 import PerformanceStatisticsCard from './components/PerformanceStatisticsCard.vue'
@@ -30,6 +30,7 @@ const DISCONNECT_GRACE_MS = 2000
 
 // Global state
 const global = useGlobalStore()
+const settingsStore = useSettingsStore()
 const { nginxStatus: status } = storeToRefs(global)
 
 // Use performance data composable
@@ -171,6 +172,10 @@ async function toggleStubStatus() {
 function connectWebSocket() {
   // fetchInitialData() may resolve after the user has already left the page.
   if (isUnmounted) {
+    return
+  }
+  // A runtime node has no collector module until stub_status is enabled.
+  if (settingsStore.is_runtime_node && !stubStatusEnabled.value) {
     return
   }
 

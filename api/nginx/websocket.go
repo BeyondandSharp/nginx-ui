@@ -8,6 +8,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/kernel"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/performance"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -191,6 +192,10 @@ var nginxPerformanceUpgrader = websocket.Upgrader{
 
 // StreamDetailStatusWS handles WebSocket connection for Nginx performance monitoring
 func StreamDetailStatusWS(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		serveRuntimeDetailStatusWS(c)
+		return
+	}
 	ws, err := nginxPerformanceUpgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
 		logger.Error("Failed to upgrade connection:", err)

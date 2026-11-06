@@ -28,6 +28,20 @@ type NginxConfigInfo struct {
 
 // GetNginxWorkerConfigInfo Get Nginx config info of worker_processes and worker_connections
 func GetNginxWorkerConfigInfo() (*NginxConfigInfo, error) {
+	confPath := nginx.GetConfEntryPath()
+	if confPath == "" {
+		return nil, ErrNginxConfPathEmpty
+	}
+	content, err := os.ReadFile(confPath)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to read nginx.conf")
+	}
+	return parseNginxConfigContent(string(content))
+}
+
+// parseNginxConfigContent parses the main nginx.conf text. Callers that read
+// the file elsewhere (for example from an agent collector) share this parser.
+func parseNginxConfigContent(content string) (*NginxConfigInfo, error) {
 	result := &NginxConfigInfo{
 		WorkerProcesses:           1,
 		WorkerConnections:         1024,
@@ -52,24 +66,13 @@ func GetNginxWorkerConfigInfo() (*NginxConfigInfo, error) {
 		},
 	}
 
-	confPath := nginx.GetConfEntryPath()
-	if confPath == "" {
-		return nil, ErrNginxConfPathEmpty
-	}
-
-	// Read the current configuration
-	content, err := os.ReadFile(confPath)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to read nginx.conf")
-	}
-
 	// The directives below are matched with plain regexes over the whole file,
 	// so a commented directive would be read as if it were in effect. The stock
 	// nginx.conf ships `#keepalive_timeout  0;` directly above the real
 	// `keepalive_timeout  65;`, and `#gzip  on;` while gzip is actually off.
 	// Whatever is read here is posted straight back by UpdatePerfOpt when the
 	// dialog is saved, which would turn the commented value into a live one.
-	outputStr := stripComments(string(content))
+	outputStr := stripComments(content)
 
 	// Parse worker_processes
 	wpRe := regexp.MustCompile(`worker_processes\s+(\d+|auto);`)

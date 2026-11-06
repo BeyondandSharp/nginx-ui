@@ -5,8 +5,14 @@ import { BatchAccessModal } from '@/components/AccessControl'
 import FooterToolBar from '@/components/FooterToolbar'
 import InspectConfig from '@/components/InspectConfig'
 import NamespaceTabs from '@/components/NamespaceTabs'
+import { useSettingsStore } from '@/pinia'
 import columns from './columns'
 import StreamDuplicate from './components/StreamDuplicate.vue'
+
+const settingsStore = useSettingsStore()
+const tableColumns = computed(() => settingsStore.is_runtime_node
+  ? columns.filter(column => column.dataIndex !== 'namespace_id')
+  : columns)
 
 const route = useRoute()
 const router = useRouter()
@@ -69,7 +75,7 @@ function handleAddStream() {
       v-model:selected-row-keys="selectedStreamNames"
       :title="$gettext('Manage Streams')"
       :api="stream"
-      :columns="columns"
+      :columns="tableColumns"
       :table-props="{
         rowKey: 'name',
       }"

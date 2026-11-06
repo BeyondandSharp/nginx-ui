@@ -11,6 +11,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
+	"github.com/0xJacky/Nginx-UI/internal/nodeexec"
 	"github.com/0xJacky/Nginx-UI/internal/notification"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
@@ -184,6 +185,16 @@ func syncSave(ctx context.Context, name string, content string) {
 			defer wg.Done()
 
 			logger.Infof("Saving stream to remote node: stream=%q node=%q post_action=%q", name, node.Name, postSyncAction)
+			if target, targetErr := nodeexec.New(node); targetErr == nil && target.IsRuntime() {
+				if err := target.PushStream(context.WithoutCancel(ctx), name, content, IsDeployed(name), true); err != nil {
+					logger.Errorf("Runtime stream save failed: stream=%q node=%q error=%v", name, node.Name, err)
+					notification.Error("Save Remote Stream Error", err.Error(), map[string]any{"name": name, "node": node.Name})
+					return
+				}
+				notification.Success("Save Remote Stream Success", "Save stream %{name} to %{node} successfully",
+					map[string]any{"name": name, "node": node.Name})
+				return
+			}
 			client := nodeauth.NewRestyClient(node)
 			client.SetBaseURL(node.URL)
 			resp, err := client.R().

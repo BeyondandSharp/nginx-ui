@@ -9,10 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
+	"github.com/0xJacky/Nginx-UI/internal/nodeexec"
 	"github.com/0xJacky/Nginx-UI/internal/notification"
+	"github.com/0xJacky/Nginx-UI/internal/pathutil"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/gin-gonic/gin"
@@ -58,7 +59,7 @@ func SyncToRemoteServerExcept(ctx context.Context, c *model.Config, userName str
 	}
 
 	nginxConfPath := nginx.GetConfPath()
-	if !helper.IsUnderDirectory(c.Filepath, nginxConfPath) {
+	if !pathutil.IsUnderDirectory(c.Filepath, nginxConfPath) {
 		return e.NewWithParams(50006, ErrPathIsNotUnderTheNginxConfDir.Error(), c.Filepath, nginxConfPath)
 	}
 
@@ -98,11 +99,11 @@ func SyncRenameOnRemoteServer(ctx context.Context, origPath, newPath string, syn
 	}
 
 	nginxConfPath := nginx.GetConfPath()
-	if !helper.IsUnderDirectory(origPath, nginxConfPath) {
+	if !pathutil.IsUnderDirectory(origPath, nginxConfPath) {
 		return e.NewWithParams(50006, ErrPathIsNotUnderTheNginxConfDir.Error(), origPath, nginxConfPath)
 	}
 
-	if !helper.IsUnderDirectory(newPath, nginxConfPath) {
+	if !pathutil.IsUnderDirectory(newPath, nginxConfPath) {
 		return e.NewWithParams(50006, ErrPathIsNotUnderTheNginxConfDir.Error(), newPath, nginxConfPath)
 	}
 
@@ -134,6 +135,23 @@ type SyncNotificationPayload struct {
 }
 
 func (p *SyncConfigPayload) deploy(node *model.Node, c *model.Config, payloadBytes []byte, userName string) (err error) {
+	if target, targetErr := nodeexec.New(node); targetErr == nil && target.IsRuntime() {
+		_, err := target.PushConfigFiles(context.Background(), []nodeexec.ConfigFile{{
+			BaseDir: p.BaseDir,
+			Name:    p.Name,
+			Content: p.Content,
+		}}, p.Overwrite)
+		if err != nil {
+			notification.Error("Sync Config Error", syncConfigErrorContent(userName), map[string]any{
+				"config_name": c.Name, "node_name": node.Name, "response": err.Error(),
+			})
+			return err
+		}
+		notification.Success("Sync Config Success", syncConfigSuccessContent(userName), map[string]any{
+			"config_name": c.Name, "node_name": node.Name,
+		})
+		return nil
+	}
 	client, err := nodeauth.NewHTTPClient(node, 0)
 	if err != nil {
 		return
@@ -210,6 +228,18 @@ func (p *RenameConfigPayload) rename(node *model.Node) (err error) {
 		return
 	}
 
+	if target, targetErr := nodeexec.New(node); targetErr == nil && target.IsRuntime() {
+		err := target.RenamePath(context.Background(), p.Filepath, p.NewFilepath)
+		if err != nil {
+			notification.Error("Rename Remote Config Error", "Rename %{orig_path} to %{new_path} on %{node_name} failed",
+				map[string]any{"orig_path": p.Filepath, "new_path": p.NewFilepath, "node_name": node.Name, "response": err.Error()})
+			return err
+		}
+		notification.Success("Rename Remote Config Success", "Rename %{orig_path} to %{new_path} on %{node_name} successfully",
+			map[string]any{"orig_path": p.Filepath, "new_path": p.NewFilepath, "node_name": node.Name})
+		return nil
+	}
+
 	client, err := nodeauth.NewHTTPClient(node, 0)
 	if err != nil {
 		return err
@@ -266,7 +296,7 @@ func SyncDeleteOnRemoteServer(ctx context.Context, deletePath string, syncNodeId
 	}
 
 	nginxConfPath := nginx.GetConfPath()
-	if !helper.IsUnderDirectory(deletePath, nginxConfPath) {
+	if !pathutil.IsUnderDirectory(deletePath, nginxConfPath) {
 		return e.NewWithParams(50006, ErrPathIsNotUnderTheNginxConfDir.Error(), deletePath, nginxConfPath)
 	}
 
@@ -300,6 +330,16 @@ type SyncDeleteNotificationPayload struct {
 }
 
 func (p *DeleteConfigPayload) delete(node *model.Node) (err error) {
+	if target, targetErr := nodeexec.New(node); targetErr == nil && target.IsRuntime() {
+		if err := target.DeletePath(context.Background(), p.Filepath); err != nil {
+			notification.Error("Delete Remote Config Error", "Delete %{path} on %{node_name} failed",
+				map[string]any{"path": p.Filepath, "node_name": node.Name, "response": err.Error()})
+			return err
+		}
+		notification.Success("Delete Remote Config Success", "Delete %{path} on %{node_name} successfully",
+			map[string]any{"path": p.Filepath, "node_name": node.Name})
+		return nil
+	}
 	client, err := nodeauth.NewHTTPClient(node, 0)
 	if err != nil {
 		return err

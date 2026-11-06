@@ -38,7 +38,7 @@ export const systemRoutes: RouteRecordRaw[] = [
           hiddenInSidebar: (): boolean => {
             const settings = useSettingsStore()
 
-            return settings.is_remote
+            return settings.is_remote || settings.is_runtime_node
           },
         },
       },
@@ -48,6 +48,7 @@ export const systemRoutes: RouteRecordRaw[] = [
         component: () => import('@/views/system/About.vue'),
         meta: {
           name: () => $gettext('About'),
+          hiddenInSidebar: (): boolean => useSettingsStore().is_runtime_node,
         },
       },
       {

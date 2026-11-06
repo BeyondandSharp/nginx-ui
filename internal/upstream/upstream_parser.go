@@ -247,6 +247,12 @@ func parseProxyPassURL(passURL, passType string) ProxyTarget {
 // "[::1]:80"), a unix socket keeps its spelling ("unix:/run/app.sock") and a
 // service discovery entry gets its dynamic key. It returns "" for a server
 // the scanner never registers, such as one built from nginx variables.
+// SocketKey formats a host and port using the same key the availability map
+// uses.
+func SocketKey(host, port string) string {
+	return formatSocketAddress(host, port)
+}
+
 func SocketAddress(server string) string {
 	target := parseServerAddress(server, "upstream", nil)
 	if target.Host == "" {

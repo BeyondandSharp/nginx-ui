@@ -1,0 +1,148 @@
+// Command nginx-dns-module provides runtime-node DNS diagnostics used by ACME
+// DNS-01 workflows. Record creation itself is performed by the ACME module.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/go-acme/lego/v5/challenge"
+	dnsproviders "github.com/go-acme/lego/v5/providers/dns"
+)
+
+type request struct {
+	Action string         `json:"action"`
+	Params map[string]any `json:"params"`
+}
+
+func main() {
+	var req request
+	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
+		write(map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	switch req.Action {
+	case "dns.resolve":
+		write(resolve(stringParam(req.Params, "name")))
+	case "dns.txt":
+		write(txt(stringParam(req.Params, "name")))
+	case "dns.check_txt":
+		write(checkTXT(stringParam(req.Params, "name"), stringParam(req.Params, "expected")))
+	case "dns.present":
+		write(providerAction(req.Params, true))
+	case "dns.cleanup":
+		write(providerAction(req.Params, false))
+	default:
+		write(map[string]any{"ok": false, "error": "unsupported action"})
+	}
+}
+
+func resolve(name string) map[string]any {
+	if name == "" {
+		return map[string]any{"ok": false, "error": "name is required"}
+	}
+	result := map[string]any{"ok": true, "name": name}
+	if addrs, err := net.LookupHost(name); err == nil {
+		sort.Strings(addrs)
+		result["addresses"] = addrs
+	}
+	if cname, err := net.LookupCNAME(name); err == nil {
+		result["cname"] = cname
+	}
+	if ns, err := net.LookupNS(name); err == nil {
+		values := make([]string, 0, len(ns))
+		for _, item := range ns {
+			values = append(values, item.Host)
+		}
+		sort.Strings(values)
+		result["ns"] = values
+	}
+	if mx, err := net.LookupMX(name); err == nil {
+		values := make([]string, 0, len(mx))
+		for _, item := range mx {
+			values = append(values, fmt.Sprintf("%d %s", item.Pref, item.Host))
+		}
+		result["mx"] = values
+	}
+	return result
+}
+
+func txt(name string) map[string]any {
+	if name == "" {
+		return map[string]any{"ok": false, "error": "name is required"}
+	}
+	records, err := net.LookupTXT(name)
+	if err != nil {
+		return map[string]any{"ok": false, "error": err.Error()}
+	}
+	return map[string]any{"ok": true, "name": name, "records": records}
+}
+
+func checkTXT(name, expected string) map[string]any {
+	if name == "" || expected == "" {
+		return map[string]any{"ok": false, "error": "name and expected are required"}
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		records, err := net.LookupTXT(name)
+		if err == nil {
+			for _, record := range records {
+				if strings.TrimSpace(record) == strings.TrimSpace(expected) {
+					return map[string]any{"ok": true, "name": name, "matched": true, "records": records}
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			return map[string]any{"ok": false, "name": name, "matched": false, "records": records, "error": "TXT record did not propagate"}
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+func stringParam(params map[string]any, key string) string {
+	if value, ok := params[key].(string); ok {
+		return strings.TrimSpace(value)
+	}
+	return ""
+}
+
+func write(value any) { _ = json.NewEncoder(os.Stdout).Encode(value) }
+
+// providerAction delegates DNS record creation/removal to the selected lego
+// DNS provider. Credentials are passed as environment variables per call.
+func providerAction(params map[string]any, present bool) map[string]any {
+	providerCode := stringParam(params, "dns_provider")
+	domain := stringParam(params, "domain")
+	token := stringParam(params, "token")
+	keyAuth := stringParam(params, "key_auth")
+	if providerCode == "" || domain == "" || token == "" || keyAuth == "" {
+		return map[string]any{"ok": false, "error": "dns_provider, domain, token and key_auth are required"}
+	}
+	if env, ok := params["dns_env"].(map[string]any); ok {
+		for key, value := range env {
+			_ = os.Setenv(key, fmt.Sprint(value))
+		}
+	}
+	provider, err := dnsproviders.NewDNSChallengeProviderByName(providerCode)
+	if err != nil {
+		return map[string]any{"ok": false, "error": err.Error()}
+	}
+	var actionErr error
+	if present {
+		actionErr = provider.Present(context.Background(), domain, token, keyAuth)
+	} else {
+		actionErr = provider.CleanUp(context.Background(), domain, token, keyAuth)
+	}
+	if actionErr != nil {
+		return map[string]any{"ok": false, "error": actionErr.Error()}
+	}
+	return map[string]any{"ok": true, "domain": domain, "present": present}
+}
+
+var _ challenge.Provider = nil

@@ -9,6 +9,8 @@ export interface SwitchableNode {
   url?: string
   status?: boolean
   version?: string
+  kind?: 'full' | 'runtime'
+  capabilities?: string[]
 }
 
 export type NodeVersionState = 'compatible' | 'mismatch' | 'unknown'
@@ -27,6 +29,11 @@ export function getNodeVersionState(node: SwitchableNode, localVersion: string):
 export function getNodeSwitchBlocker(node: SwitchableNode, localVersion: string): NodeSwitchBlocker | null {
   if (!node.status)
     return 'offline'
+
+  // A runtime node is rendered by the controller, so the remote API version
+  // does not have to match the controller's.
+  if (node.kind === 'runtime')
+    return null
 
   const versionState = getNodeVersionState(node, localVersion)
   if (versionState === 'unknown')

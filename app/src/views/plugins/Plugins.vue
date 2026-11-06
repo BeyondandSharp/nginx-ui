@@ -1,0 +1,112 @@
+<script setup lang="ts">
+import type { Plugin } from '@/api/plugins'
+import { message } from 'antdv-next'
+import pluginsApi from '@/api/plugins'
+
+const plugins = ref<Plugin[]>([])
+const loading = ref(true)
+const signatureRequired = ref(false)
+const manifestJson = ref('')
+const artifactBase64 = ref('')
+const signature = ref('')
+const installing = ref(false)
+
+async function installPlugin() {
+  installing.value = true
+  try {
+    const manifest = JSON.parse(manifestJson.value)
+    const plugin = await pluginsApi.install({
+      manifest,
+      artifact: artifactBase64.value.trim(),
+      signature: signature.value.trim() || undefined,
+    })
+    const index = plugins.value.findIndex(item => item.manifest.name === plugin.manifest.name)
+    if (index >= 0)
+      plugins.value[index] = plugin
+    else
+      plugins.value.push(plugin)
+    manifestJson.value = ''
+    artifactBase64.value = ''
+    signature.value = ''
+    message.success($gettext('Plugin installed'))
+  }
+  finally {
+    installing.value = false
+  }
+}
+
+async function removePlugin(name: string) {
+  await pluginsApi.remove(name)
+  plugins.value = plugins.value.filter(plugin => plugin.manifest.name !== name)
+  message.success($gettext('Plugin removed'))
+}
+
+onMounted(async () => {
+  try {
+    const [response, config] = await Promise.all([
+      pluginsApi.list(),
+      pluginsApi.config(),
+    ])
+    plugins.value = response.plugins ?? []
+    signatureRequired.value = config.signature_required
+  }
+  finally {
+    loading.value = false
+  }
+})
+</script>
+
+<template>
+  <div class="p-6">
+    <ACard :title="$gettext('Plugin Host')" variant="borderless">
+      <ATag class="mb-3" :color="signatureRequired ? 'green' : 'orange'">
+        {{ signatureRequired ? $gettext('Signed plugins required') : $gettext('Local trusted mode') }}
+      </ATag>
+      <ACard :title="$gettext('Install plugin')" size="small" class="mb-4">
+        <ASpace direction="vertical" class="w-full">
+          <ATextarea v-model:value="manifestJson" :rows="4" placeholder="manifest JSON" />
+          <ATextarea v-model:value="artifactBase64" :rows="3" placeholder="artifact base64" />
+          <AInput v-model:value="signature" :placeholder="$gettext('Signature (optional)')" />
+          <AButton type="primary" :loading="installing" @click="installPlugin">
+            {{ $gettext('Install') }}
+          </AButton>
+        </ASpace>
+      </ACard>
+      <ASpin :spinning="loading">
+        <AEmpty v-if="!plugins.length" :description="$gettext('No controller plugins installed')" />
+        <div v-else class="flex flex-col gap-4">
+          <ACard v-for="plugin in plugins" :key="plugin.manifest.name" size="small">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-medium">{{ plugin.manifest.name }}</span>
+              <ATag color="blue">
+                v{{ plugin.manifest.version }}
+              </ATag>
+              <ATag :color="plugin.enabled ? 'green' : 'default'">
+                {{ plugin.enabled ? $gettext('Enabled') : $gettext('Disabled') }}
+              </ATag>
+              <ATag v-if="plugin.manifest.kind">
+                {{ plugin.manifest.kind }}
+              </ATag>
+              <ATag v-if="plugin.manifest.runtime">
+                {{ plugin.manifest.runtime }}
+              </ATag>
+            </div>
+            <AButton class="mt-2" size="small" danger @click="removePlugin(plugin.manifest.name)">
+              {{ $gettext('Remove') }}
+            </AButton>
+            <div v-if="plugin.manifest.routes?.length" class="mt-2 text-xs op-60">
+              {{ $gettext('Routes') }}:
+              <span v-for="route in plugin.manifest.routes" :key="route.method + route.path" class="mr-2">
+                {{ route.method }} {{ route.path }}
+              </span>
+            </div>
+            <div v-if="plugin.manifest.menu?.length" class="mt-1 text-xs op-60">
+              {{ $gettext('Menu') }}:
+              <span v-for="item in plugin.manifest.menu" :key="item.path" class="mr-2">{{ item.title }} ({{ item.path }})</span>
+            </div>
+          </ACard>
+        </div>
+      </ASpin>
+    </ACard>
+  </div>
+</template>

@@ -21,19 +21,23 @@ type ListOptions struct {
 	OrderBy     string
 	Sort        string
 	NamespaceID uint64
+	// IncludeRemoteDeploy keeps remote-deploy namespaces visible; used by the
+	// runtime-node view.
+	IncludeRemoteDeploy bool
 }
 
 // GetSiteConfigs retrieves and processes site configurations with database integration
 func GetSiteConfigs(ctx context.Context, options *ListOptions, sites []*model.Site) ([]config.Config, error) {
 	// Convert to generic options
 	genericOptions := &config.GenericListOptions{
-		Search:      options.Search,
-		Name:        options.Name,
-		Status:      options.Status,
-		OrderBy:     options.OrderBy,
-		Sort:        options.Sort,
-		NamespaceID: options.NamespaceID,
-		IncludeDirs: false, // Filter out directories for site configurations
+		Search:              options.Search,
+		Name:                options.Name,
+		Status:              options.Status,
+		OrderBy:             options.OrderBy,
+		Sort:                options.Sort,
+		NamespaceID:         options.NamespaceID,
+		IncludeRemoteDeploy: options.IncludeRemoteDeploy,
+		IncludeDirs:         false, // Filter out directories for site configurations
 	}
 
 	// Create processor with site-specific logic

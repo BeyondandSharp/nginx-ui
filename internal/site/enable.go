@@ -9,6 +9,7 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
+	"github.com/0xJacky/Nginx-UI/internal/nodeexec"
 	"github.com/0xJacky/Nginx-UI/internal/notification"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/uozi-tech/cosy/logger"
@@ -114,6 +115,17 @@ func syncEnable(ctx context.Context, name string) {
 // after that same node accepts the configuration, avoiding an N-by-N broadcast.
 func syncEnableOnNode(name string, node *model.Node) {
 	logger.Infof("Enabling site on remote node: site=%q node=%q", name, node.Name)
+	if target, targetErr := nodeexec.New(node); targetErr == nil && target.IsRuntime() {
+		ctx := context.Background()
+		if err := target.PushEnable(ctx, nodeexec.KindSite, name); err != nil {
+			logger.Errorf("Runtime site enable failed: site=%q node=%q error=%v", name, node.Name, err)
+			notification.Error("Enable Remote Site Error", err.Error(), map[string]any{"name": name, "node": node.Name})
+			return
+		}
+		notification.Success("Enable Remote Site Success", "Enable site %{name} on %{node} successfully",
+			map[string]any{"name": name, "node": node.Name})
+		return
+	}
 	client := nodeauth.NewRestyClient(node)
 	client.SetBaseURL(node.URL)
 	resp, err := client.R().

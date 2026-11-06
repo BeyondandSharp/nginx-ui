@@ -15,6 +15,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/dns"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
+	"github.com/0xJacky/Nginx-UI/internal/nodescope"
 	"github.com/0xJacky/Nginx-UI/internal/site"
 	"github.com/0xJacky/Nginx-UI/internal/sitecheck"
 	"github.com/0xJacky/Nginx-UI/internal/upstream"
@@ -176,9 +177,13 @@ func GetSite(c *gin.Context) {
 	}
 
 	s := query.Site
-	siteModel, err := s.Where(s.Path.Eq(path)).FirstOrCreate()
+	siteModel, err := s.Where(s.Path.Eq(path)).Preload(s.Namespace).FirstOrCreate()
 	if err != nil {
 		cosy.ErrHandler(c, err)
+		return
+	}
+	if nodeID, runtime := nodescope.RuntimeNodeID(c); runtime && !nodescope.SiteTargetedAt(siteModel, nodeID) {
+		c.JSON(http.StatusNotFound, gin.H{"message": "site is not deployed to this node"})
 		return
 	}
 
@@ -286,6 +291,18 @@ func SaveSite(c *gin.Context) {
 		namespaceID = clustersync.ResolveNamespaceIDByName(json.Namespace)
 	}
 
+	// A site added from a runtime node page has no namespace selector. Bind it
+	// to that node's remote namespace so the save targets the node and the site
+	// stays out of the controller-local list.
+	if nodeID, runtime := nodescope.RuntimeNodeID(c); runtime && namespaceID == 0 && len(json.SyncNodeIDs) == 0 {
+		namespace, namespaceErr := nodescope.EnsureRuntimeNamespace(nodeID)
+		if namespaceErr != nil {
+			cosy.ErrHandler(c, namespaceErr)
+			return
+		}
+		namespaceID = namespace.ID
+	}
+
 	err := site.Save(c.Request.Context(), name, json.Content, json.Overwrite, namespaceID, json.SyncNodeIDs, json.PostAction,
 		site.Force(json.Force))
 	if err != nil {
@@ -301,7 +318,7 @@ func SaveSite(c *gin.Context) {
 	}
 
 	s := query.Site
-	siteModel, err := s.Where(s.Path.Eq(path)).FirstOrCreate()
+	siteModel, err := s.Where(s.Path.Eq(path)).Preload(s.Namespace).FirstOrCreate()
 	if err != nil {
 		logger.Warn("Failed to find or create site for DNS update:", err)
 	} else {

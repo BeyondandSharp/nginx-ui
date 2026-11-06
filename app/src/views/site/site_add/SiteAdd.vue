@@ -8,6 +8,7 @@ import ngx from '@/api/ngx'
 import site from '@/api/site'
 import NgxConfigEditor, { DirectiveEditor, LocationEditor, useNgxConfigStore } from '@/components/NgxConfigEditor'
 import { ConfigStatus } from '@/constants'
+import { useSettingsStore } from '@/pinia'
 import namespaceColumns from '@/views/namespace/columns'
 import QuickSetupForm from '../components/QuickSetup/QuickSetupForm.vue'
 import { useQuickConfig } from '../components/QuickSetup/useQuickConfig'
@@ -56,6 +57,8 @@ onMounted(() => {
 const ngxConfigStore = useNgxConfigStore()
 const editorStore = useSiteEditorStore()
 const { ngxConfig, curServerDirectives, curServerLocations } = storeToRefs(ngxConfigStore)
+const settings = useSettingsStore()
+
 const route = useRoute()
 const router = useRouter()
 
@@ -452,7 +455,7 @@ function onDNSRecordCleared() {
           :quick="quick"
         >
           <template #afterName>
-            <AFormItem :label="$gettext('Namespace')">
+            <AFormItem v-if="!settings.is_runtime_node" :label="$gettext('Namespace')">
               <StdSelector
                 v-model:value="namespaceId"
                 :get-list-api="namespace.getList"
@@ -471,7 +474,7 @@ function onDNSRecordCleared() {
                 <AFormItem :label="$gettext('Configuration Name')">
                   <AInput v-model:value="ngxConfig.name" />
                 </AFormItem>
-                <AFormItem :label="$gettext('Namespace')">
+                <AFormItem v-if="!settings.is_runtime_node" :label="$gettext('Namespace')">
                   <StdSelector
                     v-model:value="namespaceId"
                     :get-list-api="namespace.getList"

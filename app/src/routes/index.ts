@@ -1,7 +1,8 @@
 import type { RouteRecordRaw } from 'vue-router'
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { isRuntimeRouteSupported } from '@/lib/node/runtimeRoutes'
 import { useNProgress } from '@/lib/nprogress/nprogress'
-import { useUserStore } from '@/pinia'
+import { useSettingsStore, useUserStore } from '@/pinia'
 import { accessListsRoutes } from './modules/access_lists'
 import { authRoutes } from './modules/auth'
 
@@ -12,10 +13,12 @@ import { dashboardRoutes } from './modules/dashboard'
 import { dnsRoutes } from './modules/dns'
 import { errorRoutes } from './modules/error'
 import { ingressRoutes } from './modules/ingress'
+import { moduleRoutes } from './modules/modules'
 import { namespacesRoutes } from './modules/namespaces'
 import { nginxLogRoutes } from './modules/nginx_log'
 import { nodesRoutes } from './modules/nodes'
 import { notificationsRoutes } from './modules/notifications'
+import { pluginRoutes } from './modules/plugins'
 import { preferenceRoutes } from './modules/preference'
 import { sitesRoutes } from './modules/sites'
 import { streamsRoutes } from './modules/streams'
@@ -49,6 +52,8 @@ const mainLayoutChildren: RouteRecordRaw[] = [
   ...nginxLogRoutes,
   ...namespacesRoutes,
   ...nodesRoutes,
+  ...pluginRoutes,
+  ...moduleRoutes,
   ...notificationsRoutes,
   ...userRoutes,
   ...preferenceRoutes,
@@ -66,6 +71,15 @@ export const routes: RouteRecordRaw[] = [
       name: () => $gettext('Home'),
     },
     children: mainLayoutChildren,
+  },
+  {
+    path: '/plugins/:name',
+    name: 'Plugin Page',
+    component: () => import('@/views/plugins/PluginView.vue'),
+    meta: {
+      name: () => $gettext('Plugin Page'),
+      hiddenInSidebar: true,
+    },
   },
   {
     path: '/workspace',
@@ -93,6 +107,10 @@ router.beforeEach(to => {
 
   const user = useUserStore()
   user.expireSession()
+
+  const settings = useSettingsStore()
+  if (settings.is_runtime_node && !isRuntimeRouteSupported(to.path))
+    return { path: '/dashboard' }
 
   if (to.meta.noAuth || user.isLogin)
     return true

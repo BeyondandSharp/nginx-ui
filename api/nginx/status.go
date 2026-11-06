@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/performance"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
@@ -28,12 +29,20 @@ type PerformanceInfo struct {
 
 // GetDetailStatus retrieves detailed Nginx status information
 func GetDetailStatus(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		runtimeDetailStatus(c)
+		return
+	}
 	response := performance.GetPerformanceData()
 	c.JSON(http.StatusOK, response)
 }
 
 // CheckStubStatus gets Nginx stub_status module status
 func CheckStubStatus(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		runtimeStubStatus(c)
+		return
+	}
 	stubStatus := performance.GetStubStatus()
 
 	c.JSON(http.StatusOK, stubStatus)
@@ -41,6 +50,10 @@ func CheckStubStatus(c *gin.Context) {
 
 // ToggleStubStatus enables or disables stub_status module
 func ToggleStubStatus(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		runtimeToggleStubStatus(c)
+		return
+	}
 	var json struct {
 		Enable bool `json:"enable"`
 	}

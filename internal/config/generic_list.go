@@ -22,6 +22,9 @@ type GenericListOptions struct {
 	Sort        string
 	NamespaceID uint64
 	IncludeDirs bool // Whether to include directories in the results, default is false (filter out directories)
+	// IncludeRemoteDeploy keeps remote-deploy namespaces in the local list.
+	// The runtime-node view sets it so its own namespace is visible there.
+	IncludeRemoteDeploy bool
 }
 
 // Entity represents a generic configuration entity interface
@@ -127,7 +130,7 @@ func GetGenericConfigs[T Entity](
 		// Remote-deploy namespaces are served by their member nodes and have
 		// their own tab, so listing them here would show a status read from a
 		// local enabled directory they never use.
-		if options.NamespaceID == 0 && namespace.IsRemoteDeploy() {
+		if options.NamespaceID == 0 && !options.IncludeRemoteDeploy && namespace.IsRemoteDeploy() {
 			continue
 		}
 

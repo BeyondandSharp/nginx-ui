@@ -9,6 +9,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
+	"github.com/0xJacky/Nginx-UI/internal/nodescope"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cast"
@@ -102,6 +103,39 @@ func GetConfigs(c *gin.Context) {
 		entities = append(entities, entity)
 	}
 
+	// Attach DB-backed site/stream metadata so the list can be scoped to the
+	// selected node. The controller is the authoring source for runtime nodes,
+	// so without this a runtime site would also appear in the local Configs
+	// browser.
+	runtimeNodeID, isRuntime := nodescope.RuntimeNodeID(c)
+	siteByPath := make(map[string]*model.Site)
+	streamByPath := make(map[string]*model.Stream)
+	if db := model.UseDB(); db != nil {
+		var sites []*model.Site
+		if err := db.Preload("Namespace").Find(&sites).Error; err == nil {
+			for _, siteModel := range sites {
+				siteByPath[siteModel.Path] = siteModel
+			}
+		}
+		var streams []*model.Stream
+		if err := db.Preload("Namespace").Find(&streams).Error; err == nil {
+			for _, streamModel := range streams {
+				streamByPath[streamModel.Path] = streamModel
+			}
+		}
+	}
+	for _, entity := range entities {
+		if siteModel, ok := siteByPath[entity.path]; ok {
+			entity.id = siteModel.ID
+			entity.namespaceID = siteModel.NamespaceID
+			entity.namespace = siteModel.Namespace
+		} else if streamModel, ok := streamByPath[entity.path]; ok {
+			entity.id = streamModel.ID
+			entity.namespaceID = streamModel.NamespaceID
+			entity.namespace = streamModel.Namespace
+		}
+	}
+
 	// Create processor for generic config files
 	processor := &config.GenericConfigProcessor{
 		Paths: config.Paths{
@@ -113,12 +147,40 @@ func GetConfigs(c *gin.Context) {
 		FilterMatcher:    config.DefaultFilterMatcher,
 	}
 
+	options.IncludeRemoteDeploy = isRuntime
+
 	// Get configurations using the generic processor
 	configs, err := config.GetGenericConfigs(c, options, entities, processor)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
 	}
+
+	// GetGenericConfigs lists files from disk, so the entity slice only
+	// supplies metadata. Remove the files that belong to another node here.
+	scoped := make([]config.Config, 0, len(configs))
+	for _, item := range configs {
+		path := filepath.Join(fullDir, item.Name)
+		if siteModel, ok := siteByPath[path]; ok {
+			if isRuntime {
+				if !nodescope.SiteTargetedAt(siteModel, runtimeNodeID) {
+					continue
+				}
+			} else if siteModel.Namespace.IsRemoteDeploy() {
+				continue
+			}
+		} else if streamModel, ok := streamByPath[path]; ok {
+			if isRuntime {
+				if !nodescope.StreamTargetedAt(streamModel, runtimeNodeID) {
+					continue
+				}
+			} else if streamModel.Namespace.IsRemoteDeploy() {
+				continue
+			}
+		}
+		scoped = append(scoped, item)
+	}
+	configs = scoped
 
 	c.JSON(http.StatusOK, gin.H{
 		"data": configs,

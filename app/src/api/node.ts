@@ -5,6 +5,10 @@ import { extendCurdApi, http, useCurdApi } from '@uozi-admin/request'
 export interface Node extends ModelBase {
   name: string
   url: string
+  kind: 'full' | 'runtime'
+  agent_version?: string
+  runtime_version?: string
+  capabilities?: string[]
   status: boolean
   enabled: boolean
   auth_method: 'legacy_secret' | 'paired_ed25519'
@@ -60,6 +64,9 @@ export interface NodeStatus {
 }
 
 export interface NodeInfo {
+  agent_version?: string
+  runtime_version?: string
+  capabilities?: string[]
   node_runtime_info: {
     os: string
     arch: string

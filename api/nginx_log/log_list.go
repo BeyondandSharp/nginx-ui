@@ -1,17 +1,25 @@
 package nginx_log
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/nginx_log"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy/logger"
 )
 
 // GetLogList returns a list of Nginx log files with their index status
 func GetLogList(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		runtimeLogList(c)
+		return
+	}
 	var filters []func(*nginx_log.NginxLogWithIndex) bool
 
 	if logType := c.Query("type"); logType != "" {
@@ -97,6 +105,59 @@ func GetLogList(c *gin.Context) {
 			IndexedFiles:  indexedCount,
 			IndexingFiles: indexingCount,
 			DocumentCount: int(totalDocuments),
+		},
+	})
+}
+
+func runtimeLogList(c *gin.Context) {
+	node, ok := nodecontext.Node(c)
+	if !ok {
+		c.JSON(http.StatusBadGateway, gin.H{"message": "runtime node context is missing"})
+		return
+	}
+	client, err := nodecontext.Agent(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	if _, err := agentmodules.EnsureLog(c.Request.Context(), node, client); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	raw, err := agentmodules.RunLogAction(c.Request.Context(), client, "logs.list", nil)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	var payload struct {
+		Files []struct {
+			Path       string `json:"path"`
+			Name       string `json:"name"`
+			Size       int64  `json:"size"`
+			ModifiedAt string `json:"modified_at"`
+			Type       string `json:"type"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	entries := make([]*nginx_log.NginxLogWithIndex, 0, len(payload.Files))
+	for _, file := range payload.Files {
+		if logType := c.Query("type"); logType != "" && file.Type != logType {
+			continue
+		}
+		modified, _ := time.Parse(time.RFC3339, file.ModifiedAt)
+		entries = append(entries, &nginx_log.NginxLogWithIndex{
+			Path: file.Path, Type: file.Type, Name: file.Name,
+			IndexStatus:  nginx_log.IndexStatusNotIndexed,
+			LastModified: modified.Unix(), LastSize: file.Size,
+		})
+	}
+	c.JSON(http.StatusOK, LogListResponse{
+		Data: entries,
+		Summary: LogListSummary{
+			TotalFiles: len(entries),
 		},
 	})
 }

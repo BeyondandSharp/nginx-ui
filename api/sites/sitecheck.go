@@ -10,6 +10,7 @@ import (
 
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
+	"github.com/0xJacky/Nginx-UI/internal/nodescope"
 	internalsite "github.com/0xJacky/Nginx-UI/internal/site"
 	"github.com/0xJacky/Nginx-UI/internal/sitecheck"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -27,6 +28,21 @@ import (
 func GetSiteNavigation(c *gin.Context) {
 	service := sitecheck.GetService()
 	sites := service.GetSites()
+	// The local view hides remote-deploy namespaces; a runtime node view keeps
+	// only its own sites. Both make the selected node's page look like the
+	// original per-node UI.
+	nodeID, runtime := nodescope.RuntimeNodeID(c)
+	allowed := nodescope.AllowedSiteIDs(nodeID, runtime)
+	filtered := sites[:0]
+	for _, site := range sites {
+		if site == nil {
+			continue
+		}
+		if _, ok := allowed[site.SiteID]; ok {
+			filtered = append(filtered, site)
+		}
+	}
+	sites = filtered
 	if internalmcp.IsReadOnlyServiceTokenRequest(c) {
 		sites = redactSiteInfos(sites)
 	}

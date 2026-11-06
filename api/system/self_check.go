@@ -4,7 +4,10 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/api/plugins"
+	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/self_check"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -13,11 +16,42 @@ import (
 )
 
 func SelfCheck(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		client, err := nodecontext.Agent(c)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+			return
+		}
+		node, ok := nodecontext.Node(c)
+		if !ok {
+			c.JSON(http.StatusBadGateway, gin.H{"message": "runtime node context is missing"})
+			return
+		}
+		if _, err := agentmodules.EnsureSelfCheck(c.Request.Context(), node, client); err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+			return
+		}
+		raw, err := agentmodules.RunSelfCheckAction(c.Request.Context(), client)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+			return
+		}
+		c.Data(http.StatusOK, "application/json; charset=utf-8", raw)
+		return
+	}
+	if raw, err := plugins.RunLocalSelfCheck(c.Request.Context()); err == nil {
+		c.Data(http.StatusOK, "application/json; charset=utf-8", raw)
+		return
+	}
 	report := self_check.Run()
 	c.JSON(http.StatusOK, report)
 }
 
 func SelfCheckFix(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		c.JSON(http.StatusNotImplemented, gin.H{"message": "runtime self-check tasks are not auto-fixable"})
+		return
+	}
 	if err := self_check.AttemptFix(c.Param("name")); err != nil {
 		cosy.ErrHandler(c, err)
 		return

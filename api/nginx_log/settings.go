@@ -7,6 +7,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/kernel"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nginx_log"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
@@ -55,6 +56,10 @@ func DisableAdvancedIndexing(c *gin.Context) {
 
 // GetAdvancedIndexingStatus returns the current status of advanced indexing
 func GetAdvancedIndexingStatus(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		c.JSON(http.StatusOK, gin.H{"enabled": false})
+		return
+	}
 	enabled := settings.NginxLogSettings.IndexingEnabled
 
 	c.JSON(http.StatusOK, gin.H{
@@ -67,6 +72,10 @@ func GetAdvancedIndexingStatus(c *gin.Context) {
 // placed next to the default one is inside the log directory whitelist, so it
 // can be read and indexed without any further configuration.
 func GetDefaultLogDir(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		c.JSON(http.StatusOK, gin.H{"access_log_dir": "/var/log/nginx"})
+		return
+	}
 	dir := ""
 	if accessLogPath := nginx.GetAccessLogPath(); accessLogPath != "" {
 		dir = filepath.Dir(accessLogPath)

@@ -39,3 +39,12 @@ func InitRouter(r *gin.RouterGroup) {
 		}
 	}
 }
+
+// InitChallengeRouter registers runtime DNS-01 challenge controls separately
+// from the generic route audit.
+func InitChallengeRouter(r *gin.RouterGroup) {
+	challenge := r.Group("/dns/challenge", middleware.RequireSecureSession())
+	challenge.POST("/present", PresentDNSChallenge)
+	challenge.POST("/cleanup", CleanupDNSChallenge)
+	challenge.POST("/check", CheckDNSChallenge)
+}

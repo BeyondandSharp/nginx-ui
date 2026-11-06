@@ -1,6 +1,7 @@
 package nginx
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"math"
@@ -9,8 +10,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/api/plugins"
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/agentclient"
+	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	internalconfig "github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/gin-gonic/gin"
@@ -139,6 +145,20 @@ func Reload(c *gin.Context) {
 }
 
 func reload(c *gin.Context, dependencies reloadDependencies, gate *reloadGate) {
+	if nodecontext.IsRuntime(c) {
+		runtimeReload(c)
+		return
+	}
+	if raw, controlErr := plugins.RunLocalControl(c.Request.Context(), "reload"); controlErr == nil {
+		var moduleResult struct {
+			OK     bool   `json:"ok"`
+			Output string `json:"output"`
+		}
+		if json.Unmarshal(raw, &moduleResult) == nil {
+			c.JSON(http.StatusOK, gin.H{"message": moduleResult.Output, "level": boolLevel(moduleResult.OK)})
+			return
+		}
+	}
 	started, retryAfter := gate.tryStart(dependencies.now())
 	if !started {
 		if retryAfter > 0 {
@@ -188,6 +208,21 @@ func reload(c *gin.Context, dependencies reloadDependencies, gate *reloadGate) {
 
 // TestConfig tests the nginx config
 func TestConfig(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		runtimeTest(c)
+		return
+	}
+	if raw, controlErr := plugins.RunLocalControl(c.Request.Context(), "test"); controlErr == nil {
+		var moduleResult struct {
+			OK     bool   `json:"ok"`
+			Output string `json:"output"`
+		}
+		if json.Unmarshal(raw, &moduleResult) == nil {
+			result := nginx.NewTestConfigResult(moduleResult.Output, nil, nginx.TestScopeGlobal, "")
+			c.JSON(http.StatusOK, result)
+			return
+		}
+	}
 	lastResult := nginx.Control(nginx.TestConfig)
 	result := nginx.NewTestConfigResult(lastResult.GetStdOut(), lastResult.GetStdErr(), nginx.TestScopeGlobal, "")
 	c.JSON(http.StatusOK, result)
@@ -247,6 +282,24 @@ func Restart(c *gin.Context) {
 }
 
 func restart(c *gin.Context, startRestart startRestartFunc) {
+	if nodecontext.IsRuntime(c) {
+		runtimeRestart(c)
+		return
+	}
+	if raw, controlErr := plugins.RunLocalControl(c.Request.Context(), "restart"); controlErr == nil {
+		var moduleResult struct {
+			OK     bool   `json:"ok"`
+			Output string `json:"output"`
+		}
+		if json.Unmarshal(raw, &moduleResult) == nil {
+			if !moduleResult.OK {
+				c.JSON(http.StatusBadGateway, gin.H{"message": moduleResult.Output})
+				return
+			}
+			c.JSON(http.StatusOK, gin.H{"message": "ok", "control": gin.H{"state": "success"}})
+			return
+		}
+	}
 	var request restartRequest
 	if err := c.ShouldBindJSON(&request); err != nil && !errors.Is(err, io.EOF) {
 		c.JSON(http.StatusBadRequest, gin.H{
@@ -284,6 +337,10 @@ func restart(c *gin.Context, startRestart startRestartFunc) {
 
 // Status returns the status of the nginx
 func Status(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		runtimeStatus(c)
+		return
+	}
 	lastResult, operation := nginx.GetStatusSnapshot()
 
 	running := nginx.IsRunning()
@@ -294,4 +351,137 @@ func Status(c *gin.Context) {
 		"level":   lastResult.GetLevel(),
 		"control": operation,
 	})
+}
+
+func runtimeAgent(c *gin.Context) (*agentclient.Client, bool) {
+	client, err := nodecontext.Agent(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return nil, false
+	}
+	return client, true
+}
+
+func runtimeTest(c *gin.Context) {
+	client, ok := runtimeAgent(c)
+	if !ok {
+		return
+	}
+	node, ok := nodecontext.Node(c)
+	if !ok {
+		c.JSON(http.StatusBadGateway, gin.H{"message": "runtime node context is missing"})
+		return
+	}
+	if _, err := agentmodules.EnsureControl(c.Request.Context(), node, client); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	raw, err := agentmodules.RunControlAction(c.Request.Context(), client, "test")
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	var result struct {
+		OK     bool   `json:"ok"`
+		Output string `json:"output"`
+	}
+	_ = json.Unmarshal(raw, &result)
+	c.JSON(http.StatusOK, gin.H{"message": result.Output, "level": boolLevel(result.OK)})
+}
+
+func runtimeReload(c *gin.Context) {
+	client, ok := runtimeAgent(c)
+	if !ok {
+		return
+	}
+	node, ok := nodecontext.Node(c)
+	if !ok {
+		c.JSON(http.StatusBadGateway, gin.H{"message": "runtime node context is missing"})
+		return
+	}
+	if _, err := agentmodules.EnsureControl(c.Request.Context(), node, client); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	raw, err := agentmodules.RunControlAction(c.Request.Context(), client, "reload")
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	var result struct {
+		OK     bool   `json:"ok"`
+		Output string `json:"output"`
+	}
+	_ = json.Unmarshal(raw, &result)
+	c.JSON(http.StatusOK, gin.H{"message": result.Output, "level": boolLevel(result.OK)})
+}
+
+func runtimeRestart(c *gin.Context) {
+	client, ok := runtimeAgent(c)
+	if !ok {
+		return
+	}
+	node, ok := nodecontext.Node(c)
+	if !ok {
+		c.JSON(http.StatusBadGateway, gin.H{"message": "runtime node context is missing"})
+		return
+	}
+	if _, err := agentmodules.EnsureControl(c.Request.Context(), node, client); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	raw, err := agentmodules.RunControlAction(c.Request.Context(), client, "restart")
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	var result struct {
+		OK     bool   `json:"ok"`
+		Output string `json:"output"`
+	}
+	_ = json.Unmarshal(raw, &result)
+	if !result.OK {
+		c.JSON(http.StatusBadGateway, gin.H{"message": result.Output})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"message": "ok",
+		"control": agentapi.Operation{ID: "module-restart", Action: "restart", State: "success"},
+	})
+}
+
+func runtimeStatus(c *gin.Context) {
+	client, ok := runtimeAgent(c)
+	if !ok {
+		return
+	}
+	status, err := client.Status(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"running": status.Nginx.Running,
+		"message": status.Nginx.Version,
+		"level":   "success",
+	})
+}
+
+// runtimeControlLevel maps the agent's symbolic level to the controller's
+// numeric nginx log levels expected by the frontend.
+func runtimeControlLevel(result *agentapi.ControlResult) int {
+	if result == nil {
+		return 4
+	}
+	if result.OK || result.Level == "success" || result.Level == "info" {
+		return 1 // logLevel.Info
+	}
+	return 4 // logLevel.Error
+}
+
+func boolLevel(ok bool) int {
+	if ok {
+		return 1
+	}
+	return 4
 }

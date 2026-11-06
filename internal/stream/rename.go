@@ -10,6 +10,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
+	"github.com/0xJacky/Nginx-UI/internal/nodeexec"
 	"github.com/0xJacky/Nginx-UI/internal/notification"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/uozi-tech/cosy/logger"
@@ -136,6 +137,15 @@ func syncRename(ctx context.Context, oldName, newName string) {
 			}()
 			defer wg.Done()
 
+			if target, targetErr := nodeexec.New(node); targetErr == nil && target.IsRuntime() {
+				if err := target.PushRename(context.WithoutCancel(ctx), nodeexec.KindStream, oldName, newName, IsDeployed(newName)); err != nil {
+					notification.Error("Rename Remote Stream Error", err.Error(), map[string]any{"name": oldName, "new_name": newName, "node": node.Name})
+					return
+				}
+				notification.Success("Rename Remote Stream Success", "Rename stream %{name} to %{new_name} on %{node} successfully",
+					map[string]any{"name": oldName, "new_name": newName, "node": node.Name})
+				return
+			}
 			client := nodeauth.NewRestyClient(node)
 			client.SetBaseURL(node.URL)
 			resp, err := client.R().

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
+	"github.com/0xJacky/Nginx-UI/internal/nodeexec"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/go-resty/resty/v2"
@@ -21,14 +22,26 @@ type nodeRef struct {
 	id     uint64
 	name   string
 	client *resty.Client
+	// target is set for a minimal runtime agent. The resty client stays nil so
+	// a missed branch fails loudly instead of calling full-node endpoints.
+	target *nodeexec.Target
+	err    error
 }
 
 func newNodeRef(node *model.Node) nodeRef {
+	ref := nodeRef{id: node.ID, name: node.Name}
+	if node.Kind == model.NodeKindRuntime {
+		target, err := nodeexec.New(node)
+		ref.target = target
+		ref.err = err
+		return ref
+	}
+
 	client := nodeauth.NewRestyClient(node)
 	client.SetBaseURL(node.URL)
 	client.SetTimeout(requestTimeout)
-
-	return nodeRef{id: node.ID, name: node.Name, client: client}
+	ref.client = client
+	return ref
 }
 
 // resolveNodes loads the enabled nodes for the given ids, preserving the caller
@@ -54,6 +67,12 @@ func resolveNodes(nodeIDs []uint64) ([]nodeRef, error) {
 
 // post sends a JSON body to the node and turns a non-2xx answer into an error.
 func (n nodeRef) post(ctx context.Context, path string, body any) error {
+	if n.err != nil {
+		return n.err
+	}
+	if n.client == nil {
+		return fmt.Errorf("node %q is a runtime agent; full-node endpoint %s must not be used", n.name, path)
+	}
 	resp, err := n.client.R().SetContext(ctx).SetBody(body).Post(path)
 	if err != nil {
 		return err
@@ -75,6 +94,12 @@ func (n nodeRef) postWithStatus(ctx context.Context, path string, body any) (int
 // postForBody returns the response body so callers can inspect a partial
 // success reported inside a 2xx answer.
 func (n nodeRef) postForBody(ctx context.Context, path string, body any) ([]byte, int, error) {
+	if n.err != nil {
+		return nil, 0, n.err
+	}
+	if n.client == nil {
+		return nil, 0, fmt.Errorf("node %q is a runtime agent; full-node endpoint %s must not be used", n.name, path)
+	}
 	resp, err := n.client.R().SetContext(ctx).SetBody(body).Post(path)
 	if err != nil {
 		return nil, 0, err

@@ -34,7 +34,8 @@ function collapse() {
   return getClientWidth() < 1080
 }
 
-const { server_name } = storeToRefs(useSettingsStore())
+const settingsStore = useSettingsStore()
+const { server_name } = storeToRefs(settingsStore)
 
 settings.get_server_name().then(r => {
   server_name.value = r.name

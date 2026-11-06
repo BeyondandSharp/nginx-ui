@@ -73,7 +73,12 @@ const { node } = storeToRefs(settingsStore)
 const { switchNode } = useNodeSwitch()
 
 function linkStart(n: Node) {
-  switchNode({ id: n.id, name: n.name })
+  switchNode({
+    id: n.id,
+    name: n.name,
+    kind: n.kind,
+    capabilities: n.capabilities,
+  })
 }
 
 const visible = computed(() => {

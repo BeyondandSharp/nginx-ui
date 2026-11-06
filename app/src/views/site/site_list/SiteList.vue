@@ -9,6 +9,7 @@ import FooterToolBar from '@/components/FooterToolbar'
 import InspectConfig from '@/components/InspectConfig'
 import NamespaceTabs from '@/components/NamespaceTabs'
 import { ConfigStatus } from '@/constants'
+import { useSettingsStore } from '@/pinia'
 import MaintenanceConfigModal from '@/views/site/components/MaintenanceConfigModal.vue'
 import { managedIngressName } from '@/views/site/managedSite'
 import columns from '@/views/site/site_list/columns'
@@ -16,6 +17,10 @@ import SiteDuplicate from '@/views/site/site_list/SiteDuplicate.vue'
 
 const route = useRoute()
 const router = useRouter()
+const settingsStore = useSettingsStore()
+const tableColumns = computed(() => settingsStore.is_runtime_node
+  ? columns.filter(column => column.dataIndex !== 'namespace_id')
+  : columns)
 
 const curd = ref()
 const inspectConfig = ref()
@@ -233,7 +238,7 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
       v-model:selected-rows="selectedSites"
       :title="$gettext('Manage Sites')"
       :api="site"
-      :columns="columns"
+      :columns="tableColumns"
       :table-props="{
         rowKey: 'name',
       }"

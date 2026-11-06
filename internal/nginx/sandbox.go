@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/0xJacky/Nginx-UI/internal/helper"
+	"github.com/0xJacky/Nginx-UI/internal/pathutil"
 	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/uozi-tech/cosy/logger"
 )
@@ -279,7 +279,7 @@ func collectAndCopyNamespaceEnabled(_ *NamespaceInfo, sitePaths, streamPaths []s
 		}
 		selectedEnabledPath := ""
 		for _, cand := range enabledCandidates {
-			if helper.FileExists(cand) {
+			if pathutil.FileExists(cand) {
 				selectedEnabledPath = cand
 				break
 			}
@@ -297,7 +297,7 @@ func collectAndCopyNamespaceEnabled(_ *NamespaceInfo, sitePaths, streamPaths []s
 				srcPath = target
 			}
 		}
-		if !helper.FileExists(srcPath) {
+		if !pathutil.FileExists(srcPath) {
 			srcPath = filepath.Join(availableRoot, relativePath)
 		}
 		content, rErr := os.ReadFile(srcPath)
@@ -512,7 +512,7 @@ func isPathWithin(root, path string) bool {
 }
 
 func (b *sandboxBuilder) sandboxPathForSource(sourcePath string) (string, error) {
-	if helper.IsUnderDirectory(sourcePath, b.confBase) {
+	if pathutil.IsUnderDirectory(sourcePath, b.confBase) {
 		relativePath, err := filepath.Rel(b.confBase, sourcePath)
 		if err != nil {
 			return "", &SandboxBuildError{

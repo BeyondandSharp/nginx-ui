@@ -2,6 +2,7 @@ package cert
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
+	"github.com/0xJacky/Nginx-UI/internal/nodeexec"
 	"github.com/0xJacky/Nginx-UI/internal/notification"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
@@ -106,6 +108,26 @@ type SyncNotificationPayload struct {
 }
 
 func deploy(node *model.Node, c *model.Cert, payloadBytes []byte) (err error) {
+	if target, targetErr := nodeexec.New(node); targetErr == nil && target.IsRuntime() {
+		var payload SyncCertificatePayload
+		if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+			return err
+		}
+		if err := target.PushCertificate(context.Background(),
+			payload.SSLCertificatePath, payload.SSLCertificateKeyPath,
+			[]byte(payload.SSLCertificate), []byte(payload.SSLCertificateKey), true); err != nil {
+			notification.Error("Sync Certificate Error",
+				"Sync Certificate %{cert_name} to %{node_name} failed", map[string]any{
+					"cert_name": c.Name, "node_name": node.Name, "response": err.Error(),
+				})
+			return err
+		}
+		notification.Success("Sync Certificate Success",
+			"Sync Certificate %{cert_name} to %{node_name} successfully", map[string]any{
+				"cert_name": c.Name, "node_name": node.Name,
+			})
+		return nil
+	}
 	client, err := nodeauth.NewHTTPClient(node, 0)
 	if err != nil {
 		return

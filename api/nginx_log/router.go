@@ -10,7 +10,7 @@ func InitRouter(r *gin.RouterGroup) {
 
 	r.GET("nginx_logs", GetLogList)
 	r.POST("nginx_log/page", GetNginxLogPage)
-	r.POST("nginx_log/analytics", GetLogAnalytics)
+	r.POST("nginx_log/analytics", runtimeLogPageOnly, GetLogAnalytics)
 	r.GET("nginx_log/entries", GetLogEntries)
 	r.POST("nginx_log/search", AdvancedSearchLogs)
 	r.GET("nginx_log/preflight", GetLogPreflight)
@@ -19,9 +19,9 @@ func InitRouter(r *gin.RouterGroup) {
 	r.POST("nginx_log/geo/china", GetChinaMapData)
 	r.POST("nginx_log/geo/china/city", GetChinaCityMapData)
 	r.POST("nginx_log/geo/stats", GetGeoStats)
-	r.POST("nginx_log/index/rebuild", middleware.RequireSecureSession(), RebuildIndex)
-	r.POST("nginx_log/settings/advanced_indexing/enable", middleware.RequireSecureSession(), EnableAdvancedIndexing)
-	r.POST("nginx_log/settings/advanced_indexing/disable", middleware.RequireSecureSession(), DisableAdvancedIndexing)
+	r.POST("nginx_log/index/rebuild", runtimeLogPageOnly, middleware.RequireSecureSession(), RebuildIndex)
+	r.POST("nginx_log/settings/advanced_indexing/enable", runtimeLogPageOnly, middleware.RequireSecureSession(), EnableAdvancedIndexing)
+	r.POST("nginx_log/settings/advanced_indexing/disable", runtimeLogPageOnly, middleware.RequireSecureSession(), DisableAdvancedIndexing)
 	r.GET("nginx_log/settings/advanced_indexing/status", GetAdvancedIndexingStatus)
 	r.GET("nginx_log/default_log_dir", GetDefaultLogDir)
 }

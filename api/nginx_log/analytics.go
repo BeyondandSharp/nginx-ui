@@ -2,6 +2,7 @@ package nginx_log
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/nginx_log/analytics"
 	"github.com/0xJacky/Nginx-UI/internal/nginx_log/searcher"
 	nginxLogUtils "github.com/0xJacky/Nginx-UI/internal/nginx_log/utils"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	nginxSettings "github.com/0xJacky/Nginx-UI/settings"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
@@ -170,6 +172,10 @@ func GetLogPreflight(c *gin.Context) {
 	// Get optional log path parameter. Decoded before use: the value may arrive
 	// base64url-encoded so that a WAF does not read it as a traversal attempt.
 	logPath, _ := helper.DecodePathParam(c.Query("log_path"))
+	if nodecontext.IsRuntime(c) {
+		c.JSON(http.StatusOK, PreflightResponse{Available: true, IndexStatus: "indexed"})
+		return
+	}
 
 	// Create preflight service and perform check
 	preflightService := nginx_log.NewPreflight()
@@ -311,6 +317,10 @@ func enrichEntryWithIPLocationLabel(entry map[string]interface{}, useChineseName
 func AdvancedSearchLogs(c *gin.Context) {
 	var req AdvancedSearchRequest
 	if !cosy.BindAndValid(c, &req) {
+		return
+	}
+	if nodecontext.IsRuntime(c) {
+		runtimeAdvancedSearch(c, &req)
 		return
 	}
 
@@ -538,6 +548,22 @@ func GetLogEntries(c *gin.Context) {
 	}
 
 	req.Path, _ = helper.DecodePathParam(req.Path)
+	if nodecontext.IsRuntime(c) {
+		entries, err := runtimeLogEntries(c, req.Path, req.Limit)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+			return
+		}
+		out := make([]map[string]interface{}, 0, len(entries))
+		for _, entry := range entries {
+			raw, _ := json.Marshal(entry)
+			var item map[string]interface{}
+			_ = json.Unmarshal(raw, &item)
+			out = append(out, item)
+		}
+		c.JSON(http.StatusOK, AnalyticsResponse{Entries: out, Count: len(out)})
+		return
+	}
 
 	searcherService := nginx_log.GetSearcher()
 	if searcherService == nil {
@@ -691,6 +717,10 @@ func GetDashboardAnalytics(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if nodecontext.IsRuntime(c) {
+		runtimeDashboard(c, &req)
+		return
+	}
 
 	logger.Debugf("Dashboard API received log_path: '%s', start_date: '%s', end_date: '%s'", req.LogPath, req.StartDate, req.EndDate)
 
@@ -804,6 +834,10 @@ func GetDashboardAnalytics(c *gin.Context) {
 
 // GetWorldMapData provides geographic data for world map visualization
 func GetWorldMapData(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		c.JSON(http.StatusOK, gin.H{"data": []any{}})
+		return
+	}
 	var req AnalyticsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		cosy.ErrHandler(c, err)
@@ -917,6 +951,10 @@ func GetWorldMapData(c *gin.Context) {
 
 // GetChinaMapData provides geographic data for China map visualization
 func GetChinaMapData(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		c.JSON(http.StatusOK, gin.H{"data": []any{}})
+		return
+	}
 	var req AnalyticsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		cosy.ErrHandler(c, err)
@@ -1162,6 +1200,10 @@ func buildCustomMMDBCityTopData(
 
 // GetChinaCityMapData provides city-level geographic data for a China province
 func GetChinaCityMapData(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		c.JSON(http.StatusOK, gin.H{"data": []any{}})
+		return
+	}
 	req, ok := bindChinaCityMapRequest(c)
 	if !ok {
 		return
@@ -1258,6 +1300,10 @@ func GetChinaCityMapData(c *gin.Context) {
 
 // GetGeoStats provides geographic statistics
 func GetGeoStats(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		c.JSON(http.StatusOK, gin.H{"stats": []any{}})
+		return
+	}
 	var req AnalyticsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "Invalid JSON request body: " + err.Error()})

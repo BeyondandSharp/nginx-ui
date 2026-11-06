@@ -1,0 +1,112 @@
+name: Agent
+
+on:
+  push:
+    branches-ignore:
+      - weblate
+    paths:
+      - "cmd/agent/**"
+      - "internal/agent/**"
+      - "internal/agentapi/**"
+      - "internal/agentclient/**"
+      - "internal/nodeexec/**"
+      - "internal/nodeauth/**"
+      - "internal/runtimecore/**"
+      - "internal/pathutil/**"
+      - "go.mod"
+      - "go.sum"
+      - "agent.example.ini"
+      - "agent.Dockerfile"
+      - ".github/workflows/agent.yml"
+      - ".github/scripts/check-agent-*.sh"
+  pull_request:
+    paths:
+      - "cmd/agent/**"
+      - "internal/agent/**"
+      - "internal/agentapi/**"
+      - "internal/agentclient/**"
+      - "internal/nodeexec/**"
+      - "internal/nodeauth/**"
+      - "internal/runtimecore/**"
+      - "internal/pathutil/**"
+      - "go.mod"
+      - "go.sum"
+      - "agent.example.ini"
+      - "agent.Dockerfile"
+      - ".github/workflows/agent.yml"
+      - ".github/scripts/check-agent-*.sh"
+  release:
+    types:
+      - published
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-agent:
+    name: Agent (${{ matrix.goarch }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        goarch: [ amd64, arm64 ]
+    env:
+      GOOS: linux
+      GOARCH: ${{ matrix.goarch }}
+      CGO_ENABLED: 0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Download Go modules
+        run: bash .github/scripts/retry.sh -- go mod download
+
+      - name: Test agent packages
+        run: >-
+          GOWORK=off go test -tags=unembed -count=1 ./internal/runtimecore/...
+          ./internal/agent/... ./internal/agentapi/... ./internal/nodeauth/signing/...
+          ./internal/nodeexec/... ./internal/agentclient/...
+
+      - name: Check dependency boundary
+        run: bash .github/scripts/check-agent-deps.sh
+
+      - name: Build agent
+        run: |
+          mkdir -p dist
+          GOWORK=off go build -trimpath -tags=unembed \
+            -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" \
+            -o "dist/nginx-ui-agent-linux-$GOARCH" ./cmd/agent
+
+      - name: Check size budget
+        run: bash .github/scripts/check-agent-size.sh "dist/nginx-ui-agent-linux-$GOARCH"
+
+      - name: Package
+        run: |
+          cd dist
+          asset="nginx-ui-agent-linux-$GOARCH"
+          tar -czf "$asset.tar.gz" "$asset"
+          sha256sum "$asset.tar.gz" > "$asset.tar.gz.sha256"
+
+      - name: Upload workflow artifact
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nginx-ui-agent-linux-${{ matrix.goarch }}
+          path: dist/nginx-ui-agent-linux-${{ matrix.goarch }}.tar.gz*
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${GITHUB_REF_NAME}" dist/nginx-ui-agent-linux-$GOARCH.tar.gz dist/nginx-ui-agent-linux-$GOARCH.tar.gz.sha256 --clobber

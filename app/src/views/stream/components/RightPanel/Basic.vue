@@ -37,7 +37,7 @@ const showSync = computed(() => !settings.is_remote)
       {{ formatDateTime(data.modified_at) }}
     </AFormItem>
 
-    <AFormItem :label="$gettext('Namespace')">
+    <AFormItem v-if="!settings.is_runtime_node" :label="$gettext('Namespace')">
       <StdSelector
         v-model:value="data.namespace_id"
         :get-list-api="namespace.getList"

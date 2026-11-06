@@ -89,19 +89,30 @@ async function pick(target: AnalyticNode, blocker: NodeSwitchBlocker | null) {
     return
 
   open.value = false
+  const switchTarget: NodeSwitchTarget = {
+    id: target.id,
+    name: target.name,
+    kind: target.kind,
+    capabilities: target.capabilities,
+  }
   if (props.picker) {
-    emit('select', { id: target.id, name: target.name })
+    emit('select', switchTarget)
     return
   }
 
   isSwitching.value = true
-  await switchNode({ id: target.id, name: target.name })
+  await switchNode(switchTarget)
 }
 
 async function pickLocal() {
   open.value = false
   if (props.picker) {
-    emit('select', { id: 0, name: 'Local' })
+    emit('select', {
+      id: 0,
+      name: 'Local',
+      kind: 'full',
+      capabilities: [],
+    })
     return
   }
 

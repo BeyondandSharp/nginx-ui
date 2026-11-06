@@ -31,7 +31,8 @@ export const enConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
           collapsed: false,
           items: [
             { text: 'Manage Host Nginx from Docker', link: '/guide/manage-host-nginx-from-docker' },
-            { text: 'Manage Multi-Host Nginx with Cluster', link: '/guide/manage-multi-host-nginx-with-cluster' }
+            { text: 'Manage Multi-Host Nginx with Cluster', link: '/guide/manage-multi-host-nginx-with-cluster' },
+            { text: 'Runtime Agent Node', link: '/guide/agent-node' }
           ]
         },
         {
@@ -82,6 +83,7 @@ export const enConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
             { text: 'Nginx', link: '/guide/config-nginx' },
             { text: 'Nginx Log', link: '/guide/config-nginx-log' },
             { text: 'Node', link: '/guide/config-node' },
+            { text: 'Agent', link: '/guide/config-agent' },
             { text: 'Open ID Connect (OIDC)', link: '/guide/config-oidc' },
             { text: 'Open AI', link: '/guide/config-openai' },
             { text: 'Server', link: '/guide/config-server' },

@@ -3,6 +3,7 @@ package sites
 import (
 	"net/http"
 
+	"github.com/0xJacky/Nginx-UI/internal/nodescope"
 	"github.com/0xJacky/Nginx-UI/internal/site"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
@@ -40,6 +41,11 @@ func GetSiteList(c *gin.Context) {
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
+	}
+
+	if nodeID, runtime := nodescope.RuntimeNodeID(c); runtime {
+		options.IncludeRemoteDeploy = true
+		sites = nodescope.FilterSites(sites, nodeID)
 	}
 
 	// Get site configurations using the internal logic

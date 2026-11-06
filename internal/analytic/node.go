@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentclient"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/internal/upstream"
 	"github.com/0xJacky/Nginx-UI/internal/version"
@@ -25,6 +26,12 @@ type NodeInfo struct {
 	CPUNum          int                 `json:"cpu_num"`
 	MemoryTotal     string              `json:"memory_total"`
 	DiskTotal       string              `json:"disk_total"`
+	// Kind and Capabilities describe a minimal runtime agent. They are empty
+	// for a full peer, whose capabilities are implicitly the complete API.
+	Kind           string   `json:"kind,omitempty"`
+	AgentVersion   string   `json:"agent_version,omitempty"`
+	RuntimeVersion string   `json:"runtime_version,omitempty"`
+	Capabilities   []string `json:"capabilities,omitempty"`
 }
 
 type NodeStat struct {
@@ -135,6 +142,9 @@ func InitNode(ctx context.Context, node *model.Node) (n *Node, err error) {
 	n = &Node{
 		Node: node,
 	}
+	if node.Kind == model.NodeKindRuntime {
+		return initRuntimeNode(ctx, node)
+	}
 
 	u, err := url.JoinPath(node.URL, "/api/node")
 	if err != nil {
@@ -159,6 +169,24 @@ func InitNode(ctx context.Context, node *model.Node) (n *Node, err error) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+		// A minimal runtime agent does not implement the full-node
+		// /api/node endpoint. If the agent API answers, treat the node as a
+		// runtime node and remember that so existing full-kind records created
+		// before the kind selector existed recover on their own.
+		if resp.StatusCode == http.StatusNotFound && node.ID != 0 {
+			originalKind := node.Kind
+			node.Kind = model.NodeKindRuntime
+			runtimeNode, runtimeErr := initRuntimeNode(ctx, node)
+			if runtimeErr == nil {
+				if db := model.UseDB(); db != nil {
+					if updateErr := db.Model(&model.Node{}).Where("id = ?", node.ID).Update("kind", model.NodeKindRuntime).Error; updateErr != nil {
+						logger.Warnf("Persist auto-detected runtime node kind failed: node=%d error=%v", node.ID, updateErr)
+					}
+				}
+				return runtimeNode, nil
+			}
+			node.Kind = originalKind
+		}
 		return n, cosy.WrapErrorWithParams(ErrNodeAnalyticsFailed, resp.Status)
 	}
 
@@ -168,4 +196,49 @@ func InitNode(ctx context.Context, node *model.Node) (n *Node, err error) {
 	}
 
 	return
+}
+
+// initRuntimeNode probes a minimal agent through its versioned API instead of
+// the full-node /api/node endpoint.
+func initRuntimeNode(ctx context.Context, node *model.Node) (*Node, error) {
+	client, err := agentclient.New(node)
+	if err != nil {
+		return nil, err
+	}
+	info, err := client.Info(ctx)
+	if err != nil {
+		return nil, err
+	}
+	status, err := client.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &Node{
+		Node: node,
+		NodeInfo: NodeInfo{
+			NodeRuntimeInfo: version.RuntimeInfo{
+				OS:         info.GOOS,
+				Arch:       info.GOARCH,
+				ExPath:     info.Nginx.SbinPath,
+				CurVersion: &version.Info{Version: info.AgentVersion},
+			},
+			Version:        info.AgentVersion,
+			CPUNum:         status.System.CPUNum,
+			MemoryTotal:    status.System.MemoryTotal,
+			DiskTotal:      status.System.DiskTotal,
+			Kind:           model.NodeKindRuntime,
+			AgentVersion:   info.AgentVersion,
+			RuntimeVersion: info.RuntimeVersion,
+			Capabilities:   info.Capabilities,
+		},
+		NodeStat: NodeStat{
+			AvgLoad:       &load.AvgStat{Load1: status.System.Load1, Load5: status.System.Load5, Load15: status.System.Load15},
+			CPUPercent:    status.System.CPUPercent,
+			MemoryPercent: status.System.MemoryPercent,
+			DiskPercent:   status.System.DiskPercent,
+			Network:       net.IOCountersStat{},
+			Status:        true,
+			ResponseAt:    time.Now(),
+		},
+	}, nil
 }

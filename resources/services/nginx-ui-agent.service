@@ -1,0 +1,15 @@
+[Unit]
+Description=Nginx UI Agent
+Documentation=https://nginxui.com/guide/agent-node.html
+After=network-online.target nginx.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/nginx-ui-agent --config /etc/nginx-ui-agent/agent.ini
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

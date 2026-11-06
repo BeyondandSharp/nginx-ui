@@ -1,10 +1,13 @@
 package nginx_log
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/translation"
 	"github.com/gin-gonic/gin"
 	"github.com/pkg/errors"
@@ -22,6 +25,11 @@ func GetNginxLogPage(c *gin.Context) {
 
 	var control controlStruct
 	if !cosy.BindAndValid(c, &control) {
+		return
+	}
+
+	if nodecontext.IsRuntime(c) {
+		serveRuntimeLogPage(c, control)
 		return
 	}
 
@@ -113,4 +121,47 @@ func GetNginxLogPage(c *gin.Context) {
 		Page:    page,
 		Content: string(buf[:n]),
 	})
+}
+
+func serveRuntimeLogPage(c *gin.Context, control controlStruct) {
+	client, err := nodecontext.Agent(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	path := control.Path
+	if path == "" {
+		info, infoErr := client.Info(c.Request.Context())
+		if infoErr != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": infoErr.Error()})
+			return
+		}
+		if control.Type == "error" {
+			path = info.Nginx.ErrorLogPath
+		} else {
+			path = info.Nginx.AccessLogPath
+		}
+	}
+	node, ok := nodecontext.Node(c)
+	if !ok {
+		c.JSON(http.StatusBadGateway, gin.H{"message": "runtime node context is missing"})
+		return
+	}
+	if _, err := agentmodules.EnsureLog(c.Request.Context(), node, client); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	raw, err := agentmodules.RunLogAction(c.Request.Context(), client, "logs.read", map[string]any{"path": path, "limit": 1000})
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	var payload struct {
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, nginxLogPageResp{Page: 1, Content: payload.Content})
 }

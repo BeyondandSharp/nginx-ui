@@ -8,6 +8,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/nodescope"
 	"github.com/0xJacky/Nginx-UI/internal/sitecheck"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -60,6 +61,9 @@ type WSClient struct {
 	// hideSecrets is set for read-only service tokens. Broadcasts reach every
 	// client from the same site list, so the redaction is applied per client.
 	hideSecrets bool
+	// scoped limits broadcasts to the site ids visible on the selected node.
+	scoped         bool
+	allowedSiteIDs map[uint64]struct{}
 }
 
 func (c *WSClient) trySend(v interface{}) bool {
@@ -105,14 +109,20 @@ var wsManager = &WSManager{
 	connections: make(map[*websocket.Conn]*WSClient),
 }
 
-// AddConnection adds a WebSocket connection to the manager
-func (wm *WSManager) AddConnection(conn *websocket.Conn, hideSecrets bool) *WSClient {
+// AddConnection adds a WebSocket connection to the manager. Passing an allowed
+// site-id map scopes broadcasts to those sites; omitting it keeps the legacy
+// unscoped behavior used by tests.
+func (wm *WSManager) AddConnection(conn *websocket.Conn, hideSecrets bool, allowed ...map[uint64]struct{}) *WSClient {
 	wm.mutex.Lock()
 	defer wm.mutex.Unlock()
 	client := &WSClient{
 		conn:        conn,
 		send:        make(chan interface{}, 16),
 		hideSecrets: hideSecrets,
+	}
+	if len(allowed) > 0 {
+		client.scoped = true
+		client.allowedSiteIDs = allowed[0]
 	}
 	wm.connections[conn] = client
 	return client
@@ -180,20 +190,23 @@ func SiteNavigationWebSocket(c *gin.Context) {
 		return
 	}
 
+	nodeID, runtime := nodescope.RuntimeNodeID(c)
+	allowed := nodescope.AllowedSiteIDs(nodeID, runtime)
+
 	logger.Info("Site navigation WebSocket connection established")
-	serveSiteNavigation(conn, sitecheck.GetService(), internalmcp.IsReadOnlyServiceTokenRequest(c))
+	serveSiteNavigation(conn, sitecheck.GetService(), internalmcp.IsReadOnlyServiceTokenRequest(c), allowed)
 	logger.Info("Site navigation WebSocket connection closed")
 }
 
 // serveSiteNavigation runs one site navigation session until the peer closes
 // the connection or stops answering pings, then releases the connection.
-func serveSiteNavigation(conn *websocket.Conn, service *sitecheck.Service, hideSecrets bool) {
+func serveSiteNavigation(conn *websocket.Conn, service *sitecheck.Service, hideSecrets bool, allowed ...map[uint64]struct{}) {
 	// Arm the keepalive before the read loop starts. The read loop below
 	// processes the pongs, so a silent peer makes the read time out and the
 	// connection leaves the broadcast manager within the pong wait.
 	keepalive := helper.StartWebSocketKeepalive(conn)
 
-	client := wsManager.AddConnection(conn, hideSecrets)
+	client := wsManager.AddConnection(conn, hideSecrets, allowed...)
 	defer func() {
 		keepalive.Stop()
 		wsManager.RemoveConnection(conn)
@@ -213,6 +226,18 @@ func serveSiteNavigation(conn *websocket.Conn, service *sitecheck.Service, hideS
 
 // sendSiteData sends site data via WebSocket
 func sendSiteData(client *WSClient, msgType string, sites []*sitecheck.SiteInfo) error {
+	if client.scoped {
+		scoped := sites[:0]
+		for _, site := range sites {
+			if site == nil {
+				continue
+			}
+			if _, ok := client.allowedSiteIDs[site.SiteID]; ok {
+				scoped = append(scoped, site)
+			}
+		}
+		sites = scoped
+	}
 	if client.hideSecrets {
 		sites = redactSiteInfos(sites)
 	}

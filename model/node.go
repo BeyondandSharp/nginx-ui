@@ -7,6 +7,11 @@ import (
 )
 
 const (
+	// NodeKindFull is a peer that runs the complete Nginx UI application.
+	NodeKindFull = "full"
+	// NodeKindRuntime is a minimal agent backed by the embedded runtime core.
+	NodeKindRuntime = "runtime"
+
 	NodeAuthMethodLegacy = "legacy_secret"
 	NodeAuthMethodPaired = "paired_ed25519"
 
@@ -42,8 +47,14 @@ const (
 
 type Node struct {
 	Model
-	Name                    string     `json:"name"`
-	URL                     string     `json:"url"`
+	Name string `json:"name"`
+	URL  string `json:"url"`
+	// Kind distinguishes a full Nginx UI peer from a minimal runtime agent.
+	Kind                    string     `json:"kind" gorm:"default:full;index"`
+	AgentVersion            string     `json:"agent_version"`
+	RuntimeVersion          string     `json:"runtime_version"`
+	Capabilities            []string   `json:"capabilities" gorm:"serializer:json"`
+	LastSeenAt              *time.Time `json:"last_seen_at,omitempty"`
 	Token                   string     `json:"-"`
 	EncryptedLegacySecret   []byte     `json:"-"`
 	AuthMethod              string     `json:"auth_method" gorm:"default:legacy_secret;index"`

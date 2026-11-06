@@ -1,0 +1,224 @@
+// Package localmodules hosts controller-local plugins. A plugin is a signed
+// artifact contract in the agent sense, but runs on the controller for the
+// local node. HTTP routes are served through /api/plugins/<name>/proxy/*.
+package localmodules
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+)
+
+var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+
+type state struct {
+	Plugins map[string]agentapi.ModuleManifest `json:"plugins"`
+	Enabled map[string]bool                    `json:"enabled,omitempty"`
+}
+
+type Plugin struct {
+	Manifest agentapi.ModuleManifest `json:"manifest"`
+	Enabled  bool                    `json:"enabled"`
+}
+
+type Host struct {
+	root      string
+	statePath string
+	mu        sync.Mutex
+	plugins   map[string]*Plugin
+}
+
+func New(root string) (*Host, error) {
+	if root == "" {
+		root = "/etc/nginx-ui/plugins"
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, err
+	}
+	h := &Host{root: root, statePath: filepath.Join(root, "state.json"), plugins: map[string]*Plugin{}}
+	data, err := os.ReadFile(h.statePath)
+	if err == nil {
+		var saved state
+		if json.Unmarshal(data, &saved) == nil {
+			for name, manifest := range saved.Plugins {
+				enabled := true
+				if value, ok := saved.Enabled[name]; ok {
+					enabled = value
+				}
+				h.plugins[name] = &Plugin{Manifest: manifest, Enabled: enabled}
+			}
+		}
+	}
+	return h, nil
+}
+
+func (h *Host) List() []Plugin {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]Plugin, 0, len(h.plugins))
+	for _, plugin := range h.plugins {
+		out = append(out, *plugin)
+	}
+	return out
+}
+
+func (h *Host) Install(manifest agentapi.ModuleManifest, artifact []byte) (*Plugin, error) {
+	if !namePattern.MatchString(manifest.Name) || manifest.Version == "" || manifest.Entry == "" {
+		return nil, errors.New("invalid plugin manifest")
+	}
+	sum := sha256.Sum256(artifact)
+	if manifest.SHA256 != "" && !strings.EqualFold(manifest.SHA256, hex.EncodeToString(sum[:])) {
+		return nil, errors.New("plugin artifact checksum mismatch")
+	}
+	dir := filepath.Join(h.root, manifest.Name, manifest.Version)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	entry := filepath.Join(dir, filepath.Base(manifest.Entry))
+	if err := os.WriteFile(entry, artifact, 0o700); err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.plugins[manifest.Name] = &Plugin{Manifest: manifest, Enabled: true}
+	if err := h.persistLocked(); err != nil {
+		return nil, err
+	}
+	return h.plugins[manifest.Name], nil
+}
+
+func (h *Host) Permission(name, permission string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	plugin, ok := h.plugins[name]
+	if !ok {
+		return false
+	}
+	if len(plugin.Manifest.Permissions) == 0 {
+		return true
+	}
+	for _, item := range plugin.Manifest.Permissions {
+		if item == permission || item == "*" {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Host) Entry(name string) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	plugin, ok := h.plugins[name]
+	if !ok || !plugin.Enabled {
+		return "", errors.New("plugin is not enabled")
+	}
+	return filepath.Join(h.root, name, plugin.Manifest.Version, filepath.Base(plugin.Manifest.Entry)), nil
+}
+
+func (h *Host) Remove(name string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, ok := h.plugins[name]; !ok {
+		return fmt.Errorf("unknown plugin %q", name)
+	}
+	delete(h.plugins, name)
+	if err := os.RemoveAll(filepath.Join(h.root, name)); err != nil {
+		return err
+	}
+	return h.persistLocked()
+}
+
+func (h *Host) SetEnabled(name string, enabled bool) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	plugin, ok := h.plugins[name]
+	if !ok {
+		return fmt.Errorf("unknown plugin %q", name)
+	}
+	plugin.Enabled = enabled
+	return h.persistLocked()
+}
+
+func (h *Host) InvokeAction(ctx context.Context, name, action string, params map[string]any) ([]byte, error) {
+	h.mu.Lock()
+	plugin, ok := h.plugins[name]
+	if !ok || !plugin.Enabled {
+		h.mu.Unlock()
+		return nil, errors.New("plugin is not enabled")
+	}
+	manifest := plugin.Manifest
+	h.mu.Unlock()
+	entry := filepath.Join(h.root, name, manifest.Version, filepath.Base(manifest.Entry))
+	request, _ := json.Marshal(map[string]any{"action": action, "params": params})
+	runCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, entry)
+	for key, value := range manifest.Env {
+		cmd.Env = append(cmd.Env, key+"="+value)
+	}
+	cmd.Env = append(cmd.Env, os.Environ()...)
+	cmd.Stdin = bytes.NewReader(request)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("plugin %s: %w: %s", name, err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.Bytes(), nil
+}
+
+func (h *Host) Invoke(ctx context.Context, name, method, path, query string, body []byte) ([]byte, error) {
+	h.mu.Lock()
+	plugin, ok := h.plugins[name]
+	if !ok || !plugin.Enabled {
+		h.mu.Unlock()
+		return nil, errors.New("plugin is not enabled")
+	}
+	manifest := plugin.Manifest
+	h.mu.Unlock()
+	entry := filepath.Join(h.root, name, manifest.Version, filepath.Base(manifest.Entry))
+	request, _ := json.Marshal(map[string]any{
+		"action": "http", "method": method, "path": path, "query": query, "body": string(body),
+	})
+	runCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, entry)
+	for key, value := range manifest.Env {
+		cmd.Env = append(cmd.Env, key+"="+value)
+	}
+	cmd.Env = append(cmd.Env, os.Environ()...)
+	cmd.Stdin = bytes.NewReader(request)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("plugin %s: %w: %s", name, err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.Bytes(), nil
+}
+
+func (h *Host) persistLocked() error {
+	saved := state{Plugins: map[string]agentapi.ModuleManifest{}, Enabled: map[string]bool{}}
+	for name, plugin := range h.plugins {
+		saved.Plugins[name] = plugin.Manifest
+		saved.Enabled[name] = plugin.Enabled
+	}
+	data, err := json.Marshal(saved)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(h.statePath, data, 0o600)
+}

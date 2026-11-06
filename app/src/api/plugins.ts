@@ -1,0 +1,40 @@
+import { http } from '@uozi-admin/request'
+
+export interface PluginManifest {
+  name: string
+  version: string
+  kind?: string
+  runtime?: string
+  permissions?: string[]
+  routes?: Array<{ method: string, path: string }>
+  menu?: Array<{ path: string, title: string, icon?: string }>
+}
+
+export interface Plugin {
+  manifest: PluginManifest
+  enabled: boolean
+}
+
+export interface PluginList {
+  plugins: Plugin[]
+}
+
+const pluginsApi = {
+  list(): Promise<PluginList> {
+    return http.get('/plugins') as Promise<PluginList>
+  },
+  config(): Promise<{ signature_required: boolean }> {
+    return http.get('/plugins/config') as Promise<{ signature_required: boolean }>
+  },
+  install(payload: { manifest: Record<string, unknown>, artifact: string, signature?: string }): Promise<Plugin> {
+    return http.post('/plugins/install', payload) as Promise<Plugin>
+  },
+  remove(name: string): Promise<void> {
+    return http.delete(`/plugins/${encodeURIComponent(name)}`) as Promise<void>
+  },
+  get(name: string): Promise<Plugin> {
+    return http.get(`/plugins/${encodeURIComponent(name)}`) as Promise<Plugin>
+  },
+}
+
+export default pluginsApi

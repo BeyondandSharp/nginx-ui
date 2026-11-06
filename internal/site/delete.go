@@ -8,6 +8,7 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
+	"github.com/0xJacky/Nginx-UI/internal/nodeexec"
 	"github.com/0xJacky/Nginx-UI/internal/notification"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
@@ -104,6 +105,15 @@ func dispatchSyncDelete(ctx context.Context, name string) {
 					logger.Errorf("%s\n%s", err, buf)
 				}
 			}()
+			if target, targetErr := nodeexec.New(node); targetErr == nil && target.IsRuntime() {
+				if err := target.PushDelete(context.WithoutCancel(ctx), nodeexec.KindSite, name); err != nil {
+					notification.Error("Delete Remote Site Error", err.Error(), map[string]any{"name": name, "node": node.Name})
+					return
+				}
+				notification.Success("Delete Remote Site Success", "Delete site %{name} from %{node} successfully",
+					map[string]any{"name": name, "node": node.Name})
+				return
+			}
 			client := nodeauth.NewRestyClient(node)
 			client.SetBaseURL(node.URL)
 			resp, err := client.R().

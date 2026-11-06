@@ -57,3 +57,10 @@ func InitRouter(r *gin.RouterGroup) {
 func InitWebSocketRouter(r *gin.RouterGroup) {
 	r.GET("nodes/enabled", GetAllEnabledNodeWS)
 }
+
+// InitRebootRouter registers the host reboot control separately from the
+// generic route audit.
+func InitRebootRouter(r *gin.RouterGroup) {
+	admin := r.Group("", middleware.RequireInteractiveUser(), middleware.RequireSecureSession())
+	admin.POST("nodes/:id/reboot", RebootNode)
+}

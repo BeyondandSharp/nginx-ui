@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/0xJacky/Nginx-UI/internal/nodeexec"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/uozi-tech/cosy/logger"
 )
@@ -55,6 +56,18 @@ func newConfigBatchItem(name string, files []ConfigFile, overwrite, blocking boo
 		name:     name,
 		blocking: blocking,
 		pushOutcome: func(ctx context.Context, node nodeRef) (outcome, error) {
+			if node.target != nil {
+				runtimeFiles := make([]nodeexec.ConfigFile, 0, len(files))
+				for _, file := range files {
+					runtimeFiles = append(runtimeFiles, nodeexec.ConfigFile{
+						BaseDir: file.BaseDir,
+						Name:    file.Name,
+						Content: file.Content,
+					})
+				}
+				skipped, err := node.target.PushConfigFiles(ctx, runtimeFiles, overwrite)
+				return outcome{skippedExisting: len(skipped), skippedPaths: skipped}, err
+			}
 			payload := configBatchPayload{Files: files, Overwrite: overwrite}
 			body, status, err := node.postForBody(ctx, "/api/config_sync_batch", payload)
 			if err == nil {
@@ -140,6 +153,13 @@ func siteItem(name, content, namespace, postAction string, enabled, overwrite bo
 		kind: KindSite,
 		name: name,
 		push: func(ctx context.Context, node nodeRef) error {
+			if node.target != nil {
+				err := node.target.PushSite(ctx, name, content, enabled, overwrite)
+				if errors.Is(err, nodeexec.ErrExists) {
+					return nil
+				}
+				return err
+			}
 			payload := sitePayload{
 				Content:    content,
 				Overwrite:  overwrite,
@@ -161,6 +181,13 @@ func streamItem(name, content, namespace, postAction string, enabled, overwrite 
 		kind: KindStream,
 		name: name,
 		push: func(ctx context.Context, node nodeRef) error {
+			if node.target != nil {
+				err := node.target.PushStream(ctx, name, content, enabled, overwrite)
+				if errors.Is(err, nodeexec.ErrExists) {
+					return nil
+				}
+				return err
+			}
 			payload := sitePayload{
 				Content:    content,
 				Overwrite:  overwrite,
@@ -183,6 +210,11 @@ func namespaceItem(namespace *model.Namespace) item {
 		kind: KindNamespace,
 		name: namespace.Name,
 		push: func(ctx context.Context, node nodeRef) error {
+			if node.target != nil {
+				// A runtime agent has no namespace table; the content it needs
+				// is already carried by the site and stream items.
+				return nil
+			}
 			payload := namespacePayload{
 				Name:             namespace.Name,
 				PostSyncAction:   namespace.PostSyncAction,

@@ -3,6 +3,29 @@ import { useWebSocket as vueUseWebSocket } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { useSettingsStore, useUserStore } from '@/pinia'
 
+// Controller-wide live feeds that have no runtime-agent equivalent. Analytics,
+// log tail and site navigation have controller-side bridges and are not listed
+// here; events, upstream availability and nginx detail status remain closed.
+const runtimeUnsupportedWebSockets = [
+  '/api/events',
+  '/api/cluster/nodes/enabled',
+]
+
+function isRuntimeUnsupportedWebSocket(url: string): boolean {
+  let path = url
+  try {
+    path = new URL(url, window.location.origin).pathname
+  }
+  catch {
+    // Keep the raw value; normalize below.
+  }
+  if (!path.startsWith('/'))
+    path = `/${path}`
+  return runtimeUnsupportedWebSockets.some(prefix =>
+    path === prefix || path.startsWith(`${prefix}/`),
+  )
+}
+
 function normalizeWebSocketEndpoint(url: string): string {
   if (/^[a-z][a-z\d+\-.]*:\/\//i.test(url) || url.startsWith('//')) {
     return url
@@ -103,14 +126,27 @@ export function useWebSocket<T = any>(
   // forced logout — which would kick out otherwise-valid sessions on any
   // WebSocket-backed page. Short-token refresh is handled by the user store's
   // token watcher (see app/src/pinia/moudule/user.ts).
-  const wsUrl = buildWebSocketUrlWithQuery(url, token.value, shortToken.value, extraQuery, settings.node.id)
+  const disabled = settings.is_runtime_node && isRuntimeUnsupportedWebSocket(url)
+  const wsUrl = disabled
+    ? ''
+    : buildWebSocketUrlWithQuery(url, token.value, shortToken.value, extraQuery, settings.node.id)
 
-  return vueUseWebSocket<T>(wsUrl, {
-    autoReconnect: resolveAutoReconnect(url, reconnect),
-    immediate: true,
-    autoClose: true,
+  const socket = vueUseWebSocket<T>(wsUrl, {
     ...options,
+    autoReconnect: disabled
+      ? false
+      : resolveAutoReconnect(url, reconnect),
+    immediate: disabled
+      ? false
+      : (options?.immediate ?? true),
+    autoClose: true,
   })
+  if (disabled) {
+    socket.open = () => {}
+    socket.close = () => {}
+    socket.send = () => false
+  }
+  return socket
 }
 
 /**
@@ -142,14 +178,25 @@ export function useStoreWebSocket<T = any>(
   const settings = useSettingsStore()
   const { token, shortToken } = storeToRefs(userStore)
 
-  return vueUseWebSocket<T>(
-    () => buildWebSocketUrlWithQuery(url, token.value, shortToken.value, extraQuery, settings.node.id),
+  const disabled = settings.is_runtime_node && isRuntimeUnsupportedWebSocket(url)
+  const socket = vueUseWebSocket<T>(
+    disabled
+      ? () => ''
+      : () => buildWebSocketUrlWithQuery(url, token.value, shortToken.value, extraQuery, settings.node.id),
     {
       ...options,
-      autoReconnect: resolveAutoReconnect(url, reconnect),
+      autoReconnect: disabled
+        ? false
+        : resolveAutoReconnect(url, reconnect),
       autoConnect: false,
       immediate: false,
       autoClose: false,
     },
   )
+  if (disabled) {
+    socket.open = () => {}
+    socket.close = () => {}
+    socket.send = () => false
+  }
+  return socket
 }

@@ -4,12 +4,14 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"slices"
 
 	"github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
+	"github.com/0xJacky/Nginx-UI/internal/nodescope"
 	"github.com/0xJacky/Nginx-UI/internal/notification"
 	"github.com/0xJacky/Nginx-UI/internal/site"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -20,6 +22,7 @@ import (
 	"github.com/spf13/cast"
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/logger"
+	"gorm.io/gorm"
 )
 
 type APICertificate struct {
@@ -69,16 +72,74 @@ func GetCertList(c *gin.Context) {
 	s := logger.NewSessionLogger(c)
 	s.Info("GetCertList")
 	usageIndex := site.BuildCertificateUsageIndex()
-	cosy.Core[model.Cert](c).SetFussy("name", "domain").
-		SetTransformer(func(m *model.Cert) any {
-			info, _ := cert.GetCertInfo(m.SSLCertificatePath)
-			return APICertificate{
-				Cert:             m,
-				CertificateInfo:  info,
-				DeploymentStatus: site.InspectCertificateDeployment(m),
-				UsedBy:           usageIndex.Lookup(m.SSLCertificatePath),
+	core := cosy.Core[model.Cert](c).SetFussy("name", "domain")
+	if nodeID, runtime := nodescope.RuntimeNodeID(c); runtime {
+		allowed := runtimeCertificateIDs(nodeID, usageIndex)
+		core = core.GormScope(func(tx *gorm.DB) *gorm.DB {
+			if len(allowed) == 0 {
+				return tx.Where("1 = 0")
 			}
-		}).PagingList()
+			return tx.Where("id IN ?", allowed)
+		})
+	}
+	core.SetTransformer(func(m *model.Cert) any {
+		info, _ := cert.GetCertInfo(m.SSLCertificatePath)
+		return APICertificate{
+			Cert:             m,
+			CertificateInfo:  info,
+			DeploymentStatus: site.InspectCertificateDeployment(m),
+			UsedBy:           usageIndex.Lookup(m.SSLCertificatePath),
+		}
+	}).PagingList()
+}
+
+// runtimeCertificateIDs limits a runtime node's certificate view to certs that
+// are explicitly synced to it or used by a site/stream deployed to it.
+func runtimeCertificateIDs(nodeID uint64, usageIndex *site.CertificateUsageIndex) []uint64 {
+	db := model.UseDB()
+	if db == nil {
+		return nil
+	}
+	allowedNames := make(map[string]struct{})
+	var sites []*model.Site
+	if err := db.Preload("Namespace").Find(&sites).Error; err == nil {
+		for _, item := range sites {
+			if nodescope.SiteTargetedAt(item, nodeID) {
+				allowedNames[filepath.Base(item.Path)] = struct{}{}
+			}
+		}
+	}
+	var streams []*model.Stream
+	if err := db.Preload("Namespace").Find(&streams).Error; err == nil {
+		for _, item := range streams {
+			if nodescope.StreamTargetedAt(item, nodeID) {
+				allowedNames[filepath.Base(item.Path)] = struct{}{}
+			}
+		}
+	}
+
+	var certs []*model.Cert
+	if err := db.Find(&certs).Error; err != nil {
+		return nil
+	}
+	ids := make([]uint64, 0, len(certs))
+	for _, item := range certs {
+		if slices.Contains(item.SyncNodeIds, nodeID) {
+			ids = append(ids, item.ID)
+			continue
+		}
+		if _, ok := allowedNames[item.Filename]; ok {
+			ids = append(ids, item.ID)
+			continue
+		}
+		for _, usage := range usageIndex.Lookup(item.SSLCertificatePath) {
+			if _, ok := allowedNames[usage.Name]; ok {
+				ids = append(ids, item.ID)
+				break
+			}
+		}
+	}
+	return ids
 }
 
 func GetCert(c *gin.Context) {

@@ -3,7 +3,7 @@ package config
 import (
 	"path/filepath"
 
-	"github.com/0xJacky/Nginx-UI/internal/helper"
+	"github.com/0xJacky/Nginx-UI/internal/pathutil"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/samber/lo"
@@ -50,7 +50,7 @@ func InheritedSyncTargets(absPath string) (nodeIDs []uint64, overwrite bool) {
 		if len(directory.SyncNodeIds) == 0 {
 			continue
 		}
-		if !helper.IsUnderDirectory(absPath, directory.Filepath) {
+		if !pathutil.IsUnderDirectory(absPath, directory.Filepath) {
 			continue
 		}
 		if len(directory.Filepath) <= len(best) {

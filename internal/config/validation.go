@@ -7,8 +7,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
+	"github.com/0xJacky/Nginx-UI/internal/pathutil"
 	"github.com/uozi-tech/cosy"
 )
 
@@ -232,7 +232,7 @@ func ValidateConfigFileBytes(path string, content []byte) error {
 func IsDataFile(path string) bool {
 	confPath := filepath.Clean(nginx.GetConfPath())
 	cleanPath := filepath.Clean(path)
-	if !helper.IsUnderDirectory(cleanPath, confPath) {
+	if !pathutil.IsUnderDirectory(cleanPath, confPath) {
 		return false
 	}
 
@@ -272,7 +272,7 @@ func ValidateDataContent(content []byte) error {
 func ValidateConfigFilename(path string) error {
 	confPath := filepath.Clean(nginx.GetConfPath())
 	cleanPath := filepath.Clean(path)
-	if !helper.IsUnderDirectory(cleanPath, confPath) {
+	if !pathutil.IsUnderDirectory(cleanPath, confPath) {
 		return cosy.WrapErrorWithParams(ErrPathIsNotUnderTheNginxConfDir, cleanPath, confPath)
 	}
 

@@ -1,0 +1,114 @@
+package agentapi
+
+import (
+	"encoding/json"
+	"time"
+)
+
+const (
+	PathModules       = APIPrefix + "/modules"
+	PathModuleInstall = APIPrefix + "/modules/install"
+	PathModuleDisable = APIPrefix + "/modules/disable"
+	PathModuleCollect = APIPrefix + "/modules/collect"
+	PathModuleWS      = APIPrefix + "/modules/ws"
+	PathModuleAction  = APIPrefix + "/modules/action"
+)
+
+// CapabilityModules advertises the optional collector-module host.
+const CapabilityModules = "modules"
+
+// ModuleRoute describes an HTTP route registered by an HTTP module.
+type ModuleRoute struct {
+	Method string `json:"method"`
+	Path   string `json:"path"`
+}
+
+// ModuleMenu describes a frontend page contributed by a module.
+type ModuleMenu struct {
+	Path  string `json:"path"`
+	Title string `json:"title"`
+	Icon  string `json:"icon,omitempty"`
+}
+
+// ModuleManifest is the signed description of one module artifact.
+type ModuleManifest struct {
+	Name        string            `json:"name"`
+	Version     string            `json:"version"`
+	APIVersion  string            `json:"api_version"`
+	GOOS        string            `json:"goos"`
+	GOARCH      string            `json:"goarch"`
+	Entry       string            `json:"entry"`
+	SHA256      string            `json:"sha256"`
+	Kind        string            `json:"kind,omitempty"`    // agent, controller, both
+	Runtime     string            `json:"runtime,omitempty"` // action, collect, duplex, http
+	Routes      []ModuleRoute     `json:"routes,omitempty"`
+	Menu        []ModuleMenu      `json:"menu,omitempty"`
+	Migrations  []string          `json:"migrations,omitempty"`
+	Permissions []string          `json:"permissions,omitempty"`
+	Env         map[string]string `json:"env,omitempty"`
+}
+
+// ModuleState is the public lifecycle state of the installed module.
+type ModuleState struct {
+	Name          string            `json:"name"`
+	Version       string            `json:"version,omitempty"`
+	APIVersion    string            `json:"api_version,omitempty"`
+	Enabled       bool              `json:"enabled"`
+	Active        bool              `json:"active"`
+	SHA256        string            `json:"sha256,omitempty"`
+	Entry         string            `json:"entry,omitempty"`
+	InstalledAt   *time.Time        `json:"installed_at,omitempty"`
+	LastCollected *time.Time        `json:"last_collected_at,omitempty"`
+	LastError     string            `json:"last_error,omitempty"`
+	Kind          string            `json:"kind,omitempty"`
+	Runtime       string            `json:"runtime,omitempty"`
+	Routes        []ModuleRoute     `json:"routes,omitempty"`
+	Menu          []ModuleMenu      `json:"menu,omitempty"`
+	Migrations    []string          `json:"migrations,omitempty"`
+	Permissions   []string          `json:"permissions,omitempty"`
+	Env           map[string]string `json:"env,omitempty"`
+}
+
+// ModuleInstallRequest carries the raw manifest bytes, their Ed25519 signature,
+// and the artifact bytes. Manifest and Signature are base64 because the
+// signature covers the exact JSON sent by the controller.
+type ModuleInstallRequest struct {
+	Manifest  string `json:"manifest"`
+	Signature string `json:"signature"`
+	Artifact  string `json:"artifact"`
+}
+
+// ModuleDisableRequest removes an installed module.
+type ModuleDisableRequest struct {
+	Name string `json:"name"`
+}
+
+// ModuleCollectRequest asks the agent to execute the active collector module.
+type ModuleCollectRequest struct {
+	Name    string   `json:"name"`
+	Include []string `json:"include,omitempty"`
+	Targets []Target `json:"targets,omitempty"`
+}
+
+// Target is one proxy target to probe from the agent.
+type Target struct {
+	Key    string `json:"key"`
+	Host   string `json:"host"`
+	Port   string `json:"port"`
+	Scheme string `json:"scheme,omitempty"`
+}
+
+// ModuleCollectResponse returns the collector's raw JSON snapshot.
+type ModuleCollectResponse struct {
+	Name        string          `json:"name"`
+	Version     string          `json:"version,omitempty"`
+	CollectedAt time.Time       `json:"collected_at"`
+	Data        json.RawMessage `json:"data"`
+}
+
+// ModuleActionRequest executes one bounded action in an installed module.
+type ModuleActionRequest struct {
+	Module string         `json:"module"`
+	Action string         `json:"action"`
+	Params map[string]any `json:"params,omitempty"`
+}

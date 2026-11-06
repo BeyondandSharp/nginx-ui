@@ -2,6 +2,7 @@
 import type { Namespace } from '@/api/namespace'
 import namespaceApi from '@/api/namespace'
 import nodeApi from '@/api/node'
+import { useSettingsStore } from '@/pinia'
 import { useNodeAvailabilityStore } from '@/pinia/moudule/nodeAvailability'
 
 defineProps<{
@@ -20,6 +21,7 @@ const tabsActiveKey = computed({
   },
 })
 const nodeStore = useNodeAvailabilityStore()
+const settingsStore = useSettingsStore()
 const namespaces = ref<Namespace[]>([])
 const { message } = useGlobalApp()
 
@@ -58,6 +60,39 @@ const loading = ref({
   reload: false,
   restart: false,
 })
+
+// A runtime node is rendered as its own "local" environment by the controller.
+// Showing its deployment namespaces as extra tabs would look like other nodes'
+// configs sitting next to Local, so flatten them into the Local tab.
+const tabs = computed(() => {
+  if (settingsStore.is_runtime_node) {
+    return [
+      {
+        key: '0',
+        label: $gettext('Local'),
+      },
+    ]
+  }
+  return [
+    {
+      key: '0',
+      label: $gettext('Local'),
+    },
+    ...namespaces.value.map(ns => ({
+      key: String(ns.id),
+      label: ns.name,
+    })),
+  ]
+})
+
+watch(
+  () => settingsStore.is_runtime_node,
+  runtime => {
+    if (runtime)
+      modelValue.value = 0
+  },
+  { immediate: true },
+)
 
 // Get the current Node Group data
 const currentNamespace = computed(() => {
@@ -124,15 +159,12 @@ async function handleRestartNginx() {
   <div>
     <ATabs
       v-model:active-key="tabsActiveKey"
-      :items="[
-        { key: String(0), label: $gettext('Local') },
-        ...namespaces.map(ns => ({ key: String(ns.id), label: ns.name })),
-      ]"
+      :items="tabs"
     />
 
     <!-- Display node information -->
     <ACard
-      v-if="!hideNodeInfo && modelValue && modelValue !== 0 && syncNodes.length > 0"
+      v-if="!settingsStore.is_runtime_node && !hideNodeInfo && modelValue && modelValue !== 0 && syncNodes.length > 0"
       :title="$gettext('Sync Nodes')"
       size="small"
       class="mb-4"

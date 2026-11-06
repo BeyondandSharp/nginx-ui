@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/api/audit"
+	"github.com/0xJacky/Nginx-UI/internal/agentclient"
+	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
 	internalCluster "github.com/0xJacky/Nginx-UI/internal/cluster"
@@ -25,6 +27,7 @@ import (
 type nodeMutationRequest struct {
 	Name         string  `json:"name" binding:"required"`
 	URL          string  `json:"url" binding:"required"`
+	Kind         string  `json:"kind" binding:"omitempty,oneof=full runtime"`
 	Enabled      bool    `json:"enabled"`
 	LegacySecret *string `json:"legacy_secret"`
 	Token        *string `json:"token"`
@@ -36,6 +39,11 @@ type nodeResponse struct {
 	UpdatedAt               time.Time                        `json:"updated_at"`
 	Name                    string                           `json:"name"`
 	URL                     string                           `json:"url"`
+	Kind                    string                           `json:"kind"`
+	AgentVersion            string                           `json:"agent_version,omitempty"`
+	RuntimeVersion          string                           `json:"runtime_version,omitempty"`
+	Capabilities            []string                         `json:"capabilities,omitempty"`
+	LastSeenAt              *time.Time                       `json:"last_seen_at,omitempty"`
 	Enabled                 bool                             `json:"enabled"`
 	AuthMethod              string                           `json:"auth_method"`
 	HasCredential           bool                             `json:"has_credential"`
@@ -81,6 +89,11 @@ func newNodeResponse(node *model.Node) nodeResponse {
 		UpdatedAt:               node.UpdatedAt,
 		Name:                    node.Name,
 		URL:                     node.URL,
+		Kind:                    normalizeNodeKind(node.Kind),
+		AgentVersion:            node.AgentVersion,
+		RuntimeVersion:          node.RuntimeVersion,
+		Capabilities:            node.Capabilities,
+		LastSeenAt:              node.LastSeenAt,
 		Enabled:                 node.Enabled,
 		AuthMethod:              node.AuthMethod,
 		HasCredential:           node.HasCredential(),
@@ -104,8 +117,39 @@ func newNodeResponse(node *model.Node) nodeResponse {
 		response.ConnectionError = analyticNode.ConnectionError
 		response.ConnectionErrorCode = analyticNode.ConnectionErrorCode
 		response.ConnectionErrorAt = analyticNode.ConnectionErrorAt
+		// The explicit fields above are serialized at a shallower depth than
+		// the embedded NodeInfo, so copy the live values over the stored ones.
+		if analyticNode.NodeInfo.Kind != "" {
+			response.Kind = analyticNode.NodeInfo.Kind
+		}
+		if analyticNode.NodeInfo.AgentVersion != "" {
+			response.AgentVersion = analyticNode.NodeInfo.AgentVersion
+		}
+		if analyticNode.NodeInfo.RuntimeVersion != "" {
+			response.RuntimeVersion = analyticNode.NodeInfo.RuntimeVersion
+		}
+		if len(analyticNode.NodeInfo.Capabilities) > 0 {
+			response.Capabilities = analyticNode.NodeInfo.Capabilities
+		}
 	}
 	return response
+}
+
+func normalizeNodeKind(kind string) string {
+	if kind == model.NodeKindRuntime {
+		return model.NodeKindRuntime
+	}
+	return model.NodeKindFull
+}
+
+func (r nodeMutationRequest) KindOr(fallback string) string {
+	if r.Kind != "" {
+		return r.Kind
+	}
+	if fallback == "" {
+		return model.NodeKindFull
+	}
+	return fallback
 }
 
 func GetNode(c *gin.Context) {
@@ -154,6 +198,7 @@ func AddNode(c *gin.Context) {
 	node := &model.Node{
 		Name:              request.Name,
 		URL:               normalizedURL,
+		Kind:              normalizeNodeKind(request.Kind),
 		Enabled:           request.Enabled,
 		AuthMethod:        authMethod,
 		CredentialStatus:  credentialStatus,
@@ -207,6 +252,7 @@ func EditNode(c *gin.Context) {
 	updates := map[string]any{
 		"name":    request.Name,
 		"url":     normalizedURL,
+		"kind":    normalizeNodeKind(request.KindOr(node.Kind)),
 		"enabled": request.Enabled,
 	}
 	legacySecret := mutationLegacySecret(request)
@@ -411,4 +457,30 @@ func validateNodeURL(rawURL string) (string, error) {
 	parsed.Path = strings.TrimSuffix(parsed.Path, "/")
 	parsed.RawPath = strings.TrimSuffix(parsed.RawPath, "/")
 	return parsed.String(), nil
+}
+
+// RebootNode asks a runtime agent to reboot its host.
+func RebootNode(c *gin.Context) {
+	node, ok := findNode(c, false)
+	if !ok {
+		return
+	}
+	if node.Kind != model.NodeKindRuntime {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "host reboot is only available for a runtime agent"})
+		return
+	}
+	client, err := agentclient.New(node)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	if _, err := agentmodules.EnsureReboot(c.Request.Context(), node, client); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	if _, err := agentmodules.RunRebootAction(c.Request.Context(), client); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"message": "reboot requested"})
 }

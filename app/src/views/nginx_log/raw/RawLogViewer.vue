@@ -113,7 +113,11 @@ const bottomPaddingStyle = computed(() => ({ height: `${bottomPaddingPx.value}px
 // WebSocket functions
 function openWs() {
   const { ws } = useWebSocket('/api/nginx_log', false)
-  websocket = ws.value!
+  // A runtime node has no controller-side log socket. Leave the viewer empty
+  // instead of dereferencing a missing WebSocket.
+  if (!ws.value)
+    return
+  websocket = ws.value
 
   websocket.onopen = () => {
     websocket.send(JSON.stringify(control.value))

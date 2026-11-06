@@ -1,0 +1,70 @@
+package middleware
+
+import (
+	"strings"
+)
+
+// runtimeRouteAllowed reports whether a controller route can be served for a
+// runtime node. The controller renders the metadata pages locally and uses the
+// agent only for runtime facts; routes that assume the complete Nginx UI API
+// are rejected with a capability error instead of proxying.
+var runtimeRoutePrefixes = []string{
+	"/api/nginx",
+	"/api/nginx_log",
+	"/api/analytic",
+	"/api/node",
+	"/api/sites",
+	"/api/streams",
+	"/api/config",
+	"/api/certificate",
+	"/api/certs",
+	"/api/snippets",
+	"/api/access_lists",
+	"/api/upstream",
+	"/api/namespaces",
+	"/api/site_navigation",
+	"/api/pty",
+	"/api/domain",
+	"/api/self_check",
+	"/api/notifications",
+	"/api/modules",
+	"/api/plugins",
+	"/api/dns",
+	"/api/dns_credentials",
+	"/api/acme_users",
+}
+
+// runtimeWebSocketRoutes are the WebSocket feeds the controller is able to
+// serve from local state plus agent polling.
+var runtimeWebSocketRoutes = map[string]bool{
+	"/api/analytic/intro":           false,
+	"/api/analytic":                 true,
+	"/api/nginx/detail_status/ws":   true,
+	"/api/nginx_log":                true,
+	"/api/site_navigation_ws":       true,
+	"/api/cluster/nodes/enabled":    false,
+	"/api/upstream/availability_ws": true,
+	"/api/pty":                      true,
+	"/api/self_check/websocket":     true,
+	"/api/analytic/nodes":           true,
+}
+
+func runtimeRouteAllowed(route string) bool {
+	for _, prefix := range runtimeRoutePrefixes {
+		if strings.HasPrefix(route, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func runtimeWebSocketAllowed(route string) bool {
+	if strings.HasPrefix(route, "/api/domain/") && strings.HasSuffix(route, "/cert") {
+		return true
+	}
+	if strings.HasPrefix(route, "/api/certs/") && strings.HasSuffix(route, "/revoke") {
+		return true
+	}
+	allowed, ok := runtimeWebSocketRoutes[route]
+	return ok && allowed
+}

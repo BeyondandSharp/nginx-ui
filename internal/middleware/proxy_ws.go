@@ -3,8 +3,11 @@ package middleware
 import (
 	"net/http"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/gin-gonic/gin"
 	"github.com/pretty66/websocketproxy"
@@ -35,14 +38,34 @@ func ProxyWs() gin.HandlerFunc {
 			return
 		}
 
-		defer c.Abort()
-
 		nodeQuery := query.Node
 		node, err := nodeQuery.Where(nodeQuery.ID.Eq(id)).First()
 		if err != nil {
 			logger.Error(err)
 			return
 		}
+
+		if node.Kind == model.NodeKindRuntime {
+			if !node.Enabled {
+				c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
+					"code":    agentapi.CodeUnsupported,
+					"message": "runtime node is disabled",
+				})
+				return
+			}
+			if !runtimeWebSocketAllowed(c.FullPath()) {
+				c.AbortWithStatusJSON(http.StatusConflict, gin.H{
+					"code":    agentapi.CodeUnsupported,
+					"message": "this live feed is not available on a runtime node",
+				})
+				return
+			}
+			nodecontext.Set(c, node)
+			c.Next()
+			return
+		}
+
+		defer c.Abort()
 
 		decodedUri, err := node.GetWebSocketURL(c.Request.RequestURI)
 

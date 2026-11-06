@@ -9,8 +9,10 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/site"
 	"github.com/0xJacky/Nginx-UI/internal/translation"
+	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 	"github.com/go-acme/lego/v5/certcrypto"
 	"github.com/gorilla/websocket"
@@ -108,7 +110,12 @@ func IssueCert(c *gin.Context) {
 	log.SetWebSocket(wsWriter)
 	defer log.Close()
 
-	certModel, err := issueCertificate(c.Request.Context(), name, payload, log)
+	var certModel *model.Cert
+	if nodecontext.IsRuntime(c) {
+		certModel, err = issueRuntimeCertificate(c.Request.Context(), c, name, payload, log)
+	} else {
+		certModel, err = issueCertificate(c.Request.Context(), name, payload, log)
+	}
 	if certModel == nil && err != nil {
 		logger.Error(err)
 		_ = wsWriter.WriteJSON(issueErrorResponse(err, nil))

@@ -19,19 +19,23 @@ type ListOptions struct {
 	OrderBy     string
 	Sort        string
 	NamespaceID uint64
+	// IncludeRemoteDeploy keeps remote-deploy namespaces visible; used by the
+	// runtime-node view.
+	IncludeRemoteDeploy bool
 }
 
 // GetStreamConfigs retrieves and processes stream configurations with database integration
 func GetStreamConfigs(ctx context.Context, options *ListOptions, streams []*model.Stream) ([]config.Config, error) {
 	// Convert to generic options
 	genericOptions := &config.GenericListOptions{
-		Search:      options.Search,
-		Name:        options.Name,
-		Status:      options.Status,
-		OrderBy:     options.OrderBy,
-		Sort:        options.Sort,
-		NamespaceID: options.NamespaceID,
-		IncludeDirs: false, // Filter out directories for stream configurations
+		Search:              options.Search,
+		Name:                options.Name,
+		Status:              options.Status,
+		OrderBy:             options.OrderBy,
+		Sort:                options.Sort,
+		NamespaceID:         options.NamespaceID,
+		IncludeRemoteDeploy: options.IncludeRemoteDeploy,
+		IncludeDirs:         false, // Filter out directories for stream configurations
 	}
 
 	// Create processor with stream-specific logic

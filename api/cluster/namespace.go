@@ -3,10 +3,12 @@ package cluster
 import (
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/nodescope"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
@@ -89,6 +91,27 @@ func GetNamespaceList(c *gin.Context) {
 
 			var nodeIDs []uint64
 			tx.Find(&namespaces)
+
+			// Match the original per-node UI: the local view only shows
+			// namespaces served locally, while a runtime node view only shows
+			// namespaces deployed to that node.
+			if runtimeNodeID, runtime := nodescope.RuntimeNodeID(c); runtime {
+				scoped := namespaces[:0]
+				for _, namespace := range namespaces {
+					if slices.Contains(namespace.SyncNodeIds, runtimeNodeID) {
+						scoped = append(scoped, namespace)
+					}
+				}
+				namespaces = scoped
+			} else {
+				scoped := namespaces[:0]
+				for _, namespace := range namespaces {
+					if namespace.DeployMode != model.DeployModeRemote {
+						scoped = append(scoped, namespace)
+					}
+				}
+				namespaces = scoped
+			}
 
 			for _, namespace := range namespaces {
 				nodeIDs = append(nodeIDs, namespace.SyncNodeIds...)

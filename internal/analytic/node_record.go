@@ -128,6 +128,13 @@ func markConnectionFailure(nodeID uint64, connectionErr error) int {
 }
 
 func markConnectionSuccess(nodeID uint64) bool {
+	return markConnectionSuccessAfter(nodeID, 0)
+}
+
+// markConnectionSuccessAfter behaves like markConnectionSuccess but schedules
+// the next probe after delay. Runtime agents poll on an interval instead of
+// holding a WebSocket open.
+func markConnectionSuccessAfter(nodeID uint64, delay time.Duration) bool {
 	retryMutex.Lock()
 	state, exists := retryStates[nodeID]
 	if !exists {
@@ -136,7 +143,7 @@ func markConnectionSuccess(nodeID uint64) bool {
 	}
 	recovered := state.FailureCount > 0
 	state.FailureCount = 0
-	state.NextRetry = time.Now()
+	state.NextRetry = time.Now().Add(delay)
 	retryMutex.Unlock()
 
 	nodeMapMu.Lock()
@@ -437,8 +444,16 @@ func nodeAnalyticRecord(nodeModel *model.Node, ctx context.Context) error {
 	} else {
 		existing.Node = nodeModel
 		existing.NodeInfo = node.NodeInfo
+		existing.NodeStat = node.NodeStat
 	}
 	nodeMapMu.Unlock()
+
+	if nodeModel.Kind == model.NodeKindRuntime {
+		if markConnectionSuccessAfter(nodeModel.ID, 10*time.Second) {
+			logger.Infof("Node status connection restored for node %d (%q)", nodeModel.ID, nodeModel.Name)
+		}
+		return nil
+	}
 
 	u, err := nodeModel.GetWebSocketURL("/api/analytic/intro")
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
+	"github.com/0xJacky/Nginx-UI/internal/nodescope"
 	"github.com/0xJacky/Nginx-UI/internal/stream"
 	"github.com/0xJacky/Nginx-UI/internal/upstream"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -115,6 +116,11 @@ func GetStreams(c *gin.Context) {
 		}
 	}
 
+	if nodeID, runtime := nodescope.RuntimeNodeID(c); runtime {
+		options.IncludeRemoteDeploy = true
+		streams = nodescope.FilterStreams(streams, nodeID)
+	}
+
 	// Get stream configurations using the internal logic
 	configs, err := stream.GetStreamConfigs(c, options, streams)
 	if err != nil {
@@ -134,6 +140,10 @@ func GetStream(c *gin.Context) {
 	info, err := stream.GetStreamInfo(name)
 	if err != nil {
 		cosy.ErrHandler(c, err)
+		return
+	}
+	if nodeID, runtime := nodescope.RuntimeNodeID(c); runtime && !nodescope.StreamTargetedAt(info.Model, nodeID) {
+		c.JSON(http.StatusNotFound, gin.H{"message": "stream is not deployed to this node"})
 		return
 	}
 
@@ -183,6 +193,14 @@ func SaveStream(c *gin.Context) {
 	namespaceID := json.NamespaceID
 	if json.Namespace != "" {
 		namespaceID = clustersync.ResolveNamespaceIDByName(json.Namespace)
+	}
+	if nodeID, runtime := nodescope.RuntimeNodeID(c); runtime && namespaceID == 0 && len(json.SyncNodeIDs) == 0 {
+		namespace, namespaceErr := nodescope.EnsureRuntimeNamespace(nodeID)
+		if namespaceErr != nil {
+			cosy.ErrHandler(c, namespaceErr)
+			return
+		}
+		namespaceID = namespace.ID
 	}
 
 	err := stream.SaveStreamConfig(c.Request.Context(), name, json.Content, namespaceID, json.SyncNodeIDs, json.Overwrite, json.PostAction)

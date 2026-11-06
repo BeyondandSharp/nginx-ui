@@ -1,20 +1,13 @@
 package helper
 
-import "os"
+import "github.com/0xJacky/Nginx-UI/internal/pathutil"
 
+// FileExists reports whether the path exists.
 func FileExists(filepath string) bool {
-	_, err := os.Stat(filepath)
-	if os.IsNotExist(err) {
-		return false
-	}
-
-	return true
+	return pathutil.FileExists(filepath)
 }
 
+// SymbolLinkExists reports whether the path exists, including a dangling link.
 func SymbolLinkExists(filepath string) bool {
-	_, err := os.Lstat(filepath)
-	if os.IsNotExist(err) {
-		return false
-	}
-	return true
+	return pathutil.SymbolLinkExists(filepath)
 }

@@ -14,6 +14,7 @@ var Migrations = []*gormigrate.Migration{
 	DropLegacyRenamedTableIndexes,
 	RepairCertDomainsJSON,
 	CollapseBanIPRows,
+	BackfillNodeKind,
 }
 
 var BeforeAutoMigrate = []*gormigrate.Migration{

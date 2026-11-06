@@ -44,6 +44,11 @@ describe('node switch blocker', () => {
     expect(getNodeSwitchBlocker({ status: false, version: '2.6.3' }, '2.7.0')).toBe('offline')
   })
 
+  test('allows an online runtime node regardless of version', () => {
+    expect(getNodeSwitchBlocker({ status: true, version: '1.0.0', kind: 'runtime' }, '2.7.0')).toBeNull()
+    expect(getNodeSwitchBlocker({ status: false, kind: 'runtime' }, '2.7.0')).toBe('offline')
+  })
+
   test('blocks mismatched and unknown versions', () => {
     expect(getNodeSwitchBlocker({ status: true, version: '2.6.3' }, '2.7.0')).toBe('version_mismatch')
     expect(getNodeSwitchBlocker({ status: true }, '2.7.0')).toBe('version_unknown')

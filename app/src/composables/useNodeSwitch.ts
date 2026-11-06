@@ -12,6 +12,8 @@ export const isNodeSwitching = ref(false)
 export interface NodeSwitchTarget {
   id: number
   name: string
+  kind?: 'full' | 'runtime'
+  capabilities?: string[]
 }
 
 /**
@@ -32,6 +34,8 @@ export function useNodeSwitch() {
     try {
       settingsStore.node.id = target.id
       settingsStore.node.name = target.name
+      settingsStore.node.kind = target.kind ?? 'full'
+      settingsStore.node.capabilities = target.capabilities ?? []
 
       resetNodeScope()
 
@@ -50,7 +54,12 @@ export function useNodeSwitch() {
   }
 
   function switchToLocal() {
-    return switchNode({ id: 0, name: 'Local' })
+    return switchNode({
+      id: 0,
+      name: 'Local',
+      kind: 'full',
+      capabilities: [],
+    })
   }
 
   return {

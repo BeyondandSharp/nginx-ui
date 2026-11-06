@@ -107,6 +107,31 @@ const columns: StdTableColumn[] = [
     width: 260,
   },
   {
+    title: () => $gettext('Kind'),
+    dataIndex: 'kind',
+    customRender: ({ text }: CustomRenderArgs) => text === 'runtime'
+      ? <Tag color="blue">{$gettext('Runtime Agent')}</Tag>
+      : <Tag>{$gettext('Full Nginx UI')}</Tag>,
+    edit: {
+      type: 'select',
+      select: {
+        options: [
+          {
+            label: $gettext('Full Nginx UI'),
+            value: 'full',
+          },
+          {
+            label: $gettext('Runtime Agent'),
+            value: 'runtime',
+          },
+        ],
+        defaultValue: 'full',
+      },
+    },
+    pure: true,
+    width: 150,
+  },
+  {
   // The node secret is what a relationship starts from: the controller signs
   // its requests with it, then swaps itself onto a dedicated key pair in the
   // background. Copy it from the target node's Node Settings page.

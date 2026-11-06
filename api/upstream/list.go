@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"sort"
 
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/upstream"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
@@ -29,8 +30,17 @@ func GetUpstreamList(c *gin.Context) {
 	// Get all upstream definitions
 	upstreams := service.GetAllUpstreamDefinitions()
 
-	// Get availability map
+	// Get availability map. Runtime nodes measure targets from their own
+	// network through the collector module.
 	availabilityMap := service.GetAvailabilityMap()
+	if nodecontext.IsRuntime(c) {
+		results, err := runtimeAvailability(c)
+		if err != nil {
+			availabilityMap = map[string]*upstream.Status{}
+		} else {
+			availabilityMap = results
+		}
+	}
 
 	// Get all upstream configurations from database
 	u := query.UpstreamConfig

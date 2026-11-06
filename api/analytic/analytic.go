@@ -2,16 +2,23 @@ package analytic
 
 import (
 	"fmt"
+	psnet "github.com/shirou/gopsutil/v4/net"
 	"math"
 	"net/http"
 	"runtime"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/agentclient"
+	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/analytic"
+	"github.com/0xJacky/Nginx-UI/internal/collectorapi"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/kernel"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/version"
+	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/host"
 	"github.com/shirou/gopsutil/v4/load"
@@ -37,6 +44,11 @@ func serveAnalytic(c *gin.Context, sampleCPU func() (float64, float64, error)) {
 	}
 
 	defer ws.Close()
+
+	if nodecontext.IsRuntime(c) {
+		serveRuntimeAnalytic(c, ws)
+		return
+	}
 
 	// This handler only writes. The keepalive owns the reader so pongs are
 	// processed, and Done fires when the peer stops answering pings.
@@ -152,6 +164,10 @@ func serveAnalytic(c *gin.Context, sampleCPU func() (float64, float64, error)) {
 }
 
 func GetAnalyticInit(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		serveRuntimeAnalyticInit(c)
+		return
+	}
 	cpuInfo, err := cpu.Info()
 	if err != nil {
 		logger.Error(err)
@@ -223,6 +239,10 @@ func GetAnalyticInit(c *gin.Context) {
 }
 
 func GetNode(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		serveRuntimeNodeInfo(c)
+		return
+	}
 	cpuInfo, err := cpu.Info()
 	if err != nil {
 		logger.Error(err)
@@ -274,4 +294,248 @@ func GetNode(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, nodeInfo)
+}
+
+func serveRuntimeNodeInfo(c *gin.Context) {
+	client, err := nodecontext.Agent(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	info, err := client.Info(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	status, err := client.Status(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, analytic.NodeInfo{
+		NodeRuntimeInfo: version.RuntimeInfo{
+			OS:         info.GOOS,
+			Arch:       info.GOARCH,
+			ExPath:     info.Nginx.SbinPath,
+			CurVersion: &version.Info{Version: info.AgentVersion},
+		},
+		Version:        info.AgentVersion,
+		CPUNum:         status.System.CPUNum,
+		MemoryTotal:    status.System.MemoryTotal,
+		DiskTotal:      status.System.DiskTotal,
+		Kind:           model.NodeKindRuntime,
+		AgentVersion:   info.AgentVersion,
+		RuntimeVersion: info.RuntimeVersion,
+		Capabilities:   info.Capabilities,
+	})
+}
+
+func serveRuntimeAnalyticInit(c *gin.Context) {
+	client, err := nodecontext.Agent(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	if snapshot, collectErr := agentmodules.Collect(c.Request.Context(), client); collectErr == nil {
+		serveRuntimeAnalyticInitFromSnapshot(c, snapshot)
+		return
+	}
+	serveRuntimeAnalyticInitBasic(c, client)
+}
+
+func serveRuntimeAnalyticInitFromSnapshot(c *gin.Context, snapshot *collectorapi.Snapshot) {
+	server := snapshot.Server
+	cpuInfo := make([]cpu.InfoStat, 0, server.CPUNum)
+	for index := 0; index < server.CPUNum; index++ {
+		cpuInfo = append(cpuInfo, cpu.InfoStat{
+			CPU: int32(index), ModelName: server.CPUModel, Mhz: server.CPUMHz,
+			Cores: int32(server.CPUCores),
+		})
+	}
+	now := snapshot.CollectedAt
+	if now.IsZero() {
+		now = time.Now()
+	}
+	c.JSON(http.StatusOK, InitResp{
+		Host: &host.InfoStat{
+			Hostname: server.Hostname, OS: server.OS, Platform: server.Platform,
+			PlatformFamily: server.PlatformFamily, PlatformVersion: server.PlatformVersion,
+			KernelVersion: server.KernelVersion, KernelArch: server.KernelArch,
+			VirtualizationSystem: server.VirtualizationSystem,
+			VirtualizationRole:   server.VirtualizationRole, Uptime: server.Uptime,
+		},
+		IPAddresses: server.IPAddresses,
+		CPU: CPURecords{
+			Info:  cpuInfo,
+			User:  []analytic.Usage[float64]{{Time: now, Usage: server.CPUUserPercent}},
+			Total: []analytic.Usage[float64]{{Time: now, Usage: server.CPUPercent}},
+		},
+		Network: NetworkRecords{
+			Init: psnet.IOCountersStat{
+				Name: "agent", BytesRecv: server.NetworkRecvBytes, BytesSent: server.NetworkSentBytes,
+			},
+			BytesRecv: []analytic.Usage[uint64]{{Time: now, Usage: server.NetworkRecvBytes}},
+			BytesSent: []analytic.Usage[uint64]{{Time: now, Usage: server.NetworkSentBytes}},
+		},
+		DiskIO: DiskIORecords{
+			Writes: []analytic.Usage[uint64]{{Time: now}},
+			Reads:  []analytic.Usage[uint64]{{Time: now}},
+		},
+		Memory: analytic.MemStat{
+			Total: server.MemoryTotal, Used: server.MemoryUsed, Cached: server.MemoryCached,
+			Free: server.MemoryFree, SwapTotal: server.SwapTotal, SwapUsed: server.SwapUsed,
+			SwapCached: server.SwapCached, SwapPercent: server.SwapPercent,
+			Pressure: server.MemoryPercent,
+		},
+		Disk: analytic.DiskStat{
+			Total: server.DiskTotal, Used: server.DiskUsed, Percentage: server.DiskPercent,
+		},
+		LoadAvg: &load.AvgStat{
+			Load1: server.Load1, Load5: server.Load5, Load15: server.Load15,
+		},
+	})
+}
+
+func serveRuntimeAnalyticInitBasic(c *gin.Context, client *agentclient.Client) {
+	info, err := client.Info(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	status, err := client.Status(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	cpuInfo := make([]cpu.InfoStat, 0, status.System.CPUNum)
+	for index := 0; index < status.System.CPUNum; index++ {
+		cpuInfo = append(cpuInfo, cpu.InfoStat{CPU: int32(index)})
+	}
+	c.JSON(http.StatusOK, InitResp{
+		Host: &host.InfoStat{OS: info.GOOS, Platform: info.GOOS, KernelArch: info.GOARCH},
+		CPU:  CPURecords{Info: cpuInfo},
+		Memory: analytic.MemStat{
+			Total:    status.System.MemoryTotal,
+			Pressure: status.System.MemoryPercent,
+		},
+		Disk: analytic.DiskStat{
+			Total: status.System.DiskTotal, Percentage: status.System.DiskPercent,
+		},
+		LoadAvg: &load.AvgStat{
+			Load1: status.System.Load1, Load5: status.System.Load5, Load15: status.System.Load15,
+		},
+	})
+}
+
+func serveRuntimeAnalytic(c *gin.Context, ws *websocket.Conn) {
+	client, err := nodecontext.Agent(c)
+	if err != nil {
+		logger.Error(err)
+		return
+	}
+	var previous *collectorapi.Snapshot
+	keepalive := helper.StartWebSocketKeepaliveReader(ws)
+	defer keepalive.Stop()
+	peerGone := keepalive.Done()
+
+	for {
+		snapshot, collectErr := agentmodules.Collect(c.Request.Context(), client)
+		var stat Stat
+		if collectErr == nil {
+			stat = runtimeStatFromSnapshot(snapshot, previous)
+			previous = snapshot
+		} else {
+			status, statusErr := client.Status(c.Request.Context())
+			if statusErr != nil {
+				logger.Error(statusErr)
+				if !waitRuntimeAnalytic(peerGone) {
+					return
+				}
+				continue
+			}
+			stat = runtimeStatFromStatus(status)
+		}
+		_ = ws.SetWriteDeadline(time.Now().Add(helper.WebSocketWriteWait))
+		if err := ws.WriteJSON(stat); err != nil {
+			if helper.IsUnexpectedWebsocketError(err) {
+				logger.Error(err)
+			}
+			return
+		}
+		if !waitRuntimeAnalytic(peerGone) {
+			return
+		}
+	}
+}
+
+func runtimeStatFromSnapshot(snapshot, previous *collectorapi.Snapshot) Stat {
+	server := snapshot.Server
+	now := snapshot.CollectedAt
+	if now.IsZero() {
+		now = time.Now()
+	}
+	var writes, reads uint64
+	if previous != nil {
+		if server.DiskWriteOps >= previous.Server.DiskWriteOps {
+			writes = server.DiskWriteOps - previous.Server.DiskWriteOps
+		}
+		if server.DiskReadOps >= previous.Server.DiskReadOps {
+			reads = server.DiskReadOps - previous.Server.DiskReadOps
+		}
+	}
+	return Stat{
+		SampledAt: now.UnixMilli(),
+		Uptime:    server.Uptime,
+		LoadAvg: &load.AvgStat{
+			Load1: server.Load1, Load5: server.Load5, Load15: server.Load15,
+		},
+		CPU: CPUStat{
+			User: server.CPUUserPercent, System: server.CPUSystemPercent,
+			Idle: server.CPUIdlePercent, Total: server.CPUPercent,
+		},
+		Memory: analytic.MemStat{
+			Total: server.MemoryTotal, Used: server.MemoryUsed, Cached: server.MemoryCached,
+			Free: server.MemoryFree, SwapTotal: server.SwapTotal, SwapUsed: server.SwapUsed,
+			SwapCached: server.SwapCached, SwapPercent: server.SwapPercent,
+			Pressure: server.MemoryPercent,
+		},
+		Disk: analytic.DiskStat{
+			Total: server.DiskTotal, Used: server.DiskUsed, Percentage: server.DiskPercent,
+			Writes: analytic.Usage[uint64]{Time: now, Usage: writes},
+			Reads:  analytic.Usage[uint64]{Time: now, Usage: reads},
+		},
+		Network: psnet.IOCountersStat{
+			Name: "agent", BytesRecv: server.NetworkRecvBytes, BytesSent: server.NetworkSentBytes,
+		},
+	}
+}
+
+func runtimeStatFromStatus(status *agentapi.Status) Stat {
+	now := time.Now()
+	total := math.Min(100, math.Max(0, status.System.CPUPercent))
+	return Stat{
+		SampledAt: now.UnixMilli(),
+		Uptime:    status.System.Uptime,
+		LoadAvg: &load.AvgStat{
+			Load1: status.System.Load1, Load5: status.System.Load5, Load15: status.System.Load15,
+		},
+		CPU: CPUStat{Idle: 100 - total, Total: total},
+		Memory: analytic.MemStat{
+			Total: status.System.MemoryTotal,
+			Used:  fmt.Sprintf("%.2f%%", status.System.MemoryPercent),
+		},
+		Disk:    analytic.DiskStat{Total: status.System.DiskTotal, Percentage: status.System.DiskPercent},
+		Network: psnet.IOCountersStat{},
+	}
+}
+
+func waitRuntimeAnalytic(peerGone <-chan struct{}) bool {
+	select {
+	case <-kernel.Context.Done():
+		return false
+	case <-peerGone:
+		return false
+	case <-time.After(time.Second):
+		return true
+	}
 }

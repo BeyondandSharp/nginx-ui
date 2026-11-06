@@ -1,0 +1,45 @@
+# Example: a full controller plus a minimal runtime agent that controls nginx
+# installed on the host. Build the agent first with the command in
+# agent.Dockerfile.
+#
+# The agent uses `pid: host` so it can signal the host's nginx process. Mount
+# the same configuration, certificate and log directories that nginx uses.
+services:
+  nginx-ui:
+    image: uozi/nginx-ui:latest
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+    volumes:
+      - nginx-ui-data:/etc/nginx-ui
+      - /etc/nginx:/etc/nginx
+      - /var/log/nginx:/var/log/nginx
+
+  nginx-ui-agent:
+    build:
+      context: .
+      dockerfile: agent.Dockerfile
+    image: uozi/nginx-ui-agent:local
+    restart: unless-stopped
+    pid: host
+    ports:
+      - "9001:9001"
+    environment:
+      NGINX_UI_AGENT_SERVER_PORT: "9001"
+      NGINX_UI_AGENT_NODE_NAME: host-nginx
+      # Set this and configure the same value on the controller node.
+      NGINX_UI_AGENT_NODE_BOOTSTRAP_SECRET: change-me
+      NGINX_UI_AGENT_NGINX_CONFIG_DIR: /etc/nginx
+      NGINX_UI_AGENT_NGINX_LOG_DIRS: /var/log/nginx
+      NGINX_UI_AGENT_NGINX_CERT_DIRS: /etc/nginx/ssl,/etc/letsencrypt/live
+      # Terminate TLS here or in front of the agent in production.
+      NGINX_UI_AGENT_ALLOW_INSECURE: "true"
+    volumes:
+      - agent-data:/var/lib/nginx-ui-agent
+      - /etc/nginx:/etc/nginx
+      - /var/log/nginx:/var/log/nginx
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+
+volumes:
+  nginx-ui-data:
+  agent-data:

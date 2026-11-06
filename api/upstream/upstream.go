@@ -8,6 +8,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/kernel"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/upstream"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -17,6 +18,18 @@ import (
 // GetAvailability returns cached upstream availability results via HTTP GET
 func GetAvailability(c *gin.Context) {
 	service := upstream.GetUpstreamService()
+	if nodecontext.IsRuntime(c) {
+		results, err := runtimeAvailability(c)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"results": results, "targets": service.GetTargetInfos(),
+			"last_update_time": time.Now(), "target_count": len(service.GetTargetInfos()),
+		})
+		return
+	}
 
 	result := gin.H{
 		"results":          service.GetAvailabilityMap(),
@@ -46,6 +59,10 @@ const availabilityPushInterval = 5 * time.Second
 
 // AvailabilityWebSocket handles WebSocket connections for real-time availability monitoring
 func AvailabilityWebSocket(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		serveRuntimeAvailabilityWS(c)
+		return
+	}
 	var upGrader = websocket.Upgrader{
 		CheckOrigin: middleware.CheckWebSocketOrigin,
 	}

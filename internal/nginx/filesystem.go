@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/0xJacky/Nginx-UI/internal/helper"
+	"github.com/0xJacky/Nginx-UI/internal/pathutil"
 	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/pkg/sftp"
 )
@@ -365,7 +365,7 @@ func Exists(path string) (bool, error) {
 	if err == nil {
 		return true, nil
 	}
-	if helper.IsNonexistentPathError(err) {
+	if pathutil.IsNonexistentPathError(err) {
 		return false, nil
 	}
 	return false, err
@@ -379,7 +379,7 @@ func EntryExists(path string) (bool, error) {
 	if err == nil {
 		return true, nil
 	}
-	if helper.IsNonexistentPathError(err) {
+	if pathutil.IsNonexistentPathError(err) {
 		return false, nil
 	}
 	return false, err
@@ -390,7 +390,7 @@ func SymlinkExists(path string) (bool, error) {
 	if err == nil {
 		return info.Mode()&os.ModeSymlink != 0, nil
 	}
-	if helper.IsNonexistentPathError(err) {
+	if pathutil.IsNonexistentPathError(err) {
 		return false, nil
 	}
 	return false, err

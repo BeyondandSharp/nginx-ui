@@ -2,23 +2,30 @@ package nginx_log
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
 	"runtime"
 	"time"
 
+	"fmt"
+	"github.com/0xJacky/Nginx-UI/internal/agentclient"
+	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nginx_log"
 	"github.com/0xJacky/Nginx-UI/internal/nginx_log/utils"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"github.com/nxadm/tail"
 	"github.com/pkg/errors"
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/logger"
+	"strings"
 )
 
 // getLogPath resolves the log file path based on the provided control parameters
@@ -376,11 +383,107 @@ func Log(c *gin.Context) {
 	done := make(chan struct{})
 	defer close(done)
 
-	go tailNginxLog(done, wsWriter, controlChan, errChan)
+	var runtimeClient *agentclient.Client
+	var runtimeNode *model.Node
+	if nodecontext.IsRuntime(c) {
+		runtimeNode, _ = nodecontext.Node(c)
+		runtimeClient, err = nodecontext.Agent(c)
+		if err != nil {
+			logger.Error(err)
+			_ = wsWriter.WriteMessage(websocket.TextMessage, []byte(err.Error()))
+			return
+		}
+	}
+
+	if runtimeClient != nil {
+		go tailRuntimeNginxLog(done, wsWriter, controlChan, errChan, runtimeClient, runtimeNode)
+	} else {
+		go tailNginxLog(done, wsWriter, controlChan, errChan)
+	}
 	go handleLogControl(done, keepalive, controlChan, errChan)
 
 	if err = <-errChan; err != nil {
 		logger.Error(err)
 		_ = wsWriter.WriteMessage(websocket.TextMessage, []byte(err.Error()))
+	}
+}
+
+// tailRuntimeNginxLog streams an agent log over the existing controller log
+// WebSocket. The agent writes raw bytes; the browser expects one WebSocket text
+// message per line, so this bridges the two transports.
+func tailRuntimeNginxLog(done <-chan struct{}, writer *helper.SafeWebSocketWriter, controlChan <-chan controlStruct, errChan chan<- error, client *agentclient.Client, node *model.Node) {
+	control, ok := waitForLogControl(done, controlChan)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-done:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	if node == nil {
+		reportLogError(errChan, fmt.Errorf("runtime node context is missing"))
+		return
+	}
+	if _, err := agentmodules.EnsureLog(ctx, node, client); err != nil {
+		reportLogError(errChan, err)
+		return
+	}
+	path := control.Path
+	if path == "" {
+		info, err := client.Info(ctx)
+		if err != nil {
+			reportLogError(errChan, err)
+			return
+		}
+		if control.Type == "error" {
+			path = info.Nginx.ErrorLogPath
+		} else {
+			path = info.Nginx.AccessLogPath
+		}
+	}
+	if path == "" {
+		reportLogError(errChan, nginx_log.ErrLogFileNotExists)
+		return
+	}
+	seen := 0
+	for {
+		raw, err := agentmodules.RunLogAction(ctx, client, "logs.read", map[string]any{"path": path, "limit": 5000})
+		if err != nil {
+			reportLogError(errChan, err)
+			return
+		}
+		var payload struct {
+			Content string `json:"content"`
+		}
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			reportLogError(errChan, err)
+			return
+		}
+		lines := strings.Split(payload.Content, "\n")
+		if len(lines) < seen {
+			seen = 0
+		}
+		for _, line := range lines[seen:] {
+			if line == "" {
+				continue
+			}
+			if err := writer.WriteMessage(websocket.TextMessage, []byte(line)); err != nil {
+				reportLogWriteError(errChan, err, "error tailRuntimeNginxLog write message")
+				return
+			}
+		}
+		seen = len(lines)
+		select {
+		case <-done:
+			return
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
 	}
 }

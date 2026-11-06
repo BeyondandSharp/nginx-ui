@@ -2,11 +2,10 @@
 
 package helper
 
-import "os"
+import "github.com/0xJacky/Nginx-UI/internal/pathutil"
 
 // IsNonexistentPathError reports whether err from os.Stat or os.Lstat means
-// that the path does not exist on the file system. See the Windows variant for
-// the names that platform rejects instead of reporting them as missing.
+// that the path does not exist on the file system.
 func IsNonexistentPathError(err error) bool {
-	return os.IsNotExist(err)
+	return pathutil.IsNonexistentPathError(err)
 }

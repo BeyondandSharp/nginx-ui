@@ -30,6 +30,16 @@ func certificateItem(payloads []*cert.SyncCertificatePayload) (item, bool) {
 		push: func(ctx context.Context, node nodeRef) error {
 			var failures []error
 			for _, payload := range payloads {
+				if node.target != nil {
+					// Stage the pair; the site or stream push that follows
+					// reloads nginx once.
+					err := node.target.PushCertificate(ctx, payload.SSLCertificatePath, payload.SSLCertificateKeyPath,
+						[]byte(payload.SSLCertificate), []byte(payload.SSLCertificateKey), false)
+					if err != nil {
+						failures = append(failures, fmt.Errorf("%s: %w", payload.SSLCertificatePath, err))
+					}
+					continue
+				}
 				if err := node.put(ctx, "/api/cert_sync", payload); err != nil {
 					failures = append(failures, fmt.Errorf("%s: %w", payload.SSLCertificatePath, err))
 				}

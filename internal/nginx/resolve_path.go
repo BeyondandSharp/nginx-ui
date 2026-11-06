@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/0xJacky/Nginx-UI/internal/helper"
+	"github.com/0xJacky/Nginx-UI/internal/pathutil"
 	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/uozi-tech/cosy/logger"
 )
@@ -128,7 +128,7 @@ func GetConfPath(dir ...string) (confPath string) {
 	confPath = resolvePath(confPath)
 
 	joined := filepath.Clean(filepath.Join(confPath, filepath.Join(dir...)))
-	if !helper.IsUnderDirectory(joined, confPath) {
+	if !pathutil.IsUnderDirectory(joined, confPath) {
 		return confPath
 	}
 	return joined

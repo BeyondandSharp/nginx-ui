@@ -14,9 +14,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/transport"
+	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cast"
@@ -56,8 +59,6 @@ func Proxy() gin.HandlerFunc {
 			return
 		}
 
-		defer c.Abort()
-
 		nodeQuery := query.Node
 
 		node, err := nodeQuery.Where(nodeQuery.ID.Eq(id)).First()
@@ -68,6 +69,28 @@ func Proxy() gin.HandlerFunc {
 			})
 			return
 		}
+
+		if node.Kind == model.NodeKindRuntime {
+			if !node.Enabled {
+				c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
+					"code":    agentapi.CodeUnsupported,
+					"message": "runtime node is disabled",
+				})
+				return
+			}
+			if !runtimeRouteAllowed(c.FullPath()) {
+				c.AbortWithStatusJSON(http.StatusConflict, gin.H{
+					"code":    agentapi.CodeUnsupported,
+					"message": "this feature is not available on a runtime node",
+				})
+				return
+			}
+			nodecontext.Set(c, node)
+			c.Next()
+			return
+		}
+
+		defer c.Abort()
 
 		baseUrl, err := url.Parse(node.URL)
 		if err != nil {

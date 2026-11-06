@@ -19,10 +19,12 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/ingress"
 	"github.com/0xJacky/Nginx-UI/api/license"
 	"github.com/0xJacky/Nginx-UI/api/llm"
+	modules "github.com/0xJacky/Nginx-UI/api/modules"
 	"github.com/0xJacky/Nginx-UI/api/nginx"
 	nginxLog "github.com/0xJacky/Nginx-UI/api/nginx_log"
 	"github.com/0xJacky/Nginx-UI/api/notification"
 	"github.com/0xJacky/Nginx-UI/api/pages"
+	plugins "github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/api/public"
 	"github.com/0xJacky/Nginx-UI/api/settings"
 	"github.com/0xJacky/Nginx-UI/api/sites"
@@ -111,6 +113,7 @@ func InitRouter() {
 			analytic.InitRouter(g)
 			user.InitManageUserRouter(g)
 			nginx.InitRouter(g)
+			nginx.InitPerformanceModuleRouter(g)
 			sites.InitRouter(g)
 			accesslist.InitRouter(g)
 			snippetapi.InitRouter(g)
@@ -121,16 +124,20 @@ func InitRouter() {
 			certificate.InitDNSCredentialRouter(g)
 			certificate.InitAcmeUserRouter(g)
 			dnsapi.InitRouter(g)
+			dnsapi.InitChallengeRouter(g)
 			system.InitPrivateRouter(g)
 			settings.InitRouter(g)
 			llm.InitRouter(g)
 			mcp.InitManagementRouter(g)
 			cluster.InitRouter(g)
+			cluster.InitRebootRouter(g)
 			host.InitRouter(g)
 			notification.InitRouter(g)
 			external_notify.InitRouter(g)
 			backup.InitAutoBackupRouter(g)
 			nginxLog.InitRouter(g)
+			modules.InitRouter(g)
+			plugins.InitRouter(g)
 			upstream.InitHTTPRouter(g)
 			ingress.InitRouter(g)
 			g.GET("/geolite/status", geolite.GetStatus)
