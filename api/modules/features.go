@@ -4,12 +4,20 @@ import (
 	"net/http"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/gin-gonic/gin"
 )
 
 // Features returns the frontend feature flags derived from enabled runtime
 // modules. Hiding is a UX hint; backend module checks remain authoritative.
 func Features(c *gin.Context) {
+	if !nodecontext.IsRuntime(c) {
+		c.JSON(http.StatusOK, gin.H{"features": map[string]bool{
+			"dashboard": true, "nginx_log": true, "terminal": true,
+			"dns": true, "certificates": true, "selfcheck": true, "nginx_control": true,
+		}})
+		return
+	}
 	_, client, ok := runtimeClient(c)
 	if !ok {
 		return

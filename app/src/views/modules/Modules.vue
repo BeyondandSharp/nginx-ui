@@ -3,6 +3,7 @@ import type { RuntimeModule } from '@/api/modules'
 import { message } from 'antdv-next'
 import modulesApi from '@/api/modules'
 import { bytesToSize } from '@/lib/helper'
+import { refreshModuleFeatures } from '@/lib/node/moduleFeatures'
 
 const modules = ref<RuntimeModule[]>([])
 const loading = ref(true)
@@ -32,6 +33,7 @@ async function toggle(module: RuntimeModule, enabled: boolean) {
         ...updated,
       }
     }
+    await refreshModuleFeatures()
     message.success(enabled
       ? $gettext('Module enabled')
       : $gettext('Module disabled'))

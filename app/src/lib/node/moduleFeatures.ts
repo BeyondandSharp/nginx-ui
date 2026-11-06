@@ -3,6 +3,11 @@ import modulesApi from '@/api/modules'
 const features = ref<Record<string, boolean>>({})
 let loaded = false
 
+export async function refreshModuleFeatures() {
+  loaded = false
+  await loadModuleFeatures()
+}
+
 export async function loadModuleFeatures() {
   if (loaded)
     return
