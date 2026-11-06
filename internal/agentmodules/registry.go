@@ -27,6 +27,7 @@ type ModuleInfo struct {
 	Menu        []agentapi.ModuleMenu  `json:"menu,omitempty"`
 	Permissions []string               `json:"permissions,omitempty"`
 	Features    []string               `json:"features,omitempty"`
+	Health      string                 `json:"health,omitempty"`
 	Error       string                 `json:"error,omitempty"`
 }
 
@@ -71,6 +72,7 @@ func List(ctx context.Context, client *agentclient.Client) []ModuleInfo {
 		item.Routes = state.Routes
 		item.Menu = state.Menu
 		item.Permissions = state.Permissions
+		item.Health = state.Health
 		if len(state.Features) > 0 {
 			item.Features = state.Features
 		}

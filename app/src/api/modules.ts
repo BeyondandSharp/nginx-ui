@@ -9,6 +9,7 @@ export interface RuntimeModule {
   installed_at?: string
   size: number
   kind?: string
+  health?: string
   runtime?: string
   routes?: Array<{ method: string, path: string }>
   menu?: Array<{ path: string, title: string, icon?: string }>

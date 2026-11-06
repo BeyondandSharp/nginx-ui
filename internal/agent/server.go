@@ -450,7 +450,9 @@ func remoteHost(r *http.Request) string {
 
 func (s *Server) handleModules(w http.ResponseWriter, r *http.Request) {
 	host := s.moduleHost(r.URL.Query().Get("name"))
-	agentapi.WriteData(w, http.StatusOK, host.Status())
+	state := host.Status()
+	state.Health = host.Health()
+	agentapi.WriteData(w, http.StatusOK, state)
 }
 
 func (s *Server) moduleHost(name string) *ModuleHost {

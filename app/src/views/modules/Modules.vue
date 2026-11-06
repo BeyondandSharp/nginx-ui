@@ -80,6 +80,9 @@ onMounted(load)
                   <ATag v-if="module.size">
                     {{ bytesToSize(module.size) }}
                   </ATag>
+                  <ATag v-if="module.health" :color="module.health === 'healthy' ? 'green' : 'red'">
+                    {{ module.health }}
+                  </ATag>
                   <ATag v-if="module.kind">
                     {{ module.kind }}
                   </ATag>

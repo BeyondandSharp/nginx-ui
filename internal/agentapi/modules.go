@@ -68,6 +68,7 @@ type ModuleState struct {
 	Migrations    []string          `json:"migrations,omitempty"`
 	Permissions   []string          `json:"permissions,omitempty"`
 	Features      []string          `json:"features,omitempty"`
+	Health        string            `json:"health,omitempty"`
 	Env           map[string]string `json:"env,omitempty"`
 }
 

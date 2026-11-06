@@ -21,6 +21,7 @@ type registryEntry struct {
 	Features    []string `json:"features,omitempty"`
 	Permissions []string `json:"permissions,omitempty"`
 	Size        int64    `json:"size,omitempty"`
+	Health      string   `json:"health,omitempty"`
 }
 
 // Registry returns controller-local plugins and, when a runtime node is
@@ -32,7 +33,7 @@ func Registry(c *gin.Context) {
 			Scope: "local", Name: plugin.Name, Version: plugin.Version,
 			Description: plugin.Description, Enabled: plugin.Enabled, Active: plugin.Active,
 			Kind: plugin.Kind, Runtime: plugin.Runtime, Features: plugin.Features, Permissions: plugin.Permissions,
-			Size: plugin.Size,
+			Size: plugin.Size, Health: "healthy",
 		})
 	}
 	if nodecontext.IsRuntime(c) {
@@ -45,7 +46,7 @@ func Registry(c *gin.Context) {
 				Scope: "agent", Name: module.Name, Version: module.Version,
 				Description: module.Description, Enabled: module.Enabled, Active: module.Active,
 				Kind: module.Kind, Runtime: module.Runtime, Features: module.Features, Permissions: module.Permissions,
-				Size: module.Size,
+				Size: module.Size, Health: module.Health,
 			})
 		}
 	}

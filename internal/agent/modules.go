@@ -118,6 +118,30 @@ func (h *ModuleHost) Permission(permission string) bool {
 	return false
 }
 
+// Health reports whether the module entry and any worker are usable.
+func (h *ModuleHost) Health() string {
+	h.mu.Lock()
+	enabled, active, entry := h.state.Enabled, h.state.Active, h.state.Entry
+	name, version := h.state.Name, h.state.Version
+	h.mu.Unlock()
+	if !enabled || !active {
+		return "disabled"
+	}
+	if entry == "" {
+		return "missing-entry"
+	}
+	if info, err := os.Stat(filepath.Join(h.root, name, version, filepath.Base(entry))); err != nil || info.IsDir() {
+		return "missing-entry"
+	}
+	h.workerMu.Lock()
+	worker := h.worker
+	h.workerMu.Unlock()
+	if worker != nil && worker.cmd.ProcessState != nil && worker.cmd.ProcessState.Exited() {
+		return "worker-stopped"
+	}
+	return "healthy"
+}
+
 // Status returns the persisted module state.
 func (h *ModuleHost) Status() agentapi.ModuleState {
 	h.mu.Lock()
