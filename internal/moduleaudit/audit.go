@@ -32,13 +32,35 @@ func path() string {
 // Record appends one audit entry. Failures do not block module execution.
 func Record(module, action string) {
 	mu.Lock()
-	defer mu.Unlock()
 	f, err := os.OpenFile(path(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		mu.Unlock()
+		return
+	}
+	_ = json.NewEncoder(f).Encode(Entry{Time: time.Now().UTC(), Module: module, Action: action})
+	_ = f.Close()
+	mu.Unlock()
+	rotateIfNeeded()
+}
+
+func rotateIfNeeded() {
+	info, err := os.Stat(path())
+	if err != nil || info.Size() < 1<<20 {
+		return
+	}
+	entries := List(500)
+	mu.Lock()
+	defer mu.Unlock()
+	temp := path() + ".tmp"
+	f, err := os.OpenFile(temp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
 	}
-	defer f.Close()
-	_ = json.NewEncoder(f).Encode(Entry{Time: time.Now().UTC(), Module: module, Action: action})
+	for index := len(entries) - 1; index >= 0; index-- {
+		_ = json.NewEncoder(f).Encode(entries[index])
+	}
+	_ = f.Close()
+	_ = os.Rename(temp, path())
 }
 
 // List returns the newest entries first.
