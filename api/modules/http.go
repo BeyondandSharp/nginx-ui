@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
 	"github.com/gin-gonic/gin"
 )
 
@@ -51,5 +52,5 @@ func HTTPProxy(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	c.Data(http.StatusOK, "application/json; charset=utf-8", result)
+	modulehttp.Write(c, result)
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/localmodules"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 )
@@ -243,9 +244,5 @@ func Proxy(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	if json.Valid(result) {
-		c.Data(http.StatusOK, "application/json; charset=utf-8", result)
-		return
-	}
-	c.Data(http.StatusOK, "application/octet-stream", result)
+	modulehttp.Write(c, result)
 }
