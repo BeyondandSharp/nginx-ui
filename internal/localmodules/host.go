@@ -220,6 +220,19 @@ func (h *Host) InvokeAction(ctx context.Context, name, action string, params map
 }
 
 func (h *Host) invokeWorker(ctx context.Context, name, entry string, manifest agentapi.ModuleManifest, request []byte) ([]byte, error) {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		result, err := h.invokeWorkerOnce(ctx, name, entry, manifest, request)
+		if err == nil {
+			return result, nil
+		}
+		lastErr = err
+		h.stopWorker(name)
+	}
+	return nil, lastErr
+}
+
+func (h *Host) invokeWorkerOnce(ctx context.Context, name, entry string, manifest agentapi.ModuleManifest, request []byte) ([]byte, error) {
 	w, err := h.workerFor(name, entry, manifest)
 	if err != nil {
 		return nil, err

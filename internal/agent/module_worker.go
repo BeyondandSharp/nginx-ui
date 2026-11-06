@@ -54,6 +54,19 @@ func (h *ModuleHost) RunAction(ctx context.Context, action string, params map[st
 }
 
 func (h *ModuleHost) runWorker(ctx context.Context, entry string, env []string, request []byte) ([]byte, error) {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		result, err := h.runWorkerOnce(ctx, entry, env, request)
+		if err == nil {
+			return result, nil
+		}
+		lastErr = err
+		h.stopWorker()
+	}
+	return nil, lastErr
+}
+
+func (h *ModuleHost) runWorkerOnce(ctx context.Context, entry string, env []string, request []byte) ([]byte, error) {
 	worker, err := h.workerFor(entry, env)
 	if err != nil {
 		return nil, err
