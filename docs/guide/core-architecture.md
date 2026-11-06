@@ -129,6 +129,9 @@ migration order for one capability is:
 - `internal/coremodules` hosts modules for both a full node and a headless
   node. It owns install, version retention, rollback, workers, permissions,
   health and collect.
+- `internal/nodemodule` dispatches a capability action to the module of the
+  selected node. Handlers call `Ensure`/`Run`/`RunInto` once instead of
+  branching on the node kind; the core injects the runner for modules it hosts.
 - `GET /api/modules/navigation` is the single source for the node kind, feature
   flags, module menus and the pages a node cannot serve. The frontend keeps no
   local copy of that knowledge.
