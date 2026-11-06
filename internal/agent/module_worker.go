@@ -105,9 +105,25 @@ func (h *ModuleHost) runWorkerOnce(ctx context.Context, entry string, env []stri
 func (h *ModuleHost) workerFor(entry string, env []string) (*moduleWorker, error) {
 	h.workerMu.Lock()
 	defer h.workerMu.Unlock()
-	if h.worker != nil {
-		return h.worker, nil
+	for len(h.workers) < 2 {
+		w, err := h.startWorker(entry, env)
+		if err != nil {
+			if len(h.workers) > 0 {
+				break
+			}
+			return nil, err
+		}
+		h.workers = append(h.workers, w)
 	}
+	if len(h.workers) == 0 {
+		return nil, errors.New("module worker is unavailable")
+	}
+	index := h.workerNext % uint64(len(h.workers))
+	h.workerNext++
+	return h.workers[index], nil
+}
+
+func (h *ModuleHost) startWorker(entry string, env []string) (*moduleWorker, error) {
 	cmd := exec.Command(entry)
 	cmd.Env = append(os.Environ(), env...)
 	cmd.Env = append(cmd.Env, "NGINX_UI_MODULE_WORKER=1")
@@ -123,8 +139,7 @@ func (h *ModuleHost) workerFor(entry string, env []string) (*moduleWorker, error
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	h.worker = &moduleWorker{cmd: cmd, stdin: stdin, stdout: bufio.NewReaderSize(stdout, 64<<10)}
-	return h.worker, nil
+	return &moduleWorker{cmd: cmd, stdin: stdin, stdout: bufio.NewReaderSize(stdout, 64<<10)}, nil
 }
 
 // StopWorker stops a persistent worker; the next action starts a fresh one.
@@ -132,10 +147,11 @@ func (h *ModuleHost) StopWorker() { h.stopWorker() }
 
 func (h *ModuleHost) stopWorker() {
 	h.workerMu.Lock()
-	worker := h.worker
-	h.worker = nil
+	pool := h.workers
+	h.workers = nil
+	h.workerNext = 0
 	h.workerMu.Unlock()
-	if worker != nil {
+	for _, worker := range pool {
 		_ = worker.stdin.Close()
 		_ = worker.cmd.Process.Kill()
 		_ = worker.cmd.Wait()

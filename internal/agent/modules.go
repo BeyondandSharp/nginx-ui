@@ -51,7 +51,8 @@ type ModuleHost struct {
 	maxSize     int64
 	execTimeout time.Duration
 	workerMu    sync.Mutex
-	worker      *moduleWorker
+	workers     []*moduleWorker
+	workerNext  uint64
 }
 
 // NewModuleHost creates the host. The root is dataDir/modules.
@@ -134,10 +135,12 @@ func (h *ModuleHost) Health() string {
 		return "missing-entry"
 	}
 	h.workerMu.Lock()
-	worker := h.worker
+	pool := append([]*moduleWorker(nil), h.workers...)
 	h.workerMu.Unlock()
-	if worker != nil && worker.cmd.ProcessState != nil && worker.cmd.ProcessState.Exited() {
-		return "worker-stopped"
+	for _, worker := range pool {
+		if worker.cmd.ProcessState != nil && worker.cmd.ProcessState.Exited() {
+			return "worker-stopped"
+		}
 	}
 	return "healthy"
 }
