@@ -22,6 +22,7 @@ func InitRouter(r *gin.RouterGroup) {
 	g.Any(":name/http/*path", HTTPProxy)
 	o := g.Group("", middleware.RequireSecureSession())
 	o.PUT(":name/settings", UpdateSettings)
+	o.DELETE(":name", Uninstall)
 	g.POST(":name/restart", RestartWorker)
 	g.POST(":name/rollback", Rollback)
 	r.Any("module-api/*path", DispatchModuleAPI)

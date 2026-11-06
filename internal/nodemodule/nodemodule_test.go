@@ -49,6 +49,7 @@ func (f *fakeRunner) Settings(name string) (agentapi.ModuleSettingsPayload, bool
 
 func (f *fakeRunner) SaveSettings(string, map[string]string) error   { return nil }
 func (f *fakeRunner) SetEnabled(context.Context, string, bool) error { return nil }
+func (f *fakeRunner) Uninstall(string) error                         { return nil }
 func (f *fakeRunner) Modules() []Module                              { return nil }
 
 func (f *fakeRunner) RestartWorker(string) {}
@@ -117,6 +118,7 @@ func (errorRunner) Settings(string) (agentapi.ModuleSettingsPayload, bool) {
 func (errorRunner) SaveSettings(string, map[string]string) error   { return errors.New("boom") }
 func (errorRunner) SetEnabled(context.Context, string, bool) error { return errors.New("boom") }
 func (errorRunner) Modules() []Module                              { return nil }
+func (errorRunner) Uninstall(string) error                         { return errors.New("boom") }
 
 func (errorRunner) RestartWorker(string) {}
 func (errorRunner) Rollback(string) (agentapi.ModuleState, error) {
@@ -155,9 +157,10 @@ func TestPermissionWithoutRunner(t *testing.T) {
 
 type enableRunner struct {
 	fakeRunner
-	calls      []string
-	restarted  []string
-	rolledBack []string
+	calls       []string
+	restarted   []string
+	rolledBack  []string
+	uninstalled []string
 }
 
 func (e *enableRunner) SetEnabled(_ context.Context, name string, enabled bool) error {
@@ -170,6 +173,11 @@ func (e *enableRunner) Status(name string) (agentapi.ModuleState, bool) {
 }
 
 func (e *enableRunner) RestartWorker(name string) { e.restarted = append(e.restarted, name) }
+
+func (e *enableRunner) Uninstall(name string) error {
+	e.uninstalled = append(e.uninstalled, name)
+	return nil
+}
 
 func (e *enableRunner) Rollback(name string) (agentapi.ModuleState, error) {
 	e.rolledBack = append(e.rolledBack, name)
@@ -206,5 +214,17 @@ func TestSetEnabledUsesLocalRunner(t *testing.T) {
 	}
 	if len(runner.calls) != 2 || runner.calls[0] != "demo=true" || runner.calls[1] != "demo=false" {
 		t.Fatalf("unexpected calls %v", runner.calls)
+	}
+}
+
+func TestUninstallUsesLocalRunner(t *testing.T) {
+	runner := &enableRunner{}
+	SetLocal(runner)
+	t.Cleanup(func() { SetLocal(nil) })
+	if err := Uninstall(context.Background(), nil, nil, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	if len(runner.uninstalled) != 1 || runner.uninstalled[0] != "demo" {
+		t.Fatalf("unexpected uninstall calls %v", runner.uninstalled)
 	}
 }

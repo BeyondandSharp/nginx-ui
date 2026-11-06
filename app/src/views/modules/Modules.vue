@@ -124,6 +124,13 @@ async function saveSettings() {
   }
 }
 
+async function uninstall(module: RegistryModule) {
+  await modulesApi.uninstall(module.name)
+  await load()
+  refreshNavigation()
+  message.success($gettext('Module uninstalled'))
+}
+
 async function restart(module: RegistryModule) {
   if (module.scope === 'local')
     await pluginsApi.restartWorker(module.name)
@@ -201,9 +208,18 @@ onMounted(load)
               >
                 {{ $gettext('Settings') }}
               </AButton>
-              <AButton v-if="module.installed !== false" size="small" danger @click="rollback(module)">
+              <AButton v-if="module.installed !== false" size="small" @click="rollback(module)">
                 {{ $gettext('Rollback') }}
               </AButton>
+              <APopconfirm
+                v-if="module.installed !== false"
+                :title="$gettext('Uninstall this module? Its files and data directory are removed.')"
+                @confirm="uninstall(module)"
+              >
+                <AButton size="small" danger>
+                  {{ $gettext('Uninstall') }}
+                </AButton>
+              </APopconfirm>
               <AButton v-if="module.installed !== false && module.runtime === 'worker'" size="small" @click="restart(module)">
                 {{ $gettext('Restart Worker') }}
               </AButton>

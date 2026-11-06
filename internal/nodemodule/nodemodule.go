@@ -78,6 +78,7 @@ type LocalRunner interface {
 	SetEnabled(ctx context.Context, name string, enabled bool) error
 	RestartWorker(name string)
 	Rollback(name string) (agentapi.ModuleState, error)
+	Uninstall(name string) error
 }
 
 var localRunner LocalRunner
@@ -141,6 +142,18 @@ func Status(ctx context.Context, node *model.Node, client *agentclient.Client, n
 		return agentapi.ModuleState{}, false
 	}
 	return *state, state.Installed
+}
+
+// Uninstall removes a module and its files from the selected node.
+func Uninstall(ctx context.Context, node *model.Node, client *agentclient.Client, name string) error {
+	if !IsRemote(node) {
+		if localRunner == nil {
+			return errors.New("local module host is not available")
+		}
+		return localRunner.Uninstall(name)
+	}
+	_, err := client.DisableModule(ctx, name)
+	return err
 }
 
 // RestartWorker stops a module worker so the next action starts a fresh one.

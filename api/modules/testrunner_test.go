@@ -11,6 +11,7 @@ import (
 // the dispatcher to answer.
 type emptyRunner struct{}
 
+func (emptyRunner) Uninstall(string) error               { return nil }
 func (emptyRunner) Modules() []nodemodule.Module         { return nil }
 func (emptyRunner) Ensure(context.Context, string) error { return nil }
 func (emptyRunner) Run(context.Context, string, string, map[string]any) ([]byte, error) {

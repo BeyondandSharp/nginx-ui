@@ -29,6 +29,7 @@ func (f fakeHTTPModule) Settings(string) (agentapi.ModuleSettingsPayload, bool) 
 }
 func (f fakeHTTPModule) SaveSettings(string, map[string]string) error   { return nil }
 func (f fakeHTTPModule) SetEnabled(context.Context, string, bool) error { return nil }
+func (f fakeHTTPModule) Uninstall(string) error                         { return nil }
 func (f fakeHTTPModule) Modules() []nodemodule.Module                   { return nil }
 
 func (f fakeHTTPModule) RestartWorker(string) {}

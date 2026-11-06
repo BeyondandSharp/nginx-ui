@@ -78,6 +78,14 @@ func (localRunner) SaveSettings(name string, values map[string]string) error {
 	return h.SetModuleSettings(name, values)
 }
 
+func (localRunner) Uninstall(name string) error {
+	h, err := getHost()
+	if err != nil {
+		return err
+	}
+	return h.Disable(name)
+}
+
 func (localRunner) RestartWorker(name string) {
 	h, err := getHost()
 	if err != nil {

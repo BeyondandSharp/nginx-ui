@@ -204,5 +204,6 @@ NGINX_UI_MODULES_DIR=$PWD/dist/modules ./nginx-ui
 ```
 
 The module manager lists bundled modules even before they are installed and
-offers an Install action. Feature flags, menus and pages appear as soon as the
+offers Install and Uninstall actions. Uninstalling removes the artifact and the
+module data directory. Feature flags, menus and pages appear as soon as the
 module is enabled.

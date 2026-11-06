@@ -95,6 +95,9 @@ const modulesApi = {
   disable(name: string): Promise<RuntimeModule> {
     return http.post(`/modules/${encodeURIComponent(name)}/disable`) as Promise<RuntimeModule>
   },
+  uninstall(name: string): Promise<void> {
+    return http.delete(`/modules/${encodeURIComponent(name)}`) as Promise<void>
+  },
 }
 
 export default modulesApi
