@@ -54,7 +54,7 @@ var acmeSpec = moduleSpec{
 }
 
 var applySpec = moduleSpec{
-	Name: "nginx-apply", Version: "1.0.0", APIVersion: "action.v1",
+	Runtime: "worker", Name: "nginx-apply", Version: "1.0.1", APIVersion: "action.v1",
 	Entry: "apply", Artifact: "nginx-apply-module",
 }
 

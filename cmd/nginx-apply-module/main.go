@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,14 +23,25 @@ type request struct {
 }
 
 func main() {
-	var req request
-	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
-		fail(err)
-		return
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 64<<10), 32<<20)
+	worker := os.Getenv("NGINX_UI_MODULE_WORKER") == "1"
+	for scanner.Scan() {
+		var req request
+		if err := json.Unmarshal(scanner.Bytes(), &req); err != nil {
+			write(map[string]any{"ok": false, "error": err.Error()})
+		} else {
+			write(handle(req))
+		}
+		if !worker {
+			return
+		}
 	}
+}
+
+func handle(req request) map[string]any {
 	if req.Action != "apply" {
-		fail(errors.New("unsupported action"))
-		return
+		return map[string]any{"ok": false, "error": "unsupported action"}
 	}
 	roots := fsx.NewRoots("/etc/nginx", "/var/log/nginx", "/etc/letsencrypt")
 	if raw := os.Getenv("NGINX_UI_FILE_ROOTS"); raw != "" {
@@ -40,8 +52,7 @@ func main() {
 	for _, op := range req.Params.Ops {
 		if err := applyOp(tx, op, result, roots); err != nil {
 			_ = tx.Rollback()
-			write(map[string]any{"ok": false, "error": err.Error()})
-			return
+			return map[string]any{"ok": false, "error": err.Error()}
 		}
 	}
 	if req.Params.Nginx.Test {
@@ -49,8 +60,7 @@ func main() {
 		result.Test = &agentapi.ControlResult{OK: ok, Output: output, Level: level(ok)}
 		if !ok {
 			_ = tx.Rollback()
-			write(map[string]any{"ok": false, "error": output})
-			return
+			return map[string]any{"ok": false, "error": output}
 		}
 	}
 	if req.Params.Nginx.Reload {
@@ -58,8 +68,7 @@ func main() {
 		result.Reload = &agentapi.ControlResult{OK: ok, Output: output, Level: level(ok)}
 		if !ok {
 			_ = tx.Rollback()
-			write(map[string]any{"ok": false, "error": output})
-			return
+			return map[string]any{"ok": false, "error": output}
 		}
 	}
 	for _, change := range tx.Changes() {
@@ -68,7 +77,7 @@ func main() {
 	if len(result.Applied) > 0 || req.Params.Nginx.Test || req.Params.Nginx.Reload {
 		result.State = agentapi.ApplyStateApplied
 	}
-	write(map[string]any{"ok": true, "result": result})
+	return map[string]any{"ok": true, "result": result}
 }
 
 func applyOp(tx *fsx.Transaction, op agentapi.FileOp, result *agentapi.ApplyResult, roots fsx.Roots) error {
