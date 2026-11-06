@@ -1,6 +1,7 @@
 package analytic
 
 import (
+	"context"
 	"fmt"
 	psnet "github.com/shirou/gopsutil/v4/net"
 	"math"
@@ -17,6 +18,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/kernel"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/performance"
 	"github.com/0xJacky/Nginx-UI/internal/version"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/shirou/gopsutil/v4/cpu"
@@ -32,6 +34,23 @@ func Analytic(c *gin.Context) {
 	serveAnalytic(c, analytic.GetCPUUsage)
 }
 
+// snapshotSourceFor returns the collector source for the selected node. A local
+// core reads its own module, a remote node asks that node; the client is only
+// set for a remote node, which can fall back to its core status endpoint.
+func snapshotSourceFor(c *gin.Context) (func(context.Context) (*collectorapi.Snapshot, error), *agentclient.Client) {
+	if !nodecontext.IsRuntime(c) {
+		return performance.LocalSnapshot, nil
+	}
+	client, err := nodecontext.Agent(c)
+	if err != nil {
+		logger.Error(err)
+		return nil, nil
+	}
+	return func(ctx context.Context) (*collectorapi.Snapshot, error) {
+		return agentmodules.Collect(ctx, client)
+	}, client
+}
+
 func serveAnalytic(c *gin.Context, sampleCPU func() (float64, float64, error)) {
 	var upGrader = websocket.Upgrader{
 		CheckOrigin: middleware.CheckWebSocketOrigin,
@@ -45,9 +64,17 @@ func serveAnalytic(c *gin.Context, sampleCPU func() (float64, float64, error)) {
 
 	defer ws.Close()
 
-	if nodecontext.IsRuntime(c) {
-		serveRuntimeAnalytic(c, ws)
-		return
+	source, client := snapshotSourceFor(c)
+	if source != nil {
+		if client != nil {
+			serveSnapshotAnalytic(c, ws, source, client)
+			return
+		}
+		// A local core uses the collector worker when its artifact exists.
+		if _, err := source(c.Request.Context()); err == nil {
+			serveSnapshotAnalytic(c, ws, source, nil)
+			return
+		}
 	}
 
 	// This handler only writes. The keepalive owns the reader so pongs are
@@ -164,9 +191,15 @@ func serveAnalytic(c *gin.Context, sampleCPU func() (float64, float64, error)) {
 }
 
 func GetAnalyticInit(c *gin.Context) {
-	if nodecontext.IsRuntime(c) {
-		serveRuntimeAnalyticInit(c)
-		return
+	source, client := snapshotSourceFor(c)
+	if source != nil {
+		if snapshot, err := source(c.Request.Context()); err == nil {
+			serveAnalyticInitFromSnapshot(c, snapshot)
+			return
+		} else if client != nil {
+			serveRuntimeAnalyticInitBasic(c, client)
+			return
+		}
 	}
 	cpuInfo, err := cpu.Info()
 	if err != nil {
@@ -330,20 +363,7 @@ func serveRuntimeNodeInfo(c *gin.Context) {
 	})
 }
 
-func serveRuntimeAnalyticInit(c *gin.Context) {
-	client, err := nodecontext.Agent(c)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-		return
-	}
-	if snapshot, collectErr := agentmodules.Collect(c.Request.Context(), client); collectErr == nil {
-		serveRuntimeAnalyticInitFromSnapshot(c, snapshot)
-		return
-	}
-	serveRuntimeAnalyticInitBasic(c, client)
-}
-
-func serveRuntimeAnalyticInitFromSnapshot(c *gin.Context, snapshot *collectorapi.Snapshot) {
+func serveAnalyticInitFromSnapshot(c *gin.Context, snapshot *collectorapi.Snapshot) {
 	server := snapshot.Server
 	cpuInfo := make([]cpu.InfoStat, 0, server.CPUNum)
 	for index := 0; index < server.CPUNum; index++ {
@@ -427,33 +447,34 @@ func serveRuntimeAnalyticInitBasic(c *gin.Context, client *agentclient.Client) {
 	})
 }
 
-func serveRuntimeAnalytic(c *gin.Context, ws *websocket.Conn) {
-	client, err := nodecontext.Agent(c)
-	if err != nil {
-		logger.Error(err)
-		return
-	}
+func serveSnapshotAnalytic(c *gin.Context, ws *websocket.Conn, source func(context.Context) (*collectorapi.Snapshot, error), client *agentclient.Client) {
 	var previous *collectorapi.Snapshot
 	keepalive := helper.StartWebSocketKeepaliveReader(ws)
 	defer keepalive.Stop()
 	peerGone := keepalive.Done()
 
 	for {
-		snapshot, collectErr := agentmodules.Collect(c.Request.Context(), client)
+		snapshot, collectErr := source(c.Request.Context())
 		var stat Stat
 		if collectErr == nil {
-			stat = runtimeStatFromSnapshot(snapshot, previous)
+			stat = statFromSnapshot(snapshot, previous)
 			previous = snapshot
-		} else {
+		} else if client != nil {
 			status, statusErr := client.Status(c.Request.Context())
 			if statusErr != nil {
 				logger.Error(statusErr)
-				if !waitRuntimeAnalytic(peerGone) {
+				if !waitAnalyticTick(peerGone) {
 					return
 				}
 				continue
 			}
-			stat = runtimeStatFromStatus(status)
+			stat = statFromStatus(status)
+		} else {
+			logger.Debugf("analytic collector is unavailable: %v", collectErr)
+			if !waitAnalyticTick(peerGone) {
+				return
+			}
+			continue
 		}
 		_ = ws.SetWriteDeadline(time.Now().Add(helper.WebSocketWriteWait))
 		if err := ws.WriteJSON(stat); err != nil {
@@ -462,13 +483,13 @@ func serveRuntimeAnalytic(c *gin.Context, ws *websocket.Conn) {
 			}
 			return
 		}
-		if !waitRuntimeAnalytic(peerGone) {
+		if !waitAnalyticTick(peerGone) {
 			return
 		}
 	}
 }
 
-func runtimeStatFromSnapshot(snapshot, previous *collectorapi.Snapshot) Stat {
+func statFromSnapshot(snapshot, previous *collectorapi.Snapshot) Stat {
 	server := snapshot.Server
 	now := snapshot.CollectedAt
 	if now.IsZero() {
@@ -510,7 +531,7 @@ func runtimeStatFromSnapshot(snapshot, previous *collectorapi.Snapshot) Stat {
 	}
 }
 
-func runtimeStatFromStatus(status *agentapi.Status) Stat {
+func statFromStatus(status *agentapi.Status) Stat {
 	now := time.Now()
 	total := math.Min(100, math.Max(0, status.System.CPUPercent))
 	return Stat{
@@ -529,7 +550,7 @@ func runtimeStatFromStatus(status *agentapi.Status) Stat {
 	}
 }
 
-func waitRuntimeAnalytic(peerGone <-chan struct{}) bool {
+func waitAnalyticTick(peerGone <-chan struct{}) bool {
 	select {
 	case <-kernel.Context.Done():
 		return false

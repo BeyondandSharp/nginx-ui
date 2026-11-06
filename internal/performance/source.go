@@ -2,6 +2,7 @@ package performance
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -26,6 +27,19 @@ func SetSnapshotProvider(provider SnapshotProvider) {
 	sourceMu.Lock()
 	source = provider
 	sourceMu.Unlock()
+}
+
+// LocalSnapshot returns one collector snapshot from the module this core hosts.
+// It fails when no provider is registered, which lets callers fall back to the
+// in-process implementation.
+func LocalSnapshot(ctx context.Context) (*collectorapi.Snapshot, error) {
+	sourceMu.RLock()
+	provider := source
+	sourceMu.RUnlock()
+	if provider == nil {
+		return nil, errors.New("performance module is not available")
+	}
+	return provider(ctx)
 }
 
 // GetPerformanceDataContext prefers the collector module and falls back to the

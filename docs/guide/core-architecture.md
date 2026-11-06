@@ -138,7 +138,8 @@ migration order for one capability is:
 - The dashboard prefers the `nginx-performance` module on both node types and
   falls back to the in-process collector only when the artifact is missing.
   The collector runs as a persistent worker, so a refresh does not start a
-  process.
+  process. The server dashboard uses the same snapshots for both node kinds,
+  with an in-process fallback for a local core without the artifact.
 - The local shell runs through the `nginx-terminal` duplex module, the same
   contract a headless node uses. The in-process PTY remains the fallback.
 - Raw log pages are served by the `nginx-log` module on both node kinds with
