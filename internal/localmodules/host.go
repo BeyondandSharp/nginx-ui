@@ -118,6 +118,16 @@ func (h *Host) Permission(name, permission string) bool {
 	return false
 }
 
+func (h *Host) Get(name string) (Plugin, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	plugin, ok := h.plugins[name]
+	if !ok {
+		return Plugin{}, false
+	}
+	return *plugin, true
+}
+
 func (h *Host) Entry(name string) (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

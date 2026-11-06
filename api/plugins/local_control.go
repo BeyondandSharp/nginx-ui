@@ -41,10 +41,14 @@ func installLocalModule(h *localmodules.Host, name, entry, artifactFile string, 
 		return err
 	}
 	sum := sha256.Sum256(artifact)
+	sha := hex.EncodeToString(sum[:])
+	if existing, ok := h.Get(name); ok && existing.Manifest.SHA256 == sha {
+		return nil
+	}
 	_, err = h.Install(agentapi.ModuleManifest{
 		Name: name, Version: "1.0.0", APIVersion: "action.v1",
 		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
-		SHA256: hex.EncodeToString(sum[:]), Env: env,
+		SHA256: sha, Env: env,
 	}, artifact)
 	return err
 }

@@ -37,7 +37,7 @@ func main() {
 	tx := fsx.NewTransaction(fsx.LocalTarget{}, roots)
 	result := &agentapi.ApplyResult{State: agentapi.ApplyStateNoop}
 	for _, op := range req.Params.Ops {
-		if err := applyOp(tx, op, result); err != nil {
+		if err := applyOp(tx, op, result, roots); err != nil {
 			_ = tx.Rollback()
 			write(map[string]any{"ok": false, "error": err.Error()})
 			return
@@ -70,7 +70,7 @@ func main() {
 	write(map[string]any{"ok": true, "result": result})
 }
 
-func applyOp(tx *fsx.Transaction, op agentapi.FileOp, result *agentapi.ApplyResult) error {
+func applyOp(tx *fsx.Transaction, op agentapi.FileOp, result *agentapi.ApplyResult, roots fsx.Roots) error {
 	switch op.Type {
 	case agentapi.OpWrite:
 		content, err := op.DecodeContent()
@@ -105,6 +105,11 @@ func applyOp(tx *fsx.Transaction, op agentapi.FileOp, result *agentapi.ApplyResu
 		return tx.Symlink(op.Path, op.Target, op.Replace)
 	case agentapi.OpRename:
 		return tx.Rename(op.From, op.To)
+	case "remove_all":
+		if err := roots.Contain(op.Path); err != nil {
+			return err
+		}
+		return os.RemoveAll(op.Path)
 	default:
 		return errors.New("unsupported operation")
 	}

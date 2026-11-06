@@ -107,7 +107,12 @@ func (localTargetFilesystem) Remove(path string) error {
 	}
 	return os.Remove(path)
 }
-func (localTargetFilesystem) RemoveAll(path string) error { return os.RemoveAll(path) }
+func (localTargetFilesystem) RemoveAll(path string) error {
+	if localMutation(LocalMutation{Type: "remove_all", Path: path}) {
+		return nil
+	}
+	return os.RemoveAll(path)
+}
 func (localTargetFilesystem) Rename(oldpath, newpath string) error {
 	if localMutation(LocalMutation{Type: "rename", From: oldpath, To: newpath}) {
 		return nil
