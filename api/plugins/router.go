@@ -39,6 +39,7 @@ func InitRouter(r *gin.RouterGroup) {
 	EnableLocalWriteHook()
 	EnableLocalReadHooks()
 	EnableLocalPathHooks()
+	EnableLocalOpenHook()
 	g := r.Group("plugins")
 	g.GET("", List)
 	g.GET("config", Config)

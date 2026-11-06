@@ -1,6 +1,7 @@
 package nginx
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -75,6 +76,7 @@ var (
 	localReadDirHook  func(string) ([]os.DirEntry, error)
 	localGlobHook     func(string) ([]string, error)
 	localEvalHook     func(string) (string, error)
+	localOpenReadHook func(string) ([]byte, error)
 )
 
 // SetLocalReadHooks installs optional controller-local read executors.
@@ -88,6 +90,18 @@ func SetLocalReadHooks(readFile func(string) ([]byte, error), stat func(string) 
 func SetLocalPathHooks(glob func(string) ([]string, error), eval func(string) (string, error)) {
 	localGlobHook = glob
 	localEvalHook = eval
+}
+
+// SetLocalOpenReadHook installs an optional read-only Open executor.
+func SetLocalOpenReadHook(hook func(string) ([]byte, error)) {
+	localOpenReadHook = hook
+}
+
+type moduleReadFile struct{ *bytes.Reader }
+
+func (m *moduleReadFile) Close() error { return nil }
+func (m *moduleReadFile) Write([]byte) (int, error) {
+	return 0, errors.New("module-read file is read-only")
 }
 
 // SetLocalWriteFileHook installs the controller-local write executor.
@@ -177,8 +191,20 @@ func (localTargetFilesystem) MkdirAll(path string, mode os.FileMode) error {
 	}
 	return os.MkdirAll(path, mode)
 }
-func (localTargetFilesystem) Open(path string) (targetFile, error) { return os.Open(path) }
+func (localTargetFilesystem) Open(path string) (targetFile, error) {
+	if localOpenReadHook != nil {
+		if data, err := localOpenReadHook(path); err == nil {
+			return &moduleReadFile{bytes.NewReader(data)}, nil
+		}
+	}
+	return os.Open(path)
+}
 func (localTargetFilesystem) OpenFile(path string, flag int, mode os.FileMode) (targetFile, error) {
+	if flag == os.O_RDONLY && localOpenReadHook != nil {
+		if data, err := localOpenReadHook(path); err == nil {
+			return &moduleReadFile{bytes.NewReader(data)}, nil
+		}
+	}
 	return os.OpenFile(path, flag, mode)
 }
 func (localTargetFilesystem) Chown(path string, uid, gid int) error {

@@ -143,3 +143,24 @@ func EnableLocalPathHooks() {
 		},
 	)
 }
+
+// EnableLocalOpenHook installs the read-only Open executor.
+func EnableLocalOpenHook() {
+	if os.Getenv("NGINX_UI_LOCAL_MODULE_READS") != "true" {
+		return
+	}
+	nginx.SetLocalOpenReadHook(func(path string) ([]byte, error) {
+		raw, err := RunLocalFiles(context.Background(), "files.read", map[string]any{"path": path})
+		if err != nil {
+			return nil, err
+		}
+		var result struct {
+			OK      bool   `json:"ok"`
+			Content string `json:"content"`
+		}
+		if err := json.Unmarshal(raw, &result); err != nil || !result.OK {
+			return nil, fmt.Errorf("local files module rejected open")
+		}
+		return []byte(result.Content), nil
+	})
+}
