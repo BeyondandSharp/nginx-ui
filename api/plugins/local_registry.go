@@ -1,0 +1,33 @@
+package plugins
+
+// LocalModuleEntry is the neutral controller-local module shape used by the
+// unified module registry.
+type LocalModuleEntry struct {
+	Name        string   `json:"name"`
+	Version     string   `json:"version"`
+	Description string   `json:"description,omitempty"`
+	Enabled     bool     `json:"enabled"`
+	Active      bool     `json:"active"`
+	Kind        string   `json:"kind,omitempty"`
+	Runtime     string   `json:"runtime,omitempty"`
+	Features    []string `json:"features,omitempty"`
+	Permissions []string `json:"permissions,omitempty"`
+}
+
+// LocalModuleRegistry returns controller-local plugins in the unified shape.
+func LocalModuleRegistry() []LocalModuleEntry {
+	h, err := getHost()
+	if err != nil {
+		return nil
+	}
+	entries := make([]LocalModuleEntry, 0)
+	for _, plugin := range h.List() {
+		entries = append(entries, LocalModuleEntry{
+			Name: plugin.Manifest.Name, Version: plugin.Manifest.Version,
+			Enabled: plugin.Enabled, Active: plugin.Enabled,
+			Kind: plugin.Manifest.Kind, Runtime: plugin.Manifest.Runtime,
+			Features: plugin.Manifest.Features, Permissions: plugin.Manifest.Permissions,
+		})
+	}
+	return entries
+}

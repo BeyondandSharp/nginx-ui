@@ -48,7 +48,7 @@ func installLocalModule(h *localmodules.Host, name, entry, artifactFile string, 
 	_, err = h.Install(agentapi.ModuleManifest{
 		Name: name, Version: "1.0.0", APIVersion: "action.v1",
 		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
-		SHA256: sha, Env: env,
+		SHA256: sha, Env: env, Features: localModuleFeatures[name],
 	}, artifact)
 	return err
 }

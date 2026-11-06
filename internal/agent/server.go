@@ -530,6 +530,10 @@ func (s *Server) handleModuleCollect(w http.ResponseWriter, r *http.Request) {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "invalid collect request", nil)
 		return
 	}
+	if !s.modules.Permission("collect") {
+		agentapi.WriteError(w, http.StatusForbidden, agentapi.CodeInvalidRequest, "module lacks the collect permission", nil)
+		return
+	}
 	result, err := s.modules.Collect(r.Context(), request)
 	if err != nil {
 		agentapi.WriteError(w, http.StatusConflict, agentapi.CodeInvalidRequest, err.Error(), nil)
@@ -545,6 +549,10 @@ func (s *Server) handleModuleAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	host := s.moduleHost(request.Module)
+	if !host.Permission("action") {
+		agentapi.WriteError(w, http.StatusForbidden, agentapi.CodeInvalidRequest, "module lacks the action permission", nil)
+		return
+	}
 	entry, err := host.Executable(request.Module)
 	if err != nil {
 		agentapi.WriteError(w, http.StatusConflict, agentapi.CodeInvalidRequest, err.Error(), nil)
@@ -574,6 +582,10 @@ func (s *Server) handleModuleWS(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.URL.Query().Get("module"))
 	if name == "" {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "module is required", nil)
+		return
+	}
+	if !s.duplex.Permission("websocket") {
+		agentapi.WriteError(w, http.StatusForbidden, agentapi.CodeInvalidRequest, "module lacks the websocket permission", nil)
 		return
 	}
 	entry, err := s.duplex.Executable(name)

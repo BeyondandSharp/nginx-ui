@@ -171,6 +171,17 @@ func (h *Host) InvokeAction(ctx context.Context, name, action string, params map
 	}
 	manifest := plugin.Manifest
 	h.mu.Unlock()
+	if len(manifest.Permissions) > 0 {
+		allowed := false
+		for _, permission := range manifest.Permissions {
+			if permission == "action" || permission == "*" {
+				allowed = true
+			}
+		}
+		if !allowed {
+			return nil, errors.New("plugin lacks the action permission")
+		}
+	}
 	entry := filepath.Join(h.root, name, manifest.Version, filepath.Base(manifest.Entry))
 	request, _ := json.Marshal(map[string]any{"action": action, "params": params})
 	runCtx, cancel := context.WithTimeout(ctx, 60*time.Second)

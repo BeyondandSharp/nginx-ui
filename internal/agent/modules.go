@@ -97,6 +97,25 @@ func (h *ModuleHost) Executable(name string) (string, error) {
 	return path, nil
 }
 
+// Permission reports whether the active module allows an operation. Modules
+// that predate permissions have an empty list and retain legacy access.
+func (h *ModuleHost) Permission(permission string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.state.Enabled || !h.state.Active {
+		return false
+	}
+	if len(h.state.Permissions) == 0 {
+		return true
+	}
+	for _, allowed := range h.state.Permissions {
+		if allowed == permission || allowed == "*" {
+			return true
+		}
+	}
+	return false
+}
+
 // Status returns the persisted module state.
 func (h *ModuleHost) Status() agentapi.ModuleState {
 	h.mu.Lock()
