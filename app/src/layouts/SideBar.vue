@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 import type { NgxModule } from '@/api/ngx'
+import { AppstoreOutlined, CodeOutlined, DashboardOutlined, FileTextOutlined, GlobalOutlined, SafetyCertificateOutlined } from '@antdv-next/icons'
 import { RouterLink } from 'vue-router'
 import ngx from '@/api/ngx'
 import Logo from '@/components/Logo'
@@ -50,6 +51,23 @@ interface Sidebar {
   meta: Meta
   children: Sidebar[]
   pluginPath?: string
+}
+
+// Module manifests name their menu icon instead of shipping a component, so the
+// shell resolves a small curated set. Unknown names fall back to no icon.
+const moduleMenuIcons: Record<string, Component> = {
+  AppstoreOutlined,
+  CodeOutlined,
+  DashboardOutlined,
+  FileTextOutlined,
+  GlobalOutlined,
+  SafetyCertificateOutlined,
+}
+
+function moduleMenuIcon(name?: string): Component | undefined {
+  if (!name)
+    return undefined
+  return moduleMenuIcons[name]
 }
 
 const globalStore = useGlobalStore()
@@ -128,7 +146,7 @@ const visible: ComputedRef<Sidebar[]> = computed(() => {
       path: `module/${item.module}`,
       name: `Module-${item.module}-${item.path}`,
       meta: {
-        icon: undefined,
+        icon: moduleMenuIcon(item.icon),
         name: () => item.title,
         hiddenInSidebar: false,
         hideChildren: true,
