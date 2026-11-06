@@ -10,6 +10,7 @@ const modules = ref<RegistryModule[]>([])
 const audits = ref<Array<{ time: string, module: string, action: string }>>([])
 const loading = ref(true)
 const toggling = ref<Record<string, boolean>>({})
+const installing = ref<Record<string, boolean>>({})
 
 function moduleKey(module: RegistryModule): string {
   return `${module.scope}:${module.name}`
@@ -68,6 +69,20 @@ async function rollback(module: RegistryModule) {
   message.success($gettext('Module rolled back'))
 }
 
+async function install(module: RegistryModule) {
+  const key = moduleKey(module)
+  installing.value[key] = true
+  try {
+    await pluginsApi.installBundled(module.name)
+    await load()
+    refreshNavigation()
+    message.success($gettext('Module installed'))
+  }
+  finally {
+    installing.value[key] = false
+  }
+}
+
 async function restart(module: RegistryModule) {
   if (module.scope === 'local')
     await pluginsApi.restartWorker(module.name)
@@ -91,9 +106,12 @@ onMounted(load)
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="text-base font-medium">{{ module.name }}</span>
                   <ATag :color="module.scope === 'local' ? 'purple' : 'geekblue'">
-                    {{ module.scope === 'local' ? $gettext('Controller') : $gettext('Agent') }}
+                    {{ module.scope === 'local' ? $gettext('Local') : $gettext('Node') }}
                   </ATag>
-                  <ATag :color="module.active ? 'green' : module.enabled ? 'orange' : 'default'">
+                  <ATag v-if="module.installed === false" color="default">
+                    {{ module.available === false ? $gettext('Unavailable') : $gettext('Not installed') }}
+                  </ATag>
+                  <ATag v-else :color="module.active ? 'green' : module.enabled ? 'orange' : 'default'">
                     {{ module.active ? $gettext('Active') : module.enabled ? $gettext('Inactive') : $gettext('Disabled') }}
                   </ATag>
                   <ATag color="blue">
@@ -125,13 +143,24 @@ onMounted(load)
                   {{ module.error }}
                 </div>
               </div>
-              <AButton v-if="module.scope === 'local' || module.scope === 'agent'" size="small" danger @click="rollback(module)">
+              <AButton
+                v-if="module.scope === 'local' && module.installed === false"
+                size="small"
+                type="primary"
+                :disabled="module.available === false"
+                :loading="installing[moduleKey(module)]"
+                @click="install(module)"
+              >
+                {{ $gettext('Install') }}
+              </AButton>
+              <AButton v-if="module.installed !== false" size="small" danger @click="rollback(module)">
                 {{ $gettext('Rollback') }}
               </AButton>
-              <AButton v-if="module.runtime === 'worker'" size="small" @click="restart(module)">
+              <AButton v-if="module.installed !== false && module.runtime === 'worker'" size="small" @click="restart(module)">
                 {{ $gettext('Restart Worker') }}
               </AButton>
               <ASwitch
+                v-if="module.installed !== false"
                 :checked="module.enabled"
                 :loading="toggling[moduleKey(module)]"
                 @change="value => toggle(module, Boolean(value))"

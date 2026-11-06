@@ -29,6 +29,9 @@ const pluginsApi = {
   install(payload: { manifest: Record<string, unknown>, artifact: string, signature?: string }): Promise<Plugin> {
     return http.post('/plugins/install', payload) as Promise<Plugin>
   },
+  installBundled(name: string): Promise<Plugin> {
+    return http.post(`/plugins/${encodeURIComponent(name)}/install`) as Promise<Plugin>
+  },
   enable(name: string): Promise<void> {
     return http.post(`/plugins/${encodeURIComponent(name)}/enable`) as Promise<void>
   },

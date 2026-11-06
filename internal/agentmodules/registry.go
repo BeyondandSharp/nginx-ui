@@ -17,6 +17,7 @@ type ModuleInfo struct {
 	Name         string                       `json:"name"`
 	Version      string                       `json:"version"`
 	Description  string                       `json:"description"`
+	Installed    bool                         `json:"installed"`
 	Enabled      bool                         `json:"enabled"`
 	Active       bool                         `json:"active"`
 	InstalledAt  string                       `json:"installed_at,omitempty"`
@@ -68,6 +69,7 @@ func List(ctx context.Context, client *agentclient.Client) []ModuleInfo {
 			result = append(result, item)
 			continue
 		}
+		item.Installed = state.Installed
 		item.Enabled = state.Enabled
 		item.Active = state.Active
 		item.Kind = state.Kind

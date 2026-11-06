@@ -165,7 +165,7 @@ func (h *Host) Status(name string) (agentapi.ModuleState, bool) {
 	item, ok := h.modules[name]
 	if !ok {
 		h.mu.Unlock()
-		return agentapi.ModuleState{Name: name, Enabled: false, Active: false}, false
+		return agentapi.ModuleState{Name: name, Installed: false, Enabled: false, Active: false}, false
 	}
 	state := h.stateLocked(item)
 	h.mu.Unlock()
@@ -178,6 +178,7 @@ func (h *Host) stateLocked(item *module) agentapi.ModuleState {
 		Name:          item.manifest.Name,
 		Version:       item.manifest.Version,
 		APIVersion:    item.manifest.APIVersion,
+		Installed:     true,
 		Enabled:       item.enabled,
 		Active:        item.enabled,
 		SHA256:        strings.ToLower(item.manifest.SHA256),

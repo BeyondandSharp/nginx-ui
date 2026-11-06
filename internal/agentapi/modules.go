@@ -65,6 +65,7 @@ type ModuleState struct {
 	Name          string              `json:"name"`
 	Version       string              `json:"version,omitempty"`
 	APIVersion    string              `json:"api_version,omitempty"`
+	Installed     bool                `json:"installed"`
 	Enabled       bool                `json:"enabled"`
 	Active        bool                `json:"active"`
 	SHA256        string              `json:"sha256,omitempty"`

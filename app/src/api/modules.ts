@@ -19,7 +19,9 @@ export interface RuntimeModule {
 }
 
 export interface RegistryModule extends RuntimeModule {
-  scope: 'local' | 'agent'
+  scope: 'local' | 'node'
+  installed?: boolean
+  available?: boolean
 }
 
 export interface ModuleRegistry {

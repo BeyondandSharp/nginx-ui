@@ -85,6 +85,7 @@ func InitRouter(r *gin.RouterGroup) {
 	o := g.Group("", middleware.RequireSecureSession())
 	{
 		o.POST("install", Install)
+		o.POST(":name/install", InstallBundled)
 		o.POST(":name/enable", Enable)
 		o.POST(":name/disable", Disable)
 		o.DELETE(":name", Remove)
@@ -219,6 +220,26 @@ func Install(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
 		return
 	}
+	c.JSON(http.StatusOK, pluginFromState(state))
+}
+
+// InstallBundled installs one module that ships with the core.
+func InstallBundled(c *gin.Context) {
+	name := c.Param("name")
+	if _, ok := localModuleSpecByName(name); !ok {
+		c.JSON(http.StatusNotFound, gin.H{"message": "unknown bundled module"})
+		return
+	}
+	if err := ensureLocalModule(c.Request.Context(), name); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	h, err := getHost()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
+		return
+	}
+	state, _ := h.Status(name)
 	c.JSON(http.StatusOK, pluginFromState(state))
 }
 
