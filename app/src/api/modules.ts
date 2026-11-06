@@ -21,6 +21,9 @@ export interface RuntimeModuleList {
 }
 
 const modulesApi = {
+  features(): Promise<{ features: Record<string, boolean> }> {
+    return http.get('/modules/features') as Promise<{ features: Record<string, boolean> }>
+  },
   list(): Promise<RuntimeModuleList> {
     return http.get('/modules') as Promise<RuntimeModuleList>
   },

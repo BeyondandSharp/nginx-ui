@@ -7,6 +7,7 @@ import ngx from '@/api/ngx'
 import pluginsApi from '@/api/plugins'
 import Logo from '@/components/Logo'
 import NodeIndicator from '@/components/NodeIndicator'
+import { isModuleFeatureEnabled, loadModuleFeatures } from '@/lib/node/moduleFeatures'
 import { isRuntimeRouteSupported } from '@/lib/node/runtimeRoutes'
 import { useSettingsStore } from '@/pinia'
 import { useGlobalStore } from '@/pinia/moudule/global'
@@ -61,6 +62,8 @@ const { modules, modulesMap } = storeToRefs(globalStore)
 const controllerPlugins = ref<Plugin[]>([])
 
 onMounted(() => {
+  if (settingsStore.is_runtime_node)
+    loadModuleFeatures()
   pluginsApi.list().then(r => {
     controllerPlugins.value = (r.plugins ?? []).filter(plugin => plugin.enabled)
   }).catch(() => {})
@@ -76,11 +79,26 @@ onMounted(() => {
   })
 })
 
+function featureForRoute(path: string): string {
+  const map: Record<string, string> = {
+    dashboard: 'dashboard',
+    nginx_log: 'nginx_log',
+    terminal: 'terminal',
+    dns: 'dns',
+    certificates: 'certificates',
+    self_check: 'selfcheck',
+  }
+  return map[path] ?? ''
+}
+
 const visible: ComputedRef<Sidebar[]> = computed(() => {
   const res: Sidebar[] = [];
 
   (sidebars.value || []).forEach(s => {
     if (settingsStore.is_runtime_node && !isRuntimeRouteSupported(s.path)) {
+      return
+    }
+    if (settingsStore.is_runtime_node && !isModuleFeatureEnabled(featureForRoute(s.path))) {
       return
     }
     if (s.meta && ((typeof s.meta.hiddenInSidebar === 'boolean' && s.meta.hiddenInSidebar)
@@ -107,6 +125,9 @@ const visible: ComputedRef<Sidebar[]> = computed(() => {
 
     (s.children || []).forEach(c => {
       if (settingsStore.is_runtime_node && !isRuntimeRouteSupported(c.path)) {
+        return
+      }
+      if (settingsStore.is_runtime_node && !isModuleFeatureEnabled(featureForRoute(c.path))) {
         return
       }
       if (c.meta && ((typeof c.meta.hiddenInSidebar === 'boolean' && c.meta.hiddenInSidebar)

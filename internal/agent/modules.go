@@ -165,6 +165,7 @@ func (h *ModuleHost) Install(ctx context.Context, manifestRaw, signature, artifa
 		Menu:        manifest.Menu,
 		Migrations:  manifest.Migrations,
 		Permissions: manifest.Permissions,
+		Features:    manifest.Features,
 		Env:         manifest.Env,
 	}
 	if err := h.persistLocked(); err != nil {

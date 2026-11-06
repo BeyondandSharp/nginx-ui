@@ -45,6 +45,7 @@ type ModuleManifest struct {
 	Menu        []ModuleMenu      `json:"menu,omitempty"`
 	Migrations  []string          `json:"migrations,omitempty"`
 	Permissions []string          `json:"permissions,omitempty"`
+	Features    []string          `json:"features,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
 }
 
@@ -66,6 +67,7 @@ type ModuleState struct {
 	Menu          []ModuleMenu      `json:"menu,omitempty"`
 	Migrations    []string          `json:"migrations,omitempty"`
 	Permissions   []string          `json:"permissions,omitempty"`
+	Features      []string          `json:"features,omitempty"`
 	Env           map[string]string `json:"env,omitempty"`
 }
 

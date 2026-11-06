@@ -29,6 +29,7 @@ const ModuleVersion = "1.0.0"
 const TerminalModuleVersion = "1.0.0"
 
 type moduleSpec struct {
+	Features   []string
 	Name       string
 	Version    string
 	APIVersion string
@@ -37,17 +38,17 @@ type moduleSpec struct {
 }
 
 var collectorSpec = moduleSpec{
-	Name: collectorapi.ModuleName, Version: ModuleVersion, APIVersion: collectorapi.APIVersion,
+	Features: []string{"dashboard"}, Name: collectorapi.ModuleName, Version: ModuleVersion, APIVersion: collectorapi.APIVersion,
 	Entry: collectorapi.Entry, Artifact: "nginx-performance-collector",
 }
 
 var logSpec = moduleSpec{
-	Name: "nginx-log", Version: "1.0.0", APIVersion: "action.v1",
+	Features: []string{"nginx_log"}, Name: "nginx-log", Version: "1.0.0", APIVersion: "action.v1",
 	Entry: "log", Artifact: "nginx-log-module",
 }
 
 var acmeSpec = moduleSpec{
-	Name: "nginx-acme", Version: "1.0.0", APIVersion: "action.v1",
+	Features: []string{"certificates"}, Name: "nginx-acme", Version: "1.0.0", APIVersion: "action.v1",
 	Entry: "acme", Artifact: "nginx-acme-module",
 }
 
@@ -62,12 +63,12 @@ var filesSpec = moduleSpec{
 }
 
 var controlSpec = moduleSpec{
-	Name: "nginx-control", Version: "1.0.0", APIVersion: "action.v1",
+	Features: []string{"nginx_control"}, Name: "nginx-control", Version: "1.0.0", APIVersion: "action.v1",
 	Entry: "control", Artifact: "nginx-control-module",
 }
 
 var selfcheckSpec = moduleSpec{
-	Name: "nginx-selfcheck", Version: "1.0.0", APIVersion: "action.v1",
+	Features: []string{"selfcheck"}, Name: "nginx-selfcheck", Version: "1.0.0", APIVersion: "action.v1",
 	Entry: "selfcheck", Artifact: "nginx-selfcheck-module",
 }
 
@@ -77,12 +78,12 @@ var rebootSpec = moduleSpec{
 }
 
 var dnsSpec = moduleSpec{
-	Name: "nginx-dns", Version: "1.0.0", APIVersion: "action.v1",
+	Features: []string{"dns"}, Name: "nginx-dns", Version: "1.0.0", APIVersion: "action.v1",
 	Entry: "dns", Artifact: "nginx-dns-module",
 }
 
 var terminalSpec = moduleSpec{
-	Name: "nginx-terminal", Version: TerminalModuleVersion, APIVersion: "duplex.v1",
+	Features: []string{"terminal"}, Name: "nginx-terminal", Version: TerminalModuleVersion, APIVersion: "duplex.v1",
 	Entry: "terminal", Artifact: "nginx-terminal-module",
 }
 

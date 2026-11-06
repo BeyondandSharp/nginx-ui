@@ -26,6 +26,7 @@ type ModuleInfo struct {
 	Routes      []agentapi.ModuleRoute `json:"routes,omitempty"`
 	Menu        []agentapi.ModuleMenu  `json:"menu,omitempty"`
 	Permissions []string               `json:"permissions,omitempty"`
+	Features    []string               `json:"features,omitempty"`
 	Error       string                 `json:"error,omitempty"`
 }
 
@@ -54,6 +55,7 @@ func List(ctx context.Context, client *agentclient.Client) []ModuleInfo {
 		item := ModuleInfo{
 			Name: spec.Name, Version: spec.Version,
 			Description: moduleDescriptions[spec.Name],
+			Features:    spec.Features,
 			Size:        artifactSize(info.GOOS, info.GOARCH, spec.Artifact),
 		}
 		state, err := client.ModuleStatusNamed(ctx, spec.Name)
@@ -69,6 +71,9 @@ func List(ctx context.Context, client *agentclient.Client) []ModuleInfo {
 		item.Routes = state.Routes
 		item.Menu = state.Menu
 		item.Permissions = state.Permissions
+		if len(state.Features) > 0 {
+			item.Features = state.Features
+		}
 		if state.InstalledAt != nil {
 			item.InstalledAt = state.InstalledAt.UTC().Format(time.RFC3339)
 		}
@@ -108,7 +113,7 @@ func SetEnabled(ctx context.Context, node *model.Node, client *agentclient.Clien
 	}
 	info, _ := client.Info(ctx)
 	return &ModuleInfo{
-		Name: name, Version: state.Version, Description: moduleDescriptions[name],
+		Name: name, Version: state.Version, Description: moduleDescriptions[name], Features: spec.Features,
 		Enabled: state.Enabled, Active: state.Active,
 		InstalledAt: installedAtString(state.InstalledAt),
 		Size:        artifactSize(info.GOOS, info.GOARCH, spec.Artifact),
