@@ -101,6 +101,9 @@ bytes are detected) or a typed envelope:
 | `NGINX_CONF_PATH`, `NGINX_CONFIG_DIR`, `NGINX_SBIN_PATH` | nginx installation |
 | `NGINX_ACCESS_LOG_PATH`, `NGINX_ERROR_LOG_PATH`, `NGINX_LOG_DIRS` | logs |
 
+The process also inherits the core's own environment. Treat any inherited value
+as available to the module; do not rely on it for isolation.
+
 ## Settings
 
 A module can declare values the operator edits from the module manager:
