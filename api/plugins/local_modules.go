@@ -14,7 +14,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/version"
 	"github.com/0xJacky/Nginx-UI/settings"
-	"github.com/uozi-tech/cosy/logger"
 )
 
 // localModuleSpec describes one module shipped with the core. Every node runs
@@ -256,16 +255,5 @@ func localModuleManifest(spec localModuleSpec, version, sha string) agentapi.Mod
 		Settings: spec.Settings, Dependencies: spec.Dependencies,
 		Permissions: spec.Permissions, Routes: spec.Routes,
 		LegacyRoutes: spec.LegacyRoutes, Menu: spec.Menu, SHA256: sha,
-	}
-}
-
-// InstallBundledModules installs every module shipped with the core. Failures
-// are expected when the distribution does not bundle modules and are only
-// logged: the caller keeps working with the built-in implementations.
-func InstallBundledModules(ctx context.Context) {
-	for _, spec := range localModuleSpecs {
-		if err := ensureLocalModule(ctx, spec.Name); err != nil {
-			logger.Debugf("local module %s is unavailable: %v", spec.Name, err)
-		}
 	}
 }
