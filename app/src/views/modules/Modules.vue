@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { RegistryModule } from '@/api/modules'
+import type { ModuleSetting, RegistryModule } from '@/api/modules'
 import { message } from 'antdv-next'
 import modulesApi from '@/api/modules'
 import pluginsApi from '@/api/plugins'
@@ -11,6 +11,11 @@ const audits = ref<Array<{ time: string, module: string, action: string }>>([])
 const loading = ref(true)
 const toggling = ref<Record<string, boolean>>({})
 const installing = ref<Record<string, boolean>>({})
+const settingsOpen = ref(false)
+const settingsModule = ref<RegistryModule | null>(null)
+const settingsSchema = ref<ModuleSetting[]>([])
+const settingsValues = ref<Record<string, string>>({})
+const settingsSaving = ref(false)
 
 function moduleKey(module: RegistryModule): string {
   return `${module.scope}:${module.name}`
@@ -80,6 +85,37 @@ async function install(module: RegistryModule) {
   }
   finally {
     installing.value[key] = false
+  }
+}
+
+async function openSettings(module: RegistryModule) {
+  const response = await modulesApi.settings(module.name)
+  settingsSchema.value = response.settings ?? []
+  settingsValues.value = { ...response.values }
+  settingsModule.value = module
+  settingsOpen.value = true
+}
+
+function settingValue(key: string): string {
+  return settingsValues.value[key] ?? ''
+}
+
+function setSetting(key: string, value: string) {
+  settingsValues.value = { ...settingsValues.value, [key]: value }
+}
+
+async function saveSettings() {
+  if (!settingsModule.value)
+    return
+  settingsSaving.value = true
+  try {
+    await modulesApi.saveSettings(settingsModule.value.name, settingsValues.value)
+    settingsOpen.value = false
+    await load()
+    message.success($gettext('Module settings saved'))
+  }
+  finally {
+    settingsSaving.value = false
   }
 }
 
@@ -153,6 +189,13 @@ onMounted(load)
               >
                 {{ $gettext('Install') }}
               </AButton>
+              <AButton
+                v-if="module.installed !== false && (module.settings?.length ?? 0) > 0"
+                size="small"
+                @click="openSettings(module)"
+              >
+                {{ $gettext('Settings') }}
+              </AButton>
               <AButton v-if="module.installed !== false" size="small" danger @click="rollback(module)">
                 {{ $gettext('Rollback') }}
               </AButton>
@@ -177,5 +220,35 @@ onMounted(load)
         </div>
       </ACard>
     </ACard>
+    <AModal
+      v-model:open="settingsOpen"
+      :title="settingsModule?.name"
+      :confirm-loading="settingsSaving"
+      @ok="saveSettings"
+    >
+      <AForm layout="vertical">
+        <AFormItem v-for="setting in settingsSchema" :key="setting.key" :label="setting.title">
+          <ASwitch
+            v-if="setting.type === 'bool'"
+            :checked="settingValue(setting.key) === 'true'"
+            @change="value => setSetting(setting.key, value ? 'true' : 'false')"
+          />
+          <ASelect
+            v-else-if="setting.type === 'select'"
+            :value="settingValue(setting.key)"
+            :options="(setting.options ?? []).map(option => ({ label: option, value: option }))"
+            @change="value => setSetting(setting.key, String(value))"
+          />
+          <AInput
+            v-else
+            :value="settingValue(setting.key)"
+            @change="event => setSetting(setting.key, (event.target as HTMLInputElement).value)"
+          />
+          <div v-if="setting.description" class="mt-1 text-xs op-60">
+            {{ setting.description }}
+          </div>
+        </AFormItem>
+      </AForm>
+    </AModal>
   </div>
 </template>

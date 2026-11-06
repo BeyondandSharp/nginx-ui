@@ -72,19 +72,40 @@ func handle(req request) map[string]any {
 	}
 }
 
+// resolver honours the module setting NGINX_UI_SETTING_RESOLVER so an operator
+// can point diagnostics at a specific server instead of the system resolver.
+func resolver() *net.Resolver {
+	address := strings.TrimSpace(os.Getenv("NGINX_UI_SETTING_RESOLVER"))
+	if address == "" {
+		return net.DefaultResolver
+	}
+	if !strings.Contains(address, ":") {
+		address = net.JoinHostPort(address, "53")
+	}
+	return &net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			dialer := &net.Dialer{Timeout: 5 * time.Second}
+			return dialer.DialContext(ctx, network, address)
+		},
+	}
+}
+
 func resolve(name string) map[string]any {
 	if name == "" {
 		return map[string]any{"ok": false, "error": "name is required"}
 	}
+	ctx := context.Background()
+	lookup := resolver()
 	result := map[string]any{"ok": true, "name": name}
-	if addrs, err := net.LookupHost(name); err == nil {
+	if addrs, err := lookup.LookupHost(ctx, name); err == nil {
 		sort.Strings(addrs)
 		result["addresses"] = addrs
 	}
-	if cname, err := net.LookupCNAME(name); err == nil {
+	if cname, err := lookup.LookupCNAME(ctx, name); err == nil {
 		result["cname"] = cname
 	}
-	if ns, err := net.LookupNS(name); err == nil {
+	if ns, err := lookup.LookupNS(ctx, name); err == nil {
 		values := make([]string, 0, len(ns))
 		for _, item := range ns {
 			values = append(values, item.Host)
@@ -92,7 +113,7 @@ func resolve(name string) map[string]any {
 		sort.Strings(values)
 		result["ns"] = values
 	}
-	if mx, err := net.LookupMX(name); err == nil {
+	if mx, err := lookup.LookupMX(ctx, name); err == nil {
 		values := make([]string, 0, len(mx))
 		for _, item := range mx {
 			values = append(values, fmt.Sprintf("%d %s", item.Pref, item.Host))
@@ -106,7 +127,7 @@ func txt(name string) map[string]any {
 	if name == "" {
 		return map[string]any{"ok": false, "error": "name is required"}
 	}
-	records, err := net.LookupTXT(name)
+	records, err := resolver().LookupTXT(context.Background(), name)
 	if err != nil {
 		return map[string]any{"ok": false, "error": err.Error()}
 	}
@@ -119,7 +140,7 @@ func checkTXT(name, expected string) map[string]any {
 	}
 	deadline := time.Now().Add(15 * time.Second)
 	for {
-		records, err := net.LookupTXT(name)
+		records, err := resolver().LookupTXT(context.Background(), name)
 		if err == nil {
 			for _, record := range records {
 				if strings.TrimSpace(record) == strings.TrimSpace(expected) {

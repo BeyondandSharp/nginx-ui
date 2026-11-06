@@ -30,6 +30,7 @@ const TerminalModuleVersion = "1.0.0"
 
 type moduleSpec struct {
 	Features     []string
+	Settings     []agentapi.ModuleSetting
 	Dependencies []string
 	Runtime      string
 	Name         string
@@ -81,8 +82,12 @@ var rebootSpec = moduleSpec{
 }
 
 var dnsSpec = moduleSpec{
-	Features: []string{"dns"}, Runtime: "worker", Name: "nginx-dns", Version: "1.0.1", APIVersion: "action.v1",
+	Features: []string{"dns"}, Runtime: "worker", Name: "nginx-dns", Version: "1.1.0", APIVersion: "action.v1",
 	Entry: "dns", Artifact: "nginx-dns-module",
+	Settings: []agentapi.ModuleSetting{
+		{Key: "resolver", Title: "DNS resolver", Type: "string",
+			Description: "Address of the resolver used for checks, for example 1.1.1.1:53. Empty uses the system resolver."},
+	},
 }
 
 var terminalSpec = moduleSpec{
@@ -145,6 +150,7 @@ func buildManifest(node *model.Node, client *agentclient.Client, ctx context.Con
 		Entry:        spec.Entry,
 		Runtime:      spec.Runtime,
 		Features:     spec.Features,
+		Settings:     spec.Settings,
 		Dependencies: spec.Dependencies,
 		SHA256:       hex.EncodeToString(sum[:]),
 	}

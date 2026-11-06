@@ -15,6 +15,7 @@ export interface RuntimeModule {
   menu?: Array<{ path: string, title: string, icon?: string }>
   permissions?: string[]
   dependencies?: string[]
+  settings?: ModuleSetting[]
   error?: string
 }
 
@@ -26,6 +27,20 @@ export interface RegistryModule extends RuntimeModule {
 
 export interface ModuleRegistry {
   modules: RegistryModule[]
+}
+
+export interface ModuleSetting {
+  key: string
+  title: string
+  description?: string
+  type: string
+  default?: string
+  options?: string[]
+}
+
+export interface ModuleSettings {
+  settings: ModuleSetting[]
+  values: Record<string, string>
 }
 
 export interface NavigationMenu {
@@ -52,6 +67,12 @@ const modulesApi = {
   },
   registry(): Promise<ModuleRegistry> {
     return http.get('/modules/registry') as Promise<ModuleRegistry>
+  },
+  settings(name: string): Promise<ModuleSettings> {
+    return http.get(`/modules/${encodeURIComponent(name)}/settings`) as Promise<ModuleSettings>
+  },
+  saveSettings(name: string, values: Record<string, string>): Promise<ModuleSettings> {
+    return http.put(`/modules/${encodeURIComponent(name)}/settings`, { values }) as Promise<ModuleSettings>
   },
   navigation(): Promise<Navigation> {
     return http.get('/modules/navigation') as Promise<Navigation>

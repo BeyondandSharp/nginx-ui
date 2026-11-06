@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -79,12 +80,14 @@ type module struct {
 	installedAt   time.Time
 	lastCollected *time.Time
 	lastError     string
+	settings      map[string]string
 }
 
 type stateRecord struct {
 	Manifest    agentapi.ModuleManifest `json:"manifest"`
 	Enabled     bool                    `json:"enabled"`
 	InstalledAt time.Time               `json:"installed_at,omitempty"`
+	Settings    map[string]string       `json:"settings,omitempty"`
 }
 
 type stateFile struct {
@@ -197,6 +200,7 @@ func (h *Host) stateLocked(item *module) agentapi.ModuleState {
 		Routes:        item.manifest.Routes,
 		LegacyRoutes:  item.manifest.LegacyRoutes,
 		Menu:          item.manifest.Menu,
+		Settings:      item.manifest.Settings,
 		Migrations:    item.manifest.Migrations,
 		Permissions:   item.manifest.Permissions,
 		Features:      item.manifest.Features,
@@ -575,6 +579,123 @@ func (h *Host) collectWorker(ctx context.Context, name string, manifest agentapi
 	}, nil
 }
 
+// settingsFor returns the user values of a module.
+func (h *Host) settingsFor(name string) map[string]string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if item, ok := h.modules[name]; ok && item.settings != nil {
+		copied := make(map[string]string, len(item.settings))
+		for key, value := range item.settings {
+			copied[key] = value
+		}
+		return copied
+	}
+	return nil
+}
+
+// settingsEnv renders the effective settings as environment variables, with
+// the declared default applied when the user has not set a value.
+func settingsEnv(schema []agentapi.ModuleSetting, values map[string]string) []string {
+	if len(schema) == 0 {
+		return nil
+	}
+	env := make([]string, 0, len(schema))
+	for _, setting := range schema {
+		value, ok := values[setting.Key]
+		if !ok {
+			value = setting.Default
+		}
+		env = append(env, settingEnvKey(setting.Key)+"="+value)
+	}
+	return env
+}
+
+func settingEnvKey(key string) string {
+	upper := strings.ToUpper(key)
+	var builder strings.Builder
+	builder.WriteString("NGINX_UI_SETTING_")
+	for _, char := range upper {
+		if (char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9') {
+			builder.WriteRune(char)
+		} else {
+			builder.WriteRune('_')
+		}
+	}
+	return builder.String()
+}
+
+// ModuleSettings returns the schema and the user values of a module.
+func (h *Host) ModuleSettings(name string) ([]agentapi.ModuleSetting, map[string]string, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	item, ok := h.modules[name]
+	if !ok {
+		return nil, nil, false
+	}
+	values := make(map[string]string, len(item.manifest.Settings))
+	for _, setting := range item.manifest.Settings {
+		if value, set := item.settings[setting.Key]; set {
+			values[setting.Key] = value
+		} else {
+			values[setting.Key] = setting.Default
+		}
+	}
+	return item.manifest.Settings, values, true
+}
+
+// SetModuleSettings validates and persists the user values of a module. The
+// worker is restarted so the next action sees the new environment.
+func (h *Host) SetModuleSettings(name string, values map[string]string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	item, ok := h.modules[name]
+	if !ok {
+		return fmt.Errorf("unknown module %q", name)
+	}
+	schema := make(map[string]agentapi.ModuleSetting, len(item.manifest.Settings))
+	for _, setting := range item.manifest.Settings {
+		schema[setting.Key] = setting
+	}
+	validated := make(map[string]string, len(values))
+	for key, value := range values {
+		setting, ok := schema[key]
+		if !ok {
+			return fmt.Errorf("unknown setting %q", key)
+		}
+		normalized, err := validateSetting(setting, value)
+		if err != nil {
+			return err
+		}
+		validated[key] = normalized
+	}
+	item.settings = validated
+	h.stopWorkerLocked(name)
+	return h.persistLocked()
+}
+
+func validateSetting(setting agentapi.ModuleSetting, value string) (string, error) {
+	switch setting.Type {
+	case "bool":
+		parsed, err := strconv.ParseBool(strings.TrimSpace(value))
+		if err != nil {
+			return "", fmt.Errorf("setting %q must be a boolean", setting.Key)
+		}
+		return strconv.FormatBool(parsed), nil
+	case "int":
+		if _, err := strconv.Atoi(strings.TrimSpace(value)); err != nil {
+			return "", fmt.Errorf("setting %q must be an integer", setting.Key)
+		}
+		return strings.TrimSpace(value), nil
+	case "select":
+		if len(setting.Options) > 0 && !slices.Contains(setting.Options, value) {
+			return "", fmt.Errorf("setting %q must be one of %v", setting.Key, setting.Options)
+		}
+		return value, nil
+	default:
+		return value, nil
+	}
+}
+
 // execution resolves the entry, environment and runtime of a module.
 func (h *Host) execution(name string) (entry string, env []string, runtimeType string, err error) {
 	h.mu.Lock()
@@ -601,6 +722,7 @@ func (h *Host) moduleEnv(manifest agentapi.ModuleManifest) []string {
 		"NGINX_UI_MODULE_DATA_DIR=" + dataDir,
 	}
 	env = append(env, h.cfg.Env...)
+	env = append(env, settingsEnv(manifest.Settings, h.settingsFor(manifest.Name))...)
 	keys := make([]string, 0, len(manifest.Env))
 	for key := range manifest.Env {
 		keys = append(keys, key)
@@ -759,6 +881,7 @@ func (h *Host) load() error {
 			manifest:    record.Manifest,
 			enabled:     record.Enabled,
 			installedAt: record.InstalledAt,
+			settings:    record.Settings,
 		}
 	}
 	return nil
@@ -769,6 +892,7 @@ func (h *Host) persistLocked() error {
 	for name, item := range h.modules {
 		file.Modules[name] = stateRecord{
 			Manifest: item.manifest, Enabled: item.enabled, InstalledAt: item.installedAt,
+			Settings: item.settings,
 		}
 	}
 	raw, err := json.Marshal(file)

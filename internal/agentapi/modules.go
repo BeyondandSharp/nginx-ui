@@ -39,6 +39,18 @@ type ModuleMenu struct {
 	Icon  string `json:"icon,omitempty"`
 }
 
+// ModuleSetting describes one configurable value of a module. The core stores
+// the user value and exports it to the module process as an environment
+// variable, so a module never needs access to the core's configuration.
+type ModuleSetting struct {
+	Key         string   `json:"key"`
+	Title       string   `json:"title"`
+	Description string   `json:"description,omitempty"`
+	Type        string   `json:"type"`
+	Default     string   `json:"default,omitempty"`
+	Options     []string `json:"options,omitempty"`
+}
+
 // ModuleManifest is the signed description of one module artifact.
 type ModuleManifest struct {
 	Name         string              `json:"name"`
@@ -53,6 +65,7 @@ type ModuleManifest struct {
 	Routes       []ModuleRoute       `json:"routes,omitempty"`
 	LegacyRoutes []ModuleLegacyRoute `json:"legacy_routes,omitempty"`
 	Menu         []ModuleMenu        `json:"menu,omitempty"`
+	Settings     []ModuleSetting     `json:"settings,omitempty"`
 	Migrations   []string            `json:"migrations,omitempty"`
 	Permissions  []string            `json:"permissions,omitempty"`
 	Features     []string            `json:"features,omitempty"`
@@ -78,6 +91,7 @@ type ModuleState struct {
 	Routes        []ModuleRoute       `json:"routes,omitempty"`
 	LegacyRoutes  []ModuleLegacyRoute `json:"legacy_routes,omitempty"`
 	Menu          []ModuleMenu        `json:"menu,omitempty"`
+	Settings      []ModuleSetting     `json:"settings,omitempty"`
 	Migrations    []string            `json:"migrations,omitempty"`
 	Permissions   []string            `json:"permissions,omitempty"`
 	Features      []string            `json:"features,omitempty"`

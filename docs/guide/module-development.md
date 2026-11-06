@@ -43,6 +43,7 @@ layout.
 | `features` | Feature flags the frontend gates pages on |
 | `routes` | Routes under `/api/module-api/<name>/...` |
 | `menu` | Sidebar entries; the page is served by the module's `http` action |
+| `settings` | Editable values the core persists and exports to the module |
 | `legacy_routes` | Existing `/api/...` prefixes the module takes over |
 | `migrations` | SQL executed when a plugin is installed on a full core |
 | `env` | Extra environment for the module process |
@@ -96,6 +97,31 @@ bytes are detected) or a typed envelope:
 | `NGINX_UI_MODULE_WORKER` | `1` when the process runs as a worker |
 | `NGINX_CONF_PATH`, `NGINX_CONFIG_DIR`, `NGINX_SBIN_PATH` | nginx installation |
 | `NGINX_ACCESS_LOG_PATH`, `NGINX_ERROR_LOG_PATH`, `NGINX_LOG_DIRS` | logs |
+
+## Settings
+
+A module can declare values the operator edits from the module manager:
+
+```json
+"settings": [
+  { "key": "resolver", "title": "DNS resolver", "type": "string",
+    "description": "Empty uses the system resolver." },
+  { "key": "retries", "title": "Retries", "type": "int", "default": "3" },
+  { "key": "mode", "title": "Mode", "type": "select", "default": "fast",
+    "options": ["fast", "safe"] }
+]
+```
+
+The core validates the type and stores the values in the host state, then
+exports each as `NGINX_UI_SETTING_<KEY>` (upper case, non-alphanumerics become
+`_`). `internal/modulekit` leaves reading them to the module:
+
+```go
+resolver := os.Getenv("NGINX_UI_SETTING_RESOLVER")
+```
+
+Changing a value restarts the module's workers so the next action sees the new
+environment.
 
 ## Storage
 

@@ -3,6 +3,8 @@ package modules
 import (
 	"net/http"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+
 	"github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
@@ -10,21 +12,22 @@ import (
 )
 
 type registryEntry struct {
-	Scope        string   `json:"scope"`
-	Installed    bool     `json:"installed"`
-	Available    bool     `json:"available"`
-	Name         string   `json:"name"`
-	Version      string   `json:"version,omitempty"`
-	Description  string   `json:"description,omitempty"`
-	Enabled      bool     `json:"enabled"`
-	Active       bool     `json:"active"`
-	Kind         string   `json:"kind,omitempty"`
-	Runtime      string   `json:"runtime,omitempty"`
-	Features     []string `json:"features,omitempty"`
-	Permissions  []string `json:"permissions,omitempty"`
-	Size         int64    `json:"size,omitempty"`
-	Health       string   `json:"health,omitempty"`
-	Dependencies []string `json:"dependencies,omitempty"`
+	Scope        string                   `json:"scope"`
+	Installed    bool                     `json:"installed"`
+	Available    bool                     `json:"available"`
+	Name         string                   `json:"name"`
+	Version      string                   `json:"version,omitempty"`
+	Description  string                   `json:"description,omitempty"`
+	Enabled      bool                     `json:"enabled"`
+	Active       bool                     `json:"active"`
+	Kind         string                   `json:"kind,omitempty"`
+	Runtime      string                   `json:"runtime,omitempty"`
+	Features     []string                 `json:"features,omitempty"`
+	Settings     []agentapi.ModuleSetting `json:"settings,omitempty"`
+	Permissions  []string                 `json:"permissions,omitempty"`
+	Size         int64                    `json:"size,omitempty"`
+	Health       string                   `json:"health,omitempty"`
+	Dependencies []string                 `json:"dependencies,omitempty"`
 }
 
 // Registry returns controller-local plugins and, when a runtime node is
@@ -39,7 +42,8 @@ func Registry(c *gin.Context) {
 			Name: plugin.Name, Version: plugin.Version,
 			Description: plugin.Description, Enabled: plugin.Enabled, Active: plugin.Active,
 			Kind: plugin.Kind, Runtime: plugin.Runtime, Features: plugin.Features, Permissions: plugin.Permissions,
-			Size: plugin.Size, Health: plugin.Health, Dependencies: plugin.Dependencies,
+			Settings: plugin.Settings,
+			Size:     plugin.Size, Health: plugin.Health, Dependencies: plugin.Dependencies,
 		})
 	}
 	// Show the bundled modules a local node has not installed yet so the
@@ -51,7 +55,7 @@ func Registry(c *gin.Context) {
 		entries = append(entries, registryEntry{
 			Scope: "local", Installed: false, Available: bundled.Available,
 			Name: bundled.Name, Version: bundled.Version, Features: bundled.Features,
-			Size: bundled.Size,
+			Settings: bundled.Settings, Size: bundled.Size,
 		})
 	}
 	if nodecontext.IsRuntime(c) {
@@ -65,7 +69,8 @@ func Registry(c *gin.Context) {
 				Name: module.Name, Version: module.Version,
 				Description: module.Description, Enabled: module.Enabled, Active: module.Active,
 				Kind: module.Kind, Runtime: module.Runtime, Features: module.Features, Permissions: module.Permissions,
-				Size: module.Size, Health: module.Health, Dependencies: module.Dependencies,
+				Settings: module.Settings,
+				Size:     module.Size, Health: module.Health, Dependencies: module.Dependencies,
 			})
 		}
 	}

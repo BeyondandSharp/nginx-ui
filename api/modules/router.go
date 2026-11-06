@@ -5,6 +5,7 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
+	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -13,12 +14,15 @@ func InitRouter(r *gin.RouterGroup) {
 	g.GET("", List)
 	g.GET("features", Features)
 	g.GET("navigation", Navigation)
+	g.GET(":name/settings", GetSettings)
 	g.GET("registry", Registry)
 	g.GET("audits", Audits)
 	g.POST(":name/enable", Enable)
 	g.POST(":name/disable", Disable)
 	g.POST(":name/action", Action)
 	g.Any(":name/http/*path", HTTPProxy)
+	o := g.Group("", middleware.RequireSecureSession())
+	o.PUT(":name/settings", UpdateSettings)
 	g.POST(":name/restart", RestartWorker)
 	g.POST(":name/rollback", Rollback)
 	r.Any("module-api/*path", DispatchModuleAPI)

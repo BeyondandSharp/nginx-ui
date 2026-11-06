@@ -27,6 +27,7 @@ type ModuleInfo struct {
 	Routes       []agentapi.ModuleRoute       `json:"routes,omitempty"`
 	LegacyRoutes []agentapi.ModuleLegacyRoute `json:"legacy_routes,omitempty"`
 	Menu         []agentapi.ModuleMenu        `json:"menu,omitempty"`
+	Settings     []agentapi.ModuleSetting     `json:"settings,omitempty"`
 	Permissions  []string                     `json:"permissions,omitempty"`
 	Features     []string                     `json:"features,omitempty"`
 	Dependencies []string                     `json:"dependencies,omitempty"`
@@ -77,6 +78,7 @@ func List(ctx context.Context, client *agentclient.Client) []ModuleInfo {
 		item.Routes = state.Routes
 		item.LegacyRoutes = state.LegacyRoutes
 		item.Menu = state.Menu
+		item.Settings = state.Settings
 		item.Permissions = state.Permissions
 		item.Health = state.Health
 		item.Dependencies = state.Dependencies

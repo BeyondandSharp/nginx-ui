@@ -275,3 +275,72 @@ func TestModuleDataDirIsExported(t *testing.T) {
 		t.Fatalf("module data directory is missing: %v", err)
 	}
 }
+
+func TestModuleSettingsRoundTrip(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	root := t.TempDir()
+	host, err := New(Config{Root: filepath.Join(root, "modules"), DataRoot: filepath.Join(root, "module-data")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := []byte("#!/bin/sh\nread line\nprintf '%s' \"$NGINX_UI_SETTING_RESOLVER\"\n")
+	manifest := shellManifest(t, "settings", "1.0.0", "settings.sh", script, "")
+	manifest.Settings = []agentapi.ModuleSetting{
+		{Key: "resolver", Title: "DNS resolver", Type: "string", Default: "1.1.1.1"},
+		{Key: "retries", Title: "Retries", Type: "int", Default: "3"},
+		{Key: "mode", Title: "Mode", Type: "select", Default: "fast", Options: []string{"fast", "safe"}},
+	}
+	if _, err := host.InstallArtifact(context.Background(), manifest, script); err != nil {
+		t.Fatal(err)
+	}
+
+	schema, values, ok := host.ModuleSettings("settings")
+	if !ok || len(schema) != 3 || values["resolver"] != "1.1.1.1" || values["retries"] != "3" || values["mode"] != "fast" {
+		t.Fatalf("unexpected defaults schema=%v values=%v ok=%v", schema, values, ok)
+	}
+	out, err := host.RunAction(context.Background(), "settings", "ping", nil)
+	if err != nil || string(out) != "1.1.1.1" {
+		t.Fatalf("default settings not exported: %q err=%v", out, err)
+	}
+
+	if err := host.SetModuleSettings("settings", map[string]string{"resolver": "9.9.9.9", "retries": "5", "mode": "safe"}); err != nil {
+		t.Fatal(err)
+	}
+	out, err = host.RunAction(context.Background(), "settings", "ping", nil)
+	if err != nil || string(out) != "9.9.9.9" {
+		t.Fatalf("updated settings not exported: %q err=%v", out, err)
+	}
+	if err := host.SetModuleSettings("settings", map[string]string{"retries": "many"}); err == nil {
+		t.Fatal("invalid integer accepted")
+	}
+	if err := host.SetModuleSettings("settings", map[string]string{"mode": "turbo"}); err == nil {
+		t.Fatal("invalid select value accepted")
+	}
+	if err := host.SetModuleSettings("settings", map[string]string{"unknown": "x"}); err == nil {
+		t.Fatal("unknown setting accepted")
+	}
+
+	reopened, err := New(Config{Root: filepath.Join(root, "modules"), DataRoot: filepath.Join(root, "module-data")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, persisted, ok := reopened.ModuleSettings("settings")
+	if !ok || persisted["resolver"] != "9.9.9.9" || persisted["retries"] != "5" {
+		t.Fatalf("settings were not persisted: %v", persisted)
+	}
+}
+
+func TestSettingEnvKey(t *testing.T) {
+	cases := map[string]string{
+		"resolver":      "NGINX_UI_SETTING_RESOLVER",
+		"scan-timeout":  "NGINX_UI_SETTING_SCAN_TIMEOUT",
+		"max_retry.num": "NGINX_UI_SETTING_MAX_RETRY_NUM",
+	}
+	for key, want := range cases {
+		if got := settingEnvKey(key); got != want {
+			t.Fatalf("settingEnvKey(%q) = %q, want %q", key, got, want)
+		}
+	}
+}

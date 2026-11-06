@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"strings"
@@ -27,6 +28,7 @@ type localModuleSpec struct {
 	APIVersion string
 	Runtime    string
 	Features   []string
+	Settings   []agentapi.ModuleSetting
 	Env        func() map[string]string
 }
 
@@ -35,7 +37,7 @@ var localModuleSpecs = []localModuleSpec{
 	{Name: "nginx-performance", Entry: "collector", Artifact: "nginx-performance-collector", APIVersion: "collect.v1", Runtime: "worker", Features: []string{"dashboard"}, Env: localCollectorEnv},
 	{Name: "nginx-log", Entry: "log", Artifact: "nginx-log-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"nginx_log"}, Env: localNginxLogEnv},
 	{Name: "nginx-terminal", Entry: "terminal", Artifact: "nginx-terminal-module", APIVersion: "duplex.v1", Runtime: "duplex", Features: []string{"terminal"}, Env: localTerminalEnv},
-	{Name: "nginx-dns", Entry: "dns", Artifact: "nginx-dns-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"dns"}, Env: localNginxEnv},
+	{Name: "nginx-dns", Entry: "dns", Artifact: "nginx-dns-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"dns"}, Settings: localDNSSettings, Env: localNginxEnv},
 	{Name: "nginx-acme", Entry: "acme", Artifact: "nginx-acme-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"certificates"}, Env: localNginxEnv},
 	{Name: "nginx-reboot", Entry: "reboot", Artifact: "nginx-reboot-module", APIVersion: "action.v1", Env: localNginxEnv},
 	{Name: "nginx-selfcheck", Entry: "selfcheck", Artifact: "nginx-selfcheck-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"selfcheck"}, Env: localNginxEnv},
@@ -58,6 +60,11 @@ func localModuleFeatureList(name string) []string {
 		return spec.Features
 	}
 	return nil
+}
+
+var localDNSSettings = []agentapi.ModuleSetting{
+	{Key: "resolver", Title: "DNS resolver", Type: "string",
+		Description: "Address of the resolver used for checks, for example 1.1.1.1:53. Empty uses the system resolver."},
 }
 
 func firstNonEmpty(value, fallback string) string {
@@ -218,7 +225,8 @@ func ensureLocalModule(ctx context.Context, name string) error {
 		return fmt.Errorf("unknown local module %q", name)
 	}
 	desired := localModuleVersion()
-	if existing, ok := h.Status(name); ok && existing.Enabled && existing.Version == desired && existing.Runtime == spec.Runtime {
+	if existing, ok := h.Status(name); ok && existing.Enabled && existing.Version == desired &&
+		existing.Runtime == spec.Runtime && reflect.DeepEqual(existing.Settings, spec.Settings) {
 		return nil
 	}
 	artifactPath := filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, spec.Artifact)
@@ -233,7 +241,7 @@ func ensureLocalModule(ctx context.Context, name string) error {
 		Name: spec.Name, Version: desired, APIVersion: spec.APIVersion,
 		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: spec.Entry,
 		Env: spec.Env(), Features: spec.Features, Runtime: spec.Runtime,
-		SHA256: sha256Hex(artifact),
+		SHA256: sha256Hex(artifact), Settings: spec.Settings,
 	}
 	_, err = h.InstallArtifact(ctx, manifest, artifact)
 	return err
