@@ -106,10 +106,17 @@ binary-only until needed.
 
 ## Storage
 
-The core owns the database. Modules that need persistence declare `migrations`
-and call the storage API with a scoped namespace; a module cannot read another
-module's tables directly. Modules that only operate on files (nginx control,
-files, apply, terminal, dns checks) stay stateless.
+Every module gets a private data directory, `NGINX_UI_MODULE_DATA_DIR`, created
+and owned by the core. It survives module upgrades and is removed only when the
+module is uninstalled. `internal/modulekit` provides the read/write helpers a
+module can link without pulling in core dependencies.
+
+The core's relational database is not exposed to modules. Capabilities whose
+records must be queried or joined centrally keep that metadata in the core
+until a shared storage contract exists; a module on a headless node owns only
+its own state. This is deliberate: a reverse database API would let any
+installed module read another module's records and would make the signed
+module boundary meaningless.
 
 ## Route compatibility
 
@@ -128,7 +135,7 @@ migration order for one capability is:
 
 - `internal/coremodules` hosts modules for both a full node and a headless
   node. It owns install, version retention, rollback, workers, permissions,
-  health and collect.
+  health, collect and the per-module data directory.
 - `internal/nodemodule` dispatches a capability action to the module of the
   selected node. Handlers call `Ensure`/`Run`/`RunInto` once instead of
   branching on the node kind; the core injects the runner for modules it hosts.

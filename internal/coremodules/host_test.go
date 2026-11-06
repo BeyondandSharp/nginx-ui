@@ -248,3 +248,30 @@ func TestCollectUsesWorker(t *testing.T) {
 		t.Fatalf("worker was not reused: %q", string(raw))
 	}
 }
+
+func TestModuleDataDirIsExported(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	root := t.TempDir()
+	host, err := New(Config{Root: filepath.Join(root, "modules"), DataRoot: filepath.Join(root, "module-data")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := []byte("#!/bin/sh\nread line\nprintf '%s' \"$NGINX_UI_MODULE_DATA_DIR\"\n")
+	manifest := shellManifest(t, "stateful", "1.0.0", "stateful.sh", script, "")
+	if _, err := host.InstallArtifact(context.Background(), manifest, script); err != nil {
+		t.Fatal(err)
+	}
+	out, err := host.RunAction(context.Background(), "stateful", "ping", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dataDir := string(out)
+	if dataDir == "" {
+		t.Fatal("module data directory is not exported")
+	}
+	if info, err := os.Stat(dataDir); err != nil || !info.IsDir() {
+		t.Fatalf("module data directory is missing: %v", err)
+	}
+}

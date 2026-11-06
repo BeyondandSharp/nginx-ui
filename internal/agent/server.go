@@ -81,7 +81,8 @@ func New(cfg *config.Config, core Core, store *Store, version string, logger *sl
 	}
 	if cfg.Agent.Modules {
 		moduleHost, err := coremodules.New(coremodules.Config{
-			Root: filepath.Join(cfg.Node.DataDir, "modules"),
+			Root:     filepath.Join(cfg.Node.DataDir, "modules"),
+			DataRoot: filepath.Join(cfg.Node.DataDir, "module-data"),
 			Env: []string{
 				"NGINX_CONF_PATH=" + cfg.Nginx.ConfigPath,
 				"NGINX_PID_PATH=" + cfg.Nginx.PIDPath,

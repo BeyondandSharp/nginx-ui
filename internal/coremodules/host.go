@@ -60,7 +60,10 @@ type Verifier func(ctx context.Context, manifest, signature []byte) error
 
 // Config configures a module host.
 type Config struct {
-	Root           string
+	Root string
+	// DataRoot holds one private directory per module. It is the only place a
+	// module may persist state, and it survives module upgrades.
+	DataRoot       string
 	Env            []string
 	Verify         Verifier
 	ExecTimeout    time.Duration
@@ -108,6 +111,12 @@ func New(cfg Config) (*Host, error) {
 	}
 	if err := os.MkdirAll(cfg.Root, 0o700); err != nil {
 		return nil, fmt.Errorf("create module root: %w", err)
+	}
+	if cfg.DataRoot == "" {
+		cfg.DataRoot = filepath.Join(cfg.Root, "data")
+	}
+	if err := os.MkdirAll(cfg.DataRoot, 0o700); err != nil {
+		return nil, fmt.Errorf("create module data root: %w", err)
 	}
 	if cfg.ExecTimeout <= 0 {
 		cfg.ExecTimeout = defaultExecTimeout
@@ -584,7 +593,14 @@ func (h *Host) execution(name string) (entry string, env []string, runtimeType s
 }
 
 func (h *Host) moduleEnv(manifest agentapi.ModuleManifest) []string {
-	env := append([]string(nil), h.cfg.Env...)
+	dataDir := filepath.Join(h.cfg.DataRoot, manifest.Name)
+	_ = os.MkdirAll(dataDir, 0o700)
+	env := []string{
+		"NGINX_UI_MODULE_NAME=" + manifest.Name,
+		"NGINX_UI_MODULE_VERSION=" + manifest.Version,
+		"NGINX_UI_MODULE_DATA_DIR=" + dataDir,
+	}
+	env = append(env, h.cfg.Env...)
 	keys := make([]string, 0, len(manifest.Env))
 	for key := range manifest.Env {
 		keys = append(keys, key)

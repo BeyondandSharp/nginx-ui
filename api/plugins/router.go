@@ -64,7 +64,11 @@ func getHost() (*coremodules.Host, error) {
 		if root == "" {
 			root = "/etc/nginx-ui/plugins"
 		}
-		host, hostErr = coremodules.New(coremodules.Config{Root: root})
+		dataRoot := os.Getenv("NGINX_UI_MODULE_DATA_ROOT")
+		if dataRoot == "" {
+			dataRoot = "/etc/nginx-ui/module-data"
+		}
+		host, hostErr = coremodules.New(coremodules.Config{Root: root, DataRoot: dataRoot})
 	})
 	return host, hostErr
 }
