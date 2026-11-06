@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -50,6 +51,10 @@ func handle(req request) map[string]any {
 		return map[string]any{"ok": true, "files": listLogs()}
 	case "logs.read":
 		return readLog(req.Params)
+	case "logs.info":
+		return logInfo()
+	case "logs.page":
+		return readLogPage(req.Params)
 	default:
 		return map[string]any{"ok": false, "error": "unsupported action"}
 	}
@@ -139,6 +144,81 @@ func readLog(params map[string]any) map[string]any {
 		lines = lines[len(lines)-int(limit):]
 	}
 	return map[string]any{"ok": true, "path": path, "content": strings.Join(lines, "\n")}
+}
+
+func logInfo() map[string]any {
+	return map[string]any{
+		"ok":              true,
+		"access_log_path": envOr("NGINX_ACCESS_LOG_PATH", "/var/log/nginx/access.log"),
+		"error_log_path":  envOr("NGINX_ERROR_LOG_PATH", "/var/log/nginx/error.log"),
+	}
+}
+
+func envOr(key, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+		return value
+	}
+	return fallback
+}
+
+// readLogPage returns one byte page of a log file. The core uses the same
+// page size for every node, so a local and a remote page look identical.
+func readLogPage(params map[string]any) map[string]any {
+	path, _ := params["path"].(string)
+	if path == "" || !allowed(path) {
+		return map[string]any{"ok": false, "error": "path_not_allowed"}
+	}
+	page := int64(0)
+	if value, ok := params["page"].(float64); ok {
+		page = int64(value)
+	}
+	if page < 0 {
+		page = 0
+	}
+	pageSize := int64(128 * 1024)
+	if value, ok := params["page_size"].(float64); ok && value > 0 {
+		pageSize = int64(value)
+	}
+	if pageSize > 1024*1024 {
+		pageSize = 1024 * 1024
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return map[string]any{"ok": false, "error": err.Error()}
+	}
+	if !info.Mode().IsRegular() {
+		return map[string]any{"ok": false, "error": "not_regular_file"}
+	}
+	size := info.Size()
+	if size == 0 {
+		return map[string]any{"ok": true, "page": int64(1), "total_pages": int64(0), "size": int64(0), "content": ""}
+	}
+	totalPages := size / pageSize
+	if size%pageSize > 0 {
+		totalPages++
+	}
+	if page == 0 {
+		page = totalPages
+	}
+	offset := (page - 1) * pageSize
+	if offset < 0 || offset >= size {
+		return map[string]any{"ok": true, "page": page, "total_pages": totalPages, "size": size, "content": ""}
+	}
+	length := pageSize
+	if size-offset < length {
+		length = size - offset
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return map[string]any{"ok": false, "error": err.Error()}
+	}
+	defer file.Close()
+	buffer := make([]byte, length)
+	n, err := file.ReadAt(buffer, offset)
+	if err != nil && err != io.EOF {
+		return map[string]any{"ok": false, "error": err.Error()}
+	}
+	return map[string]any{"ok": true, "page": page, "total_pages": totalPages, "size": size, "content": string(buffer[:n])}
 }
 
 func allowed(path string) bool {

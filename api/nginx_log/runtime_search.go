@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	nginxloganalytics "github.com/0xJacky/Nginx-UI/internal/nginx_log/analytics"
 	"github.com/0xJacky/Nginx-UI/internal/nginx_log/parser"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
 )
 
@@ -23,13 +23,13 @@ func runtimeLogEntries(c *gin.Context, path string, limit int) ([]*parser.Access
 	if err != nil {
 		return nil, err
 	}
-	if _, err := agentmodules.EnsureLog(c.Request.Context(), node, client); err != nil {
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-log"); err != nil {
 		return nil, err
 	}
 	if limit <= 0 || limit > 5000 {
 		limit = 5000
 	}
-	raw, err := agentmodules.RunLogAction(c.Request.Context(), client, "logs.read", map[string]any{
+	raw, err := nodemodule.Run(c.Request.Context(), node, client, "nginx-log", "logs.read", map[string]any{
 		"path": path, "limit": limit,
 	})
 	if err != nil {

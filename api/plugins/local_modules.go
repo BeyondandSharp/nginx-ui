@@ -125,10 +125,26 @@ func localLogDirs() []string {
 			dirs = append(dirs, dir)
 		}
 	}
+	// The configured log files may live outside the whitelist; the module must
+	// still read them, so add their directories.
+	for _, path := range []string{settings.NginxSettings.AccessLogPath, settings.NginxSettings.ErrorLogPath} {
+		if strings.TrimSpace(path) != "" {
+			dirs = append(dirs, filepath.Dir(path))
+		}
+	}
 	if len(dirs) == 0 {
 		dirs = append(dirs, "/var/log/nginx")
 	}
-	return dirs
+	seen := make(map[string]struct{}, len(dirs))
+	unique := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		if _, ok := seen[dir]; ok {
+			continue
+		}
+		seen[dir] = struct{}{}
+		unique = append(unique, dir)
+	}
+	return unique
 }
 
 // localFileRoots returns the directories a module may touch. Keeping the list

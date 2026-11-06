@@ -139,6 +139,8 @@ migration order for one capability is:
   falls back to the in-process collector only when the artifact is missing.
 - The local shell runs through the `nginx-terminal` duplex module, the same
   contract a headless node uses. The in-process PTY remains the fallback.
+- Raw log pages are served by the `nginx-log` module on both node kinds with
+  the same byte paging; the in-process reader remains the fallback.
 - `internal/localmodules` is gone; the controller's local modules use the same
   host as a headless node.
 - `legacy_routes` in the manifest lets a module take over an existing `/api`

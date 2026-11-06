@@ -1,22 +1,31 @@
 package nginx_log
 
 import (
-	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 
-	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
+	"github.com/0xJacky/Nginx-UI/internal/agentclient"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
-	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/internal/translation"
+	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
-	"github.com/pkg/errors"
 	"github.com/spf13/cast"
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/logger"
 )
 
-// GetNginxLogPage handles retrieving a page of log content from a log file
+type logPageResult struct {
+	OK         bool   `json:"ok"`
+	Error      string `json:"error"`
+	Page       int64  `json:"page"`
+	TotalPages int64  `json:"total_pages"`
+	Size       int64  `json:"size"`
+	Content    string `json:"content"`
+}
+
+// GetNginxLogPage handles retrieving a page of log content from a log file.
 func GetNginxLogPage(c *gin.Context) {
 	page := cast.ToInt64(c.Query("page"))
 	if page < 0 {
@@ -28,11 +37,77 @@ func GetNginxLogPage(c *gin.Context) {
 		return
 	}
 
-	if nodecontext.IsRuntime(c) {
-		serveRuntimeLogPage(c, control)
+	node, client, err := nodemodule.Target(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
+	if response, status, handled := moduleLogPage(c, node, client, control, page); handled {
+		c.JSON(status, response)
+		return
+	}
+	serveLocalLogPage(c, control, page)
+}
 
+// moduleLogPage serves one page through the nginx-log module. It reports false
+// only when a local core can fall back to the in-process reader.
+func moduleLogPage(c *gin.Context, node *model.Node, client *agentclient.Client, control controlStruct, page int64) (nginxLogPageResp, int, bool) {
+	ctx := c.Request.Context()
+	if err := nodemodule.Ensure(ctx, node, client, "nginx-log"); err != nil {
+		if nodemodule.IsRemote(node) {
+			return nginxLogPageResp{Error: translation.C(err.Error())}, http.StatusBadGateway, true
+		}
+		return nginxLogPageResp{}, 0, false
+	}
+
+	path := control.Path
+	if path == "" {
+		var info struct {
+			AccessLogPath string `json:"access_log_path"`
+			ErrorLogPath  string `json:"error_log_path"`
+		}
+		if err := nodemodule.RunInto(ctx, node, client, "nginx-log", "logs.info", nil, &info); err != nil {
+			if nodemodule.IsRemote(node) {
+				return nginxLogPageResp{Error: translation.C(err.Error())}, http.StatusBadGateway, true
+			}
+			return nginxLogPageResp{}, 0, false
+		}
+		if control.Type == "error" {
+			path = info.ErrorLogPath
+		} else {
+			path = info.AccessLogPath
+		}
+	}
+
+	var result logPageResult
+	err := nodemodule.RunInto(ctx, node, client, "nginx-log", "logs.page",
+		map[string]any{"path": path, "page": page, "page_size": PageSize}, &result)
+	if err != nil {
+		if nodemodule.IsRemote(node) {
+			return nginxLogPageResp{Error: translation.C(err.Error())}, http.StatusBadGateway, true
+		}
+		return nginxLogPageResp{}, 0, false
+	}
+	if !result.OK {
+		switch result.Error {
+		case "not_regular_file":
+			return nginxLogPageResp{Error: translation.C("Log file %{log_path} is not a regular file. "+
+				"If you are using nginx-ui in docker container, please refer to "+
+				"https://nginxui.com/zh_CN/guide/config-nginx-log.html for more information.",
+				map[string]any{"log_path": path})}, http.StatusInternalServerError, true
+		case "path_not_allowed":
+			return nginxLogPageResp{Error: translation.C("Log file %{log_path} is not under an allowed log directory.",
+				map[string]any{"log_path": path})}, http.StatusInternalServerError, true
+		default:
+			return nginxLogPageResp{Error: translation.C(result.Error)}, http.StatusInternalServerError, true
+		}
+	}
+	return nginxLogPageResp{Page: result.Page, Content: result.Content}, http.StatusOK, true
+}
+
+// serveLocalLogPage is the in-process reader used when the module artifact is
+// not available.
+func serveLocalLogPage(c *gin.Context, control controlStruct, page int64) {
 	logPath, err := getLogPath(&control)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, nginxLogPageResp{
@@ -121,47 +196,4 @@ func GetNginxLogPage(c *gin.Context) {
 		Page:    page,
 		Content: string(buf[:n]),
 	})
-}
-
-func serveRuntimeLogPage(c *gin.Context, control controlStruct) {
-	client, err := nodecontext.Agent(c)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-		return
-	}
-	path := control.Path
-	if path == "" {
-		info, infoErr := client.Info(c.Request.Context())
-		if infoErr != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"message": infoErr.Error()})
-			return
-		}
-		if control.Type == "error" {
-			path = info.Nginx.ErrorLogPath
-		} else {
-			path = info.Nginx.AccessLogPath
-		}
-	}
-	node, ok := nodecontext.Node(c)
-	if !ok {
-		c.JSON(http.StatusBadGateway, gin.H{"message": "runtime node context is missing"})
-		return
-	}
-	if _, err := agentmodules.EnsureLog(c.Request.Context(), node, client); err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-		return
-	}
-	raw, err := agentmodules.RunLogAction(c.Request.Context(), client, "logs.read", map[string]any{"path": path, "limit": 1000})
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-		return
-	}
-	var payload struct {
-		Content string `json:"content"`
-	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, nginxLogPageResp{Page: 1, Content: payload.Content})
 }
