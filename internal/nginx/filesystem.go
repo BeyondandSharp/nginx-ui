@@ -48,8 +48,23 @@ type targetFilesystem interface {
 
 type localTargetFilesystem struct{}
 
+// localWriteFileHook is installed by the plugin host so controller-local
+// writes can be executed by the nginx-apply module. It is a seam, not a new
+// filesystem: callers keep using internal/nginx unchanged.
+var localWriteFileHook func(path string, data []byte, mode os.FileMode) error
+
+// SetLocalWriteFileHook installs the controller-local write executor.
+func SetLocalWriteFileHook(hook func(path string, data []byte, mode os.FileMode) error) {
+	localWriteFileHook = hook
+}
+
 func (localTargetFilesystem) ReadFile(path string) ([]byte, error) { return os.ReadFile(path) }
 func (localTargetFilesystem) WriteFile(path string, data []byte, mode os.FileMode) error {
+	if localWriteFileHook != nil {
+		if err := localWriteFileHook(path, data, mode); err == nil {
+			return nil
+		}
+	}
 	return os.WriteFile(path, data, mode)
 }
 func (localTargetFilesystem) ReadDir(path string) ([]os.DirEntry, error) { return os.ReadDir(path) }
