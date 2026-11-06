@@ -129,6 +129,11 @@ migration order for one capability is:
 - `internal/coremodules` hosts modules for both a full node and a headless
   node. It owns install, version retention, rollback, workers, permissions,
   health and collect.
+- `GET /api/modules/navigation` is the single source for the node kind, feature
+  flags, module menus and the pages a node cannot serve. The frontend keeps no
+  local copy of that knowledge.
+- The dashboard prefers the `nginx-performance` module on both node types and
+  falls back to the in-process collector only when the artifact is missing.
 - `internal/localmodules` is gone; the controller's local modules use the same
   host as a headless node.
 - `legacy_routes` in the manifest lets a module take over an existing `/api`
