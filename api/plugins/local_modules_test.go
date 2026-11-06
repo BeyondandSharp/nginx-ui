@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -117,5 +118,34 @@ func TestRunLocalCollector(t *testing.T) {
 	}
 	if snapshot.CollectedAt.IsZero() {
 		t.Fatal("collector timestamp is missing")
+	}
+}
+
+func TestRunLocalTerminal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	root := t.TempDir()
+	modulesRoot := filepath.Join(root, "modules")
+	artifactDir := filepath.Join(modulesRoot, runtime.GOOS+"-"+runtime.GOARCH)
+	if err := os.MkdirAll(artifactDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nwhile read line; do printf 'out:%s\\n' \"$line\"; done\n"
+	artifact := filepath.Join(artifactDir, "nginx-terminal-module")
+	if err := os.WriteFile(artifact, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NGINX_UI_MODULES_DIR", modulesRoot)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(root, "plugins"))
+
+	var stdout bytes.Buffer
+	if err := RunLocalTerminal(context.Background(), strings.NewReader("hi\n"), &stdout); err != nil {
+		t.Fatal(err)
+	}
+	if stdout.String() != "out:hi\n" {
+		t.Fatalf("unexpected terminal output %q", stdout.String())
 	}
 }

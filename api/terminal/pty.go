@@ -1,10 +1,14 @@
 package terminal
 
 import (
+	"context"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
+	"github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
@@ -29,6 +33,12 @@ func Pty(c *gin.Context) {
 	// never leaves the browser.
 	if settings.NodeSettings.Demo {
 		cosy.ErrHandler(c, middleware.ErrDisabledInDemo)
+		return
+	}
+
+	// A core that bundles the terminal module runs the shell through it. The
+	// in-process PTY stays as the fallback for a source build without modules.
+	if plugins.EnsureLocalTerminal(c.Request.Context()) == nil && serveLocalModulePty(c) {
 		return
 	}
 
@@ -67,6 +77,59 @@ func Pty(c *gin.Context) {
 	if err = <-errorChan; err != nil {
 		logger.Error(err)
 	}
+}
+
+// serveLocalModulePty bridges a WebSocket to the terminal module. The module
+// speaks JSON lines on stdin and raw PTY bytes on stdout, exactly like it does
+// on a headless node.
+func serveLocalModulePty(c *gin.Context) bool {
+	upgrader := websocket.Upgrader{CheckOrigin: middleware.CheckWebSocketOrigin}
+	ws, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	if err != nil {
+		return true
+	}
+	defer ws.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	stdin, stdinWriter := io.Pipe()
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		for {
+			_, message, readErr := ws.ReadMessage()
+			if readErr != nil {
+				cancel()
+				_ = stdinWriter.Close()
+				return
+			}
+			if _, writeErr := stdinWriter.Write(append(message, '\n')); writeErr != nil {
+				cancel()
+				return
+			}
+		}
+	}()
+
+	runErr := plugins.RunLocalTerminal(ctx, stdin, moduleSocketWriter{ws: ws})
+	cancel()
+	_ = stdin.Close()
+	_ = stdinWriter.Close()
+	<-readDone
+	if runErr != nil && ctx.Err() == nil {
+		logger.Error(runErr)
+	}
+	return true
+}
+
+type moduleSocketWriter struct{ ws *websocket.Conn }
+
+func (w moduleSocketWriter) Write(p []byte) (int, error) {
+	_ = w.ws.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	if err := w.ws.WriteMessage(websocket.TextMessage, p); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 func proxyRuntimePty(c *gin.Context) {

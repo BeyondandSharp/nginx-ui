@@ -1,6 +1,7 @@
 package coremodules
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -187,5 +188,27 @@ func TestListIsSorted(t *testing.T) {
 	}
 	if states[0].Health != "healthy" {
 		t.Fatalf("unexpected health %q", states[0].Health)
+	}
+}
+
+func TestRunDuplex(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	host, err := New(Config{Root: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := []byte("#!/bin/sh\nwhile read line; do printf 'out:%s\\n' \"$line\"; done\n")
+	manifest := shellManifest(t, "duplex", "1.0.0", "duplex.sh", script, "duplex")
+	if _, err := host.InstallArtifact(context.Background(), manifest, script); err != nil {
+		t.Fatal(err)
+	}
+	var stdout bytes.Buffer
+	if err := host.RunDuplex(context.Background(), "duplex", strings.NewReader("a\nb\n"), &stdout); err != nil {
+		t.Fatal(err)
+	}
+	if stdout.String() != "out:a\nout:b\n" {
+		t.Fatalf("unexpected duplex output %q", stdout.String())
 	}
 }

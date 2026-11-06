@@ -445,6 +445,22 @@ func (h *Host) RestartWorker(name string) {
 	h.stopWorkerLocked(name)
 }
 
+// RunDuplex starts a duplex module and pipes stdin/stdout until either side
+// closes. The caller owns the transport (a WebSocket); the module owns the PTY.
+func (h *Host) RunDuplex(ctx context.Context, name string, stdin io.Reader, stdout io.Writer) error {
+	entry, env, _, err := h.execution(name)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, entry)
+	cmd.Dir = filepath.Dir(entry)
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdin = stdin
+	cmd.Stdout = stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
 // RunAction executes one action on a module.
 func (h *Host) RunAction(ctx context.Context, name, action string, params map[string]any) ([]byte, error) {
 	entry, env, runtimeType, err := h.execution(name)

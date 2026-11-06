@@ -134,6 +134,8 @@ migration order for one capability is:
   local copy of that knowledge.
 - The dashboard prefers the `nginx-performance` module on both node types and
   falls back to the in-process collector only when the artifact is missing.
+- The local shell runs through the `nginx-terminal` duplex module, the same
+  contract a headless node uses. The in-process PTY remains the fallback.
 - `internal/localmodules` is gone; the controller's local modules use the same
   host as a headless node.
 - `legacy_routes` in the manifest lets a module take over an existing `/api`

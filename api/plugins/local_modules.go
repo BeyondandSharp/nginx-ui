@@ -34,7 +34,7 @@ type localModuleSpec struct {
 var localModuleSpecs = []localModuleSpec{
 	{Name: "nginx-performance", Entry: "collector", Artifact: "nginx-performance-collector", APIVersion: "collect.v1", Features: []string{"dashboard"}, Env: localCollectorEnv},
 	{Name: "nginx-log", Entry: "log", Artifact: "nginx-log-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"nginx_log"}, Env: localNginxLogEnv},
-	{Name: "nginx-terminal", Entry: "terminal", Artifact: "nginx-terminal-module", APIVersion: "duplex.v1", Runtime: "duplex", Features: []string{"terminal"}, Env: localNginxEnv},
+	{Name: "nginx-terminal", Entry: "terminal", Artifact: "nginx-terminal-module", APIVersion: "duplex.v1", Runtime: "duplex", Features: []string{"terminal"}, Env: localTerminalEnv},
 	{Name: "nginx-dns", Entry: "dns", Artifact: "nginx-dns-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"dns"}, Env: localNginxEnv},
 	{Name: "nginx-acme", Entry: "acme", Artifact: "nginx-acme-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"certificates"}, Env: localNginxEnv},
 	{Name: "nginx-reboot", Entry: "reboot", Artifact: "nginx-reboot-module", APIVersion: "action.v1", Env: localNginxEnv},
@@ -99,6 +99,16 @@ func localFilesEnv() map[string]string {
 func localNginxLogEnv() map[string]string {
 	env := localNginxEnv()
 	env["NGINX_LOG_DIRS"] = strings.Join(localLogDirs(), ",")
+	return env
+}
+
+// localTerminalEnv lets the bundled terminal module honour the configured
+// start command; the module shells out to $SHELL.
+func localTerminalEnv() map[string]string {
+	env := localNginxEnv()
+	if start := strings.TrimSpace(settings.TerminalSettings.StartCmd); start != "" {
+		env["SHELL"] = start
+	}
 	return env
 }
 
