@@ -50,6 +50,8 @@ type ModuleHost struct {
 	state       agentapi.ModuleState
 	maxSize     int64
 	execTimeout time.Duration
+	workerMu    sync.Mutex
+	worker      *moduleWorker
 }
 
 // NewModuleHost creates the host. The root is dataDir/modules.
@@ -169,6 +171,7 @@ func (h *ModuleHost) Install(ctx context.Context, manifestRaw, signature, artifa
 		return fmt.Errorf("write module entry: %w", err)
 	}
 	now := time.Now().UTC()
+	h.stopWorker()
 	h.state = agentapi.ModuleState{
 		Name:        manifest.Name,
 		Version:     manifest.Version,
@@ -216,6 +219,7 @@ func (h *ModuleHost) Disable(name string) error {
 	if err := os.RemoveAll(filepath.Join(h.root, name)); err != nil {
 		return fmt.Errorf("remove module: %w", err)
 	}
+	h.stopWorker()
 	h.state = agentapi.ModuleState{Name: name, Enabled: false, Active: false}
 	return h.persistLocked()
 }

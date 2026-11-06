@@ -5,7 +5,6 @@
 package agent
 
 import (
-	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/base64"
@@ -557,32 +556,19 @@ func (s *Server) handleModuleAction(w http.ResponseWriter, r *http.Request) {
 		agentapi.WriteError(w, http.StatusForbidden, agentapi.CodeInvalidRequest, "module lacks the action permission", nil)
 		return
 	}
-	entry, err := host.Executable(request.Module)
-	if err != nil {
-		agentapi.WriteError(w, http.StatusConflict, agentapi.CodeInvalidRequest, err.Error(), nil)
-		return
-	}
 	if request.Sensitive {
 		s.logger.Info("sensitive module action", "module", request.Module, "action", request.Action)
 	}
-	body, _ := json.Marshal(map[string]any{"action": request.Action, "params": request.Params})
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, entry)
-	cmd.Stdin = bytes.NewReader(body)
-	cmd.Env = os.Environ()
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		agentapi.WriteError(w, http.StatusBadGateway, agentapi.CodeInternal, err.Error()+": "+stderr.String(), nil)
+	result, err := host.RunAction(r.Context(), request.Action, request.Params)
+	if err != nil {
+		agentapi.WriteError(w, http.StatusBadGateway, agentapi.CodeInternal, err.Error(), nil)
 		return
 	}
-	if !json.Valid(stdout.Bytes()) {
+	if !json.Valid(result) {
 		agentapi.WriteError(w, http.StatusBadGateway, agentapi.CodeInternal, "module returned invalid JSON", nil)
 		return
 	}
-	agentapi.WriteData(w, http.StatusOK, json.RawMessage(stdout.Bytes()))
+	agentapi.WriteData(w, http.StatusOK, json.RawMessage(result))
 }
 
 func (s *Server) handleModuleWS(w http.ResponseWriter, r *http.Request) {

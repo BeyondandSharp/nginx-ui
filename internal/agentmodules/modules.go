@@ -30,6 +30,7 @@ const TerminalModuleVersion = "1.0.0"
 
 type moduleSpec struct {
 	Features   []string
+	Runtime    string
 	Name       string
 	Version    string
 	APIVersion string
@@ -58,7 +59,8 @@ var applySpec = moduleSpec{
 }
 
 var filesSpec = moduleSpec{
-	Name: "nginx-files", Version: "1.0.0", APIVersion: "action.v1",
+	Runtime: "worker",
+	Name:    "nginx-files", Version: "1.0.1", APIVersion: "action.v1",
 	Entry: "files", Artifact: "nginx-files-module",
 }
 
@@ -140,6 +142,8 @@ func buildManifest(node *model.Node, client *agentclient.Client, ctx context.Con
 		GOOS:       goos,
 		GOARCH:     goarch,
 		Entry:      spec.Entry,
+		Runtime:    spec.Runtime,
+		Features:   spec.Features,
 		SHA256:     hex.EncodeToString(sum[:]),
 	}
 	raw, err := json.Marshal(manifest)
