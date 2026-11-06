@@ -5,15 +5,20 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"testing"
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth/signing"
 	"github.com/0xJacky/Nginx-UI/internal/runtimecore/config"
 	"github.com/stretchr/testify/require"
@@ -192,4 +197,44 @@ func TestApplyValidatesAndForwards(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	env.handler.ServeHTTP(recorder, invalid)
 	require.Equal(t, http.StatusBadRequest, recorder.Code)
+}
+
+func TestModuleHTTPActionWrapsRawBody(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	host, err := coremodules.New(coremodules.Config{Root: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := []byte("#!/bin/sh\nwhile read line; do printf '%s\\n' 'console.log(1)'; done\n")
+	sum := sha256.Sum256(script)
+	manifest := agentapi.ModuleManifest{
+		Name: "page", Version: "1.0.0", APIVersion: "action.v1",
+		Entry: "page.sh", SHA256: hex.EncodeToString(sum[:]), Runtime: "worker",
+		Permissions: []string{"http"},
+	}
+	if _, err := host.InstallArtifact(context.Background(), manifest, script); err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{modules: host, logger: slog.Default()}
+
+	body, _ := json.Marshal(agentapi.ModuleActionRequest{Module: "page", Action: "http", Params: map[string]any{"path": "index.js"}})
+	request := httptest.NewRequest(http.MethodPost, agentapi.PathModuleAction, bytes.NewReader(body))
+	recorder := httptest.NewRecorder()
+
+	server.handleModuleAction(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("unexpected status %d: %s", recorder.Code, recorder.Body.String())
+	}
+	var envelope struct {
+		Data modulehttp.Envelope `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if envelope.Data.ContentType != "text/plain; charset=utf-8" || envelope.Data.Body != "console.log(1)" {
+		t.Fatalf("unexpected envelope %+v", envelope.Data)
+	}
 }

@@ -21,10 +21,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/collectorapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth/signing"
 	"github.com/0xJacky/Nginx-UI/internal/runtimecore/config"
 	"github.com/google/uuid"
@@ -577,10 +579,35 @@ func (s *Server) handleModuleAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !json.Valid(result) {
-		agentapi.WriteError(w, http.StatusBadGateway, agentapi.CodeInternal, "module returned invalid JSON", nil)
-		return
+		if request.Action != "http" {
+			agentapi.WriteError(w, http.StatusBadGateway, agentapi.CodeInternal, "module returned invalid JSON", nil)
+			return
+		}
+		envelope, encodeErr := encodeRawHTTPResult(result)
+		if encodeErr != nil {
+			agentapi.WriteError(w, http.StatusBadGateway, agentapi.CodeInternal, encodeErr.Error(), nil)
+			return
+		}
+		result = envelope
 	}
 	agentapi.WriteData(w, http.StatusOK, json.RawMessage(result))
+}
+
+// encodeRawHTTPResult wraps a non-JSON module page in the typed envelope the
+// controller writes back to the browser. A module HTTP action may return a raw
+// body; the wire protocol itself is always JSON.
+func encodeRawHTTPResult(payload []byte) ([]byte, error) {
+	envelope := modulehttp.Envelope{
+		Status:      http.StatusOK,
+		ContentType: "text/plain; charset=utf-8",
+		Body:        string(payload),
+	}
+	if !utf8.Valid(payload) {
+		envelope.ContentType = "application/octet-stream"
+		envelope.Body = base64.StdEncoding.EncodeToString(payload)
+		envelope.Base64 = true
+	}
+	return json.Marshal(envelope)
 }
 
 func (s *Server) handleModuleWS(w http.ResponseWriter, r *http.Request) {
