@@ -181,12 +181,11 @@ func Ensure(ctx context.Context, node *model.Node, client *agentclient.Client) (
 
 // EnsureByName installs the named bundled module.
 func EnsureByName(ctx context.Context, node *model.Node, client *agentclient.Client, name string) (*agentapi.ModuleState, error) {
-	for index := range specs() {
-		if specs()[index].Name == name {
-			return ensureSpec(ctx, node, client, specs()[index])
-		}
+	spec, ok := specByName(name)
+	if !ok {
+		return nil, fmt.Errorf("unknown module %q", name)
 	}
-	return nil, fmt.Errorf("unknown module %q", name)
+	return ensureSpec(ctx, node, client, spec)
 }
 
 // EnsureApply installs the transactional apply module.
@@ -209,7 +208,25 @@ func RunFilesAction(ctx context.Context, client *agentclient.Client, action stri
 	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "nginx-files", Action: action, Params: params})
 }
 
+func specByName(name string) (moduleSpec, bool) {
+	for index := range specs() {
+		if specs()[index].Name == name {
+			return specs()[index], true
+		}
+	}
+	return moduleSpec{}, false
+}
+
 func ensureSpec(ctx context.Context, node *model.Node, client *agentclient.Client, spec moduleSpec) (*agentapi.ModuleState, error) {
+	for _, dependency := range spec.Dependencies {
+		dependencySpec, ok := specByName(dependency)
+		if !ok {
+			return nil, fmt.Errorf("module %q depends on unknown module %q", spec.Name, dependency)
+		}
+		if _, err := ensureSpec(ctx, node, client, dependencySpec); err != nil {
+			return nil, fmt.Errorf("module %q depends on %q: %w", spec.Name, dependency, err)
+		}
+	}
 	info, err := client.Info(ctx)
 	if err != nil {
 		return nil, err

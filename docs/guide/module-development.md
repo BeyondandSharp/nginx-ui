@@ -154,7 +154,9 @@ should keep that data in its own data directory.
 | `collect` | The core may ask for a collector snapshot |
 
 A module without a permission list keeps legacy access. Declare the narrowest
-list that works.
+list that works; an unknown permission is rejected when the module is
+installed. The other manifest fields are validated too: route methods, menu
+titles, dependency names and setting types must be well formed.
 
 An action named `http` is covered by the `http` permission; every other action
 requires `action`. A sensitive action additionally requires `secrets`, and the

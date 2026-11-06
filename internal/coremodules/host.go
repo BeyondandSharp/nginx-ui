@@ -906,6 +906,17 @@ func (h *Host) persistLocked() error {
 	return os.Rename(tmp, h.statePath)
 }
 
+var (
+	allowedPermissions = map[string]bool{
+		"action": true, "http": true, "websocket": true, "secrets": true,
+		"collect": true, "database": true, "ui": true, "*": true,
+	}
+	allowedMethods = map[string]bool{
+		"GET": true, "POST": true, "PUT": true, "PATCH": true,
+		"DELETE": true, "HEAD": true, "OPTIONS": true,
+	}
+)
+
 func validateManifest(manifest agentapi.ModuleManifest) error {
 	if !namePattern.MatchString(manifest.Name) {
 		return errors.New("invalid module name")
@@ -925,6 +936,80 @@ func validateManifest(manifest agentapi.ModuleManifest) error {
 	}
 	if len(manifest.SHA256) != sha256.Size*2 {
 		return errors.New("invalid module checksum")
+	}
+	if _, err := hex.DecodeString(manifest.SHA256); err != nil {
+		return errors.New("invalid module checksum")
+	}
+	for _, permission := range manifest.Permissions {
+		if !allowedPermissions[permission] {
+			return fmt.Errorf("unknown module permission %q", permission)
+		}
+	}
+	for _, route := range manifest.Routes {
+		if !allowedMethods[strings.ToUpper(strings.TrimSpace(route.Method))] {
+			return fmt.Errorf("invalid module route method %q", route.Method)
+		}
+		if strings.TrimSpace(route.Path) == "" {
+			return errors.New("module route path is required")
+		}
+	}
+	for _, route := range manifest.LegacyRoutes {
+		if !strings.HasPrefix(strings.TrimSpace(route.Prefix), "/") {
+			return fmt.Errorf("module legacy prefix %q must start with /", route.Prefix)
+		}
+	}
+	for _, menu := range manifest.Menu {
+		if strings.TrimSpace(menu.Title) == "" || strings.TrimSpace(menu.Path) == "" {
+			return errors.New("module menu entries need a title and a path")
+		}
+	}
+	for _, dependency := range manifest.Dependencies {
+		if !namePattern.MatchString(dependency) {
+			return fmt.Errorf("invalid module dependency %q", dependency)
+		}
+		if dependency == manifest.Name {
+			return fmt.Errorf("module %q depends on itself", manifest.Name)
+		}
+	}
+	for key := range manifest.Env {
+		if strings.TrimSpace(key) == "" || strings.Contains(key, "=") {
+			return fmt.Errorf("invalid module environment key %q", key)
+		}
+	}
+	seenSettings := make(map[string]bool, len(manifest.Settings))
+	for _, setting := range manifest.Settings {
+		key := strings.TrimSpace(setting.Key)
+		if !namePattern.MatchString(key) {
+			return fmt.Errorf("invalid module setting key %q", setting.Key)
+		}
+		if seenSettings[key] {
+			return fmt.Errorf("duplicate module setting %q", key)
+		}
+		seenSettings[key] = true
+		switch setting.Type {
+		case "string":
+		case "bool":
+			if setting.Default != "" {
+				if _, err := strconv.ParseBool(setting.Default); err != nil {
+					return fmt.Errorf("setting %q has an invalid boolean default", key)
+				}
+			}
+		case "int":
+			if setting.Default != "" {
+				if _, err := strconv.Atoi(setting.Default); err != nil {
+					return fmt.Errorf("setting %q has an invalid integer default", key)
+				}
+			}
+		case "select":
+			if len(setting.Options) == 0 {
+				return fmt.Errorf("setting %q needs options", key)
+			}
+			if setting.Default != "" && !slices.Contains(setting.Options, setting.Default) {
+				return fmt.Errorf("setting %q default is not one of its options", key)
+			}
+		default:
+			return fmt.Errorf("unsupported setting type %q", setting.Type)
+		}
 	}
 	return nil
 }

@@ -112,22 +112,6 @@ func SetEnabled(ctx context.Context, node *model.Node, client *agentclient.Clien
 		}
 		return &ModuleInfo{Name: name, Version: spec.Version, Description: moduleDescriptions[name], Enabled: false}, nil
 	}
-	for _, dependency := range spec.Dependencies {
-		var depSpec *moduleSpec
-		for i := range specs() {
-			if specs()[i].Name == dependency {
-				candidate := specs()[i]
-				depSpec = &candidate
-				break
-			}
-		}
-		if depSpec == nil {
-			return nil, fmt.Errorf("module %q depends on unknown module %q", name, dependency)
-		}
-		if _, err := ensureSpec(ctx, node, client, *depSpec); err != nil {
-			return nil, err
-		}
-	}
 	if _, err := ensureSpec(ctx, node, client, *spec); err != nil {
 		return nil, err
 	}

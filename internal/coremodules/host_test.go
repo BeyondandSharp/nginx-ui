@@ -344,3 +344,65 @@ func TestSettingEnvKey(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateManifest(t *testing.T) {
+	base := agentapi.ModuleManifest{
+		Name: "demo", Version: "1.0.0", APIVersion: "action.v1",
+		Entry: "demo", SHA256: strings.Repeat("a", 64),
+	}
+	if err := validateManifest(base); err != nil {
+		t.Fatalf("base manifest rejected: %v", err)
+	}
+	valid := base
+	valid.Permissions = []string{"http", "secrets"}
+	valid.Routes = []agentapi.ModuleRoute{{Method: "get", Path: "demo/status"}}
+	valid.LegacyRoutes = []agentapi.ModuleLegacyRoute{{Prefix: "/api/demo"}}
+	valid.Menu = []agentapi.ModuleMenu{{Path: "/demo", Title: "Demo"}}
+	valid.Dependencies = []string{"nginx-control"}
+	valid.Env = map[string]string{"DEMO": "1"}
+	valid.Settings = []agentapi.ModuleSetting{
+		{Key: "resolver", Title: "Resolver", Type: "string"},
+		{Key: "retries", Title: "Retries", Type: "int", Default: "3"},
+		{Key: "enabled", Title: "Enabled", Type: "bool", Default: "true"},
+		{Key: "mode", Title: "Mode", Type: "select", Default: "fast", Options: []string{"fast", "safe"}},
+	}
+	if err := validateManifest(valid); err != nil {
+		t.Fatalf("valid manifest rejected: %v", err)
+	}
+
+	cases := map[string]func(*agentapi.ModuleManifest){
+		"unknown permission":     func(m *agentapi.ModuleManifest) { m.Permissions = []string{"fs"} },
+		"bad checksum":           func(m *agentapi.ModuleManifest) { m.SHA256 = strings.Repeat("z", 64) },
+		"bad route method":       func(m *agentapi.ModuleManifest) { m.Routes = []agentapi.ModuleRoute{{Method: "FETCH", Path: "x"}} },
+		"empty route path":       func(m *agentapi.ModuleManifest) { m.Routes = []agentapi.ModuleRoute{{Method: "GET"}} },
+		"relative legacy prefix": func(m *agentapi.ModuleManifest) { m.LegacyRoutes = []agentapi.ModuleLegacyRoute{{Prefix: "api/demo"}} },
+		"menu without title":     func(m *agentapi.ModuleManifest) { m.Menu = []agentapi.ModuleMenu{{Path: "/demo"}} },
+		"self dependency":        func(m *agentapi.ModuleManifest) { m.Dependencies = []string{"demo"} },
+		"invalid dependency":     func(m *agentapi.ModuleManifest) { m.Dependencies = []string{"Bad Name"} },
+		"env key with equals":    func(m *agentapi.ModuleManifest) { m.Env = map[string]string{"A=B": "1"} },
+		"duplicate setting": func(m *agentapi.ModuleManifest) {
+			m.Settings = []agentapi.ModuleSetting{{Key: "a", Type: "string"}, {Key: "a", Type: "string"}}
+		},
+		"unsupported setting":    func(m *agentapi.ModuleManifest) { m.Settings = []agentapi.ModuleSetting{{Key: "a", Type: "float"}} },
+		"select without options": func(m *agentapi.ModuleManifest) { m.Settings = []agentapi.ModuleSetting{{Key: "a", Type: "select"}} },
+		"select bad default": func(m *agentapi.ModuleManifest) {
+			m.Settings = []agentapi.ModuleSetting{{Key: "a", Type: "select", Default: "x", Options: []string{"y"}}}
+		},
+		"bad boolean default": func(m *agentapi.ModuleManifest) {
+			m.Settings = []agentapi.ModuleSetting{{Key: "a", Type: "bool", Default: "yes"}}
+		},
+		"bad integer default": func(m *agentapi.ModuleManifest) {
+			m.Settings = []agentapi.ModuleSetting{{Key: "a", Type: "int", Default: "many"}}
+		},
+		"invalid setting key": func(m *agentapi.ModuleManifest) {
+			m.Settings = []agentapi.ModuleSetting{{Key: "Bad Key", Type: "string"}}
+		},
+	}
+	for name, mutate := range cases {
+		manifest := base
+		mutate(&manifest)
+		if err := validateManifest(manifest); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
