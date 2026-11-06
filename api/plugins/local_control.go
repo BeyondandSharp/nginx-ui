@@ -42,13 +42,17 @@ func installLocalModule(h *localmodules.Host, name, entry, artifactFile string, 
 	}
 	sum := sha256.Sum256(artifact)
 	sha := hex.EncodeToString(sum[:])
-	if existing, ok := h.Get(name); ok && existing.Manifest.SHA256 == sha {
+	workerRuntime := ""
+	if name == "nginx-files" {
+		workerRuntime = "worker"
+	}
+	if existing, ok := h.Get(name); ok && existing.Manifest.SHA256 == sha && existing.Manifest.Runtime == workerRuntime {
 		return nil
 	}
 	_, err = h.Install(agentapi.ModuleManifest{
 		Name: name, Version: "1.0.0", APIVersion: "action.v1",
 		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
-		SHA256: sha, Env: env, Features: localModuleFeatures[name],
+		SHA256: sha, Env: env, Features: localModuleFeatures[name], Runtime: workerRuntime,
 	}, artifact)
 	return err
 }

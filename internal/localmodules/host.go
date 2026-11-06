@@ -4,6 +4,7 @@
 package localmodules
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -11,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,6 +41,15 @@ type Host struct {
 	statePath string
 	mu        sync.Mutex
 	plugins   map[string]*Plugin
+	workerMu  sync.Mutex
+	workers   map[string]*worker
+}
+
+type worker struct {
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	stdout *bufio.Reader
+	mu     sync.Mutex
 }
 
 func New(root string) (*Host, error) {
@@ -48,7 +59,7 @@ func New(root string) (*Host, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, err
 	}
-	h := &Host{root: root, statePath: filepath.Join(root, "state.json"), plugins: map[string]*Plugin{}}
+	h := &Host{root: root, statePath: filepath.Join(root, "state.json"), plugins: map[string]*Plugin{}, workers: map[string]*worker{}}
 	data, err := os.ReadFile(h.statePath)
 	if err == nil {
 		var saved state
@@ -145,6 +156,7 @@ func (h *Host) Remove(name string) error {
 		return fmt.Errorf("unknown plugin %q", name)
 	}
 	delete(h.plugins, name)
+	h.stopWorker(name)
 	if err := os.RemoveAll(filepath.Join(h.root, name)); err != nil {
 		return err
 	}
@@ -159,6 +171,9 @@ func (h *Host) SetEnabled(name string, enabled bool) error {
 		return fmt.Errorf("unknown plugin %q", name)
 	}
 	plugin.Enabled = enabled
+	if !enabled {
+		go h.stopWorker(name)
+	}
 	return h.persistLocked()
 }
 
@@ -184,6 +199,9 @@ func (h *Host) InvokeAction(ctx context.Context, name, action string, params map
 	}
 	entry := filepath.Join(h.root, name, manifest.Version, filepath.Base(manifest.Entry))
 	request, _ := json.Marshal(map[string]any{"action": action, "params": params})
+	if manifest.Runtime == "worker" {
+		return h.invokeWorker(ctx, name, entry, manifest, request)
+	}
 	runCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, entry)
@@ -199,6 +217,83 @@ func (h *Host) InvokeAction(ctx context.Context, name, action string, params map
 		return nil, fmt.Errorf("plugin %s: %w: %s", name, err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.Bytes(), nil
+}
+
+func (h *Host) invokeWorker(ctx context.Context, name, entry string, manifest agentapi.ModuleManifest, request []byte) ([]byte, error) {
+	w, err := h.workerFor(name, entry, manifest)
+	if err != nil {
+		return nil, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if _, err := w.stdin.Write(append(request, '\n')); err != nil {
+		h.stopWorker(name)
+		return nil, err
+	}
+	type result struct {
+		line []byte
+		err  error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		line, err := w.stdout.ReadBytes('\n')
+		ch <- result{line: line, err: err}
+	}()
+	select {
+	case result := <-ch:
+		if result.err != nil {
+			h.stopWorker(name)
+			return nil, result.err
+		}
+		return bytes.TrimSpace(result.line), nil
+	case <-ctx.Done():
+		h.stopWorker(name)
+		return nil, ctx.Err()
+	case <-time.After(60 * time.Second):
+		h.stopWorker(name)
+		return nil, errors.New("module worker timeout")
+	}
+}
+
+func (h *Host) workerFor(name, entry string, manifest agentapi.ModuleManifest) (*worker, error) {
+	h.workerMu.Lock()
+	defer h.workerMu.Unlock()
+	if existing := h.workers[name]; existing != nil {
+		return existing, nil
+	}
+	cmd := exec.Command(entry)
+	for key, value := range manifest.Env {
+		cmd.Env = append(cmd.Env, key+"="+value)
+	}
+	cmd.Env = append(cmd.Env, os.Environ()...)
+	cmd.Env = append(cmd.Env, "NGINX_UI_MODULE_WORKER=1")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	w := &worker{cmd: cmd, stdin: stdin, stdout: bufio.NewReaderSize(stdout, 64<<10)}
+	h.workers[name] = w
+	return w, nil
+}
+
+func (h *Host) stopWorker(name string) {
+	h.workerMu.Lock()
+	w := h.workers[name]
+	delete(h.workers, name)
+	h.workerMu.Unlock()
+	if w != nil {
+		_ = w.stdin.Close()
+		_ = w.cmd.Process.Kill()
+		_ = w.cmd.Wait()
+	}
 }
 
 func (h *Host) Invoke(ctx context.Context, name, method, path, query string, body []byte) ([]byte, error) {

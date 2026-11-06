@@ -1,8 +1,10 @@
 // Command nginx-files-module owns allowlisted runtime file reads, stats and
-// directory listings. Writes remain out of scope until the apply module lands.
+// directory listings. It supports one-shot execution and an opt-in JSON-lines
+// worker mode used by the controller-local module host.
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -15,50 +17,56 @@ type request struct {
 }
 
 func main() {
-	var req request
-	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
-		write(map[string]any{"ok": false, "error": err.Error()})
-		return
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 64<<10), 4<<20)
+	worker := os.Getenv("NGINX_UI_MODULE_WORKER") == "1"
+	for scanner.Scan() {
+		var req request
+		if err := json.Unmarshal(scanner.Bytes(), &req); err != nil {
+			write(map[string]any{"ok": false, "error": err.Error()})
+		} else {
+			write(handle(req))
+		}
+		if !worker {
+			return
+		}
 	}
+}
+
+func handle(req request) map[string]any {
 	path, _ := req.Params["path"].(string)
 	if !allowed(path) {
-		write(map[string]any{"ok": false, "error": "path is not allowlisted (roots=" + os.Getenv("NGINX_UI_FILE_ROOTS") + ")"})
-		return
+		return map[string]any{"ok": false, "error": "path is not allowlisted"}
 	}
 	switch req.Action {
 	case "files.read":
 		data, err := os.ReadFile(path)
 		if err != nil {
-			write(map[string]any{"ok": false, "error": err.Error()})
-			return
+			return map[string]any{"ok": false, "error": err.Error()}
 		}
-		write(map[string]any{"ok": true, "path": path, "content": string(data)})
+		return map[string]any{"ok": true, "path": path, "content": string(data)}
 	case "files.stat":
 		info, err := os.Stat(path)
 		if err != nil {
-			write(map[string]any{"ok": true, "exists": false})
-			return
+			return map[string]any{"ok": true, "exists": false}
 		}
-		write(map[string]any{"ok": true, "exists": true, "path": path, "name": info.Name(), "is_dir": info.IsDir(), "size": info.Size(), "mode": info.Mode().String(), "modified_at": info.ModTime().UTC().Format("2006-01-02T15:04:05Z07:00")})
+		return map[string]any{"ok": true, "exists": true, "path": path, "name": info.Name(), "is_dir": info.IsDir(), "size": info.Size(), "mode": info.Mode().String(), "modified_at": info.ModTime().UTC().Format("2006-01-02T15:04:05Z07:00")}
 	case "files.glob":
 		matches, err := filepath.Glob(path)
 		if err != nil {
-			write(map[string]any{"ok": false, "error": err.Error()})
-			return
+			return map[string]any{"ok": false, "error": err.Error()}
 		}
-		write(map[string]any{"ok": true, "matches": matches})
+		return map[string]any{"ok": true, "matches": matches}
 	case "files.eval_symlinks":
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {
-			write(map[string]any{"ok": false, "error": err.Error()})
-			return
+			return map[string]any{"ok": false, "error": err.Error()}
 		}
-		write(map[string]any{"ok": true, "path": resolved})
+		return map[string]any{"ok": true, "path": resolved}
 	case "files.list":
 		entries, err := os.ReadDir(path)
 		if err != nil {
-			write(map[string]any{"ok": false, "error": err.Error()})
-			return
+			return map[string]any{"ok": false, "error": err.Error()}
 		}
 		out := make([]map[string]any, 0, len(entries))
 		for _, entry := range entries {
@@ -68,9 +76,9 @@ func main() {
 			}
 			out = append(out, map[string]any{"name": entry.Name(), "is_dir": entry.IsDir(), "size": info.Size(), "mode": info.Mode().String(), "modified_at": info.ModTime().UTC().Format("2006-01-02T15:04:05Z07:00")})
 		}
-		write(map[string]any{"ok": true, "path": path, "entries": out})
+		return map[string]any{"ok": true, "path": path, "entries": out}
 	default:
-		write(map[string]any{"ok": false, "error": "unsupported action"})
+		return map[string]any{"ok": false, "error": "unsupported action"}
 	}
 }
 
@@ -104,4 +112,5 @@ func allowed(path string) bool {
 	}
 	return false
 }
+
 func write(value any) { _ = json.NewEncoder(os.Stdout).Encode(value) }
