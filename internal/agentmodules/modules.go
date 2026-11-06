@@ -30,13 +30,14 @@ const ModuleVersion = "1.0.0"
 const TerminalModuleVersion = "1.0.0"
 
 type moduleSpec struct {
-	Features   []string
-	Runtime    string
-	Name       string
-	Version    string
-	APIVersion string
-	Entry      string
-	Artifact   string
+	Features     []string
+	Dependencies []string
+	Runtime      string
+	Name         string
+	Version      string
+	APIVersion   string
+	Entry        string
+	Artifact     string
 }
 
 var collectorSpec = moduleSpec{
@@ -137,15 +138,16 @@ func buildManifest(node *model.Node, client *agentclient.Client, ctx context.Con
 	}
 	sum := sha256.Sum256(artifact)
 	manifest := agentapi.ModuleManifest{
-		Name:       spec.Name,
-		Version:    spec.Version,
-		APIVersion: spec.APIVersion,
-		GOOS:       goos,
-		GOARCH:     goarch,
-		Entry:      spec.Entry,
-		Runtime:    spec.Runtime,
-		Features:   spec.Features,
-		SHA256:     hex.EncodeToString(sum[:]),
+		Name:         spec.Name,
+		Version:      spec.Version,
+		APIVersion:   spec.APIVersion,
+		GOOS:         goos,
+		GOARCH:       goarch,
+		Entry:        spec.Entry,
+		Runtime:      spec.Runtime,
+		Features:     spec.Features,
+		Dependencies: spec.Dependencies,
+		SHA256:       hex.EncodeToString(sum[:]),
 	}
 	raw, err := json.Marshal(manifest)
 	if err != nil {

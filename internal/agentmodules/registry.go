@@ -14,21 +14,22 @@ import (
 
 // ModuleInfo is one runtime module shown by the controller module manager.
 type ModuleInfo struct {
-	Name        string                 `json:"name"`
-	Version     string                 `json:"version"`
-	Description string                 `json:"description"`
-	Enabled     bool                   `json:"enabled"`
-	Active      bool                   `json:"active"`
-	InstalledAt string                 `json:"installed_at,omitempty"`
-	Size        int64                  `json:"size"`
-	Kind        string                 `json:"kind,omitempty"`
-	Runtime     string                 `json:"runtime,omitempty"`
-	Routes      []agentapi.ModuleRoute `json:"routes,omitempty"`
-	Menu        []agentapi.ModuleMenu  `json:"menu,omitempty"`
-	Permissions []string               `json:"permissions,omitempty"`
-	Features    []string               `json:"features,omitempty"`
-	Health      string                 `json:"health,omitempty"`
-	Error       string                 `json:"error,omitempty"`
+	Name         string                 `json:"name"`
+	Version      string                 `json:"version"`
+	Description  string                 `json:"description"`
+	Enabled      bool                   `json:"enabled"`
+	Active       bool                   `json:"active"`
+	InstalledAt  string                 `json:"installed_at,omitempty"`
+	Size         int64                  `json:"size"`
+	Kind         string                 `json:"kind,omitempty"`
+	Runtime      string                 `json:"runtime,omitempty"`
+	Routes       []agentapi.ModuleRoute `json:"routes,omitempty"`
+	Menu         []agentapi.ModuleMenu  `json:"menu,omitempty"`
+	Permissions  []string               `json:"permissions,omitempty"`
+	Features     []string               `json:"features,omitempty"`
+	Dependencies []string               `json:"dependencies,omitempty"`
+	Health       string                 `json:"health,omitempty"`
+	Error        string                 `json:"error,omitempty"`
 }
 
 var moduleDescriptions = map[string]string{
@@ -55,9 +56,10 @@ func List(ctx context.Context, client *agentclient.Client) []ModuleInfo {
 	for _, spec := range specs() {
 		item := ModuleInfo{
 			Name: spec.Name, Version: spec.Version,
-			Description: moduleDescriptions[spec.Name],
-			Features:    spec.Features,
-			Size:        artifactSize(info.GOOS, info.GOARCH, spec.Artifact),
+			Description:  moduleDescriptions[spec.Name],
+			Features:     spec.Features,
+			Dependencies: spec.Dependencies,
+			Size:         artifactSize(info.GOOS, info.GOARCH, spec.Artifact),
 		}
 		state, err := client.ModuleStatusNamed(ctx, spec.Name)
 		if err != nil {
@@ -73,6 +75,7 @@ func List(ctx context.Context, client *agentclient.Client) []ModuleInfo {
 		item.Menu = state.Menu
 		item.Permissions = state.Permissions
 		item.Health = state.Health
+		item.Dependencies = state.Dependencies
 		if len(state.Features) > 0 {
 			item.Features = state.Features
 		}
@@ -102,6 +105,22 @@ func SetEnabled(ctx context.Context, node *model.Node, client *agentclient.Clien
 			return nil, err
 		}
 		return &ModuleInfo{Name: name, Version: spec.Version, Description: moduleDescriptions[name], Enabled: false}, nil
+	}
+	for _, dependency := range spec.Dependencies {
+		var depSpec *moduleSpec
+		for i := range specs() {
+			if specs()[i].Name == dependency {
+				candidate := specs()[i]
+				depSpec = &candidate
+				break
+			}
+		}
+		if depSpec == nil {
+			return nil, fmt.Errorf("module %q depends on unknown module %q", name, dependency)
+		}
+		if _, err := ensureSpec(ctx, node, client, *depSpec); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := ensureSpec(ctx, node, client, *spec); err != nil {
 		return nil, err

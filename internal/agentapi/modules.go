@@ -34,21 +34,22 @@ type ModuleMenu struct {
 
 // ModuleManifest is the signed description of one module artifact.
 type ModuleManifest struct {
-	Name        string            `json:"name"`
-	Version     string            `json:"version"`
-	APIVersion  string            `json:"api_version"`
-	GOOS        string            `json:"goos"`
-	GOARCH      string            `json:"goarch"`
-	Entry       string            `json:"entry"`
-	SHA256      string            `json:"sha256"`
-	Kind        string            `json:"kind,omitempty"`    // agent, controller, both
-	Runtime     string            `json:"runtime,omitempty"` // action, collect, duplex, http
-	Routes      []ModuleRoute     `json:"routes,omitempty"`
-	Menu        []ModuleMenu      `json:"menu,omitempty"`
-	Migrations  []string          `json:"migrations,omitempty"`
-	Permissions []string          `json:"permissions,omitempty"`
-	Features    []string          `json:"features,omitempty"`
-	Env         map[string]string `json:"env,omitempty"`
+	Name         string            `json:"name"`
+	Version      string            `json:"version"`
+	APIVersion   string            `json:"api_version"`
+	GOOS         string            `json:"goos"`
+	GOARCH       string            `json:"goarch"`
+	Entry        string            `json:"entry"`
+	SHA256       string            `json:"sha256"`
+	Kind         string            `json:"kind,omitempty"`    // agent, controller, both
+	Runtime      string            `json:"runtime,omitempty"` // action, collect, duplex, http
+	Routes       []ModuleRoute     `json:"routes,omitempty"`
+	Menu         []ModuleMenu      `json:"menu,omitempty"`
+	Migrations   []string          `json:"migrations,omitempty"`
+	Permissions  []string          `json:"permissions,omitempty"`
+	Features     []string          `json:"features,omitempty"`
+	Dependencies []string          `json:"dependencies,omitempty"`
+	Env          map[string]string `json:"env,omitempty"`
 }
 
 // ModuleState is the public lifecycle state of the installed module.
@@ -70,6 +71,7 @@ type ModuleState struct {
 	Migrations    []string          `json:"migrations,omitempty"`
 	Permissions   []string          `json:"permissions,omitempty"`
 	Features      []string          `json:"features,omitempty"`
+	Dependencies  []string          `json:"dependencies,omitempty"`
 	Health        string            `json:"health,omitempty"`
 	Env           map[string]string `json:"env,omitempty"`
 }

@@ -14,6 +14,7 @@ export interface RuntimeModule {
   routes?: Array<{ method: string, path: string }>
   menu?: Array<{ path: string, title: string, icon?: string }>
   permissions?: string[]
+  dependencies?: string[]
   error?: string
 }
 

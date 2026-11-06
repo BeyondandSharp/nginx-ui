@@ -111,6 +111,9 @@ onMounted(load)
                   <ATag v-if="module.runtime">
                     {{ module.runtime }}
                   </ATag>
+                  <ATag v-for="dependency in module.dependencies" :key="dependency" color="orange">
+                    {{ dependency }}
+                  </ATag>
                   <ATag v-for="permission in module.permissions" :key="permission" color="purple">
                     {{ permission }}
                   </ATag>
