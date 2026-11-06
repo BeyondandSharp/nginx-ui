@@ -49,6 +49,13 @@ func pluginFromState(state agentapi.ModuleState) Plugin {
 	}
 }
 
+// resetHostForTest clears the process-wide local host. Tests only.
+func resetHostForTest() {
+	hostOnce = sync.Once{}
+	host = nil
+	hostErr = nil
+}
+
 func getHost() (*coremodules.Host, error) {
 	hostOnce.Do(func() {
 		root := os.Getenv("NGINX_UI_PLUGINS_DIR")

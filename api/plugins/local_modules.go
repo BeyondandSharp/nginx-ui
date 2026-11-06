@@ -1,0 +1,225 @@
+package plugins
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/version"
+	"github.com/0xJacky/Nginx-UI/settings"
+	"github.com/uozi-tech/cosy/logger"
+)
+
+// localModuleSpec describes one module shipped with the core. Every node runs
+// the same artifact set; a full node installs them into its own module host,
+// a headless node installs them into its data directory.
+type localModuleSpec struct {
+	Name       string
+	Entry      string
+	Artifact   string
+	APIVersion string
+	Runtime    string
+	Features   []string
+	Env        func() map[string]string
+}
+
+// localModuleSpecs is the canonical list of bundled modules.
+var localModuleSpecs = []localModuleSpec{
+	{Name: "nginx-performance", Entry: "collector", Artifact: "nginx-performance-collector", APIVersion: "collect.v1", Features: []string{"dashboard"}, Env: localCollectorEnv},
+	{Name: "nginx-log", Entry: "log", Artifact: "nginx-log-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"nginx_log"}, Env: localNginxLogEnv},
+	{Name: "nginx-terminal", Entry: "terminal", Artifact: "nginx-terminal-module", APIVersion: "duplex.v1", Runtime: "duplex", Features: []string{"terminal"}, Env: localNginxEnv},
+	{Name: "nginx-dns", Entry: "dns", Artifact: "nginx-dns-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"dns"}, Env: localNginxEnv},
+	{Name: "nginx-acme", Entry: "acme", Artifact: "nginx-acme-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"certificates"}, Env: localNginxEnv},
+	{Name: "nginx-reboot", Entry: "reboot", Artifact: "nginx-reboot-module", APIVersion: "action.v1", Env: localNginxEnv},
+	{Name: "nginx-selfcheck", Entry: "selfcheck", Artifact: "nginx-selfcheck-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"selfcheck"}, Env: localNginxEnv},
+	{Name: "nginx-control", Entry: "control", Artifact: "nginx-control-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"nginx_control"}, Env: localNginxEnv},
+	{Name: "nginx-files", Entry: "files", Artifact: "nginx-files-module", APIVersion: "action.v1", Runtime: "worker", Env: localFilesEnv},
+	{Name: "nginx-apply", Entry: "apply", Artifact: "nginx-apply-module", APIVersion: "action.v1", Runtime: "worker", Env: localFilesEnv},
+}
+
+func localModuleSpecByName(name string) (localModuleSpec, bool) {
+	for _, spec := range localModuleSpecs {
+		if spec.Name == name {
+			return spec, true
+		}
+	}
+	return localModuleSpec{}, false
+}
+
+func localModuleFeatureList(name string) []string {
+	if spec, ok := localModuleSpecByName(name); ok {
+		return spec.Features
+	}
+	return nil
+}
+
+func firstNonEmpty(value, fallback string) string {
+	if strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return value
+}
+
+// localNginxEnv is the environment shared by modules that operate on the local
+// nginx installation.
+func localNginxEnv() map[string]string {
+	nginx := settings.NginxSettings
+	configDir := firstNonEmpty(nginx.ConfigDir, "/etc/nginx")
+	return map[string]string{
+		"NGINX_CONFIG_DIR":        configDir,
+		"NGINX_CONF_PATH":         firstNonEmpty(nginx.ConfigPath, filepath.Join(configDir, "nginx.conf")),
+		"NGINX_PID_PATH":          firstNonEmpty(nginx.PIDPath, "/var/run/nginx.pid"),
+		"NGINX_SBIN_PATH":         firstNonEmpty(nginx.SbinPath, "/usr/sbin/nginx"),
+		"NGINX_ACCESS_LOG_PATH":   firstNonEmpty(nginx.AccessLogPath, "/var/log/nginx/access.log"),
+		"NGINX_ERROR_LOG_PATH":    firstNonEmpty(nginx.ErrorLogPath, "/var/log/nginx/error.log"),
+		"NGINX_SITES_AVAILABLE":   filepath.Join(configDir, "sites-available"),
+		"NGINX_SITES_ENABLED":     filepath.Join(configDir, "sites-enabled"),
+		"NGINX_STREAMS_AVAILABLE": filepath.Join(configDir, "streams-available"),
+		"NGINX_STREAMS_ENABLED":   filepath.Join(configDir, "streams-enabled"),
+		"NGINX_UI_FILE_ROOTS":     strings.Join(localFileRoots(), ","),
+	}
+}
+
+func localFilesEnv() map[string]string {
+	env := localNginxEnv()
+	return map[string]string{
+		"NGINX_CONF_PATH":     env["NGINX_CONF_PATH"],
+		"NGINX_SBIN_PATH":     env["NGINX_SBIN_PATH"],
+		"NGINX_UI_FILE_ROOTS": env["NGINX_UI_FILE_ROOTS"],
+	}
+}
+
+func localNginxLogEnv() map[string]string {
+	env := localNginxEnv()
+	env["NGINX_LOG_DIRS"] = strings.Join(localLogDirs(), ",")
+	return env
+}
+
+func localCollectorEnv() map[string]string {
+	env := localNginxEnv()
+	env["NGINX_STUB_STATUS_URL"] = fmt.Sprintf("http://127.0.0.1:%d/stub_status", settings.NginxSettings.GetStubStatusPort())
+	return env
+}
+
+func localLogDirs() []string {
+	dirs := make([]string, 0)
+	for _, dir := range settings.NginxSettings.LogDirWhiteList {
+		if strings.TrimSpace(dir) != "" {
+			dirs = append(dirs, dir)
+		}
+	}
+	if len(dirs) == 0 {
+		dirs = append(dirs, "/var/log/nginx")
+	}
+	return dirs
+}
+
+// localFileRoots returns the directories a module may touch. Keeping the list
+// derived from settings means a non-default nginx layout works without a
+// separate module configuration.
+func localFileRoots() []string {
+	roots := make([]string, 0, 6)
+	roots = append(roots, firstNonEmpty(settings.NginxSettings.ConfigDir, "/etc/nginx"))
+	roots = append(roots, localLogDirs()...)
+	roots = append(roots, "/etc/letsencrypt")
+	if maintenance := settings.NginxSettings.GetMaintenanceDir(); strings.TrimSpace(maintenance) != "" {
+		roots = append(roots, maintenance)
+	}
+	seen := make(map[string]struct{}, len(roots))
+	unique := make([]string, 0, len(roots))
+	for _, root := range roots {
+		if _, ok := seen[root]; ok {
+			continue
+		}
+		seen[root] = struct{}{}
+		unique = append(unique, root)
+	}
+	return unique
+}
+
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func modulesDir() string {
+	root := os.Getenv("NGINX_UI_MODULES_DIR")
+	if root == "" {
+		root = "/etc/nginx-ui/modules"
+	}
+	return root
+}
+
+// localModuleVersion ties a bundled module to the core that shipped it, so an
+// upgraded core installs a fresh module version instead of reusing the old
+// artifact.
+func localModuleVersion() string {
+	value := strings.TrimSpace(version.GetVersionInfo().Version)
+	if value == "" {
+		return "1.0.0"
+	}
+	sanitized := invalidVersionChars.ReplaceAllString(value, "_")
+	if sanitized == "" || !versionFirstChar.MatchString(sanitized) {
+		return "v" + sanitized
+	}
+	return sanitized
+}
+
+var (
+	invalidVersionChars = regexp.MustCompile(`[^A-Za-z0-9._-]`)
+	versionFirstChar    = regexp.MustCompile(`^[A-Za-z0-9]`)
+)
+
+// ensureLocalModule installs a bundled module when it is missing or outdated.
+// The common path only reads the registry; the artifact is touched when the
+// installed version differs from the running core. A missing artifact is
+// reported to the caller so a feature can fall back to its built-in
+// implementation.
+func ensureLocalModule(ctx context.Context, name string) error {
+	h, err := getHost()
+	if err != nil {
+		return err
+	}
+	spec, ok := localModuleSpecByName(name)
+	if !ok {
+		return fmt.Errorf("unknown local module %q", name)
+	}
+	desired := localModuleVersion()
+	if existing, ok := h.Status(name); ok && existing.Enabled && existing.Version == desired {
+		return nil
+	}
+	artifactPath := filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, spec.Artifact)
+	artifact, err := os.ReadFile(artifactPath)
+	if err != nil {
+		if existing, ok := h.Status(name); ok && existing.Enabled {
+			return nil
+		}
+		return err
+	}
+	manifest := agentapi.ModuleManifest{
+		Name: spec.Name, Version: desired, APIVersion: spec.APIVersion,
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: spec.Entry,
+		Env: spec.Env(), Features: spec.Features, Runtime: spec.Runtime,
+		SHA256: sha256Hex(artifact),
+	}
+	_, err = h.InstallArtifact(ctx, manifest, artifact)
+	return err
+}
+
+// InstallBundledModules installs every module shipped with the core. Failures
+// are expected when the distribution does not bundle modules and are only
+// logged: the caller keeps working with the built-in implementations.
+func InstallBundledModules(ctx context.Context) {
+	for _, spec := range localModuleSpecs {
+		if err := ensureLocalModule(ctx, spec.Name); err != nil {
+			logger.Debugf("local module %s is unavailable: %v", spec.Name, err)
+		}
+	}
+}

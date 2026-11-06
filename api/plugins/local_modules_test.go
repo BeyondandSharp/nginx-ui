@@ -1,0 +1,89 @@
+package plugins
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// TestLocalModuleSpecsMatchCmd keeps the bundled module table in sync with the
+// commands the build script produces.
+func TestLocalModuleSpecsMatchCmd(t *testing.T) {
+	entries, err := os.ReadDir("../../cmd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	built := make(map[string]bool)
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), "nginx-") {
+			built[entry.Name()] = true
+		}
+	}
+	seen := make(map[string]bool)
+	for _, spec := range localModuleSpecs {
+		if seen[spec.Name] {
+			t.Errorf("duplicate module name %q", spec.Name)
+		}
+		seen[spec.Name] = true
+		if !built[spec.Artifact] {
+			t.Errorf("module %q references missing command cmd/%s", spec.Name, spec.Artifact)
+		}
+		if spec.Entry == "" || spec.APIVersion == "" {
+			t.Errorf("module %q has an incomplete manifest", spec.Name)
+		}
+	}
+	if len(localModuleSpecs) != len(built) {
+		t.Errorf("module table has %d entries, cmd has %d nginx-* commands", len(localModuleSpecs), len(built))
+	}
+}
+
+func TestEnsureLocalModuleInstallsBundledArtifact(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	root := t.TempDir()
+	modulesRoot := filepath.Join(root, "modules")
+	artifactDir := filepath.Join(modulesRoot, runtime.GOOS+"-"+runtime.GOARCH)
+	if err := os.MkdirAll(artifactDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nwhile read line; do printf '%s\\n' '{\"ok\":true,\"output\":\"ok\"}'; done\n"
+	artifact := filepath.Join(artifactDir, "nginx-control-module")
+	if err := os.WriteFile(artifact, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NGINX_UI_MODULES_DIR", modulesRoot)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(root, "plugins"))
+
+	ctx := context.Background()
+	if err := ensureLocalModule(ctx, "nginx-control"); err != nil {
+		t.Fatal(err)
+	}
+	h, err := getHost()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, ok := h.Status("nginx-control")
+	if !ok || !state.Enabled || state.Version != localModuleVersion() {
+		t.Fatalf("unexpected module state %+v", state)
+	}
+	if state.Env["NGINX_CONF_PATH"] == "" {
+		t.Fatal("module environment is missing NGINX_CONF_PATH")
+	}
+	out, err := h.RunAction(ctx, "nginx-control", "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), `"ok":true`) {
+		t.Fatalf("unexpected module response %q", out)
+	}
+	// A second call must not reinstall.
+	if err := ensureLocalModule(ctx, "nginx-control"); err != nil {
+		t.Fatal(err)
+	}
+}

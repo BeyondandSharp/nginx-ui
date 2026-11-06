@@ -10,13 +10,8 @@ func RunLocalFiles(ctx context.Context, action string, params map[string]any) ([
 	if err != nil {
 		return nil, err
 	}
-	name := "nginx-files"
-	if _, err := h.Executable(name); err != nil {
-		if err := installLocalModule(ctx, h, name, "files", "nginx-files-module", map[string]string{
-			"NGINX_UI_FILE_ROOTS": "/etc/nginx,/var/log/nginx,/etc/letsencrypt",
-		}); err != nil {
-			return nil, err
-		}
+	if err := ensureLocalModule(ctx, "nginx-files"); err != nil {
+		return nil, err
 	}
-	return h.RunAction(ctx, name, action, params)
+	return h.RunAction(ctx, "nginx-files", action, params)
 }
