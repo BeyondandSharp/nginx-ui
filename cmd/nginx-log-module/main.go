@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -27,18 +28,30 @@ type fileInfo struct {
 }
 
 func main() {
-	var req request
-	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
-		write(map[string]any{"ok": false, "error": err.Error()})
-		return
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 64<<10), 4<<20)
+	worker := os.Getenv("NGINX_UI_MODULE_WORKER") == "1"
+	for scanner.Scan() {
+		var req request
+		if err := json.Unmarshal(scanner.Bytes(), &req); err != nil {
+			write(map[string]any{"ok": false, "error": err.Error()})
+		} else {
+			write(handle(req))
+		}
+		if !worker {
+			return
+		}
 	}
+}
+
+func handle(req request) map[string]any {
 	switch req.Action {
 	case "logs.list":
-		write(map[string]any{"ok": true, "files": listLogs()})
+		return map[string]any{"ok": true, "files": listLogs()}
 	case "logs.read":
-		write(readLog(req.Params))
+		return readLog(req.Params)
 	default:
-		write(map[string]any{"ok": false, "error": "unsupported action"})
+		return map[string]any{"ok": false, "error": "unsupported action"}
 	}
 }
 
