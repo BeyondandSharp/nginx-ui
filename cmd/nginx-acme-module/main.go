@@ -6,8 +6,15 @@ package main
 import (
 	"context"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,6 +50,15 @@ func main() {
 		fail("invalid request: " + err.Error())
 		return
 	}
+	if req.Action == "acme.register" {
+		out, err := register(req.Params)
+		if err != nil {
+			fail(err.Error())
+			return
+		}
+		write(out)
+		return
+	}
 	if req.Action != "acme.issue" {
 		fail("unsupported action: " + req.Action)
 		return
@@ -53,6 +69,53 @@ func main() {
 		return
 	}
 	write(out)
+}
+
+func register(params map[string]any) (map[string]any, error) {
+	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	user := &acmeAccount{Email: stringParam(params, "email"), Key: privateKey}
+	config := lego.NewConfig(user)
+	if ca := stringParam(params, "ca_dir"); ca != "" {
+		config.CADirURL = ca
+	}
+	if proxy := stringParam(params, "proxy"); proxy != "" && config.HTTPClient != nil {
+		proxyURL, err := url.Parse(proxy)
+		if err != nil {
+			return nil, err
+		}
+		config.HTTPClient.Transport = &http.Transport{Proxy: http.ProxyURL(proxyURL)}
+	}
+	client, err := lego.NewClient(config)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	options := registration.RegisterOptions{TermsOfServiceAgreed: true}
+	var reg *acme.ExtendedAccount
+	if eabID := stringParam(params, "eab_key_id"); eabID != "" {
+		reg, err = client.Registration.RegisterWithExternalAccountBinding(ctx, registration.RegisterEABOptions{
+			TermsOfServiceAgreed: true, Kid: eabID, HmacEncoded: stringParam(params, "eab_hmac_key"),
+		})
+	} else {
+		reg, err = client.Registration.Register(ctx, options)
+	}
+	if err != nil {
+		return nil, err
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(privateKey)
+	if err != nil {
+		return nil, err
+	}
+	registrationJSON, _ := json.Marshal(reg)
+	return map[string]any{
+		"ok":           true,
+		"key_pem":      string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})),
+		"registration": string(registrationJSON),
+	}, nil
 }
 
 func issue(params map[string]any) (map[string]any, error) {

@@ -1,13 +1,20 @@
 package certificate
 
 import (
+	"crypto/ecdsa"
+	"encoding/json"
+	"errors"
 	"net/http"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/gin-gonic/gin"
+	"github.com/go-acme/lego/v5/acme"
+	"github.com/go-acme/lego/v5/certcrypto"
 	"github.com/spf13/cast"
 	"github.com/uozi-tech/cosy"
 )
@@ -119,6 +126,18 @@ func RegisterAcmeUser(c *gin.Context) {
 		cosy.ErrHandler(c, err)
 		return
 	}
+	if nodecontext.IsRuntime(c) {
+		if err := registerRuntimeAcmeUser(c, user); err != nil {
+			cosy.ErrHandler(c, err)
+			return
+		}
+		if _, err := u.Where(u.ID.Eq(id)).Updates(user); err != nil {
+			cosy.ErrHandler(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, user)
+		return
+	}
 	err = user.Register()
 	if err != nil {
 		cosy.ErrHandler(c, err)
@@ -130,4 +149,55 @@ func RegisterAcmeUser(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, user)
+}
+
+func registerRuntimeAcmeUser(c *gin.Context, user *model.AcmeUser) error {
+	node, ok := nodecontext.Node(c)
+	if !ok {
+		return errors.New("runtime node context is missing")
+	}
+	client, err := nodecontext.Agent(c)
+	if err != nil {
+		return err
+	}
+	if _, err := agentmodules.EnsureACME(c.Request.Context(), node, client); err != nil {
+		return err
+	}
+	raw, err := agentmodules.RunACMEAction(c.Request.Context(), client, "acme.register", map[string]any{
+		"email": user.Email, "ca_dir": user.CADir, "proxy": user.Proxy,
+		"eab_key_id": user.EABKeyID, "eab_hmac_key": user.EABHMACKey,
+	})
+	if err != nil {
+		return err
+	}
+	var result struct {
+		OK           bool   `json:"ok"`
+		Error        string `json:"error"`
+		KeyPEM       string `json:"key_pem"`
+		Registration string `json:"registration"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return err
+	}
+	if !result.OK {
+		return errors.New(result.Error)
+	}
+	signer, err := certcrypto.ParsePEMPrivateKey([]byte(result.KeyPEM))
+	if err != nil {
+		return err
+	}
+	privateKey, ok := signer.(*ecdsa.PrivateKey)
+	if !ok {
+		return errors.New("ACME module returned an unsupported account key")
+	}
+	var reg struct {
+		acme.Account
+		Location string `json:"accountURL"`
+	}
+	if err := json.Unmarshal([]byte(result.Registration), &reg); err != nil {
+		return err
+	}
+	user.Key = model.PrivateKey{X: privateKey.PublicKey.X, Y: privateKey.PublicKey.Y, D: privateKey.D}
+	user.Registration = model.AcmeRegistration{Body: reg.Account, URI: reg.Location}
+	return nil
 }
