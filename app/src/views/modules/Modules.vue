@@ -4,7 +4,7 @@ import { message } from 'antdv-next'
 import modulesApi from '@/api/modules'
 import pluginsApi from '@/api/plugins'
 import { bytesToSize } from '@/lib/helper'
-import { refreshModuleFeatures } from '@/lib/node/moduleFeatures'
+import { refreshNavigation } from '@/lib/node/navigation'
 
 const modules = ref<RegistryModule[]>([])
 const audits = ref<Array<{ time: string, module: string, action: string }>>([])
@@ -48,7 +48,7 @@ async function toggle(module: RegistryModule, enabled: boolean) {
     }
     await Promise.all([
       load(),
-      refreshModuleFeatures(),
+      refreshNavigation(),
     ])
     message.success(enabled
       ? $gettext('Module enabled')

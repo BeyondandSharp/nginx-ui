@@ -9,23 +9,28 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Features returns the frontend feature flags derived from enabled runtime
-// modules. Hiding is a UX hint; backend module checks remain authoritative.
-func Features(c *gin.Context) {
+// coreFeatures are the capabilities the core still implements itself. A module
+// that declares the same feature owns it once installed.
+var coreFeatures = []string{
+	"dashboard", "nginx_log", "terminal", "dns", "certificates", "selfcheck", "nginx_control",
+}
+
+// featureMap resolves the feature flags of the node selected for this request.
+// Hiding a page is a UX hint; module checks in the handlers stay authoritative.
+func featureMap(c *gin.Context) (map[string]bool, bool) {
 	if !nodecontext.IsRuntime(c) {
-		features := map[string]bool{
-			"dashboard": true, "nginx_log": true, "terminal": true,
-			"dns": true, "certificates": true, "selfcheck": true, "nginx_control": true,
+		features := make(map[string]bool, len(coreFeatures))
+		for _, feature := range coreFeatures {
+			features[feature] = true
 		}
 		for feature, enabled := range plugins.LocalFeatureState() {
 			features[feature] = enabled
 		}
-		c.JSON(http.StatusOK, gin.H{"features": features})
-		return
+		return features, true
 	}
 	_, client, ok := runtimeClient(c)
 	if !ok {
-		return
+		return nil, false
 	}
 	result := map[string]bool{}
 	for _, module := range agentmodules.List(c.Request.Context(), client) {
@@ -38,5 +43,14 @@ func Features(c *gin.Context) {
 			}
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"features": result})
+	return result, true
+}
+
+// Features returns the feature flags derived from the enabled modules.
+func Features(c *gin.Context) {
+	features, ok := featureMap(c)
+	if !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"features": features})
 }

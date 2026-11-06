@@ -17,6 +17,7 @@ type LocalModuleEntry struct {
 	Size         int64                        `json:"size,omitempty"`
 	Routes       []agentapi.ModuleRoute       `json:"routes,omitempty"`
 	LegacyRoutes []agentapi.ModuleLegacyRoute `json:"legacy_routes,omitempty"`
+	Menu         []agentapi.ModuleMenu        `json:"menu,omitempty"`
 	Health       string                       `json:"health,omitempty"`
 	Dependencies []string                     `json:"dependencies,omitempty"`
 }
@@ -35,6 +36,7 @@ func LocalModuleRegistry() []LocalModuleEntry {
 			Kind: state.Kind, Runtime: state.Runtime,
 			Features: state.Features, Permissions: state.Permissions, Size: 0, Routes: state.Routes,
 			LegacyRoutes: state.LegacyRoutes,
+			Menu:         state.Menu,
 			Health:       state.Health, Dependencies: state.Dependencies,
 		})
 	}

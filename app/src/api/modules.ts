@@ -26,6 +26,20 @@ export interface ModuleRegistry {
   modules: RegistryModule[]
 }
 
+export interface NavigationMenu {
+  module: string
+  path: string
+  title: string
+  icon?: string
+}
+
+export interface Navigation {
+  node_kind: 'full' | 'runtime'
+  features: Record<string, boolean>
+  menus: NavigationMenu[]
+  unsupported_pages: string[]
+}
+
 export interface RuntimeModuleList {
   modules: RuntimeModule[]
 }
@@ -36,6 +50,9 @@ const modulesApi = {
   },
   registry(): Promise<ModuleRegistry> {
     return http.get('/modules/registry') as Promise<ModuleRegistry>
+  },
+  navigation(): Promise<Navigation> {
+    return http.get('/modules/navigation') as Promise<Navigation>
   },
   features(): Promise<{ features: Record<string, boolean> }> {
     return http.get('/modules/features') as Promise<{ features: Record<string, boolean> }>

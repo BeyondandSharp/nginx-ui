@@ -1,9 +1,8 @@
 import type { RouteRecordRaw } from 'vue-router'
 import { createRouter, createWebHashHistory } from 'vue-router'
-import { isModuleFeatureEnabled, loadModuleFeatures } from '@/lib/node/moduleFeatures'
-import { isRuntimeRouteSupported } from '@/lib/node/runtimeRoutes'
+import { featureForPath, isModuleFeatureEnabled, isRouteSupported, loadNavigation } from '@/lib/node/navigation'
 import { useNProgress } from '@/lib/nprogress/nprogress'
-import { useSettingsStore, useUserStore } from '@/pinia'
+import { useUserStore } from '@/pinia'
 import { accessListsRoutes } from './modules/access_lists'
 import { authRoutes } from './modules/auth'
 
@@ -101,19 +100,6 @@ const router = createRouter({
 
 const nprogress = useNProgress()
 
-function featureForPath(path: string): string {
-  if (path.startsWith('/system/self_check'))
-    return 'selfcheck'
-  const segment = path.replace(/^\//, '').split('/')[0]
-  return ({
-    dashboard: 'dashboard',
-    nginx_log: 'nginx_log',
-    terminal: 'terminal',
-    dns: 'dns',
-    certificates: 'certificates',
-  } as Record<string, string>)[segment] ?? ''
-}
-
 router.beforeEach(async to => {
   document.title = `${to?.meta.name?.() ?? ''} | Nginx UI`
 
@@ -122,14 +108,13 @@ router.beforeEach(async to => {
   const user = useUserStore()
   user.expireSession()
 
-  const settings = useSettingsStore()
-  if (settings.is_runtime_node && !isRuntimeRouteSupported(to.path))
+  // The core resolves which pages this node serves and which features its
+  // modules enable. The frontend only applies the answer.
+  await loadNavigation()
+  if (!isRouteSupported(to.path))
     return { path: '/dashboard' }
-  if (settings.is_runtime_node) {
-    await loadModuleFeatures()
-    if (!isModuleFeatureEnabled(featureForPath(to.path)))
-      return { path: '/' }
-  }
+  if (!isModuleFeatureEnabled(featureForPath(to.path)))
+    return { path: '/' }
 
   if (to.meta.noAuth || user.isLogin)
     return true
