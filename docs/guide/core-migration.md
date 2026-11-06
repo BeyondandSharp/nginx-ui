@@ -56,6 +56,8 @@ A module process also receives `NGINX_UI_MODULE_NAME`,
   modules.
 - **Installing a bundled module is on demand.** The first feature call installs
   it from `NGINX_UI_MODULES_DIR`; the module manager can also install it.
+  Uninstalling a bundled module removes it from the node, but the next feature
+  call installs it again. Uninstall is persistent for third-party plugins.
 - **Contract changes reinstall.** A changed permission, route, menu, feature or
   dependency reinstalls the module even when the version did not change.
 
