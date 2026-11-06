@@ -6,9 +6,9 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/0xJacky/Nginx-UI/settings"
@@ -172,13 +172,13 @@ func registerRuntimeAcmeUser(c *gin.Context, user *model.AcmeUser) error {
 	if err != nil {
 		return err
 	}
-	if _, err := agentmodules.EnsureACME(c.Request.Context(), node, client); err != nil {
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-acme"); err != nil {
 		return err
 	}
-	raw, err := agentmodules.RunACMEAction(c.Request.Context(), client, "acme.register", map[string]any{
+	raw, err := nodemodule.RunWith(c.Request.Context(), node, client, "nginx-acme", "acme.register", map[string]any{
 		"email": user.Email, "ca_dir": user.CADir, "proxy": user.Proxy,
 		"eab_key_id": user.EABKeyID, "eab_hmac_key": user.EABHMACKey,
-	})
+	}, nodemodule.Options{Sensitive: true})
 	if err != nil {
 		return err
 	}

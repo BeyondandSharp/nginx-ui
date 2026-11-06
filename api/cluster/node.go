@@ -10,12 +10,12 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/api/audit"
 	"github.com/0xJacky/Nginx-UI/internal/agentclient"
-	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
 	internalCluster "github.com/0xJacky/Nginx-UI/internal/cluster"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/gin-gonic/gin"
@@ -474,11 +474,11 @@ func RebootNode(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	if _, err := agentmodules.EnsureReboot(c.Request.Context(), node, client); err != nil {
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-reboot"); err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	if _, err := agentmodules.RunRebootAction(c.Request.Context(), client); err != nil {
+	if _, err := nodemodule.Run(c.Request.Context(), node, client, "nginx-reboot", "reboot", nil); err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}

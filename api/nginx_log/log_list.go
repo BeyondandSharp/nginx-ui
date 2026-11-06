@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/nginx_log"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy/logger"
 )
@@ -120,11 +120,11 @@ func runtimeLogList(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	if _, err := agentmodules.EnsureLog(c.Request.Context(), node, client); err != nil {
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-log"); err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	raw, err := agentmodules.RunLogAction(c.Request.Context(), client, "logs.list", nil)
+	raw, err := nodemodule.Run(c.Request.Context(), node, client, "nginx-log", "logs.list", nil)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return

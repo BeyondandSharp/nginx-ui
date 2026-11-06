@@ -3,8 +3,8 @@ package dns
 import (
 	"net/http"
 
-	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
 )
 
@@ -29,7 +29,7 @@ func runtimeDNSAction(c *gin.Context, action string) {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	if _, err := agentmodules.EnsureDNS(c.Request.Context(), node, client); err != nil {
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-dns"); err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
@@ -43,7 +43,7 @@ func runtimeDNSAction(c *gin.Context, action string) {
 		"name": request.Name, "expected": request.Expected,
 		"dns_provider": request.DNSProvider, "dns_env": request.DNSEnv,
 	}
-	result, err := agentmodules.RunDNSAction(c.Request.Context(), client, action, params)
+	result, err := nodemodule.RunWith(c.Request.Context(), node, client, "nginx-dns", action, params, nodemodule.Options{Sensitive: true})
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return

@@ -14,12 +14,12 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	agentmodules "github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	certdns "github.com/0xJacky/Nginx-UI/internal/cert/dns"
 	"github.com/0xJacky/Nginx-UI/internal/cron"
 	dnsService "github.com/0xJacky/Nginx-UI/internal/dns"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/model"
 )
 
@@ -256,7 +256,7 @@ func runtimeDNSRecordParams(c *gin.Context, domainID uint64) (map[string]any, bo
 		c.JSON(http.StatusBadRequest, gin.H{"message": "DNS credential is missing"})
 		return nil, false
 	}
-	if _, err := agentmodules.EnsureDNS(c.Request.Context(), node, client); err != nil {
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-dns"); err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return nil, false
 	}
@@ -268,12 +268,12 @@ func runtimeDNSRecordParams(c *gin.Context, domainID uint64) (map[string]any, bo
 }
 
 func runtimeDNSRecordAction(c *gin.Context, params map[string]any, action string) (json.RawMessage, bool) {
-	client, err := nodecontext.Agent(c)
+	node, client, err := nodemodule.Target(c)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return nil, false
 	}
-	raw, err := agentmodules.RunDNSAction(c.Request.Context(), client, action, params)
+	raw, err := nodemodule.RunWith(c.Request.Context(), node, client, "nginx-dns", action, params, nodemodule.Options{Sensitive: true})
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return nil, false
@@ -615,16 +615,16 @@ func listRuntimeRecords(c *gin.Context, domainID uint64, params recordListQuery)
 		c.JSON(http.StatusBadRequest, gin.H{"message": "DNS credential is missing"})
 		return true
 	}
-	if _, err := agentmodules.EnsureDNS(c.Request.Context(), node, client); err != nil {
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-dns"); err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return true
 	}
-	raw, err := agentmodules.RunDNSAction(c.Request.Context(), client, "dns.records.list", map[string]any{
+	raw, err := nodemodule.RunWith(c.Request.Context(), node, client, "nginx-dns", "dns.records.list", map[string]any{
 		"provider_code": credential.ProviderCode, "domain": domain.Domain,
 		"values":     credential.Config.Configuration.Credentials,
 		"additional": credential.Config.Configuration.Additional,
 		"type":       params.Type, "name": params.Name,
-	})
+	}, nodemodule.Options{Sensitive: true})
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return true

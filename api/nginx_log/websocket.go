@@ -11,13 +11,13 @@ import (
 
 	"fmt"
 	"github.com/0xJacky/Nginx-UI/internal/agentclient"
-	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nginx_log"
 	"github.com/0xJacky/Nginx-UI/internal/nginx_log/utils"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -429,7 +429,7 @@ func tailRuntimeNginxLog(done <-chan struct{}, writer *helper.SafeWebSocketWrite
 		reportLogError(errChan, fmt.Errorf("runtime node context is missing"))
 		return
 	}
-	if _, err := agentmodules.EnsureLog(ctx, node, client); err != nil {
+	if err := nodemodule.Ensure(ctx, node, client, "nginx-log"); err != nil {
 		reportLogError(errChan, err)
 		return
 	}
@@ -452,7 +452,7 @@ func tailRuntimeNginxLog(done <-chan struct{}, writer *helper.SafeWebSocketWrite
 	}
 	seen := 0
 	for {
-		raw, err := agentmodules.RunLogAction(ctx, client, "logs.read", map[string]any{"path": path, "limit": 5000})
+		raw, err := nodemodule.Run(ctx, node, client, "nginx-log", "logs.read", map[string]any{"path": path, "limit": 5000})
 		if err != nil {
 			reportLogError(errChan, err)
 			return

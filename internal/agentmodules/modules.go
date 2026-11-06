@@ -19,7 +19,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/agentclient"
 	"github.com/0xJacky/Nginx-UI/internal/collectorapi"
-	"github.com/0xJacky/Nginx-UI/internal/moduleaudit"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/model"
 )
@@ -176,18 +175,6 @@ func EnsureByName(ctx context.Context, node *model.Node, client *agentclient.Cli
 	return nil, fmt.Errorf("unknown module %q", name)
 }
 
-// EnsureLog installs the raw log collection module.
-func EnsureLog(ctx context.Context, node *model.Node, client *agentclient.Client) (*agentapi.ModuleState, error) {
-	return ensureSpec(ctx, node, client, logSpec)
-}
-
-// RunLogAction executes a raw log list/read action on the node.
-func RunLogAction(ctx context.Context, client *agentclient.Client, action string, params map[string]any) (json.RawMessage, error) {
-	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{
-		Module: "nginx-log", Action: action, Params: params,
-	})
-}
-
 // EnsureApply installs the transactional apply module.
 func EnsureApply(ctx context.Context, node *model.Node, client *agentclient.Client) (*agentapi.ModuleState, error) {
 	return ensureSpec(ctx, node, client, applySpec)
@@ -206,63 +193,6 @@ func EnsureFiles(ctx context.Context, node *model.Node, client *agentclient.Clie
 // RunFilesAction executes a file read/stat/list action.
 func RunFilesAction(ctx context.Context, client *agentclient.Client, action string, params map[string]any) (json.RawMessage, error) {
 	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "nginx-files", Action: action, Params: params})
-}
-
-// EnsureControl installs the Nginx control module.
-func EnsureControl(ctx context.Context, node *model.Node, client *agentclient.Client) (*agentapi.ModuleState, error) {
-	return ensureSpec(ctx, node, client, controlSpec)
-}
-
-// RunControlAction executes test or reload on the node.
-func RunControlAction(ctx context.Context, client *agentclient.Client, action string) (json.RawMessage, error) {
-	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "nginx-control", Action: action})
-}
-
-// EnsureSelfCheck installs the node self-check module.
-func EnsureSelfCheck(ctx context.Context, node *model.Node, client *agentclient.Client) (*agentapi.ModuleState, error) {
-	return ensureSpec(ctx, node, client, selfcheckSpec)
-}
-
-// RunSelfCheckAction executes the node self-check module.
-func RunSelfCheckAction(ctx context.Context, client *agentclient.Client) (json.RawMessage, error) {
-	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "nginx-selfcheck", Action: "self_check.run"})
-}
-
-// EnsureReboot installs the host reboot module.
-func EnsureReboot(ctx context.Context, node *model.Node, client *agentclient.Client) (*agentapi.ModuleState, error) {
-	return ensureSpec(ctx, node, client, rebootSpec)
-}
-
-// RunRebootAction asks the node module to reboot the host.
-func RunRebootAction(ctx context.Context, client *agentclient.Client) (json.RawMessage, error) {
-	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "nginx-reboot", Action: "reboot"})
-}
-
-// EnsureACME installs the ACME issuance module.
-func EnsureACME(ctx context.Context, node *model.Node, client *agentclient.Client) (*agentapi.ModuleState, error) {
-	return ensureSpec(ctx, node, client, acmeSpec)
-}
-
-// RunACMEAction executes one ACME action on the node.
-func RunACMEAction(ctx context.Context, client *agentclient.Client, action string, params map[string]any) (json.RawMessage, error) {
-	moduleaudit.Record("nginx-acme", action)
-	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "nginx-acme", Action: action, Params: params, Sensitive: true})
-}
-
-// EnsureDNS installs the DNS diagnostics module.
-func EnsureDNS(ctx context.Context, node *model.Node, client *agentclient.Client) (*agentapi.ModuleState, error) {
-	return ensureSpec(ctx, node, client, dnsSpec)
-}
-
-// RunDNSAction executes a DNS diagnostics action on the node.
-func RunDNSAction(ctx context.Context, client *agentclient.Client, action string, params map[string]any) (json.RawMessage, error) {
-	moduleaudit.Record("nginx-dns", action)
-	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "nginx-dns", Action: action, Params: params, Sensitive: true})
-}
-
-// EnsureTerminal installs the PTY duplex module used by the terminal gateway.
-func EnsureTerminal(ctx context.Context, node *model.Node, client *agentclient.Client) (*agentapi.ModuleState, error) {
-	return ensureSpec(ctx, node, client, terminalSpec)
 }
 
 func ensureSpec(ctx context.Context, node *model.Node, client *agentclient.Client, spec moduleSpec) (*agentapi.ModuleState, error) {
