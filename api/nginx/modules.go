@@ -4,70 +4,55 @@ import (
 	"net/http"
 
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
-	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
 )
 
-func GetModules(c *gin.Context) {
-	if nodecontext.IsRuntime(c) {
-		client, err := nodecontext.Agent(c)
-		if err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-			return
-		}
+// loadedModules returns the nginx modules of the selected node. A remote node
+// reports them in its core info; a local core parses the nginx binary.
+func loadedModules(c *gin.Context, refresh bool) ([]*nginx.Module, error) {
+	node, client, err := nodemodule.Target(c)
+	if err != nil {
+		return nil, err
+	}
+	if nodemodule.IsRemote(node) {
 		info, err := client.Info(c.Request.Context())
 		if err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-			return
+			return nil, err
 		}
-		modulesList := make([]*nginx.Module, 0, len(info.Nginx.Modules))
+		modules := make([]*nginx.Module, 0, len(info.Nginx.Modules))
 		for _, name := range info.Nginx.Modules {
-			modulesList = append(modulesList, &nginx.Module{Name: name, Loaded: true})
+			modules = append(modules, &nginx.Module{Name: name, Loaded: true})
 		}
-		c.JSON(http.StatusOK, modulesList)
-		return
+		return modules, nil
+	}
+	if refresh {
+		nginx.ClearModulesCache()
 	}
 	modules := nginx.GetModules()
-	modulesList := make([]*nginx.Module, 0, modules.Len())
+	list := make([]*nginx.Module, 0, modules.Len())
 	for _, module := range modules.AllFromFront() {
-		modulesList = append(modulesList, module)
+		list = append(list, module)
 	}
-	c.JSON(http.StatusOK, modulesList)
+	return list, nil
+}
+
+func GetModules(c *gin.Context) {
+	modules, err := loadedModules(c, false)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, modules)
 }
 
 // RefreshModulesCache clears and rebuilds the nginx modules cache on demand.
 // It returns the refreshed modules list for immediate use by the frontend.
 func RefreshModulesCache(c *gin.Context) {
-	if nodecontext.IsRuntime(c) {
-		client, err := nodecontext.Agent(c)
-		if err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-			return
-		}
-		info, err := client.Info(c.Request.Context())
-		if err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-			return
-		}
-		modulesList := make([]*nginx.Module, 0, len(info.Nginx.Modules))
-		for _, name := range info.Nginx.Modules {
-			modulesList = append(modulesList, &nginx.Module{Name: name, Loaded: true})
-		}
-		c.JSON(http.StatusOK, gin.H{"message": "modules cache refreshed", "modules": modulesList})
+	modules, err := loadedModules(c, true)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	// Clear cached modules to force re-parsing
-	nginx.ClearModulesCache()
-
-	// Rebuild modules cache immediately
-	modules := nginx.GetModules()
-	modulesList := make([]*nginx.Module, 0, modules.Len())
-	for _, module := range modules.AllFromFront() {
-		modulesList = append(modulesList, module)
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"message": "modules cache refreshed",
-		"modules": modulesList,
-	})
+	c.JSON(http.StatusOK, gin.H{"message": "modules cache refreshed", "modules": modules})
 }
