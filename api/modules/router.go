@@ -14,6 +14,7 @@ func InitRouter(r *gin.RouterGroup) {
 	g.POST(":name/enable", Enable)
 	g.POST(":name/disable", Disable)
 	g.POST(":name/action", Action)
+	g.Any(":name/http/*path", HTTPProxy)
 }
 
 func List(c *gin.Context) {
