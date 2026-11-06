@@ -32,6 +32,10 @@ type moduleSpec struct {
 	Features     []string
 	Settings     []agentapi.ModuleSetting
 	Dependencies []string
+	Permissions  []string
+	Routes       []agentapi.ModuleRoute
+	LegacyRoutes []agentapi.ModuleLegacyRoute
+	Menu         []agentapi.ModuleMenu
 	Runtime      string
 	Name         string
 	Version      string
@@ -152,6 +156,10 @@ func buildManifest(node *model.Node, client *agentclient.Client, ctx context.Con
 		Features:     spec.Features,
 		Settings:     spec.Settings,
 		Dependencies: spec.Dependencies,
+		Permissions:  spec.Permissions,
+		Routes:       spec.Routes,
+		LegacyRoutes: spec.LegacyRoutes,
+		Menu:         spec.Menu,
 		SHA256:       hex.EncodeToString(sum[:]),
 	}
 	raw, err := json.Marshal(manifest)

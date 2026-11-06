@@ -22,14 +22,19 @@ import (
 // the same artifact set; a full node installs them into its own module host,
 // a headless node installs them into its data directory.
 type localModuleSpec struct {
-	Name       string
-	Entry      string
-	Artifact   string
-	APIVersion string
-	Runtime    string
-	Features   []string
-	Settings   []agentapi.ModuleSetting
-	Env        func() map[string]string
+	Name         string
+	Entry        string
+	Artifact     string
+	APIVersion   string
+	Runtime      string
+	Features     []string
+	Settings     []agentapi.ModuleSetting
+	Dependencies []string
+	Permissions  []string
+	Routes       []agentapi.ModuleRoute
+	LegacyRoutes []agentapi.ModuleLegacyRoute
+	Menu         []agentapi.ModuleMenu
+	Env          func() map[string]string
 }
 
 // localModuleSpecs is the canonical list of bundled modules.
@@ -237,14 +242,21 @@ func ensureLocalModule(ctx context.Context, name string) error {
 		}
 		return err
 	}
-	manifest := agentapi.ModuleManifest{
-		Name: spec.Name, Version: desired, APIVersion: spec.APIVersion,
-		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: spec.Entry,
-		Env: spec.Env(), Features: spec.Features, Runtime: spec.Runtime,
-		SHA256: sha256Hex(artifact), Settings: spec.Settings,
-	}
+	manifest := localModuleManifest(spec, desired, sha256Hex(artifact))
 	_, err = h.InstallArtifact(ctx, manifest, artifact)
 	return err
+}
+
+// localModuleManifest builds the manifest of a bundled module from its spec.
+func localModuleManifest(spec localModuleSpec, version, sha string) agentapi.ModuleManifest {
+	return agentapi.ModuleManifest{
+		Name: spec.Name, Version: version, APIVersion: spec.APIVersion,
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: spec.Entry,
+		Env: spec.Env(), Features: spec.Features, Runtime: spec.Runtime,
+		Settings: spec.Settings, Dependencies: spec.Dependencies,
+		Permissions: spec.Permissions, Routes: spec.Routes,
+		LegacyRoutes: spec.LegacyRoutes, Menu: spec.Menu, SHA256: sha,
+	}
 }
 
 // InstallBundledModules installs every module shipped with the core. Failures

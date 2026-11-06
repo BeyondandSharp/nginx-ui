@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
@@ -39,10 +40,21 @@ func (localRunner) Ensure(ctx context.Context, name string) error {
 	}
 	// A module installed by a third party is not part of the bundled specs and
 	// must not be replaced by ensureLocalModule.
-	if _, ok := h.Status(name); ok {
+	if _, ok := h.Status(name); !ok {
+		if err := ensureLocalModule(ctx, name); err != nil {
+			return err
+		}
+	}
+	spec, ok := localModuleSpecByName(name)
+	if !ok {
 		return nil
 	}
-	return ensureLocalModule(ctx, name)
+	for _, dependency := range spec.Dependencies {
+		if err := ensureLocalModule(ctx, dependency); err != nil {
+			return fmt.Errorf("module %q depends on %q: %w", name, dependency, err)
+		}
+	}
+	return nil
 }
 
 func (localRunner) Permission(name, permission string) bool {

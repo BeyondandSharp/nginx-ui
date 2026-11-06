@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"os"
+
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -147,5 +149,36 @@ func TestRunLocalTerminal(t *testing.T) {
 	}
 	if stdout.String() != "out:hi\n" {
 		t.Fatalf("unexpected terminal output %q", stdout.String())
+	}
+}
+
+func TestLocalModuleManifestCarriesContract(t *testing.T) {
+	spec := localModuleSpec{
+		Name: "demo", Entry: "demo", Artifact: "demo", APIVersion: "action.v1", Runtime: "worker",
+		Features:     []string{"demo_feature"},
+		Settings:     []agentapi.ModuleSetting{{Key: "k", Title: "K", Type: "string"}},
+		Dependencies: []string{"nginx-control"},
+		Permissions:  []string{"http"},
+		Routes:       []agentapi.ModuleRoute{{Method: "GET", Path: "demo"}},
+		LegacyRoutes: []agentapi.ModuleLegacyRoute{{Prefix: "/api/demo"}},
+		Menu:         []agentapi.ModuleMenu{{Path: "/demo", Title: "Demo"}},
+		Env:          func() map[string]string { return map[string]string{"DEMO": "1"} },
+	}
+	manifest := localModuleManifest(spec, "2.0.0", "abc")
+	if manifest.Name != "demo" || manifest.Version != "2.0.0" || manifest.SHA256 != "abc" {
+		t.Fatalf("unexpected identity %+v", manifest)
+	}
+	if manifest.Runtime != "worker" || len(manifest.Features) != 1 || len(manifest.Settings) != 1 {
+		t.Fatalf("runtime contract lost: %+v", manifest)
+	}
+	if len(manifest.Permissions) != 1 || manifest.Permissions[0] != "http" {
+		t.Fatalf("permissions lost: %+v", manifest.Permissions)
+	}
+	if len(manifest.Dependencies) != 1 || len(manifest.Routes) != 1 ||
+		len(manifest.LegacyRoutes) != 1 || len(manifest.Menu) != 1 {
+		t.Fatalf("module contract lost: %+v", manifest)
+	}
+	if manifest.Env["DEMO"] != "1" {
+		t.Fatalf("environment lost: %+v", manifest.Env)
 	}
 }
