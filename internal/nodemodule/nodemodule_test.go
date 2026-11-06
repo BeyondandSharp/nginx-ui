@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 )
 
 type fakeRunner struct {
 	ensured []string
 	action  string
 	payload []byte
+	allow   bool
 }
 
 func (f *fakeRunner) Ensure(_ context.Context, name string) error {
@@ -20,6 +23,17 @@ func (f *fakeRunner) Ensure(_ context.Context, name string) error {
 func (f *fakeRunner) Run(_ context.Context, _ string, action string, _ map[string]any) ([]byte, error) {
 	f.action = action
 	return f.payload, nil
+}
+
+func (f *fakeRunner) Permission(string, string) bool {
+	return f.allow
+}
+
+func (f *fakeRunner) Status(name string) (agentapi.ModuleState, bool) {
+	if f.payload == nil {
+		return agentapi.ModuleState{}, false
+	}
+	return agentapi.ModuleState{Name: name, Installed: true, Enabled: true, Active: true}, true
 }
 
 func TestLocalDispatch(t *testing.T) {
@@ -72,4 +86,38 @@ type errorRunner struct{}
 func (errorRunner) Ensure(context.Context, string) error { return nil }
 func (errorRunner) Run(context.Context, string, string, map[string]any) ([]byte, error) {
 	return nil, errors.New("boom")
+}
+func (errorRunner) Permission(string, string) bool { return false }
+func (errorRunner) Status(string) (agentapi.ModuleState, bool) {
+	return agentapi.ModuleState{}, false
+}
+
+func TestPermissionAndStatusUseLocalRunner(t *testing.T) {
+	runner := &fakeRunner{payload: []byte(`{}`), allow: true}
+	SetLocal(runner)
+	t.Cleanup(func() { SetLocal(nil) })
+
+	allowed, err := Permission(context.Background(), nil, nil, "demo", "http")
+	if err != nil || !allowed {
+		t.Fatalf("unexpected permission result allowed=%v err=%v", allowed, err)
+	}
+	state, ok := Status(context.Background(), nil, nil, "demo")
+	if !ok || !state.Installed || !state.Enabled {
+		t.Fatalf("unexpected status %+v ok=%v", state, ok)
+	}
+	runner.allow = false
+	allowed, err = Permission(context.Background(), nil, nil, "demo", "http")
+	if err != nil || allowed {
+		t.Fatalf("permission must be denied: allowed=%v err=%v", allowed, err)
+	}
+}
+
+func TestPermissionWithoutRunner(t *testing.T) {
+	SetLocal(nil)
+	if _, err := Permission(context.Background(), nil, nil, "demo", "http"); err == nil {
+		t.Fatal("expected an error without a local runner")
+	}
+	if _, ok := Status(context.Background(), nil, nil, "demo"); ok {
+		t.Fatal("status must be unavailable without a local runner")
+	}
 }

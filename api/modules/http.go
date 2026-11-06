@@ -5,48 +5,41 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
 )
 
-// HTTPProxy lets a runtime module serve a controller-visible HTTP API through
-// its module action handler. Modules declare the "http" permission; legacy
-// modules without permissions remain allowed for compatibility.
+// HTTPProxy serves a module page or API through the module host of the
+// selected node. It works for a core-hosted module and for a remote node, so a
+// menu a module declares renders wherever the module runs.
 func HTTPProxy(c *gin.Context) {
-	_, client, ok := runtimeClient(c)
-	if !ok {
-		return
-	}
 	name := c.Param("name")
-	state, err := client.ModuleStatusNamed(c.Request.Context(), name)
-	if err != nil || !state.Enabled || !state.Active {
-		c.JSON(http.StatusConflict, gin.H{"message": "module is not enabled"})
+	node, client, err := nodemodule.Target(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	if len(state.Permissions) > 0 {
-		allowed := false
-		for _, permission := range state.Permissions {
-			if permission == "http" || permission == "*" {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
-			c.JSON(http.StatusForbidden, gin.H{"message": "module lacks the http permission"})
-			return
-		}
+	ctx := c.Request.Context()
+	if err := nodemodule.Ensure(ctx, node, client, name); err != nil {
+		c.JSON(http.StatusConflict, gin.H{"message": err.Error()})
+		return
+	}
+	allowed, err := nodemodule.Permission(ctx, node, client, name, "http")
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	if !allowed {
+		c.JSON(http.StatusForbidden, gin.H{"message": "module lacks the http permission"})
+		return
 	}
 	body, _ := io.ReadAll(io.LimitReader(c.Request.Body, 16<<20))
-	result, err := client.RunModuleAction(c.Request.Context(), agentapi.ModuleActionRequest{
-		Module: name,
-		Action: "http",
-		Params: map[string]any{
-			"method": c.Request.Method,
-			"path":   strings.TrimPrefix(c.Param("path"), "/"),
-			"query":  c.Request.URL.RawQuery,
-			"body":   string(body),
-		},
+	result, err := nodemodule.Run(ctx, node, client, name, "http", map[string]any{
+		"method": c.Request.Method,
+		"path":   strings.TrimPrefix(c.Param("path"), "/"),
+		"query":  c.Request.URL.RawQuery,
+		"body":   string(body),
 	})
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})

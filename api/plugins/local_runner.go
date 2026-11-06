@@ -2,6 +2,8 @@ package plugins
 
 import (
 	"context"
+
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 )
 
 // localRunner adapts the controller-local module host to the nodemodule
@@ -9,7 +11,32 @@ import (
 type localRunner struct{}
 
 func (localRunner) Ensure(ctx context.Context, name string) error {
+	h, err := getHost()
+	if err != nil {
+		return err
+	}
+	// A module installed by a third party is not part of the bundled specs and
+	// must not be replaced by ensureLocalModule.
+	if _, ok := h.Status(name); ok {
+		return nil
+	}
 	return ensureLocalModule(ctx, name)
+}
+
+func (localRunner) Permission(name, permission string) bool {
+	h, err := getHost()
+	if err != nil {
+		return false
+	}
+	return h.Permission(name, permission)
+}
+
+func (localRunner) Status(name string) (agentapi.ModuleState, bool) {
+	h, err := getHost()
+	if err != nil {
+		return agentapi.ModuleState{}, false
+	}
+	return h.Status(name)
 }
 
 func (localRunner) Run(ctx context.Context, name, action string, params map[string]any) ([]byte, error) {

@@ -125,7 +125,7 @@ const visible: ComputedRef<Sidebar[]> = computed(() => {
 
   navigation.value.menus.forEach(item => {
     res.push({
-      path: `plugins/${item.module}`,
+      path: `module/${item.module}`,
       name: `Module-${item.module}-${item.path}`,
       meta: {
         icon: undefined,
@@ -152,9 +152,9 @@ const menuItems = computed(() => {
         label: s.meta?.name(),
         onClick: () => router.push(s.pluginPath
           ? {
-              name: 'Plugin Page',
+              name: 'Module Page',
               params: {
-                name: s.path.replace('plugins/', ''),
+                name: s.path.replace('module/', ''),
               },
               query: { path: s.pluginPath },
             }

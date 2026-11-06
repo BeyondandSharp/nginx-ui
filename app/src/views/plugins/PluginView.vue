@@ -1,22 +1,20 @@
 <script setup lang="ts">
 import type { App as VueApp } from 'vue'
-import type { Plugin } from '@/api/plugins'
 import { createApp } from 'vue'
-import pluginsApi from '@/api/plugins'
+import modulesApi from '@/api/modules'
 import { getAPIBase } from '@/lib/runtime'
 
 const route = useRoute()
 const pluginName = computed(() => String(route.params.name ?? ''))
 const menuPath = computed(() => String(route.query.path ?? ''))
 const mountEl = ref<HTMLElement>()
-const pluginInfo = ref<Plugin | null>(null)
 const useSandbox = ref(false)
 const loadError = ref('')
 let app: VueApp | null = null
 
 const proxyUrl = computed(() => {
   const path = menuPath.value.replace(/^\//, '')
-  return `${getAPIBase()}/plugins/${encodeURIComponent(pluginName.value)}/proxy/${path}`
+  return `${getAPIBase()}/modules/${encodeURIComponent(pluginName.value)}/http/${path}`
 })
 
 async function mountPlugin() {
@@ -24,9 +22,9 @@ async function mountPlugin() {
   app?.unmount()
   app = null
   try {
-    const info = await pluginsApi.get(pluginName.value)
-    pluginInfo.value = info
-    const permissions = info.manifest.permissions ?? []
+    const registry = await modulesApi.registry()
+    const info = registry.modules.find(module => module.name === pluginName.value && module.installed !== false)
+    const permissions = info?.permissions ?? []
     useSandbox.value = permissions.length > 0 && !permissions.includes('vue')
     if (useSandbox.value)
       return

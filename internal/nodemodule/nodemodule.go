@@ -22,6 +22,8 @@ import (
 type LocalRunner interface {
 	Ensure(ctx context.Context, name string) error
 	Run(ctx context.Context, name, action string, params map[string]any) ([]byte, error)
+	Permission(name, permission string) bool
+	Status(name string) (agentapi.ModuleState, bool)
 }
 
 var localRunner LocalRunner
@@ -54,7 +56,9 @@ func IsRemote(node *model.Node) bool {
 	return node != nil && node.Kind == model.NodeKindRuntime
 }
 
-// Ensure installs or activates the module on the selected node.
+// Ensure installs or activates the module on the selected node. A module that
+// is already installed, including a third-party one the core does not bundle,
+// is used as-is.
 func Ensure(ctx context.Context, node *model.Node, client *agentclient.Client, name string) error {
 	if !IsRemote(node) {
 		if localRunner == nil {
@@ -62,8 +66,54 @@ func Ensure(ctx context.Context, node *model.Node, client *agentclient.Client, n
 		}
 		return localRunner.Ensure(ctx, name)
 	}
-	_, err := agentmodules.EnsureByName(ctx, node, client, name)
+	state, err := client.ModuleStatusNamed(ctx, name)
+	if err == nil && state.Installed {
+		return nil
+	}
+	_, err = agentmodules.EnsureByName(ctx, node, client, name)
 	return err
+}
+
+// Status returns the module state on the selected node.
+func Status(ctx context.Context, node *model.Node, client *agentclient.Client, name string) (agentapi.ModuleState, bool) {
+	if !IsRemote(node) {
+		if localRunner == nil {
+			return agentapi.ModuleState{}, false
+		}
+		return localRunner.Status(name)
+	}
+	state, err := client.ModuleStatusNamed(ctx, name)
+	if err != nil {
+		return agentapi.ModuleState{}, false
+	}
+	return *state, state.Installed
+}
+
+// Permission reports whether the module allows an operation on the selected
+// node. A module without a permission list keeps the legacy access.
+func Permission(ctx context.Context, node *model.Node, client *agentclient.Client, name, permission string) (bool, error) {
+	if !IsRemote(node) {
+		if localRunner == nil {
+			return false, errors.New("local module host is not available")
+		}
+		return localRunner.Permission(name, permission), nil
+	}
+	state, err := client.ModuleStatusNamed(ctx, name)
+	if err != nil {
+		return false, err
+	}
+	if !state.Enabled || !state.Active {
+		return false, nil
+	}
+	if len(state.Permissions) == 0 {
+		return true, nil
+	}
+	for _, allowed := range state.Permissions {
+		if allowed == permission || allowed == "*" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Options tune one module call.

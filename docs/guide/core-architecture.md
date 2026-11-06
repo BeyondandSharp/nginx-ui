@@ -142,6 +142,9 @@ migration order for one capability is:
 - `GET /api/modules/navigation` is the single source for the node kind, feature
   flags, module menus and the pages a node cannot serve. The frontend keeps no
   local copy of that knowledge.
+- A module serves its page or API through `/api/modules/<name>/http/<path>`.
+  The gateway works for a core-hosted module and for a remote node, so a menu
+  a module declares renders wherever the module runs.
 - The dashboard prefers the `nginx-performance` module on both node types and
   falls back to the in-process collector only when the artifact is missing.
   The collector runs as a persistent worker, so a refresh does not start a

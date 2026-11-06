@@ -73,11 +73,11 @@ export const routes: RouteRecordRaw[] = [
     children: mainLayoutChildren,
   },
   {
-    path: '/plugins/:name',
-    name: 'Plugin Page',
+    path: '/module/:name',
+    name: 'Module Page',
     component: () => import('@/views/plugins/PluginView.vue'),
     meta: {
-      name: () => $gettext('Plugin Page'),
+      name: () => $gettext('Module Page'),
       hiddenInSidebar: true,
     },
   },
