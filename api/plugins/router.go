@@ -46,6 +46,7 @@ func InitRouter(r *gin.RouterGroup) {
 	g.GET("config", Config)
 	g.GET(":name", Get)
 	g.POST(":name/restart", RestartWorker)
+	g.POST(":name/rollback", Rollback)
 	o := g.Group("", middleware.RequireSecureSession())
 	{
 		o.POST("install", Install)

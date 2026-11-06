@@ -55,7 +55,10 @@ async function toggle(module: RegistryModule, enabled: boolean) {
 }
 
 async function rollback(module: RegistryModule) {
-  await modulesApi.rollback(module.name)
+  if (module.scope === 'local')
+    await pluginsApi.rollback(module.name)
+  else
+    await modulesApi.rollback(module.name)
   await load()
   message.success($gettext('Module rolled back'))
 }
@@ -114,7 +117,7 @@ onMounted(load)
                   {{ module.error }}
                 </div>
               </div>
-              <AButton v-if="module.scope === 'agent'" size="small" danger @click="rollback(module)">
+              <AButton v-if="module.scope === 'local' || module.scope === 'agent'" size="small" danger @click="rollback(module)">
                 {{ $gettext('Rollback') }}
               </AButton>
               <AButton v-if="module.runtime === 'worker'" size="small" @click="restart(module)">

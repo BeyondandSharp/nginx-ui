@@ -35,6 +35,9 @@ const pluginsApi = {
   disable(name: string): Promise<void> {
     return http.post(`/plugins/${encodeURIComponent(name)}/disable`) as Promise<void>
   },
+  rollback(name: string): Promise<void> {
+    return http.post(`/plugins/${encodeURIComponent(name)}/rollback`) as Promise<void>
+  },
   restartWorker(name: string): Promise<void> {
     return http.post(`/plugins/${encodeURIComponent(name)}/restart`) as Promise<void>
   },

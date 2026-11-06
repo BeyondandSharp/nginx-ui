@@ -103,6 +103,10 @@ func (h *Host) Install(manifest agentapi.ModuleManifest, artifact []byte) (*Plug
 	if err := os.WriteFile(entry, artifact, 0o700); err != nil {
 		return nil, err
 	}
+	manifestRaw, _ := json.Marshal(manifest)
+	if err := os.WriteFile(filepath.Join(dir, ".manifest.json"), manifestRaw, 0o600); err != nil {
+		return nil, err
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.plugins[manifest.Name] = &Plugin{Manifest: manifest, Enabled: true}
@@ -310,6 +314,58 @@ func (h *Host) startWorker(entry string, manifest agentapi.ModuleManifest) (*wor
 		return nil, err
 	}
 	return &worker{cmd: cmd, stdin: stdin, stdout: bufio.NewReaderSize(stdout, 64<<10)}, nil
+}
+
+// Rollback activates the newest retained local plugin version.
+func (h *Host) Rollback(name string) (Plugin, error) {
+	h.mu.Lock()
+	plugin, ok := h.plugins[name]
+	if !ok {
+		h.mu.Unlock()
+		return Plugin{}, errors.New("plugin is not installed")
+	}
+	current := plugin.Manifest.Version
+	h.mu.Unlock()
+	entries, err := os.ReadDir(filepath.Join(h.root, name))
+	if err != nil {
+		return Plugin{}, err
+	}
+	var selected agentapi.ModuleManifest
+	var selectedInfo os.FileInfo
+	for _, entry := range entries {
+		if !entry.IsDir() || entry.Name() == current {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(h.root, name, entry.Name(), ".manifest.json"))
+		if err != nil {
+			continue
+		}
+		var manifest agentapi.ModuleManifest
+		if json.Unmarshal(raw, &manifest) != nil || manifest.Name != name || manifest.Version != entry.Name() {
+			continue
+		}
+		if selectedInfo == nil || info.ModTime().After(selectedInfo.ModTime()) {
+			selected = manifest
+			selectedInfo = info
+		}
+	}
+	if selectedInfo == nil {
+		return Plugin{}, errors.New("no retained plugin version")
+	}
+	h.mu.Lock()
+	h.stopWorker(name)
+	h.plugins[name] = &Plugin{Manifest: selected, Enabled: true}
+	if err := h.persistLocked(); err != nil {
+		h.mu.Unlock()
+		return Plugin{}, err
+	}
+	result := *h.plugins[name]
+	h.mu.Unlock()
+	return result, nil
 }
 
 // Health reports whether a local plugin and its optional worker are usable.
