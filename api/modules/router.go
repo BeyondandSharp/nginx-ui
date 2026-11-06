@@ -18,6 +18,7 @@ func InitRouter(r *gin.RouterGroup) {
 	g.POST(":name/action", Action)
 	g.Any(":name/http/*path", HTTPProxy)
 	g.POST(":name/restart", RestartWorker)
+	g.POST(":name/rollback", Rollback)
 	r.Any("module-api/*path", DispatchModuleAPI)
 }
 

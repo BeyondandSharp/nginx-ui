@@ -216,6 +216,7 @@ func (s *Server) routes() http.Handler {
 		mux.Handle("GET "+agentapi.PathModuleWS, s.paired(http.HandlerFunc(s.handleModuleWS)))
 		mux.Handle("POST "+agentapi.PathModuleAction, s.paired(http.HandlerFunc(s.handleModuleAction)))
 		mux.Handle("POST "+agentapi.PathModuleRestart, s.paired(http.HandlerFunc(s.handleModuleRestart)))
+		mux.Handle("POST "+agentapi.PathModuleRollback, s.paired(http.HandlerFunc(s.handleModuleRollback)))
 	}
 
 	// Pairing endpoints intentionally reuse the full-node wire contract.
@@ -453,6 +454,16 @@ func (s *Server) handleModules(w http.ResponseWriter, r *http.Request) {
 	host := s.moduleHost(r.URL.Query().Get("name"))
 	state := host.Status()
 	state.Health = host.Health()
+	agentapi.WriteData(w, http.StatusOK, state)
+}
+
+func (s *Server) handleModuleRollback(w http.ResponseWriter, r *http.Request) {
+	host := s.moduleHost(r.URL.Query().Get("name"))
+	state, err := host.Rollback(r.URL.Query().Get("name"))
+	if err != nil {
+		agentapi.WriteError(w, http.StatusConflict, agentapi.CodeInvalidRequest, err.Error(), nil)
+		return
+	}
 	agentapi.WriteData(w, http.StatusOK, state)
 }
 

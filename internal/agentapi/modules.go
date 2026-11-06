@@ -6,13 +6,14 @@ import (
 )
 
 const (
-	PathModules       = APIPrefix + "/modules"
-	PathModuleInstall = APIPrefix + "/modules/install"
-	PathModuleDisable = APIPrefix + "/modules/disable"
-	PathModuleCollect = APIPrefix + "/modules/collect"
-	PathModuleWS      = APIPrefix + "/modules/ws"
-	PathModuleAction  = APIPrefix + "/modules/action"
-	PathModuleRestart = APIPrefix + "/modules/restart"
+	PathModules        = APIPrefix + "/modules"
+	PathModuleInstall  = APIPrefix + "/modules/install"
+	PathModuleDisable  = APIPrefix + "/modules/disable"
+	PathModuleCollect  = APIPrefix + "/modules/collect"
+	PathModuleWS       = APIPrefix + "/modules/ws"
+	PathModuleAction   = APIPrefix + "/modules/action"
+	PathModuleRestart  = APIPrefix + "/modules/restart"
+	PathModuleRollback = APIPrefix + "/modules/rollback"
 )
 
 // CapabilityModules advertises the optional collector-module host.

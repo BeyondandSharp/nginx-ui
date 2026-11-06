@@ -42,6 +42,9 @@ const modulesApi = {
   enable(name: string): Promise<RuntimeModule> {
     return http.post(`/modules/${encodeURIComponent(name)}/enable`) as Promise<RuntimeModule>
   },
+  rollback(name: string): Promise<RuntimeModule> {
+    return http.post(`/modules/${encodeURIComponent(name)}/rollback`) as Promise<RuntimeModule>
+  },
   restartWorker(name: string): Promise<void> {
     return http.post(`/modules/${encodeURIComponent(name)}/restart`) as Promise<void>
   },

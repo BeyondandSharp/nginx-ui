@@ -194,6 +194,9 @@ func (h *ModuleHost) Install(ctx context.Context, manifestRaw, signature, artifa
 	if err := os.WriteFile(entryPath, artifact, 0o755); err != nil {
 		return fmt.Errorf("write module entry: %w", err)
 	}
+	if err := os.WriteFile(filepath.Join(versionDir, ".manifest.json"), manifestRaw, 0o600); err != nil {
+		return fmt.Errorf("write module manifest: %w", err)
+	}
 	now := time.Now().UTC()
 	h.stopWorker()
 	h.state = agentapi.ModuleState{
@@ -217,14 +220,64 @@ func (h *ModuleHost) Install(ctx context.Context, manifestRaw, signature, artifa
 	if err := h.persistLocked(); err != nil {
 		return err
 	}
-	// Old versions are no longer reachable; keep only the active one.
-	entries, _ := os.ReadDir(moduleDir)
+	return nil
+}
+
+// Rollback activates the newest previously installed version that still has a
+// retained manifest.
+func (h *ModuleHost) Rollback(name string) (agentapi.ModuleState, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if name == "" {
+		name = h.state.Name
+	}
+	if name == "" || h.state.Name != name {
+		return agentapi.ModuleState{}, errors.New("module is not installed")
+	}
+	moduleDir := filepath.Join(h.root, name)
+	entries, err := os.ReadDir(moduleDir)
+	if err != nil {
+		return agentapi.ModuleState{}, err
+	}
+	var selected agentapi.ModuleManifest
+	var selectedInfo os.FileInfo
 	for _, entry := range entries {
-		if entry.Name() != manifest.Version {
-			_ = os.RemoveAll(filepath.Join(moduleDir, entry.Name()))
+		if !entry.IsDir() || entry.Name() == h.state.Version {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(moduleDir, entry.Name(), ".manifest.json"))
+		if err != nil {
+			continue
+		}
+		var manifest agentapi.ModuleManifest
+		if json.Unmarshal(raw, &manifest) != nil || validateManifest(&manifest) != nil {
+			continue
+		}
+		if selectedInfo == nil || info.ModTime().After(selectedInfo.ModTime()) {
+			selected = manifest
+			selectedInfo = info
 		}
 	}
-	return nil
+	if selectedInfo == nil {
+		return agentapi.ModuleState{}, errors.New("no retained module version")
+	}
+	h.stopWorker()
+	now := time.Now().UTC()
+	h.state = agentapi.ModuleState{
+		Name: selected.Name, Version: selected.Version, APIVersion: selected.APIVersion,
+		Enabled: true, Active: true, SHA256: strings.ToLower(selected.SHA256),
+		Entry: selected.Entry, InstalledAt: &now, Kind: selected.Kind, Runtime: selected.Runtime,
+		Routes: selected.Routes, Menu: selected.Menu, Migrations: selected.Migrations,
+		Permissions: selected.Permissions, Features: selected.Features, Env: selected.Env,
+	}
+	if err := h.persistLocked(); err != nil {
+		return agentapi.ModuleState{}, err
+	}
+	return h.state, nil
 }
 
 // Disable removes the active module from disk.
