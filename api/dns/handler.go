@@ -200,6 +200,31 @@ func ListRecords(c *gin.Context) {
 
 func ListRecordLines(c *gin.Context) {
 	domainID := cast.ToUint64(c.Param("id"))
+	if nodecontext.IsRuntime(c) {
+		params, ok := runtimeDNSRecordParams(c, domainID)
+		if !ok {
+			return
+		}
+		raw, ok := runtimeDNSRecordAction(c, params, "dns.records.lines")
+		if !ok {
+			return
+		}
+		var result struct {
+			OK    bool                    `json:"ok"`
+			Error string                  `json:"error"`
+			Lines []dnsService.RecordLine `json:"lines"`
+		}
+		if err := json.Unmarshal(raw, &result); err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+			return
+		}
+		if !result.OK {
+			c.JSON(http.StatusBadGateway, gin.H{"message": result.Error})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": result.Lines})
+		return
+	}
 	svc := dnsService.NewService()
 	lines, err := svc.ListRecordLines(c.Request.Context(), domainID)
 	if err != nil {
@@ -210,10 +235,85 @@ func ListRecordLines(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": lines})
 }
 
+func runtimeDNSRecordParams(c *gin.Context, domainID uint64) (map[string]any, bool) {
+	node, ok := nodecontext.Node(c)
+	if !ok {
+		c.JSON(http.StatusBadGateway, gin.H{"message": "runtime node context is missing"})
+		return nil, false
+	}
+	client, err := nodecontext.Agent(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return nil, false
+	}
+	var domain model.DnsDomain
+	if err := model.UseDB().Preload("DnsCredential").Where("id = ?", domainID).First(&domain).Error; err != nil {
+		cosy.ErrHandler(c, err)
+		return nil, false
+	}
+	credential := domain.DnsCredential
+	if credential == nil || credential.Config == nil || credential.Config.Configuration == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "DNS credential is missing"})
+		return nil, false
+	}
+	if _, err := agentmodules.EnsureDNS(c.Request.Context(), node, client); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return nil, false
+	}
+	return map[string]any{
+		"provider_code": credential.ProviderCode, "domain": domain.Domain,
+		"values":     credential.Config.Configuration.Credentials,
+		"additional": credential.Config.Configuration.Additional,
+	}, true
+}
+
+func runtimeDNSRecordAction(c *gin.Context, params map[string]any, action string) (json.RawMessage, bool) {
+	client, err := nodecontext.Agent(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return nil, false
+	}
+	raw, err := agentmodules.RunDNSAction(c.Request.Context(), client, action, params)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return nil, false
+	}
+	return raw, true
+}
+
 func CreateRecord(c *gin.Context) {
 	domainID := cast.ToUint64(c.Param("id"))
 	var payload recordRequest
 	if !cosy.BindAndValid(c, &payload) {
+		return
+	}
+	if nodecontext.IsRuntime(c) {
+		params, ok := runtimeDNSRecordParams(c, domainID)
+		if !ok {
+			return
+		}
+		input, _ := json.Marshal(toRecordInput(payload))
+		var mapped map[string]any
+		_ = json.Unmarshal(input, &mapped)
+		params["input"] = mapped
+		raw, ok := runtimeDNSRecordAction(c, params, "dns.records.create")
+		if !ok {
+			return
+		}
+		var result struct {
+			OK     bool              `json:"ok"`
+			Error  string            `json:"error"`
+			Record dnsService.Record `json:"record"`
+		}
+		if err := json.Unmarshal(raw, &result); err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+			return
+		}
+		if !result.OK {
+			c.JSON(http.StatusBadGateway, gin.H{"message": result.Error})
+			return
+		}
+		c.JSON(http.StatusCreated, result.Record)
 		return
 	}
 
@@ -235,6 +335,36 @@ func UpdateRecord(c *gin.Context) {
 	if !cosy.BindAndValid(c, &payload) {
 		return
 	}
+	if nodecontext.IsRuntime(c) {
+		params, ok := runtimeDNSRecordParams(c, domainID)
+		if !ok {
+			return
+		}
+		input, _ := json.Marshal(toRecordInput(payload))
+		var mapped map[string]any
+		_ = json.Unmarshal(input, &mapped)
+		params["input"] = mapped
+		params["record_id"] = recordID
+		raw, ok := runtimeDNSRecordAction(c, params, "dns.records.update")
+		if !ok {
+			return
+		}
+		var result struct {
+			OK     bool              `json:"ok"`
+			Error  string            `json:"error"`
+			Record dnsService.Record `json:"record"`
+		}
+		if err := json.Unmarshal(raw, &result); err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+			return
+		}
+		if !result.OK {
+			c.JSON(http.StatusBadGateway, gin.H{"message": result.Error})
+			return
+		}
+		c.JSON(http.StatusOK, result.Record)
+		return
+	}
 
 	svc := dnsService.NewService()
 	record, err := svc.UpdateRecord(c.Request.Context(), domainID, recordID, toRecordInput(payload))
@@ -249,6 +379,31 @@ func UpdateRecord(c *gin.Context) {
 func DeleteRecord(c *gin.Context) {
 	domainID := cast.ToUint64(c.Param("id"))
 	recordID := c.Param("record_id")
+	if nodecontext.IsRuntime(c) {
+		params, ok := runtimeDNSRecordParams(c, domainID)
+		if !ok {
+			return
+		}
+		params["record_id"] = recordID
+		raw, ok := runtimeDNSRecordAction(c, params, "dns.records.delete")
+		if !ok {
+			return
+		}
+		var result struct {
+			OK    bool   `json:"ok"`
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(raw, &result); err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+			return
+		}
+		if !result.OK {
+			c.JSON(http.StatusBadGateway, gin.H{"message": result.Error})
+			return
+		}
+		c.Status(http.StatusNoContent)
+		return
+	}
 
 	svc := dnsService.NewService()
 	if err := svc.DeleteRecord(c.Request.Context(), domainID, recordID); err != nil {

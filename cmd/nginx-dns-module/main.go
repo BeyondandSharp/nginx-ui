@@ -41,7 +41,15 @@ func main() {
 	case "dns.check_txt":
 		write(checkTXT(stringParam(req.Params, "name"), stringParam(req.Params, "expected")))
 	case "dns.records.list":
-		write(listRecords(req.Params))
+		write(recordAction(req.Params, "list"))
+	case "dns.records.create":
+		write(recordAction(req.Params, "create"))
+	case "dns.records.update":
+		write(recordAction(req.Params, "update"))
+	case "dns.records.delete":
+		write(recordAction(req.Params, "delete"))
+	case "dns.records.lines":
+		write(recordLines(req.Params))
 	case "dns.present":
 		write(providerAction(req.Params, true))
 	case "dns.cleanup":
@@ -154,6 +162,83 @@ func providerAction(params map[string]any, present bool) map[string]any {
 }
 
 var _ challenge.Provider = nil
+
+func recordProvider(params map[string]any) (dns.Provider, string, error) {
+	code := stringParam(params, "provider_code")
+	domainName := stringParam(params, "domain")
+	if code == "" || domainName == "" {
+		return nil, "", fmt.Errorf("provider_code and domain are required")
+	}
+	values := map[string]string{}
+	if raw, ok := params["values"].(map[string]any); ok {
+		for key, value := range raw {
+			values[key] = fmt.Sprint(value)
+		}
+	}
+	additional := map[string]string{}
+	if raw, ok := params["additional"].(map[string]any); ok {
+		for key, value := range raw {
+			additional[key] = fmt.Sprint(value)
+		}
+	}
+	provider, err := dns.NewProvider(code, &dns.Credential{Code: code, Values: values, Additional: additional})
+	return provider, domainName, err
+}
+
+func recordAction(params map[string]any, action string) map[string]any {
+	provider, domainName, err := recordProvider(params)
+	if err != nil {
+		return map[string]any{"ok": false, "error": err.Error()}
+	}
+	recordID := stringParam(params, "record_id")
+	input := dns.RecordInput{}
+	if raw, ok := params["input"].(map[string]any); ok {
+		data, _ := json.Marshal(raw)
+		_ = json.Unmarshal(data, &input)
+	}
+	switch action {
+	case "list":
+		records, err := provider.ListRecords(context.Background(), domainName, dns.RecordFilter{Type: stringParam(params, "type"), Name: stringParam(params, "name")})
+		if err != nil {
+			return map[string]any{"ok": false, "error": err.Error()}
+		}
+		return map[string]any{"ok": true, "records": records}
+	case "create":
+		record, err := provider.CreateRecord(context.Background(), domainName, input)
+		if err != nil {
+			return map[string]any{"ok": false, "error": err.Error()}
+		}
+		return map[string]any{"ok": true, "record": record}
+	case "update":
+		record, err := provider.UpdateRecord(context.Background(), domainName, recordID, input)
+		if err != nil {
+			return map[string]any{"ok": false, "error": err.Error()}
+		}
+		return map[string]any{"ok": true, "record": record}
+	case "delete":
+		if err := provider.DeleteRecord(context.Background(), domainName, recordID); err != nil {
+			return map[string]any{"ok": false, "error": err.Error()}
+		}
+		return map[string]any{"ok": true}
+	}
+	return map[string]any{"ok": false, "error": "unsupported action"}
+}
+
+func recordLines(params map[string]any) map[string]any {
+	provider, domainName, err := recordProvider(params)
+	if err != nil {
+		return map[string]any{"ok": false, "error": err.Error()}
+	}
+	lineProvider, ok := provider.(dns.RecordLineProvider)
+	if !ok {
+		return map[string]any{"ok": true, "lines": []dns.RecordLine{}}
+	}
+	lines, err := lineProvider.ListRecordLines(context.Background(), domainName)
+	if err != nil {
+		return map[string]any{"ok": false, "error": err.Error()}
+	}
+	return map[string]any{"ok": true, "lines": lines}
+}
 
 func listRecords(params map[string]any) map[string]any {
 	code := stringParam(params, "provider_code")
