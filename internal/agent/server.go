@@ -589,7 +589,7 @@ func (s *Server) handleModuleWS(w http.ResponseWriter, r *http.Request) {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "module is required", nil)
 		return
 	}
-	if !s.modules.Permission("nginx-terminal", "websocket") {
+	if !s.modules.Permission(name, "websocket") {
 		agentapi.WriteError(w, http.StatusForbidden, agentapi.CodeInvalidRequest, "module lacks the websocket permission", nil)
 		return
 	}
