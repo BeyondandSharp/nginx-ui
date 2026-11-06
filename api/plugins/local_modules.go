@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"runtime"
 	"strings"
@@ -230,9 +229,10 @@ func ensureLocalModule(ctx context.Context, name string) error {
 		return fmt.Errorf("unknown local module %q", name)
 	}
 	desired := localModuleVersion()
-	if existing, ok := h.Status(name); ok && existing.Enabled && existing.Version == desired &&
-		existing.Runtime == spec.Runtime && reflect.DeepEqual(existing.Settings, spec.Settings) {
-		return nil
+	if existing, ok := h.Status(name); ok && existing.Enabled && existing.Version == desired {
+		if agentapi.SameContract(existing, localModuleManifest(spec, desired, "")) {
+			return nil
+		}
 	}
 	artifactPath := filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, spec.Artifact)
 	artifact, err := os.ReadFile(artifactPath)

@@ -2,6 +2,7 @@ package agentapi
 
 import (
 	"encoding/json"
+	"reflect"
 	"time"
 )
 
@@ -157,4 +158,19 @@ type ModuleActionRequest struct {
 	Action    string         `json:"action"`
 	Params    map[string]any `json:"params,omitempty"`
 	Sensitive bool           `json:"sensitive,omitempty"`
+}
+
+// SameContract reports whether an installed module state already describes the
+// manifest's declared contract. Identity, version and the artifact checksum are
+// compared separately, because they have their own update paths.
+func SameContract(state ModuleState, manifest ModuleManifest) bool {
+	return state.APIVersion == manifest.APIVersion &&
+		state.Runtime == manifest.Runtime &&
+		reflect.DeepEqual(state.Routes, manifest.Routes) &&
+		reflect.DeepEqual(state.LegacyRoutes, manifest.LegacyRoutes) &&
+		reflect.DeepEqual(state.Menu, manifest.Menu) &&
+		reflect.DeepEqual(state.Settings, manifest.Settings) &&
+		reflect.DeepEqual(state.Permissions, manifest.Permissions) &&
+		reflect.DeepEqual(state.Features, manifest.Features) &&
+		reflect.DeepEqual(state.Dependencies, manifest.Dependencies)
 }

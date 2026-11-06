@@ -48,7 +48,10 @@ layout.
 | `migrations` | SQL executed when a plugin is installed on a full core |
 | `env` | Extra environment for the module process |
 
-The core refuses an artifact whose SHA-256 does not match the manifest.
+The core refuses an artifact whose SHA-256 does not match the manifest. It
+also rejects an invalid contract (unknown permission, bad route method,
+mistyped setting and so on), and reinstalls a module whose declared contract
+changed even when the version did not.
 
 ## Runtime protocols
 

@@ -236,10 +236,17 @@ func ensureSpec(ctx context.Context, node *model.Node, client *agentclient.Clien
 	}
 	status, statusErr := client.ModuleStatusNamed(ctx, spec.Name)
 	if statusErr == nil && status.Name == spec.Name && status.Enabled && status.Active {
+		desired := agentapi.ModuleManifest{
+			APIVersion: spec.APIVersion, Runtime: spec.Runtime,
+			Routes: spec.Routes, LegacyRoutes: spec.LegacyRoutes, Menu: spec.Menu,
+			Settings: spec.Settings, Permissions: spec.Permissions,
+			Features: spec.Features, Dependencies: spec.Dependencies,
+		}
 		if path, pathErr := artifactPath(info.GOOS, info.GOARCH, spec.Artifact); pathErr == nil {
 			if artifact, readErr := os.ReadFile(path); readErr == nil {
 				sum := sha256.Sum256(artifact)
-				if status.SHA256 == hex.EncodeToString(sum[:]) && status.Version == spec.Version {
+				if status.SHA256 == hex.EncodeToString(sum[:]) && status.Version == spec.Version &&
+					agentapi.SameContract(*status, desired) {
 					return status, nil
 				}
 			}
