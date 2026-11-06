@@ -46,6 +46,10 @@ type FileOp struct {
 	MissingOK      bool   `json:"missing_ok,omitempty"`
 	ExpectedSHA256 string `json:"expected_sha256,omitempty"`
 	Replace        bool   `json:"replace,omitempty"`
+	UID            int    `json:"uid,omitempty"`
+	GID            int    `json:"gid,omitempty"`
+	Atime          int64  `json:"atime,omitempty"`
+	Mtime          int64  `json:"mtime,omitempty"`
 }
 
 // DecodeContent returns the raw bytes of a write operation.

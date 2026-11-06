@@ -19,13 +19,15 @@ var localFSHookOnce sync.Once
 func EnableLocalWriteHook() {
 	localFSHookOnce.Do(func() {
 		nginx.SetLocalMutationHook(func(mutation nginx.LocalMutation) error {
-			op := agentapi.FileOp{Type: mutation.Type, Path: mutation.Path, Target: mutation.Target, From: mutation.From, To: mutation.To}
+			op := agentapi.FileOp{Type: mutation.Type, Path: mutation.Path, Target: mutation.Target, From: mutation.From, To: mutation.To,
+				UID: mutation.UID, GID: mutation.GID, Mtime: mutation.Mtime.Unix(), Atime: mutation.Atime.Unix()}
 			if mutation.Type == "remove_all" {
 				op.Type = "remove_all"
 			}
-			if mutation.Type == agentapi.OpMkdir {
+			if mutation.Type == agentapi.OpMkdir || mutation.Type == "chmod" {
 				op.Mode = fmt.Sprintf("%04o", mutation.Mode.Perm())
 			}
+
 			raw, err := RunLocalApply(context.Background(), agentapi.ApplyRequest{Ops: []agentapi.FileOp{op}})
 			if err != nil {
 				return err

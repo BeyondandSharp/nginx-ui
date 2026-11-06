@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/runtimecore/fsx"
@@ -105,6 +106,21 @@ func applyOp(tx *fsx.Transaction, op agentapi.FileOp, result *agentapi.ApplyResu
 		return tx.Symlink(op.Path, op.Target, op.Replace)
 	case agentapi.OpRename:
 		return tx.Rename(op.From, op.To)
+	case "chmod":
+		if err := roots.Contain(op.Path); err != nil {
+			return err
+		}
+		return os.Chmod(op.Path, os.FileMode(op.UID))
+	case "chown":
+		if err := roots.Contain(op.Path); err != nil {
+			return err
+		}
+		return os.Chown(op.Path, op.UID, op.GID)
+	case "chtimes":
+		if err := roots.Contain(op.Path); err != nil {
+			return err
+		}
+		return os.Chtimes(op.Path, time.Unix(op.Atime, 0), time.Unix(op.Mtime, 0))
 	case "remove_all":
 		if err := roots.Contain(op.Path); err != nil {
 			return err

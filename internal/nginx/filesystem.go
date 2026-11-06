@@ -61,6 +61,10 @@ type LocalMutation struct {
 	From   string
 	To     string
 	Mode   os.FileMode
+	UID    int
+	GID    int
+	Atime  time.Time
+	Mtime  time.Time
 }
 
 var localMutationHook func(LocalMutation) error
@@ -136,12 +140,21 @@ func (localTargetFilesystem) OpenFile(path string, flag int, mode os.FileMode) (
 	return os.OpenFile(path, flag, mode)
 }
 func (localTargetFilesystem) Chown(path string, uid, gid int) error {
+	if localMutation(LocalMutation{Type: "chown", Path: path, UID: uid, GID: gid}) {
+		return nil
+	}
 	return os.Chown(path, uid, gid)
 }
 func (localTargetFilesystem) Chmod(path string, mode os.FileMode) error {
+	if localMutation(LocalMutation{Type: "chmod", Path: path, Mode: mode}) {
+		return nil
+	}
 	return os.Chmod(path, mode)
 }
 func (localTargetFilesystem) Chtimes(path string, atime, mtime time.Time) error {
+	if localMutation(LocalMutation{Type: "chtimes", Path: path, Atime: atime, Mtime: mtime}) {
+		return nil
+	}
 	return os.Chtimes(path, atime, mtime)
 }
 func (localTargetFilesystem) Glob(pattern string) ([]string, error) {
