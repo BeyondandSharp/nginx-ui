@@ -3,8 +3,12 @@
 package licensemodule
 
 import (
+	"context"
+
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	licensestore "github.com/0xJacky/Nginx-UI/internal/modules/license/store"
+	"github.com/0xJacky/Nginx-UI/internal/storage"
 )
 
 // Name is the stable module name used by the host and the registry.
@@ -30,6 +34,17 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Permissions: []string{"http"},
 		Provides:    []string{"license"},
 	}
+}
+
+// Start registers the embedded license inventory provider.
+func (Module) Start(context.Context) error {
+	return licensestore.Enable(storage.DefaultBroker())
+}
+
+// Stop unregisters the provider.
+func (Module) Stop(context.Context) error {
+	licensestore.Disable()
+	return nil
 }
 
 // Mount registers the license routes on the controller-local group.

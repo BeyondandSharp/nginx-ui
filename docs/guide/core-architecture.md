@@ -345,6 +345,7 @@ The implementation is concentrated in a few packages:
 | `internal/modules/notify/store` | Notification per-domain storage provider (`notify/notifications`) and the core write client |
 | `internal/modules/audit` | Built-in audit module: sensitive module-action audit read API |
 | `internal/modules/license` | Built-in license inventory module |
+| `internal/modules/license/store` | Embedded license inventory storage provider (`license/components`) |
 | `internal/modules/geoip` | Built-in GeoIP database status and download module |
 | `internal/modules/upgrade` | Built-in upgrade module: release discovery, channel, upgrade WebSocket |
 | `internal/modules/backup` | Built-in backup module: backup, restore (setup included), auto backup |

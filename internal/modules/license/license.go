@@ -1,12 +1,14 @@
 package licensemodule
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
 
 	"github.com/0xJacky/Nginx-UI/internal/license"
+	licensestore "github.com/0xJacky/Nginx-UI/internal/modules/license/store"
 )
 
 type Controller struct{}
@@ -37,7 +39,10 @@ func NewController() *Controller {
 // @Failure 500 {object} cosy.HTTPError "Internal Server Error"
 // @Router /api/licenses [get]
 func (c *Controller) GetLicenses(ctx *gin.Context) {
-	info, err := license.GetLicenseInfo()
+	info, err := licensestore.ComponentInfo(ctx.Request.Context())
+	if errors.Is(err, licensestore.ErrUnavailable) || errors.Is(err, licensestore.ErrDisabled) {
+		info, err = license.GetLicenseInfo()
+	}
 	if err != nil {
 		cosy.ErrHandler(ctx, err)
 		return
@@ -56,7 +61,10 @@ func (c *Controller) GetLicenses(ctx *gin.Context) {
 // @Failure 500 {object} cosy.HTTPError "Internal Server Error"
 // @Router /api/licenses/backend [get]
 func (c *Controller) GetBackendLicenses(ctx *gin.Context) {
-	licenses, err := license.GetBackendLicenses()
+	licenses, err := licensestore.Licenses(ctx.Request.Context(), "backend")
+	if errors.Is(err, licensestore.ErrUnavailable) || errors.Is(err, licensestore.ErrDisabled) {
+		licenses, err = license.GetBackendLicenses()
+	}
 	if err != nil {
 		cosy.ErrHandler(ctx, err)
 		return
@@ -75,7 +83,10 @@ func (c *Controller) GetBackendLicenses(ctx *gin.Context) {
 // @Failure 500 {object} cosy.HTTPError "Internal Server Error"
 // @Router /api/licenses/frontend [get]
 func (c *Controller) GetFrontendLicenses(ctx *gin.Context) {
-	licenses, err := license.GetFrontendLicenses()
+	licenses, err := licensestore.Licenses(ctx.Request.Context(), "frontend")
+	if errors.Is(err, licensestore.ErrUnavailable) || errors.Is(err, licensestore.ErrDisabled) {
+		licenses, err = license.GetFrontendLicenses()
+	}
 	if err != nil {
 		cosy.ErrHandler(ctx, err)
 		return
@@ -94,7 +105,10 @@ func (c *Controller) GetFrontendLicenses(ctx *gin.Context) {
 // @Failure 500 {object} cosy.HTTPError "Internal Server Error"
 // @Router /api/licenses/stats [get]
 func (c *Controller) GetLicenseStats(ctx *gin.Context) {
-	stats, err := license.GetLicenseStats()
+	stats, err := licensestore.Stats(ctx.Request.Context())
+	if errors.Is(err, licensestore.ErrUnavailable) || errors.Is(err, licensestore.ErrDisabled) {
+		stats, err = license.GetLicenseStats()
+	}
 	if err != nil {
 		cosy.ErrHandler(ctx, err)
 		return
