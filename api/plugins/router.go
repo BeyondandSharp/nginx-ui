@@ -77,7 +77,7 @@ func getHost() (*coremodules.Host, error) {
 		if hostErr == nil {
 			// The files module replaced these two artifacts; removing their
 			// left-over state keeps the registry free of dead entries.
-			for _, legacy := range []string{"nginx-files", "nginx-apply"} {
+			for _, legacy := range []string{"nginx-files", "nginx-apply", "nginx-performance"} {
 				_ = host.Disable(legacy)
 			}
 		}

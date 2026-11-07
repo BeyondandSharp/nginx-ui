@@ -16,10 +16,10 @@ func RunLocalCollector(ctx context.Context) (*collectorapi.Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := ensureLocalModule(ctx, "nginx-performance"); err != nil {
+	if err := ensureLocalModule(ctx, collectorapi.ModuleName); err != nil {
 		return nil, err
 	}
-	response, err := h.Collect(ctx, "nginx-performance", agentapi.ModuleCollectRequest{Name: "nginx-performance"})
+	response, err := h.Collect(ctx, collectorapi.ModuleName, agentapi.ModuleCollectRequest{Name: collectorapi.ModuleName})
 	if err != nil {
 		return nil, err
 	}

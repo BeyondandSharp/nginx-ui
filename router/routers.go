@@ -3,7 +3,6 @@ package router
 import (
 	"net/http"
 
-	"github.com/0xJacky/Nginx-UI/api/analytic"
 	"github.com/0xJacky/Nginx-UI/api/backup"
 	"github.com/0xJacky/Nginx-UI/api/certificate"
 	"github.com/0xJacky/Nginx-UI/api/cluster"
@@ -101,7 +100,6 @@ func InitRouter() {
 		g.Use(modules.LegacyDispatch())
 		{
 			debug.InitRouter(g)
-			analytic.InitRouter(g)
 			nginx.InitRouter(g)
 			nginx.InitPerformanceModuleRouter(g)
 			certificate.InitCertificateRouter(g)
@@ -130,7 +128,6 @@ func InitRouter() {
 		// Authorization required and websocket request (no cookie fallback to prevent CSWSH)
 		w := root.Group("/", middleware.AuthRequiredWS(), middleware.ProxyWs())
 		{
-			analytic.InitWebSocketRouter(w)
 			certificate.InitCertificateWebSocketRouter(w)
 			event.InitRouter(w)
 			nginxLog.InitWebSocketRouter(w)

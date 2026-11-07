@@ -69,6 +69,12 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	// The files artifact installs on demand, so it is not a local provider yet.
 	require.False(t, host.CapabilityAvailable("files"))
 
+	display, ok := host.Status("metrics-display")
+	require.True(t, ok)
+	require.True(t, display.Builtin)
+	require.Equal(t, []string{"dashboard"}, display.Features)
+	require.Equal(t, []string{"metrics"}, display.Capabilities)
+
 	// Uninstalling the management module gates its routes without touching
 	// the core or the other modules.
 	require.NoError(t, host.Disable("nginx-management"))
@@ -76,4 +82,18 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/streams", nil))
 	require.Equal(t, http.StatusNotFound, recorder.Code)
 	require.True(t, host.BuiltinAvailable("settings"))
+}
+
+func TestLocalUIFeatureStateTracksDisplayModules(t *testing.T) {
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+
+	state := LocalUIFeatureState()
+	require.True(t, state["dashboard"], "the display module should enable the dashboard feature")
+
+	host, err := getHost()
+	require.NoError(t, err)
+	require.NoError(t, host.SetEnabled("metrics-display", false))
+	require.False(t, LocalUIFeatureState()["dashboard"], "a disabled display module must hide the dashboard")
 }

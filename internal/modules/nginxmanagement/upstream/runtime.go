@@ -27,7 +27,7 @@ func runtimeAvailability(c *gin.Context) (map[string]*internalupstream.Status, e
 	if err != nil {
 		return nil, err
 	}
-	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-performance"); err != nil {
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, collectorapi.ModuleName); err != nil {
 		return nil, err
 	}
 	service := internalupstream.GetUpstreamService()

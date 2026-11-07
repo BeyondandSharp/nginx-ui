@@ -7,7 +7,7 @@ package collectorapi
 import "time"
 
 const (
-	ModuleName = "nginx-performance"
+	ModuleName = "metrics-collect"
 	APIVersion = "collect.v1"
 	Entry      = "collector"
 )

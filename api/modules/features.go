@@ -49,6 +49,11 @@ func featureMap(c *gin.Context) (map[string]bool, bool) {
 			}
 		}
 	}
+	// The page is rendered by this core even when a remote node is selected, so
+	// a local display module keeps its UI feature authoritative.
+	for feature, enabled := range plugins.LocalUIFeatureState() {
+		result[feature] = enabled
+	}
 	return result, true
 }
 

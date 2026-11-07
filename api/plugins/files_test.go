@@ -25,7 +25,7 @@ func TestLegacyFileModulesAreRetired(t *testing.T) {
 	artifact := []byte("legacy-binary")
 	sum := sha256.Sum256(artifact)
 	checksum := hex.EncodeToString(sum[:])
-	for _, name := range []string{"nginx-files", "nginx-apply"} {
+	for _, name := range []string{"nginx-files", "nginx-apply", "nginx-performance"} {
 		_, err := seed.InstallArtifact(context.Background(), agentapi.ModuleManifest{
 			Name: name, Version: "1.0.0", APIVersion: "action.v1",
 			Entry: name, SHA256: checksum,
@@ -36,7 +36,7 @@ func TestLegacyFileModulesAreRetired(t *testing.T) {
 	resetHostForTest()
 	host, err := getHost()
 	require.NoError(t, err)
-	for _, name := range []string{"nginx-files", "nginx-apply"} {
+	for _, name := range []string{"nginx-files", "nginx-apply", "nginx-performance"} {
 		_, exists := host.Status(name)
 		require.False(t, exists, "legacy module %q survived the upgrade", name)
 	}

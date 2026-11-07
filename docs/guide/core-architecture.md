@@ -183,11 +183,15 @@ migration order for one capability is:
 - A module serves its page or API through `/api/modules/<name>/http/<path>`.
   The gateway works for a core-hosted module and for a remote node, so a menu
   a module declares renders wherever the module runs.
-- The dashboard prefers the `nginx-performance` module on both node types and
-  falls back to the in-process collector only when the artifact is missing.
-  The collector runs as a persistent worker, so a refresh does not start a
-  process. The server dashboard uses the same snapshots for both node kinds,
-  with an in-process fallback for a local core without the artifact.
+- Metrics are split: `metrics-display` (builtin) owns the dashboard feature and
+  the analytics API, and `metrics-collect` (worker) provides the data. The
+  collector runs as a persistent worker, so a refresh does not start a process.
+  The dashboard falls back to the in-process collector only when the artifact
+  is missing, and still renders when no provider is reachable so it can report
+  the capability as disabled.
+- The dashboard features of a local display module stay authoritative when a
+  remote node is selected: a module with the `ui` permission contributes its
+  feature flags to the frontend on either node kind.
 - The local shell runs through the `nginx-terminal` duplex module, the same
   contract a headless node uses. The in-process PTY remains the fallback.
 - The `files` module owns allowlisted file reads and transactional writes on
@@ -210,8 +214,9 @@ migration order for one capability is:
 
 | Capability | Module | Local | Remote |
 | --- | --- | --- | --- |
-| Dashboard metrics | `nginx-performance` (worker) | module, in-process fallback | module |
-| Server dashboard | `nginx-performance` | module, fallback | module |
+| Dashboard metrics | `metrics-collect` (worker) | module, in-process fallback | module |
+| Dashboard display | `metrics-display` (builtin) | module | not available |
+| Server dashboard | `metrics-display` + `metrics-collect` | module, fallback | module |
 | Web terminal | `nginx-terminal` (duplex) | module, fallback | module |
 | nginx test/reload/restart | Core | core | core |
 | Self check | `nginx-selfcheck` | module, fallback | module |
@@ -245,7 +250,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, pages and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
-| 7 built-in modules | in progress | Builtin module kind, mandatory modules and hard dependency rules are in place; `settings`, `users-base`, `users-ext` and `nginx-management` are builtins |
+| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management` and `metrics-display` are builtins |
 
 ### Verification
 
@@ -281,6 +286,7 @@ The implementation is concentrated in a few packages:
 | `internal/builtinmodules` | Modules compiled into a full node |
 | `internal/modules/settings` | Built-in settings module and its routes |
 | `internal/modules/nginxmanagement` | Built-in management module: sites, streams, snippets, access control, config, templates, upstreams, ingress |
+| `internal/modules/metricsdisplay` | Built-in dashboard display module: feature, analytics API and analytics WebSocket |
 | `internal/moduleio` | Local files module seam for in-core modules |
 | `internal/modules/usersbase`, `internal/modules/usersext` | Built-in user modules: local sign-in and account management, external identity providers |
 | `internal/authredirect` | Shared SPA login redirects for callbacks and MFA pre-auth |

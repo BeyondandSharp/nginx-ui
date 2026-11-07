@@ -47,8 +47,8 @@ type moduleSpec struct {
 }
 
 var collectorSpec = moduleSpec{
-	Features: []string{"dashboard"}, Runtime: "worker", Name: collectorapi.ModuleName, Version: ModuleVersion, APIVersion: collectorapi.APIVersion,
-	Entry: collectorapi.Entry, Artifact: "nginx-performance-collector",
+	Runtime: "worker", Name: collectorapi.ModuleName, Version: ModuleVersion, APIVersion: collectorapi.APIVersion,
+	Entry: collectorapi.Entry, Artifact: "nginx-performance-collector", Provides: []string{"metrics"},
 }
 
 var logSpec = moduleSpec{

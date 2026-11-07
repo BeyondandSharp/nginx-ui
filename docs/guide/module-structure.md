@@ -248,8 +248,8 @@ Examples:
 | --- | --- |
 | Core nginx basic | Done. The core runs `test`, `reload` and `restart` locally and exposes them on the node API; the `nginx-control` module is gone |
 | `nginx-management` | Partial. Built-in module owns the API of sites, streams, snippets, access control, config, templates, upstreams and ingress. The record stores, file orchestration and maintenance mode remain in the core |
-| `metrics-collect` | `nginx-performance` provides collection and the remote interface |
-| `metrics-display` | Display still lives in the frontend SPA |
+| `metrics-collect` | Done. The collector module is named `metrics-collect` and provides the `metrics` capability; the external interface is unchanged |
+| `metrics-display` | Partial. A builtin display module owns the dashboard feature and the analytics API/WebSocket. The page itself is still an SPA route, and the module needs the `metrics` capability at run time |
 | `log-store`, `log-collect`, `log-management` | Indexer, search and analytics are core; `nginx-log` only serves the raw page |
 | `log-display` | Log page still in the frontend SPA |
 | `terminal`, `dns`, `selfcheck`, `reboot`, `files` | Existing modules, mostly aligned |
@@ -269,6 +269,8 @@ Examples:
 | `users-ext` | Done. Built-in optional module in `internal/modules/usersext`: OIDC and CASdoor sign-in, with a hard dependency on `users-base` |
 | `files` | Done. One external module named `files` owns allowlisted reads and transactional writes on both node kinds; `nginx-files` and `nginx-apply` are gone, and their left-over registrations are retired on upgrade |
 | `nginx-management` | Partial. Built-in module in `internal/modules/nginxmanagement` owns the management API (sites, streams, snippets, access control, config, templates, upstreams, ingress) and mounts the WebSocket routes of sites and upstreams. The record stores and the maintenance page remain core, and the management interface is not exposed remotely yet |
+| `metrics-collect` | Done. External collector module (formerly `nginx-performance`) provides the `metrics` capability and the remote interface |
+| `metrics-display` | Partial. Built-in module owns the dashboard feature, the analytics API and the analytics WebSocket. It declares the `metrics` capability dependency and renders without a local collector while reporting the capability disabled |
 | Capability resolution | Partial. Modules declare `provides` and `capabilities`; the host resolves a capability to enabled, healthy local providers and the registry exposes both lists. Remote provider resolution and the frontend capability gate are pending |
 | Rest of the migration order | Pending, see below |
 
