@@ -88,6 +88,7 @@ func decodeChannel(record storageapi.Record, caller storageapi.Caller) (*model.E
 		return nil, err
 	}
 	channel.ID = id
+	channel.Version = record.Version
 	if caller.Secrets && len(record.Secrets) > 0 {
 		config := map[string]string{}
 		if err := json.Unmarshal(record.Secrets, &config); err != nil {
@@ -334,6 +335,41 @@ func DeleteChannel(ctx context.Context, id uint64) error {
 		return err
 	}
 	return client.Delete(ctx, ChannelCollection, strconv.FormatUint(id, 10), nil)
+}
+
+// PutChannel creates or updates one channel through the contract. The model
+// version is the optimistic guard; a new channel has a zero ID and version.
+func PutChannel(ctx context.Context, channel *model.ExternalNotify) (*model.ExternalNotify, error) {
+	client, err := channelClient()
+	if err != nil {
+		return nil, err
+	}
+	data, secretData, err := encodeChannel(channel, true)
+	if err != nil {
+		return nil, err
+	}
+	record := storageapi.Record{
+		Collection: ChannelCollection, Version: channel.Version,
+		Data: data, Secrets: secretData,
+	}
+	if channel.ID != 0 {
+		record.ID = strconv.FormatUint(channel.ID, 10)
+	}
+	result, err := client.Put(ctx, record)
+	if err != nil {
+		return nil, err
+	}
+	return decodeChannel(result, storageapi.Caller{Secrets: true})
+}
+
+// UpdateChannel applies a change to the current channel and writes it back.
+func UpdateChannel(ctx context.Context, id uint64, mutate func(*model.ExternalNotify)) (*model.ExternalNotify, error) {
+	channel, err := GetChannel(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	mutate(channel)
+	return PutChannel(ctx, channel)
 }
 
 // ChannelFilters narrows a channel list.

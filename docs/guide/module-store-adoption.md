@@ -133,7 +133,7 @@ At minimum:
 | Store | Collection | Reads | Writes | Notes |
 | --- | --- | --- | --- | --- |
 | Notifications | `notify/notifications` | Done | Done (put/delete) | Kernel bootstrap; disabled module refuses writes |
-| Notification channels | `notify/channels` | Done | Partial (put/delete provider; delete API) | Config in Secrets; create/modify still cosy |
+| Notification channels | `notify/channels` | Done | Done (create/modify/delete API) | Config in Secrets; API validation in the handler |
 | Auto backup | `backup/auto_backup` | Done | Partial (put/delete provider; delete API) | S3 keys in Secrets; create/modify and cron runner on GORM |
 | License | `license/components` | Done | Unsupported | Embedded inventory, no database |
 | Certificates | `cert-store/certificates` | Done | Not yet | Issuance and renewal stay in core |

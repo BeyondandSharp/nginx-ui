@@ -35,13 +35,15 @@ func InitRouter(r *gin.RouterGroup) {
 		BeforeModify(mutationMiddleware...).
 		BeforeDestroy(mutationMiddleware...).
 		BeforeRecover(mutationMiddleware...)
-	c.WithoutGet().WithoutGetList().WithoutDestroy()
+	c.WithoutGet().WithoutGetList().WithoutDestroy().WithoutCreate().WithoutModify()
 	c.InitRouter(r)
 
 	// Reads come from the storage provider; mutations keep the cosy CRUD for
 	// now because channels are updated with the current API shape.
 	r.GET("external_notifies", listChannels)
 	r.GET("external_notifies/:id", getChannel)
+	r.POST("external_notifies", append(mutationMiddleware, createChannel)...)
+	r.POST("external_notifies/:id", append(mutationMiddleware, modifyChannel)...)
 	r.DELETE(
 		"external_notifies/:id",
 		middleware.RequireInteractiveUser(),
@@ -223,4 +225,118 @@ func destroyChannel(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+type channelCreatePayload struct {
+	Type        string            `json:"type" binding:"required"`
+	Description string            `json:"description"`
+	Language    string            `json:"language" binding:"required"`
+	Config      map[string]string `json:"config" binding:"required"`
+	Enabled     *bool             `json:"enabled"`
+}
+
+type channelModifyPayload struct {
+	Type        *string           `json:"type"`
+	Description *string           `json:"description"`
+	Language    *string           `json:"language"`
+	Config      map[string]string `json:"config"`
+	Enabled     *bool             `json:"enabled"`
+}
+
+// createChannel writes a new channel through the storage provider.
+func createChannel(c *gin.Context) {
+	var body channelCreatePayload
+	if !cosy.BindAndValid(c, &body) {
+		return
+	}
+	enabled := true
+	if body.Enabled != nil {
+		enabled = *body.Enabled
+	}
+	channel := &model.ExternalNotify{
+		Type: body.Type, Description: body.Description, Language: body.Language,
+		Config: body.Config, Enabled: enabled,
+	}
+	created, err := notifystore.PutChannel(c.Request.Context(), channel)
+	if errors.Is(err, notifystore.ErrUnavailable) || errors.Is(err, notifystore.ErrDisabled) {
+		createChannelDirect(c, channel)
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, created)
+}
+
+// modifyChannel applies the provided fields and writes the channel back with
+// its current version.
+func modifyChannel(c *gin.Context) {
+	var body channelModifyPayload
+	if !cosy.BindAndValid(c, &body) {
+		return
+	}
+	id := cast.ToUint64(c.Param("id"))
+	updated, err := notifystore.UpdateChannel(c.Request.Context(), id, func(channel *model.ExternalNotify) {
+		applyChannelPayload(channel, body)
+	})
+	if errors.Is(err, notifystore.ErrUnavailable) || errors.Is(err, notifystore.ErrDisabled) {
+		modifyChannelDirect(c, id, body)
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, updated)
+}
+
+func applyChannelPayload(channel *model.ExternalNotify, body channelModifyPayload) {
+	if body.Type != nil {
+		channel.Type = *body.Type
+	}
+	if body.Description != nil {
+		channel.Description = *body.Description
+	}
+	if body.Language != nil {
+		channel.Language = *body.Language
+	}
+	if body.Config != nil {
+		channel.Config = body.Config
+	}
+	if body.Enabled != nil {
+		channel.Enabled = *body.Enabled
+	}
+}
+
+func createChannelDirect(c *gin.Context, channel *model.ExternalNotify) {
+	db := model.UseDB()
+	if db == nil {
+		cosy.ErrHandler(c, errors.New("database is not initialized"))
+		return
+	}
+	if err := db.Create(channel).Error; err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, channel)
+}
+
+func modifyChannelDirect(c *gin.Context, id uint64, body channelModifyPayload) {
+	db := model.UseDB()
+	if db == nil {
+		cosy.ErrHandler(c, errors.New("database is not initialized"))
+		return
+	}
+	var channel model.ExternalNotify
+	if err := db.First(&channel, id).Error; err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	applyChannelPayload(&channel, body)
+	if err := db.Save(&channel).Error; err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, channel)
 }
