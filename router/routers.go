@@ -8,7 +8,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/crypto"
 	dnsapi "github.com/0xJacky/Nginx-UI/api/dns"
 	"github.com/0xJacky/Nginx-UI/api/event"
-	"github.com/0xJacky/Nginx-UI/api/geolite"
 	"github.com/0xJacky/Nginx-UI/api/host"
 	"github.com/0xJacky/Nginx-UI/api/llm"
 	modules "github.com/0xJacky/Nginx-UI/api/modules"
@@ -106,7 +105,6 @@ func InitRouter() {
 			backup.InitAutoBackupRouter(g)
 			modules.InitRouter(g)
 			plugins.InitRouter(g)
-			g.GET("/geolite/status", geolite.GetStatus)
 		}
 
 		// The terminal applies its own gates before proxying to a child node.
@@ -119,7 +117,6 @@ func InitRouter() {
 			system.InitWebSocketRouter(w)
 			nginx.InitWebSocketRouter(w)
 			cluster.InitWebSocketRouter(w)
-			w.GET("/geolite/download", geolite.DownloadGeoLiteDB)
 		}
 
 		// Modules compiled into the core keep their public paths: their routes

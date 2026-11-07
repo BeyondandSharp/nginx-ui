@@ -23,11 +23,6 @@ func InitSetupRouter(r *gin.RouterGroup) {
 }
 
 func InitPrivateRouter(r *gin.RouterGroup) {
-	r.GET("upgrade/release", GetRelease)
-	r.GET("upgrade/current", GetCurrentVersion)
-	r.GET("upgrade/channel", GetUpgradeChannel)
-	r.POST("upgrade/channel", SaveUpgradeChannel)
-
 	r.POST("system/port_scan", PortScan)
 
 	r.Any("system/stats", GetProcessStats)
@@ -41,9 +36,5 @@ func InitPrivateRouter(r *gin.RouterGroup) {
 }
 
 func InitWebSocketRouter(r *gin.RouterGroup) {
-	// internal/upgrader/binary.go already turns the install step into a no-op in
-	// demo mode, but the archive is still downloaded and verified first. Refuse
-	// before any of that runs.
-	r.GET("upgrade/perform", middleware.RequireSecureSession(), middleware.RejectInDemo(), PerformCoreUpgrade)
 	r.GET("self_check/websocket", CheckWebSocket)
 }

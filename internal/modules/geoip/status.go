@@ -1,4 +1,4 @@
-package geolite
+package geoip
 
 import (
 	"net/http"

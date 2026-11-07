@@ -1,4 +1,4 @@
-package system
+package upgrademodule
 
 import (
 	"encoding/json"

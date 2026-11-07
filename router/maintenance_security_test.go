@@ -10,10 +10,12 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/api/system"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
+	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	nginxlogapi "github.com/0xJacky/Nginx-UI/internal/modules/logmanagement/logapi"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/sites"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/upstream"
+	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
 	internaluser "github.com/0xJacky/Nginx-UI/internal/user"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -79,7 +81,9 @@ func setupMaintenanceSecurityRouter(t *testing.T) (*gin.Engine, string, uint64) 
 	upstream.InitHTTPRouter(group)
 	sites.InitRouter(group)
 	nginxlogapi.InitRouter(group)
-	system.InitWebSocketRouter(router.Group("/api", middleware.AuthRequiredWS(), middleware.ProxyWs()))
+	websocket := router.Group("/api", middleware.AuthRequiredWS(), middleware.ProxyWs())
+	system.InitWebSocketRouter(websocket)
+	upgrademodule.New().Mount(coremodules.MountPoints{WebSocket: websocket})
 	return router, payload.Token, currentUser.ID
 }
 

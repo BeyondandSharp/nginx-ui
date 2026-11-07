@@ -1,4 +1,4 @@
-package geolite
+package geoip
 
 import (
 	"github.com/0xJacky/Nginx-UI/internal/geolite"

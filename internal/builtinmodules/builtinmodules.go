@@ -10,12 +10,14 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
+	geoip "github.com/0xJacky/Nginx-UI/internal/modules/geoip"
 	licensemodule "github.com/0xJacky/Nginx-UI/internal/modules/license"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement"
 	"github.com/0xJacky/Nginx-UI/internal/modules/notify"
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
+	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
 	"github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
 	"github.com/0xJacky/Nginx-UI/internal/modules/usersext"
 )
@@ -33,6 +35,8 @@ var modules = []coremodules.Builtin{
 	acme.New(),
 	notify.New(),
 	licensemodule.New(),
+	geoip.New(),
+	upgrademodule.New(),
 }
 
 // All returns every module compiled into the core.
