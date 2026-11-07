@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	logcollectmodule "github.com/0xJacky/Nginx-UI/internal/modules/logcollect"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/go-co-op/gocron/v2"
@@ -87,7 +88,7 @@ func TestSetupJobsRegisterOnScheduler(t *testing.T) {
 		{name: "auth token cleanup", setup: setupAuthTokenCleanupJob},
 		{name: "node credential maintenance", setup: setupNodeCredentialMaintenanceJob, wantName: "node_credential_maintenance"},
 		{name: "upstream availability", setup: setupUpstreamAvailabilityJob, wantName: "upstream_availability_test"},
-		{name: "incremental indexing", setup: setupIncrementalIndexingJob, wantName: "incremental_log_indexing"},
+		{name: "incremental indexing", setup: logcollectmodule.SetupIncrementalIndexingJob, wantName: "incremental_log_indexing"},
 		{name: "namespace sync", setup: setupNamespaceSyncJob, wantName: "namespace_auto_sync"},
 	}
 
@@ -147,13 +148,13 @@ func TestIntervalJobsFollowSettings(t *testing.T) {
 		{
 			name:      "incremental indexing interval in minutes",
 			configure: func() { settings.NginxLogSettings.IncrementalIndexInterval = 7 },
-			setup:     setupIncrementalIndexingJob,
+			setup:     logcollectmodule.SetupIncrementalIndexingJob,
 			want:      7 * time.Minute,
 		},
 		{
 			name:      "incremental indexing default interval",
 			configure: func() { settings.NginxLogSettings.IncrementalIndexInterval = 0 },
-			setup:     setupIncrementalIndexingJob,
+			setup:     logcollectmodule.SetupIncrementalIndexingJob,
 			want:      15 * time.Minute,
 		},
 	}

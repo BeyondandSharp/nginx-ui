@@ -1,4 +1,4 @@
-package cron
+package logcollect
 
 import (
 	"compress/gzip"
@@ -66,7 +66,7 @@ func fileSize(t *testing.T, path string) int64 {
 func newIndexingEnv(t *testing.T) (*indexer.ParallelIndexer, *indexer.LogFileManager, *gorm.DB, string) {
 	t.Helper()
 
-	db := useCronTestDB(t, &model.NginxLogIndex{})
+	db := useLogCollectTestDB(t, &model.NginxLogIndex{})
 	indexer.InitLogParser()
 
 	logDir := t.TempDir()
@@ -255,7 +255,7 @@ func TestSetFileIndexStatusRejectsUnusableManager(t *testing.T) {
 }
 
 func TestSetFileIndexStatusPersistsStatus(t *testing.T) {
-	db := useCronTestDB(t, &model.NginxLogIndex{})
+	db := useLogCollectTestDB(t, &model.NginxLogIndex{})
 	manager := indexer.NewLogFileManager()
 	logPath := filepath.Join(t.TempDir(), "access.log")
 
@@ -282,7 +282,7 @@ func TestSetFileIndexStatusPersistsStatus(t *testing.T) {
 }
 
 func TestPerformSingleFileIncrementalIndexingRejectsBadInput(t *testing.T) {
-	useCronTestDB(t, &model.NginxLogIndex{})
+	useLogCollectTestDB(t, &model.NginxLogIndex{})
 
 	t.Run("missing file", func(t *testing.T) {
 		missing := filepath.Join(t.TempDir(), "access.log")
@@ -444,7 +444,7 @@ func TestIndexFileFromPosition(t *testing.T) {
 }
 
 func TestPerformIncrementalIndexingSkipsWithoutPrerequisites(t *testing.T) {
-	db := useCronTestDB(t, &model.NginxLogIndex{})
+	db := useLogCollectTestDB(t, &model.NginxLogIndex{})
 
 	original := settings.NginxLogSettings.IndexingEnabled
 	t.Cleanup(func() { settings.NginxLogSettings.IndexingEnabled = original })

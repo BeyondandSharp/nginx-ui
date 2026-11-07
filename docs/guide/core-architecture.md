@@ -246,7 +246,9 @@ migration order for one capability is:
 | Log management | `log-management` (builtin) | module | not available |
 | DNS records and challenges | `dns` (builtin) + `dns-node` | module, fallback | `dns-node` |
 | ACME accounts, issuance and key rotation | `acme` (builtin) | module, core pipeline | `acme-node` |
-| Log indexing, search, analytics | none | core indexer | not available |
+| Log store | `log-store` (builtin) | module (indexer service still core) | not available |
+| Log collection | `log-collect` (builtin) | module (cron runs it) | not available |
+| Log indexing, search, analytics | `log-store` + `log-management` (builtin) | module (core indexer today) | not available |
 | Sites, streams, snippets, config | `nginx-management` (builtin) | module | not available |
 | Certificate store and deployment | `cert-store` (builtin) | module | not available |
 | Settings center | `settings` (builtin) | module | not available |
@@ -281,7 +283,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, page ownership and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
-| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode`, `nodes`, `dns`, `terminal`, `selfcheck` and `audit` are builtins |
+| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode`, `nodes`, `dns`, `terminal`, `selfcheck`, `audit`, `log-store` and `log-collect` are builtins |
 
 ### Verification
 
@@ -301,7 +303,8 @@ branch. The phases landed incrementally, each one building and testing clean.
   there. The node-side renewal spec, node ARI, replica sync for node-origin
   certificates and the handover flow remain pending.
 - Log indexing, search and analytics remain in the core and are unavailable on
-  a headless node.
+  a headless node. `log-collect` owns the incremental indexing job, but the cron
+  scheduler still runs it regardless of the module's enabled state.
 - Modules installed in the pre-branch per-module directories are not migrated;
   the core reinstalls them on demand.
 

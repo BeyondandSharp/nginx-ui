@@ -1,4 +1,4 @@
-package cron
+package logcollect
 
 import (
 	"context"
@@ -21,8 +21,8 @@ type logIndexProvider interface {
 	GetLogIndex(path string) (*model.NginxLogIndex, error)
 }
 
-// setupIncrementalIndexingJob sets up the periodic incremental log indexing job
-func setupIncrementalIndexingJob(s gocron.Scheduler) (gocron.Job, error) {
+// SetupIncrementalIndexingJob sets up the periodic incremental log indexing job
+func SetupIncrementalIndexingJob(s gocron.Scheduler) (gocron.Job, error) {
 	logger.Info("Setting up incremental log indexing job")
 
 	// Determine interval from settings, falling back to a conservative default

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/0xJacky/Nginx-UI/internal/cert"
+	logcollectmodule "github.com/0xJacky/Nginx-UI/internal/modules/logcollect"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/go-co-op/gocron/v2"
@@ -81,7 +82,7 @@ func InitCronJobs(ctx context.Context) {
 	}
 
 	// Initialize incremental log indexing job
-	_, err = setupIncrementalIndexingJob(s)
+	_, err = logcollectmodule.SetupIncrementalIndexingJob(s)
 	if err != nil {
 		logger.Fatalf("IncrementalIndexing Err: %v\n", err)
 	}

@@ -17,7 +17,9 @@ import (
 	geoip "github.com/0xJacky/Nginx-UI/internal/modules/geoip"
 	hostmode "github.com/0xJacky/Nginx-UI/internal/modules/hostmode"
 	licensemodule "github.com/0xJacky/Nginx-UI/internal/modules/license"
+	logcollect "github.com/0xJacky/Nginx-UI/internal/modules/logcollect"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement"
+	logstore "github.com/0xJacky/Nginx-UI/internal/modules/logstore"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement"
 	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
@@ -39,6 +41,8 @@ var modules = []coremodules.Builtin{
 	nginxmanagement.New(),
 	metricsdisplay.New(),
 	logmanagement.New(),
+	logstore.New(),
+	logcollect.New(),
 	certstore.New(),
 	acme.New(),
 	notify.New(),
