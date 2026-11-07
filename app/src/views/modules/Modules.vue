@@ -8,6 +8,10 @@ import { refreshNavigation } from '@/lib/node/navigation'
 const modules = ref<RegistryModule[]>([])
 const capabilities = ref<Record<string, CapabilityState>>({})
 const auditEvents = ref<AuditEvent[]>([])
+const auditMethod = ref('')
+const auditPath = ref('')
+const auditLoading = ref(false)
+const auditMethodOptions = ['POST', 'PUT', 'PATCH', 'DELETE'].map(method => ({ label: method, value: method }))
 const audits = ref<Array<{ time: string, module: string, action: string }>>([])
 const loading = ref(true)
 const toggling = ref<Record<string, boolean>>({})
@@ -173,6 +177,46 @@ async function uninstall(module: RegistryModule) {
   }
 }
 
+function auditFilter(): { method?: string, path?: string } {
+  const filter: { method?: string, path?: string } = {}
+  if (auditMethod.value)
+    filter.method = auditMethod.value
+  if (auditPath.value)
+    filter.path = auditPath.value
+  return filter
+}
+
+async function refreshAuditEvents() {
+  auditLoading.value = true
+  try {
+    const response = await modulesApi.auditEvents(50, auditFilter())
+    auditEvents.value = response.events ?? []
+  }
+  catch {
+    // The HTTP interceptor already reported the failure.
+  }
+  finally {
+    auditLoading.value = false
+  }
+}
+
+async function exportAuditEvents() {
+  try {
+    const blob = await modulesApi.exportAuditEvents(auditFilter())
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `audit-${new Date().toISOString().slice(0, 10)}.jsonl`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    window.URL.revokeObjectURL(url)
+  }
+  catch {
+    // The HTTP interceptor already reported the failure.
+  }
+}
+
 function auditStatusColor(status: string): string {
   if (status.startsWith('2'))
     return 'green'
@@ -328,7 +372,30 @@ onMounted(load)
           </div>
         </div>
       </ACard>
-      <ACard v-if="auditEvents.length" class="mt-4" :title="$gettext('Request Audit')" size="small" variant="outlined">
+      <ACard v-if="auditEvents.length || auditMethod || auditPath" class="mt-4" :title="$gettext('Request Audit')" size="small" variant="outlined">
+        <div class="mb-3 flex flex-wrap items-center gap-2">
+          <ASelect
+            v-model:value="auditMethod"
+            size="small"
+            allow-clear
+            :placeholder="$gettext('Method')"
+            :options="auditMethodOptions"
+            style="width: 120px"
+          />
+          <AInput
+            v-model:value="auditPath"
+            size="small"
+            allow-clear
+            :placeholder="$gettext('Path contains')"
+            style="width: 200px"
+          />
+          <AButton size="small" :loading="auditLoading" @click="refreshAuditEvents">
+            {{ $gettext('Filter') }}
+          </AButton>
+          <AButton size="small" @click="exportAuditEvents">
+            {{ $gettext('Export') }}
+          </AButton>
+        </div>
         <div
           v-for="event in auditEvents"
           :key="event.request_id || `${event.time}-${event.path}`"

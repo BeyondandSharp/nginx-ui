@@ -34,6 +34,13 @@ export interface ModuleRegistry {
   modules: RegistryModule[]
 }
 
+export interface AuditEventFilter {
+  method?: string
+  user_id?: string
+  path?: string
+  since?: string
+}
+
 export interface AuditEvent {
   time: string
   request_id?: string
@@ -100,12 +107,26 @@ export interface RuntimeModuleList {
   modules: RuntimeModule[]
 }
 
+function auditQuery(limit: number, filter: AuditEventFilter): string {
+  const params = new URLSearchParams()
+  if (limit > 0)
+    params.set('limit', String(limit))
+  for (const [key, value] of Object.entries(filter)) {
+    if (value)
+      params.set(key, value)
+  }
+  return params.toString()
+}
+
 const modulesApi = {
   audits(limit = 100): Promise<{ audits: Array<{ time: string, module: string, action: string }> }> {
     return http.get(`/audit/module-actions?limit=${limit}`) as Promise<{ audits: Array<{ time: string, module: string, action: string }> }>
   },
-  auditEvents(limit = 100): Promise<{ events: AuditEvent[] }> {
-    return http.get(`/audit/events?limit=${limit}`) as Promise<{ events: AuditEvent[] }>
+  auditEvents(limit = 100, filter: AuditEventFilter = {}): Promise<{ events: AuditEvent[] }> {
+    return http.get(`/audit/events?${auditQuery(limit, filter)}`) as Promise<{ events: AuditEvent[] }>
+  },
+  exportAuditEvents(filter: AuditEventFilter = {}, format: 'jsonl' | 'csv' = 'jsonl'): Promise<Blob> {
+    return http.get(`/audit/events/export?${auditQuery(0, filter)}&format=${format}`, { responseType: 'blob' }) as Promise<Blob>
   },
   capabilities(): Promise<CapabilityList> {
     return http.get('/modules/capabilities') as Promise<CapabilityList>

@@ -311,9 +311,10 @@ branch. The phases landed incrementally, each one building and testing clean.
   start is gated by the persisted module state). A headless node still cannot
   index logs, and `log-collect` only checks the module state at the start of a
   cron run, so toggling it takes effect on the next run.
-- The audit trail is a bounded local JSONL file with rotation but no retention
-  policy or export; it records mutating requests only while the audit module is
-  enabled and supports method, user, path and since filters.
+- The audit trail is a bounded local JSONL file with rotation, a 30-day default
+  retention (configurable, 0 keeps indefinitely) and JSONL export; it records
+  mutating requests only while the audit module is enabled and supports method,
+  user, path and since filters.
 - Modules installed in the pre-branch per-module directories are not migrated;
   the core reinstalls them on demand.
 

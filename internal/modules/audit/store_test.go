@@ -1,6 +1,8 @@
 package auditmodule
 
 import (
+	"bufio"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -58,4 +60,46 @@ func TestAuditStoreFilters(t *testing.T) {
 	require.Len(t, List(10, Filter{Path: "settings"}), 1)
 	require.Len(t, List(10, Filter{Method: "POST", UserID: "1", Path: "sites"}), 1)
 	require.Len(t, List(10, Filter{Since: now.Add(-90 * time.Second)}), 1)
+}
+
+func TestAuditStorePrunesExpiredEntries(t *testing.T) {
+	t.Setenv("NGINX_UI_AUDIT_PATH", filepath.Join(t.TempDir(), "audit.jsonl"))
+	t.Setenv("NGINX_UI_AUDIT_RETENTION_DAYS", "1")
+	SetEnabled(true)
+	t.Cleanup(func() { SetEnabled(false) })
+
+	now := time.Now().UTC()
+	Record(Entry{Time: now.Add(-48 * time.Hour), Method: "POST", Path: "/api/old"})
+	Record(Entry{Time: now, Method: "POST", Path: "/api/new"})
+
+	entries := List(10, Filter{})
+	require.Len(t, entries, 1)
+	require.Equal(t, "/api/new", entries[0].Path)
+
+	// Enabling prunes the expired line from disk as well.
+	SetEnabled(true)
+	file, err := os.Open(storePath())
+	require.NoError(t, err)
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	lines := 0
+	for scanner.Scan() {
+		lines++
+	}
+	require.Equal(t, 1, lines)
+}
+
+func TestAuditStoreAllReturnsFilteredNewestFirst(t *testing.T) {
+	t.Setenv("NGINX_UI_AUDIT_PATH", filepath.Join(t.TempDir(), "audit.jsonl"))
+	SetEnabled(true)
+	t.Cleanup(func() { SetEnabled(false) })
+	now := time.Now().UTC()
+	Record(Entry{Time: now.Add(-3 * time.Minute), Method: "POST", Path: "/api/a"})
+	Record(Entry{Time: now.Add(-2 * time.Minute), Method: "PUT", Path: "/api/b"})
+	Record(Entry{Time: now.Add(-time.Minute), Method: "POST", Path: "/api/c"})
+
+	all := All(Filter{Method: "POST"})
+	require.Len(t, all, 2)
+	require.Equal(t, "/api/c", all[0].Path)
+	require.Equal(t, "/api/a", all[1].Path)
 }
