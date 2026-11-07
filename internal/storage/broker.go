@@ -17,6 +17,10 @@ import (
 // ErrNoGrant reports a module that was never granted a collection.
 var ErrNoGrant = errors.New("module has no storage grant")
 
+// Publisher receives committed write notifications. The host wires it to the
+// event bus; a provider never publishes an event before its write commits.
+type Publisher func(collection storageapi.Collection, recordID string, operation string)
+
 // Broker implements storageapi.Broker. Providers register the collections they
 // own; the host grants collections to module names.
 type Broker struct {
@@ -24,6 +28,7 @@ type Broker struct {
 	providers map[storageapi.Collection]storageapi.Provider
 	grants    map[string]map[storageapi.Collection]bool
 	secrets   map[string]bool
+	publisher Publisher
 }
 
 // NewBroker returns an empty broker.
@@ -75,6 +80,13 @@ func (b *Broker) Unregister(provider storageapi.Provider) {
 			delete(b.providers, collection)
 		}
 	}
+}
+
+// SetPublisher installs the committed-write publisher.
+func (b *Broker) SetPublisher(publisher Publisher) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.publisher = publisher
 }
 
 // Grant allows one module to use the collections. The host calls it with the
@@ -169,7 +181,54 @@ func (b *Broker) Serve(ctx context.Context, caller storageapi.Caller, req storag
 		return storageapi.Response{}, err
 	}
 	auditRequest(caller, req)
+	if resp.Error == nil {
+		b.publishRequest(req, resp)
+		b.auditSecretRead(caller, req, resp)
+	}
 	return resp, nil
+}
+
+func (b *Broker) publishRequest(req storageapi.Request, resp storageapi.Response) {
+	b.mu.RLock()
+	publisher := b.publisher
+	b.mu.RUnlock()
+	if publisher == nil {
+		return
+	}
+	for _, mutation := range req.Mutations {
+		recordID := mutation.ID
+		if mutation.Record != nil {
+			recordID = mutation.Record.ID
+		}
+		if recordID == "" && len(req.Mutations) == 1 && resp.Record != nil {
+			recordID = resp.Record.ID
+		}
+		if recordID == "" {
+			continue
+		}
+		publisher(mutation.Collection, recordID, mutation.Op)
+	}
+}
+
+func (b *Broker) auditSecretRead(caller storageapi.Caller, req storageapi.Request, resp storageapi.Response) {
+	if !caller.Secrets || (req.Op != storageapi.OpGet && req.Op != storageapi.OpList) {
+		return
+	}
+	collection := storageapi.Collection("")
+	if req.Query != nil {
+		collection = req.Query.Collection
+	}
+	hasSecrets := resp.Record != nil && len(resp.Record.Secrets) > 0
+	for _, record := range resp.Records {
+		if len(record.Secrets) > 0 {
+			hasSecrets = true
+			break
+		}
+	}
+	if !hasSecrets {
+		return
+	}
+	moduleaudit.Record(caller.Module, "store.secrets "+string(collection))
 }
 
 func requestCollections(req storageapi.Request) []storageapi.Collection {

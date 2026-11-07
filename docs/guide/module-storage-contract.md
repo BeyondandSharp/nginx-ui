@@ -725,20 +725,22 @@ Phase 0 (contract foundation):
 | Area | Status |
 | --- | --- |
 | `internal/storageapi` | Done. Version `store.v1`, wire types, error codes, `Store`/`Provider`/`Broker` interfaces, page-limit normalization; standard library only |
-| `internal/storage` broker | Done. Provider registry by collection, module grants, secrets grant, request routing, operation support checks and `moduleaudit` entries for writes |
+| `internal/storage` broker | Done. Provider registry by collection, module grants, secrets grant, request routing, operation support checks and `moduleaudit` entries for writes and secret reads |
 | In-memory provider | Done. Versions and optimistic guards, opaque-cursor pagination, secret redaction, atomic batches, idempotent replay and multi-provider batch rejection; used by the conformance tests |
 | Conformance tests | Done. `internal/storage/storage_test.go` covers CRUD/versioning, denial, unknown collections, pagination, redaction, batch atomicity, idempotency and cross-provider batches |
 | Signed gateway and artifact client | Done. `internal/storage.Gateway` serves `POST /request` on a loopback listener with an HMAC token scoped to module, collections, node, secrets and expiry; `modulekit.Storage`/`StorageFromEnv` implement the same `Store` semantics for artifacts, including Unix sockets. The gateway and client are covered by end-to-end tests |
 | Host environment injection | Done. `internal/storagehost.Manager` is shared by the full core and the headless agent. A module with the `database` permission and `store:` grants receives `NGINX_UI_STORAGE_ENDPOINT`, `NGINX_UI_STORAGE_TOKEN` and `NGINX_UI_STORAGE_COLLECTIONS`; the broker records the grants when the token is issued |
 | Headless provider registration | Done. The agent registers a file provider for every installed and enabled module that declares `provides: store:<owner>/<name>` with the `database` permission, rooted at its module data directory; disabling or uninstalling unregisters it and the data stays on disk |
-| Manifest grant parsing | Partial. `GrantsFromManifest` parses `store:<owner>/<name>` from `capabilities`/`provides` and requires the `database` permission; `secrets` maps to `GrantsSecrets`. The event bus is not implemented |
+| Manifest grant parsing | Partial. `GrantsFromManifest` parses `store:<owner>/<name>` from `capabilities`/`provides` and requires the `database` permission; `secrets` maps to `GrantsSecrets` |
 | Default broker registry | Done. `storage.DefaultBroker`/`RegisterProvider` is the process-wide broker used by the gateway; providers can be registered by the host or a module |
 | File provider | Done. `internal/storage/fileprovider` keeps `<root>/<owner>/<name>/<id>.json`, seals secret fields with AES-256-GCM under a 0600 `.storage-key`, implements versions, opaque-cursor pagination, rollback batches and in-memory idempotency. The headless agent registers it for provider modules; idempotency does not survive a restart |
 | Database provider | Done. `internal/storage/dbprovider` stores opaque documents in the `storage_records` table (`model.StorageRecord`, auto-migrated), encrypts the secrets column with `json[aes]`, uses conditional updates for versions, cursor pagination and rollback transactions for batches. It is generic for now; per-domain tables still need their own adapters before a store pilot. Idempotency is in memory |
 | Token lifetime | Open. Tokens live 24 hours; a long-lived worker needs a refresh mechanism (see Open questions) |
-| Encryption at rest and secret-read audit | Not implemented in the in-memory provider; providers add them before a store moves |
+| Events | Done. After a committed write the broker publishes `<owner>/<name>.changed` with `{collection, id, operation}` on the host event bus; a failed operation publishes nothing |
+| Encryption at rest | DB provider uses the `json[aes]` serializer; the file provider uses AES-256-GCM; the in-memory provider is test-only and stores plaintext |
+| Secret-read audit | Done. A secret read by a caller with the `secrets` grant appends `store.secrets <collection>` to `moduleaudit`; parameters and secrets are never logged |
 
-Next step: Phase 1 (notify, backup, license) as described above.
+Next step: Phase 1 (notify, backup, license) as described above; the per-domain adapters are still missing before a real store can move.
 
 ## Open questions
 

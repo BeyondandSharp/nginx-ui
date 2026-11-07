@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/0xJacky/Nginx-UI/internal/moduleaudit"
 	"github.com/0xJacky/Nginx-UI/internal/storageapi"
 	"github.com/stretchr/testify/require"
 )
@@ -206,4 +207,54 @@ func TestStorageErrorImplementsError(t *testing.T) {
 	require.Equal(t, "conflict: stale", err.Error())
 	var target *storageapi.Error
 	require.True(t, errors.As(err, &target))
+}
+
+func TestBrokerPublishesCommittedWrites(t *testing.T) {
+	broker := testBroker(t)
+	client := testClient(t, broker, "consumer")
+	ctx := context.Background()
+	type published struct {
+		collection string
+		id         string
+		operation  string
+	}
+	var events []published
+	broker.SetPublisher(func(collection storageapi.Collection, id string, operation string) {
+		events = append(events, published{string(collection), id, operation})
+	})
+
+	record, err := client.Put(ctx, storageapi.Record{Collection: "demo/items", Data: json.RawMessage(`{}`)})
+	require.NoError(t, err)
+	require.Len(t, events, 1)
+	require.Equal(t, record.ID, events[0].id)
+	require.Equal(t, storageapi.OpPut, events[0].operation)
+
+	// A failed get does not publish.
+	_, _ = client.Get(ctx, "demo/items", "missing")
+	require.Len(t, events, 1)
+
+	require.NoError(t, client.Delete(ctx, "demo/items", record.ID, nil))
+	require.Len(t, events, 2)
+	require.Equal(t, storageapi.OpDelete, events[1].operation)
+}
+
+func TestBrokerAuditsSecretReads(t *testing.T) {
+	broker := testBroker(t)
+	broker.GrantSecrets("consumer")
+	client := testClient(t, broker, "consumer")
+	ctx := context.Background()
+	record, err := client.Put(ctx, storageapi.Record{
+		Collection: "demo/items", Secrets: json.RawMessage(`{"key":"x"}`),
+	})
+	require.NoError(t, err)
+	_, err = client.Get(ctx, "demo/items", record.ID)
+	require.NoError(t, err)
+
+	found := false
+	for _, entry := range moduleaudit.List(20) {
+		if entry.Action == "store.secrets demo/items" {
+			found = true
+		}
+	}
+	require.True(t, found, "a secret read must be audited")
 }

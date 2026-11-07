@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/event"
 	"github.com/0xJacky/Nginx-UI/internal/storage"
 	"github.com/0xJacky/Nginx-UI/internal/storage/fileprovider"
+	"github.com/0xJacky/Nginx-UI/internal/storageapi"
 )
 
 const tokenTTL = 24 * time.Hour
@@ -61,6 +63,14 @@ func (m *Manager) Broker() *storage.Broker {
 
 func (m *Manager) start() error {
 	m.once.Do(func() {
+		m.broker.SetPublisher(func(collection storageapi.Collection, recordID string, operation string) {
+			event.Publish(event.Event{
+				Type: event.Type(string(collection) + ".changed"),
+				Data: map[string]any{
+					"collection": string(collection), "id": recordID, "operation": operation,
+				},
+			})
+		})
 		key, err := storage.NewKey()
 		if err != nil {
 			m.startErr = err

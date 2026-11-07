@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/event"
 	"github.com/0xJacky/Nginx-UI/internal/modulekit"
 	"github.com/0xJacky/Nginx-UI/internal/storage"
 	"github.com/0xJacky/Nginx-UI/internal/storageapi"
@@ -87,4 +89,41 @@ func TestManifestFromStateKeepsStorageFields(t *testing.T) {
 	require.Equal(t, "demo", manifest.Name)
 	require.Contains(t, manifest.Permissions, "database")
 	require.Contains(t, manifest.Provides, "store:demo/items")
+}
+
+type recordingHub struct {
+	mu    sync.Mutex
+	names []string
+	data  []any
+}
+
+func (h *recordingHub) BroadcastMessage(name string, data interface{}) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.names = append(h.names, name)
+	h.data = append(h.data, data)
+}
+
+func TestManagerPublishesStorageChanges(t *testing.T) {
+	manager, _ := newManager(t)
+	hub := &recordingHub{}
+	event.GetEventBus().SetWebSocketHub(hub)
+	t.Cleanup(func() { event.GetEventBus().SetWebSocketHub(nil) })
+
+	require.NoError(t, manager.EnsureProvider(agentapi.ModuleManifest{
+		Name: "demo-provider", Permissions: []string{"database"},
+		Provides: []string{"store:demo/items"},
+	}))
+	client := clientFor(t, manager, agentapi.ModuleManifest{
+		Name: "consumer", Permissions: []string{"database"},
+		Capabilities: []string{"store:demo/items"},
+	})
+	_, err := client.Put(context.Background(), storageapi.Record{
+		Collection: "demo/items", Data: json.RawMessage(`{}`),
+	})
+	require.NoError(t, err)
+
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	require.Contains(t, hub.names, "demo/items.changed")
 }
