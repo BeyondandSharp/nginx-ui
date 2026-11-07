@@ -41,7 +41,7 @@ func (p *MemoryProvider) Collections() []storageapi.Collection {
 
 // Operations implements storageapi.Provider.
 func (p *MemoryProvider) Operations() []string {
-	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpPut, storageapi.OpDelete, storageapi.OpBatch}
+	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount, storageapi.OpPut, storageapi.OpDelete, storageapi.OpBatch}
 }
 
 // Serve implements storageapi.Provider.
@@ -51,6 +51,8 @@ func (p *MemoryProvider) Serve(_ context.Context, caller storageapi.Caller, req 
 		return p.get(caller, req)
 	case storageapi.OpList:
 		return p.list(caller, req)
+	case storageapi.OpCount:
+		return p.count(req)
 	case storageapi.OpPut:
 		return p.single(caller, req)
 	case storageapi.OpDelete:
@@ -77,6 +79,19 @@ func (p *MemoryProvider) get(caller storageapi.Caller, req storageapi.Request) (
 		return fail(storageapi.CodeNotFound, "record not found"), nil
 	}
 	return storageapi.Response{Record: redact(caller, &record)}, nil
+}
+
+func (p *MemoryProvider) count(req storageapi.Request) (storageapi.Response, error) {
+	if req.Query == nil {
+		return fail(storageapi.CodeUnsupported, "count requires a query"), nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	records, ok := p.data[req.Query.Collection]
+	if !ok {
+		return fail(storageapi.CodeNotFound, "unknown collection"), nil
+	}
+	return storageapi.Response{Count: int64(len(records))}, nil
 }
 
 func (p *MemoryProvider) list(caller storageapi.Caller, req storageapi.Request) (storageapi.Response, error) {

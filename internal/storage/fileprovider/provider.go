@@ -92,7 +92,7 @@ func (p *Provider) Collections() []storageapi.Collection {
 
 // Operations implements storageapi.Provider.
 func (p *Provider) Operations() []string {
-	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpPut, storageapi.OpDelete, storageapi.OpBatch}
+	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount, storageapi.OpPut, storageapi.OpDelete, storageapi.OpBatch}
 }
 
 // Serve implements storageapi.Provider.
@@ -102,6 +102,8 @@ func (p *Provider) Serve(_ context.Context, caller storageapi.Caller, req storag
 		return p.get(caller, req)
 	case storageapi.OpList:
 		return p.list(caller, req)
+	case storageapi.OpCount:
+		return p.count(req)
 	case storageapi.OpPut, storageapi.OpDelete:
 		return p.single(caller, req)
 	case storageapi.OpBatch:
@@ -190,6 +192,29 @@ func (p *Provider) list(caller storageapi.Caller, req storageapi.Request) (stora
 		next = names[end-1]
 	}
 	return storageapi.Response{Records: records, Next: next}, nil
+}
+
+func (p *Provider) count(req storageapi.Request) (storageapi.Response, error) {
+	if req.Query == nil {
+		return fail(storageapi.CodeUnsupported, "count requires a query"), nil
+	}
+	dir, ok := p.dirs[req.Query.Collection]
+	if !ok {
+		return fail(storageapi.CodeNotFound, "unknown collection"), nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	count := int64(0)
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), recordExt) {
+			count++
+		}
+	}
+	return storageapi.Response{Count: count}, nil
 }
 
 func (p *Provider) single(caller storageapi.Caller, req storageapi.Request) (storageapi.Response, error) {

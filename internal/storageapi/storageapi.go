@@ -35,6 +35,7 @@ const (
 	OpPut    = "put"
 	OpDelete = "delete"
 	OpBatch  = "batch"
+	OpCount  = "count"
 )
 
 // Collection names one set of records owned by a provider, in the form
@@ -100,6 +101,7 @@ type Response struct {
 	Record  *Record  `json:"record,omitempty"`
 	Records []Record `json:"records,omitempty"`
 	Next    string   `json:"next,omitempty"`
+	Count   int64    `json:"count,omitempty"`
 	Error   *Error   `json:"error,omitempty"`
 }
 
@@ -133,6 +135,9 @@ type Caller struct {
 type Store interface {
 	Get(ctx context.Context, collection Collection, id string) (Record, error)
 	List(ctx context.Context, query Query) (Page, error)
+	// Count reports the number of records matching a query. Providers that do
+	// not support it answer unsupported.
+	Count(ctx context.Context, query Query) (int64, error)
 	// Put creates when Record.Version is zero; otherwise it uses that version
 	// as the optimistic guard and returns conflict on a stale one.
 	Put(ctx context.Context, record Record) (Record, error)

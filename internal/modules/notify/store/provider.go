@@ -55,7 +55,7 @@ func (p *Provider) Collections() []storageapi.Collection {
 // Operations implements storageapi.Provider. Notifications are immutable, so
 // batch is not supported and updates are rejected.
 func (p *Provider) Operations() []string {
-	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpPut, storageapi.OpDelete}
+	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount, storageapi.OpPut, storageapi.OpDelete}
 }
 
 type entry struct {
@@ -92,6 +92,8 @@ func (p *Provider) Serve(_ context.Context, caller storageapi.Caller, req storag
 		return p.get(req)
 	case storageapi.OpList:
 		return p.list(req)
+	case storageapi.OpCount:
+		return p.count(req)
 	case storageapi.OpPut:
 		return p.put(req)
 	case storageapi.OpDelete:
@@ -166,6 +168,29 @@ func (p *Provider) list(req storageapi.Request) (storageapi.Response, error) {
 		records = append(records, storageapi.Record{ID: strconv.FormatUint(row.ID, 10), Version: 1, Data: raw})
 	}
 	return storageapi.Response{Records: records, Next: next}, nil
+}
+
+func (p *Provider) count(req storageapi.Request) (storageapi.Response, error) {
+	if req.Query == nil {
+		return fail(storageapi.CodeUnsupported, "count requires a query"), nil
+	}
+	query := p.db.Model(&model.Notification{})
+	if len(req.Query.Where) > 0 {
+		var filter struct {
+			Type *model.NotificationType `json:"type"`
+		}
+		if err := json.Unmarshal(req.Query.Where, &filter); err != nil {
+			return fail(storageapi.CodeUnsupported, "invalid filter"), nil
+		}
+		if filter.Type != nil {
+			query = query.Where("type = ?", *filter.Type)
+		}
+	}
+	var count int64
+	if err := query.Count(&count).Error; err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	return storageapi.Response{Count: count}, nil
 }
 
 func (p *Provider) put(req storageapi.Request) (storageapi.Response, error) {
@@ -389,4 +414,73 @@ func Delete(ctx context.Context, id uint64) error {
 		return err
 	}
 	return client.Delete(ctx, Collection, strconv.FormatUint(id, 10), nil)
+}
+
+// List returns one offset page of notifications and the total count. It walks
+// the provider's cursor pages, so the module API keeps its page-number shape.
+func List(ctx context.Context, page, pageSize int, notificationType *int) ([]model.Notification, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	client, err := writerClient()
+	if err != nil {
+		return nil, 0, err
+	}
+	query := storageapi.Query{Collection: Collection}
+	if notificationType != nil {
+		where, marshalErr := json.Marshal(map[string]any{"type": *notificationType})
+		if marshalErr != nil {
+			return nil, 0, marshalErr
+		}
+		query.Where = where
+	}
+	total, err := client.Count(ctx, query)
+	if err != nil {
+		return nil, 0, err
+	}
+	skip := (page - 1) * pageSize
+	fetched := 0
+	cursor := ""
+	notifications := make([]model.Notification, 0, pageSize)
+	for len(notifications) < pageSize {
+		pageQuery := query
+		pageQuery.Cursor = cursor
+		pageQuery.Limit = pageSize
+		records, next, listErr := func() ([]storageapi.Record, string, error) {
+			result, callErr := client.List(ctx, pageQuery)
+			if callErr != nil {
+				return nil, "", callErr
+			}
+			return result.Records, result.Next, nil
+		}()
+		if listErr != nil {
+			return nil, 0, listErr
+		}
+		if len(records) == 0 {
+			break
+		}
+		for _, record := range records {
+			if fetched >= skip && len(notifications) < pageSize {
+				notification, decodeErr := decode(record.Data)
+				if decodeErr != nil {
+					return nil, 0, decodeErr
+				}
+				id, parseErr := strconv.ParseUint(record.ID, 10, 64)
+				if parseErr != nil {
+					return nil, 0, parseErr
+				}
+				notification.ID = id
+				notifications = append(notifications, *notification)
+			}
+			fetched++
+		}
+		if next == "" {
+			break
+		}
+		cursor = next
+	}
+	return notifications, total, nil
 }

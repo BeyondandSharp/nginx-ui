@@ -221,3 +221,16 @@ func TestDBProviderIdempotencyPersistsAcrossReopen(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, page.Records, 1)
 }
+
+func TestDBProviderCount(t *testing.T) {
+	_, _, clientFor := newProvider(t)
+	client := clientFor("consumer")
+	ctx := context.Background()
+	for i := 0; i < 3; i++ {
+		_, err := client.Put(ctx, storageapi.Record{Collection: "demo/items", Data: json.RawMessage(`{}`)})
+		require.NoError(t, err)
+	}
+	count, err := client.Count(ctx, storageapi.Query{Collection: "demo/items"})
+	require.NoError(t, err)
+	require.Equal(t, int64(3), count)
+}

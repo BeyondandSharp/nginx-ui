@@ -10,6 +10,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cast"
 	"github.com/uozi-tech/cosy"
+	cosyModel "github.com/uozi-tech/cosy/model"
+	cosySettings "github.com/uozi-tech/cosy/settings"
 )
 
 func Get(c *gin.Context) {
@@ -28,12 +30,46 @@ func Get(c *gin.Context) {
 	c.JSON(http.StatusOK, data)
 }
 
-// GetList keeps cosy paging while the provider has no count operation; the
-// data is the same table the provider writes.
+// GetList keeps the cosy page-number response while reading through the
+// provider: the provider counts the type filter and the helper walks its cursor
+// pages for the requested offset.
 func GetList(c *gin.Context) {
-	cosy.Core[model.Notification](c).
-		SetEqual("type").
-		PagingList()
+	page := cast.ToInt(c.Query("page"))
+	if page < 1 {
+		page = 1
+	}
+	pageSize := cosySettings.AppSettings.PageSize
+	if raw := c.Query("page_size"); raw != "" {
+		if parsed := cast.ToInt(raw); parsed > 0 {
+			pageSize = parsed
+		}
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	var notificationType *int
+	if raw := c.Query("type"); raw != "" {
+		value := cast.ToInt(raw)
+		notificationType = &value
+	}
+	notifications, total, err := notifystore.List(c.Request.Context(), page, pageSize, notificationType)
+	if errors.Is(err, notifystore.ErrUnavailable) || errors.Is(err, notifystore.ErrDisabled) {
+		cosy.Core[model.Notification](c).
+			SetEqual("type").
+			PagingList()
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, cosyModel.DataList{
+		Data: notifications,
+		Pagination: cosyModel.Pagination{
+			Total: total, PerPage: pageSize, CurrentPage: page,
+			TotalPages: cosyModel.TotalPage(total, pageSize),
+		},
+	})
 }
 
 func Destroy(c *gin.Context) {

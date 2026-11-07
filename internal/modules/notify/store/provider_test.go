@@ -155,3 +155,32 @@ func TestNotificationGetAndDeleteHelpers(t *testing.T) {
 	_, err = notifystore.Get(ctx, notification.ID)
 	require.Error(t, err)
 }
+
+func TestNotificationCountAndListHelper(t *testing.T) {
+	_, client, _ := newStore(t)
+	ctx := context.Background()
+	for i := 0; i < 3; i++ {
+		require.NoError(t, notifystore.Create(ctx, &model.Notification{
+			Type: model.NotificationInfo, Title: "info",
+		}))
+	}
+	require.NoError(t, notifystore.Create(ctx, &model.Notification{
+		Type: model.NotificationWarning, Title: "warn",
+	}))
+
+	count, err := client.Count(ctx, storageapi.Query{Collection: notifystore.Collection})
+	require.NoError(t, err)
+	require.Equal(t, int64(4), count)
+
+	notifications, total, err := notifystore.List(ctx, 2, 2, nil)
+	require.NoError(t, err)
+	require.Equal(t, int64(4), total)
+	require.Len(t, notifications, 2)
+	require.Greater(t, notifications[0].ID, notifications[1].ID)
+
+	warning := int(model.NotificationWarning)
+	notifications, total, err = notifystore.List(ctx, 1, 10, &warning)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), total)
+	require.Len(t, notifications, 1)
+}

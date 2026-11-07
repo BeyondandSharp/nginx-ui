@@ -356,6 +356,9 @@ type Store interface {
 	Put(ctx context.Context, record Record) (Record, error)
 	Delete(ctx context.Context, collection Collection, id string, ifVersion *uint64) error
 	Batch(ctx context.Context, idempotencyKey string, mutations []Mutation) error
+	// Count reports the matching records; providers without it answer
+	// unsupported and consumers may fall back.
+	Count(ctx context.Context, query Query) (int64, error)
 }
 ```
 
@@ -439,6 +442,7 @@ and `notify` a `notify` capability without the consumer ever opening a table.
 | --- | --- |
 | Identity | IDs are opaque strings assigned by the provider. Numeric IDs, UUIDs and natural keys are all valid; a consumer must not parse them |
 | Versioning | `Record.Version` increases on every write. `Put` uses the record's version as the optimistic guard: zero creates, non-zero updates and returns `conflict` on a stale version. `Delete` accepts the same guard |
+| Count | Optional `count` operation returns the number of matching records; it is additive to `store.v1` and providers advertise it in their operations. |
 | Pagination | `Next` is an opaque cursor with a stable order. The default limit is 100 and the maximum is 500; a provider must return at most the requested limit |
 | Transactions | `Batch` is all-or-nothing inside one provider. There is no cross-provider transaction. A remote or file provider may answer `unsupported`, and the consumer then retries item by item with an idempotency key |
 | Secrets | The provider encrypts the sensitive fields it declares with the core's `settings.CryptoSettings` key. `Data` and `Secrets` are redacted on read unless the caller has the `secrets` permission and the collection grant allows secret reads. The key never leaves the core |
@@ -742,7 +746,7 @@ Phase 0 (contract foundation):
 | Secret-read audit | Done. A secret read by a caller with the `secrets` grant appends `store.secrets <collection>` to `moduleaudit`; parameters and secrets are never logged |
 | Idempotency persistence | Done. The DB provider records batch keys in `storage_idempotency`; the file provider writes one key file under `.idempotency`. A replay after a restart returns success without applying the mutations again |
 | Observability | Done. `GET /api/modules/storage` returns the broker snapshot: registered collections and operations, grants (with the secrets flag), grants without a provider and whether the change publisher is installed. The module manager shows it in a Module Storage card |
-| Pilot: notifications | Partial. `internal/modules/notify/store` exposes `notify/notifications` over the existing `notifications` table (get/list/put/delete, newest-first cursor, type filter, immutable records). The kernel bootstrap registers the provider, core notification writes go through the contract, and the notify module lifecycle registers on enable and unregisters on disable; writes report `disabled` while it is off. The API get/delete paths use the contract, while list and destroy-all still use GORM because the provider has no count operation. External notification channels are not migrated yet |
+| Pilot: notifications | Partial. `internal/modules/notify/store` exposes `notify/notifications` over the existing `notifications` table (get/list/put/delete, newest-first cursor, type filter, immutable records). The kernel bootstrap registers the provider, core notification writes go through the contract, and the notify module lifecycle registers on enable and unregisters on disable; writes report `disabled` while it is off. The API get/delete/list paths use the contract (list uses the optional `count` operation); destroy-all still uses GORM. External notification channels are not migrated yet |
 
 Next step: Phase 1 (notify, backup, license) as described above; the per-domain adapters are still missing before a real store can move.
 

@@ -209,6 +209,14 @@ func (s *httpStore) Get(ctx context.Context, collection storageapi.Collection, i
 	return *response.Record, nil
 }
 
+func (s *httpStore) Count(ctx context.Context, query storageapi.Query) (int64, error) {
+	response, err := s.post(ctx, storageapi.Request{Op: storageapi.OpCount, Query: &query})
+	if err != nil {
+		return 0, err
+	}
+	return response.Count, nil
+}
+
 func (s *httpStore) List(ctx context.Context, query storageapi.Query) (storageapi.Page, error) {
 	response, err := s.post(ctx, storageapi.Request{Op: storageapi.OpList, Query: &query})
 	if err != nil {

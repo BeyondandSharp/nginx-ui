@@ -61,6 +61,9 @@ func TestGatewayArtifactRoundTrip(t *testing.T) {
 	page, err := client.List(ctx, storageapi.Query{Collection: "demo/items"})
 	require.NoError(t, err)
 	require.Len(t, page.Records, 1)
+	count, err := client.Count(ctx, storageapi.Query{Collection: "demo/items"})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), count)
 
 	require.NoError(t, client.Delete(ctx, "demo/items", created.ID, nil))
 	_, err = client.Get(ctx, "demo/items", created.ID)

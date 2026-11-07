@@ -258,3 +258,16 @@ func TestBrokerAuditsSecretReads(t *testing.T) {
 	}
 	require.True(t, found, "a secret read must be audited")
 }
+
+func TestStoreCount(t *testing.T) {
+	broker := testBroker(t)
+	client := testClient(t, broker, "consumer")
+	ctx := context.Background()
+	for i := 0; i < 2; i++ {
+		_, err := client.Put(ctx, storageapi.Record{Collection: "demo/items", Data: json.RawMessage(`{}`)})
+		require.NoError(t, err)
+	}
+	count, err := client.Count(ctx, storageapi.Query{Collection: "demo/items"})
+	require.NoError(t, err)
+	require.Equal(t, int64(2), count)
+}

@@ -55,7 +55,7 @@ func (p *Provider) Collections() []storageapi.Collection {
 
 // Operations implements storageapi.Provider.
 func (p *Provider) Operations() []string {
-	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpPut, storageapi.OpDelete, storageapi.OpBatch}
+	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount, storageapi.OpPut, storageapi.OpDelete, storageapi.OpBatch}
 }
 
 // Serve implements storageapi.Provider.
@@ -65,6 +65,8 @@ func (p *Provider) Serve(_ context.Context, caller storageapi.Caller, req storag
 		return p.get(caller, req)
 	case storageapi.OpList:
 		return p.list(caller, req)
+	case storageapi.OpCount:
+		return p.count(req)
 	case storageapi.OpPut, storageapi.OpDelete:
 		return p.single(caller, req)
 	case storageapi.OpBatch:
@@ -117,6 +119,18 @@ func (p *Provider) list(caller storageapi.Caller, req storageapi.Request) (stora
 		records = append(records, toRecord(req.Query.Collection, row, caller.Secrets, req.Query.WithSecrets))
 	}
 	return storageapi.Response{Records: records, Next: next}, nil
+}
+
+func (p *Provider) count(req storageapi.Request) (storageapi.Response, error) {
+	if req.Query == nil || !p.owns(req.Query.Collection) {
+		return fail(storageapi.CodeNotFound, "unknown collection"), nil
+	}
+	var count int64
+	if err := p.db.Model(&model.StorageRecord{}).
+		Where("collection = ?", string(req.Query.Collection)).Count(&count).Error; err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	return storageapi.Response{Count: count}, nil
 }
 
 func (p *Provider) single(caller storageapi.Caller, req storageapi.Request) (storageapi.Response, error) {

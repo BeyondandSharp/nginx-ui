@@ -349,6 +349,14 @@ func (c *client) Get(ctx context.Context, collection storageapi.Collection, id s
 	return *resp.Record, nil
 }
 
+func (c *client) Count(ctx context.Context, query storageapi.Query) (int64, error) {
+	resp, err := c.serve(ctx, storageapi.Request{Op: storageapi.OpCount, Query: &query})
+	if err != nil {
+		return 0, err
+	}
+	return resp.Count, nil
+}
+
 func (c *client) List(ctx context.Context, query storageapi.Query) (storageapi.Page, error) {
 	resp, err := c.serve(ctx, storageapi.Request{Op: storageapi.OpList, Query: &query})
 	if err != nil {

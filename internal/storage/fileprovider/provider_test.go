@@ -159,3 +159,16 @@ func TestFileProviderIdempotencyPersistsAcrossReopen(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, page.Records, 1)
 }
+
+func TestFileProviderCount(t *testing.T) {
+	dir := t.TempDir()
+	client, _ := newBroker(t, dir, "consumer")
+	ctx := context.Background()
+	for i := 0; i < 2; i++ {
+		_, err := client.Put(ctx, storageapi.Record{Collection: "demo/items", Data: json.RawMessage(`{}`)})
+		require.NoError(t, err)
+	}
+	count, err := client.Count(ctx, storageapi.Query{Collection: "demo/items"})
+	require.NoError(t, err)
+	require.Equal(t, int64(2), count)
+}
