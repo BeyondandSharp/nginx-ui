@@ -35,10 +35,28 @@ async function installPlugin() {
   }
 }
 
-async function removePlugin(name: string) {
-  await pluginsApi.remove(name)
-  plugins.value = plugins.value.filter(plugin => plugin.manifest.name !== name)
-  message.success($gettext('Plugin removed'))
+function pluginDependents(name: string): string[] {
+  return plugins.value
+    .filter(plugin => plugin.manifest.name !== name && (plugin.manifest.dependencies ?? []).includes(name))
+    .map(plugin => plugin.manifest.name)
+}
+
+async function removePlugin(plugin: Plugin) {
+  const name = plugin.manifest.name
+  const dependents = pluginDependents(name)
+  const response = await pluginsApi.remove(name, dependents.length > 0)
+  await loadPlugins()
+  const removed = response?.removed ?? []
+  message.success(removed.length > 1
+    ? $gettext('Plugins removed: %{modules}', {
+        modules: removed.join(', '),
+      })
+    : $gettext('Plugin removed'))
+}
+
+async function loadPlugins() {
+  const response = await pluginsApi.list()
+  plugins.value = response.plugins ?? []
 }
 
 onMounted(async () => {
@@ -108,7 +126,7 @@ onMounted(async () => {
               class="mt-2"
               size="small"
               danger
-              @click="removePlugin(plugin.manifest.name)"
+              @click="removePlugin(plugin)"
             >
               {{ $gettext('Remove') }}
             </AButton>

@@ -185,11 +185,11 @@ func TestUninstallModuleSendsName(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": agentapi.ModuleState{Name: "demo", Installed: false}})
 	})
-	state, err := client.UninstallModule(context.Background(), "demo")
+	state, err := client.UninstallModule(context.Background(), "demo", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if body.Name != "demo" || state.Name != "demo" || state.Installed {
+	if body.Name != "demo" || !body.Cascade || state.Name != "demo" || state.Installed {
 		t.Fatalf("body = %+v state = %+v", body, state)
 	}
 }

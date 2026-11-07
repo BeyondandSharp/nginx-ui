@@ -230,11 +230,29 @@ func (h *Host) checkDependenciesLocked(manifest agentapi.ModuleManifest) error {
 }
 
 // enabledDependentsLocked lists the installed and enabled modules that declare
-// a hard dependency on name. The caller holds h.mu.
+// a hard dependency on name. The caller holds h.mu. Disabling a module checks
+// this list, because only an active dependent would break immediately.
 func (h *Host) enabledDependentsLocked(name string) []string {
 	dependents := make([]string, 0)
 	for other, item := range h.modules {
 		if other == name || !item.installed || !item.enabled {
+			continue
+		}
+		if slices.Contains(item.manifest.Dependencies, name) {
+			dependents = append(dependents, other)
+		}
+	}
+	slices.Sort(dependents)
+	return dependents
+}
+
+// installedDependentsLocked lists every installed module that declares a hard
+// dependency on name, enabled or not. Uninstalling a module checks this list,
+// because a disabled dependent would be left broken. The caller holds h.mu.
+func (h *Host) installedDependentsLocked(name string) []string {
+	dependents := make([]string, 0)
+	for other, item := range h.modules {
+		if other == name || !item.installed {
 			continue
 		}
 		if slices.Contains(item.manifest.Dependencies, name) {

@@ -10,6 +10,7 @@ export interface PluginManifest {
   permissions?: string[]
   provides?: string[]
   capabilities?: string[]
+  dependencies?: string[]
   routes?: Array<{ method: string, path: string }>
   menu?: Array<{ path: string, title: string, icon?: string }>
 }
@@ -45,8 +46,10 @@ const pluginsApi = {
   restartWorker(name: string): Promise<void> {
     return http.post(`/plugins/${encodeURIComponent(name)}/restart`) as Promise<void>
   },
-  remove(name: string): Promise<void> {
-    return http.delete(`/plugins/${encodeURIComponent(name)}`) as Promise<void>
+  remove(name: string, cascade = false): Promise<{ removed: string[] }> {
+    return http.delete(`/plugins/${encodeURIComponent(name)}`, {
+      params: { cascade: cascade || undefined },
+    }) as Promise<{ removed: string[] }>
   },
   get(name: string): Promise<Plugin> {
     return http.get(`/plugins/${encodeURIComponent(name)}`) as Promise<Plugin>

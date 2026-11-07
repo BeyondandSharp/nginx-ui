@@ -22,6 +22,7 @@ type testBuiltin struct {
 	mandatory    bool
 	provides     []string
 	capabilities []string
+	dependencies []string
 	handler      func(ctx context.Context, action string, params map[string]any) ([]byte, error)
 	mounted      bool
 }
@@ -31,6 +32,7 @@ func (b *testBuiltin) Manifest() agentapi.ModuleManifest {
 		Name: b.name, Version: "1.0.0", APIVersion: "builtin.v1",
 		Runtime: "builtin", Builtin: true, Mandatory: b.mandatory,
 		Permissions: []string{"http"}, Provides: b.provides, Capabilities: b.capabilities,
+		Dependencies: b.dependencies,
 	}
 }
 
@@ -265,4 +267,76 @@ func TestValidateCapabilities(t *testing.T) {
 	valid.Provides = []string{"files"}
 	valid.Capabilities = []string{"settings"}
 	require.NoError(t, validateBuiltinManifest(valid))
+}
+
+// installTestModule installs a small artifact-only module with dependencies.
+func installTestModule(t *testing.T, host *Host, name string, dependencies ...string) {
+	t.Helper()
+	artifact := []byte(name + "-binary")
+	sum := sha256.Sum256(artifact)
+	manifest := agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1",
+		Entry: name, SHA256: hex.EncodeToString(sum[:]),
+		Dependencies: dependencies,
+	}
+	_, err := host.InstallArtifact(context.Background(), manifest, artifact)
+	require.NoError(t, err)
+}
+
+func TestCascadeUninstallRemovesDependentsFirst(t *testing.T) {
+	host := newBuiltinTestHost(t, &testBuiltin{name: "base"})
+	installTestModule(t, host, "middle", "base")
+	installTestModule(t, host, "top", "middle")
+
+	require.ErrorIs(t, host.Disable("base"), ErrDependents)
+
+	removed, err := host.Uninstall("base", true)
+	require.NoError(t, err)
+	require.Equal(t, []string{"top", "middle", "base"}, removed)
+
+	// Artifact modules are removed from the registry; the builtin stays
+	// installed in the binary but is marked uninstalled.
+	for _, name := range []string{"top", "middle"} {
+		_, ok := host.Status(name)
+		require.False(t, ok, "%s survived the cascade", name)
+	}
+	state, ok := host.Status("base")
+	require.True(t, ok)
+	require.False(t, state.Installed)
+}
+
+func TestCascadeUninstallStopsAtMandatoryDependent(t *testing.T) {
+	host := newBuiltinTestHost(t,
+		&testBuiltin{name: "base"},
+		&testBuiltin{name: "required", mandatory: true, dependencies: []string{"base"}},
+	)
+
+	_, err := host.Uninstall("base", true)
+	require.ErrorIs(t, err, ErrMandatory)
+	state, ok := host.Status("base")
+	require.True(t, ok)
+	require.True(t, state.Installed)
+}
+
+func TestUninstallUnknownModuleIsNoop(t *testing.T) {
+	host := newBuiltinTestHost(t)
+	removed, err := host.Uninstall("missing", true)
+	require.NoError(t, err)
+	require.Empty(t, removed)
+}
+
+func TestUninstallCascadesDisabledDependents(t *testing.T) {
+	host := newBuiltinTestHost(t, &testBuiltin{name: "base"})
+	installTestModule(t, host, "dependent", "base")
+	require.NoError(t, host.SetEnabled("dependent", false))
+
+	// A disabled dependent is still installed, so removing its dependency
+	// without a cascade would leave it broken and is rejected.
+	require.ErrorIs(t, host.Disable("base"), ErrDependents)
+
+	removed, err := host.Uninstall("base", true)
+	require.NoError(t, err)
+	require.Equal(t, []string{"dependent", "base"}, removed)
+	_, ok := host.Status("dependent")
+	require.False(t, ok)
 }

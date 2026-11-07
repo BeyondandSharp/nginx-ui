@@ -128,12 +128,37 @@ async function saveSettings() {
   }
 }
 
+function dependentsOf(module: RegistryModule): RegistryModule[] {
+  return modules.value.filter(candidate =>
+    candidate.name !== module.name
+    && candidate.installed !== false
+    && (candidate.dependencies ?? []).includes(module.name),
+  )
+}
+
+function uninstallTitle(module: RegistryModule): string {
+  const dependents = dependentsOf(module).map(candidate => candidate.name)
+  if (dependents.length > 0) {
+    return $gettext('Uninstall this module and its dependents: %{modules}?', {
+      modules: dependents.join(', '),
+    })
+  }
+  return module.builtin
+    ? $gettext('Uninstall this module? It stays compiled into the core and can be installed again.')
+    : $gettext('Uninstall this module? Its files and data directory are removed.')
+}
+
 async function uninstall(module: RegistryModule) {
   try {
-    await modulesApi.uninstall(module.name)
+    const response = await modulesApi.uninstall(module.name, dependentsOf(module).length > 0)
     await load()
     refreshNavigation()
-    message.success($gettext('Module uninstalled'))
+    const removed = response?.removed ?? []
+    message.success(removed.length > 1
+      ? $gettext('Modules uninstalled: %{modules}', {
+          modules: removed.join(', '),
+        })
+      : $gettext('Module uninstalled'))
   }
   catch {
     // The HTTP interceptor already reported the failure.
@@ -236,9 +261,7 @@ onMounted(load)
               </AButton>
               <APopconfirm
                 v-if="module.installed !== false && !module.mandatory"
-                :title="module.builtin
-                  ? $gettext('Uninstall this module? It stays compiled into the core and can be installed again.')
-                  : $gettext('Uninstall this module? Its files and data directory are removed.')"
+                :title="uninstallTitle(module)"
                 @confirm="uninstall(module)"
               >
                 <AButton size="small" danger>

@@ -14,12 +14,14 @@ func Uninstall(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	if err := nodemodule.Uninstall(c.Request.Context(), node, client, c.Param("name")); err != nil {
+	cascade := c.Query("cascade") == "true"
+	removed, err := nodemodule.UninstallWith(c.Request.Context(), node, client, c.Param("name"), cascade)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
 		return
 	}
 	if node != nil {
 		ResetClaimCache(node.ID)
 	}
-	c.Status(http.StatusNoContent)
+	c.JSON(http.StatusOK, gin.H{"removed": removed})
 }

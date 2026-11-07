@@ -101,7 +101,9 @@ host enforces it:
 
 - Installing or enabling a module fails while a hard dependency is missing.
 - Disabling or uninstalling a module fails while an enabled module depends on
-  it; the error lists the dependents.
+  it; the error lists the dependents. Passing `cascade=true` to
+  `DELETE /api/modules/<name>` removes the dependents deepest first. A
+  mandatory dependent still blocks the cascade.
 - A mandatory module cannot be uninstalled or disabled at all.
 
 Capability dependencies, where a display or management module only needs a

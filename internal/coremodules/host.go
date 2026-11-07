@@ -466,33 +466,63 @@ func (h *Host) rollbackLocked(name string) (agentapi.ModuleState, error) {
 	return state, nil
 }
 
-// Disable uninstalls a module and stops its workers. A builtin module stays
-// compiled in; uninstalling it only removes it from the registry and stops
-// serving its routes until it is installed again.
+// Disable uninstalls a module without cascading. A module with enabled
+// dependents is rejected.
 func (h *Host) Disable(name string) error {
+	_, err := h.Uninstall(name, false)
+	return err
+}
+
+// Uninstall removes a module and its files and stops its workers. A builtin
+// module stays compiled in; uninstalling it only removes it from the registry
+// and stops serving its routes until it is installed again.
+//
+// With cascade, enabled dependents are removed first, deepest first. Without
+// it, a dependent blocks the uninstall and the error lists the dependents. The
+// returned names are the removed modules, dependents first.
+func (h *Host) Uninstall(name string, cascade bool) ([]string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.uninstallLocked(name, cascade, make(map[string]bool))
+}
+
+// uninstallLocked implements Uninstall. The caller holds h.mu.
+func (h *Host) uninstallLocked(name string, cascade bool, visited map[string]bool) ([]string, error) {
 	item, ok := h.modules[name]
-	if !ok {
-		return nil
+	if !ok || visited[name] {
+		return nil, nil
 	}
+	visited[name] = true
 	if item.manifest.Mandatory {
-		return fmt.Errorf("%w: %s cannot be uninstalled", ErrMandatory, name)
+		return nil, fmt.Errorf("%w: %s cannot be uninstalled", ErrMandatory, name)
 	}
-	if dependents := h.enabledDependentsLocked(name); len(dependents) > 0 {
-		return dependencyError(name, dependents)
+	var removed []string
+	if dependents := h.installedDependentsLocked(name); len(dependents) > 0 {
+		if !cascade {
+			return nil, dependencyError(name, dependents)
+		}
+		for _, dependent := range dependents {
+			names, err := h.uninstallLocked(dependent, true, visited)
+			if err != nil {
+				return removed, err
+			}
+			removed = append(removed, names...)
+		}
 	}
 	h.stopWorkerLocked(name)
 	if item.builtin {
 		item.installed = false
 		item.enabled = false
-		return h.persistLocked()
+	} else {
+		if err := os.RemoveAll(filepath.Join(h.cfg.Root, item.manifest.Name)); err != nil {
+			return removed, fmt.Errorf("remove module: %w", err)
+		}
+		delete(h.modules, name)
 	}
-	if err := os.RemoveAll(filepath.Join(h.cfg.Root, item.manifest.Name)); err != nil {
-		return fmt.Errorf("remove module: %w", err)
+	if err := h.persistLocked(); err != nil {
+		return removed, err
 	}
-	delete(h.modules, name)
-	return h.persistLocked()
+	return append(removed, name), nil
 }
 
 // SetEnabled toggles a module without removing its files. Enabling a builtin

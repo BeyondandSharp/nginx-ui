@@ -140,9 +140,11 @@ type ModuleInstallRequest struct {
 	Artifact  string `json:"artifact"`
 }
 
-// ModuleDisableRequest removes an installed module.
+// ModuleDisableRequest removes an installed module. Cascade also removes the
+// enabled modules that depend on it.
 type ModuleDisableRequest struct {
-	Name string `json:"name"`
+	Name    string `json:"name"`
+	Cascade bool   `json:"cascade,omitempty"`
 }
 
 // ModuleCollectRequest asks the agent to execute the active collector module.

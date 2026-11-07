@@ -319,11 +319,13 @@ func Remove(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
 		return
 	}
-	if err := h.Disable(c.Param("name")); err != nil {
+	cascade := c.Query("cascade") == "true"
+	removed, err := h.Uninstall(c.Param("name"), cascade)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
 		return
 	}
-	c.Status(http.StatusNoContent)
+	c.JSON(http.StatusOK, gin.H{"removed": removed})
 }
 
 func Enable(c *gin.Context) {

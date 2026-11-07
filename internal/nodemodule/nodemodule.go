@@ -151,16 +151,40 @@ func Status(ctx context.Context, node *model.Node, client *agentclient.Client, n
 	return *state, state.Installed
 }
 
-// Uninstall removes a module and its files from the selected node.
+// Uninstall removes a module and its files from the selected node without
+// touching its dependents.
 func Uninstall(ctx context.Context, node *model.Node, client *agentclient.Client, name string) error {
+	_, err := UninstallWith(ctx, node, client, name, false)
+	return err
+}
+
+// UninstallWith removes a module. With cascade, enabled dependents are removed
+// first, deepest first. The returned names are the removed modules, dependents
+// first; a remote host reports only the target state, so the list may be empty.
+func UninstallWith(ctx context.Context, node *model.Node, client *agentclient.Client, name string, cascade bool) ([]string, error) {
 	if !IsRemote(node) {
 		if localRunner == nil {
-			return errors.New("local module host is not available")
+			return nil, errors.New("local module host is not available")
 		}
-		return localRunner.Uninstall(name)
+		if !cascade {
+			return nil, localRunner.Uninstall(name)
+		}
+		uninstaller, ok := localRunner.(CascadeUninstaller)
+		if !ok {
+			return nil, errors.New("cascade uninstall is not supported by the local module host")
+		}
+		return uninstaller.UninstallCascade(name)
 	}
-	_, err := client.UninstallModule(ctx, name)
-	return err
+	if _, err := client.UninstallModule(ctx, name, cascade); err != nil {
+		return nil, err
+	}
+	return nil, nil
+}
+
+// CascadeUninstaller is implemented by a local runner that can remove a module
+// together with its enabled dependents.
+type CascadeUninstaller interface {
+	UninstallCascade(name string) ([]string, error)
 }
 
 // RestartWorker stops a module worker so the next action starts a fresh one.

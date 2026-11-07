@@ -340,9 +340,10 @@ func (c *Client) DisableModule(ctx context.Context, name string) (*agentapi.Modu
 }
 
 // UninstallModule removes a module and its files from the node.
-func (c *Client) UninstallModule(ctx context.Context, name string) (*agentapi.ModuleState, error) {
+func (c *Client) UninstallModule(ctx context.Context, name string, cascade bool) (*agentapi.ModuleState, error) {
 	var state agentapi.ModuleState
-	if err := c.doJSON(ctx, http.MethodPost, agentapi.PathModuleUninstall, nil, agentapi.ModuleDisableRequest{Name: name}, &state); err != nil {
+	request := agentapi.ModuleDisableRequest{Name: name, Cascade: cascade}
+	if err := c.doJSON(ctx, http.MethodPost, agentapi.PathModuleUninstall, nil, request, &state); err != nil {
 		return nil, err
 	}
 	return &state, nil

@@ -166,6 +166,9 @@ migration order for one capability is:
   capability to enabled and healthy local providers (`Providers`,
   `CapabilityAvailable`), and the registry exposes both lists. Remote provider
   resolution is still pending.
+- Uninstalling a module with enabled dependents is rejected unless the caller
+  requests a cascade; a cascade removes dependents deepest first and the module
+  manager lists them in the confirmation.
 - `internal/modules/settings` owns the settings center API.
   `internal/modules/usersbase` owns local sign-in, account state and user
   management; `internal/modules/usersext` owns OIDC and CASdoor. The account

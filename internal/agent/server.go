@@ -576,7 +576,7 @@ func (s *Server) handleModuleUninstall(w http.ResponseWriter, r *http.Request) {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "invalid module request", nil)
 		return
 	}
-	if err := s.modules.Disable(request.Name); err != nil {
+	if _, err := s.modules.Uninstall(request.Name, request.Cascade); err != nil {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, err.Error(), nil)
 		return
 	}

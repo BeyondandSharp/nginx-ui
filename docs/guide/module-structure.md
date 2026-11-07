@@ -272,6 +272,7 @@ Examples:
 | `metrics-collect` | Done. External collector module (formerly `nginx-performance`) provides the `metrics` capability and the remote interface |
 | `metrics-display` | Partial. Built-in module owns the dashboard feature, the analytics API and the analytics WebSocket. It declares the `metrics` capability dependency and renders without a local collector while reporting the capability disabled |
 | Capability resolution | Partial. Modules declare `provides` and `capabilities`; the host resolves a capability to enabled, healthy local providers and the registry exposes both lists. Remote provider resolution and the frontend capability gate are pending |
+| Dependency rules | Partial. Hard dependencies, mandatory modules and cascade uninstall (dependents first) are enforced in the host; the node API and the module manager support the cascade confirmation. Remote cascade reports only the target state |
 | Rest of the migration order | Pending, see below |
 
 ## Migration order

@@ -102,6 +102,15 @@ func (localRunner) Uninstall(name string) error {
 	return h.Disable(name)
 }
 
+// UninstallCascade removes a module together with its enabled dependents.
+func (localRunner) UninstallCascade(name string) ([]string, error) {
+	h, err := getHost()
+	if err != nil {
+		return nil, err
+	}
+	return h.Uninstall(name, true)
+}
+
 func (localRunner) RestartWorker(name string) {
 	h, err := getHost()
 	if err != nil {
