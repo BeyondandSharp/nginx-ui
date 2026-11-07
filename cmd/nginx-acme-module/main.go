@@ -76,6 +76,12 @@ func handle(req request) map[string]any {
 			return map[string]any{"ok": false, "error": err.Error()}
 		}
 		return out
+	case "acme.cert_info":
+		out, err := certInfo(req.Params)
+		if err != nil {
+			return map[string]any{"ok": false, "error": err.Error()}
+		}
+		return out
 	case "acme.issue":
 		out, err := issue(req.Params)
 		if err != nil {
@@ -131,6 +137,33 @@ func register(params map[string]any) (map[string]any, error) {
 		"ok":           true,
 		"key_pem":      string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})),
 		"registration": string(registrationJSON),
+	}, nil
+}
+
+// certInfo reports the validity window of a certificate on this node. The
+// controller uses it to decide whether a node-issued certificate is due for
+// renewal without copying the material off the node.
+func certInfo(params map[string]any) (map[string]any, error) {
+	path := stringParam(params, "cert_path")
+	if path == "" {
+		return nil, fmt.Errorf("cert_path is required")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return nil, fmt.Errorf("parse certificate: no PEM block found")
+	}
+	certificate, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"ok":         true,
+		"not_before": certificate.NotBefore.UTC().Format(time.RFC3339),
+		"not_after":  certificate.NotAfter.UTC().Format(time.RFC3339),
 	}, nil
 }
 

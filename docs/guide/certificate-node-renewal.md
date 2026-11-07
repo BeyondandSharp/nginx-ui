@@ -1,9 +1,10 @@
 # Certificate Renewal on Nodes (Design)
 
-> Status: partially implemented. `IssueNodeID` is recorded at issuance and the
-> controller refuses to renew a node-issued certificate locally until dispatch
-> to the node is implemented. The renewal-spec store and handover are still
-> design.
+> Status: partially implemented. `IssueNodeID` is recorded at issuance, and
+> automatic renewal asks the origin node for the certificate validity window and
+> dispatches `acme.issue` through its `acme-node` module. The renewal-spec store
+> in the module data directory, node-side ARI, replica synchronization for
+> node-origin certificates and the handover flow are still design.
 
 ## Goal
 
