@@ -300,8 +300,9 @@ branch. The phases landed incrementally, each one building and testing clean.
   directly, but moving their stores out of the core still needs that decision.
 - Certificate issuance still runs in the core for the local node. A certificate
   issued through a node's ACME module records its `IssueNodeID`; auto-renew
-  asks that node for the certificate validity window and dispatches `acme.issue`
-  there. The node-side renewal spec, node ARI, replica sync for node-origin
+  asks that node for the leaf certificate and dispatches `acme.issue` there.
+  Short-lived node certificates use the ARI schedule, longer-lived ones the
+  renewal threshold. The node-side renewal spec, replica sync for node-origin
   certificates and the handover flow remain pending.
 - The log indexer lives in `internal/modules/logstore/nginxlog` and its
   lifecycle is owned by `log-store` (the host starts and stops it, and boot-time

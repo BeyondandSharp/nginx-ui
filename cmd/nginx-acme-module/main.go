@@ -164,6 +164,9 @@ func certInfo(params map[string]any) (map[string]any, error) {
 		"ok":         true,
 		"not_before": certificate.NotBefore.UTC().Format(time.RFC3339),
 		"not_after":  certificate.NotAfter.UTC().Format(time.RFC3339),
+		// The controller needs the leaf certificate to run ARI scheduling for
+		// short-lived certificates. The key never leaves the node.
+		"cert_pem": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Raw})),
 	}, nil
 }
 

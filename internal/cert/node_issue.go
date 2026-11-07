@@ -122,42 +122,56 @@ func nodeIssueDomains(payload *ConfigPayload) []string {
 	return []string{payload.ConfigName}
 }
 
-// NodeCertificateInfo reads the certificate metadata from the node that owns
-// the file, without copying the material to the controller.
-func NodeCertificateInfo(ctx context.Context, node *model.Node, client *agentclient.Client, certPath string) (*Info, error) {
+// NodeCertificate reads the certificate that the node owns. The leaf is needed
+// on the controller for ARI scheduling; the private key never leaves the node.
+// Older node modules do not return the PEM, so the validity window is used as a
+// fallback and ARI is skipped.
+func NodeCertificate(ctx context.Context, node *model.Node, client *agentclient.Client, certPath string) (*Info, *x509.Certificate, error) {
 	if err := nodemodule.Ensure(ctx, node, client, "acme-node"); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	raw, err := nodemodule.RunWith(ctx, node, client, "acme-node", "acme.cert_info",
 		map[string]any{"cert_path": certPath}, nodemodule.Options{})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return parseNodeCertificateInfo(raw)
+	return parseNodeCertificate(raw)
 }
 
-func parseNodeCertificateInfo(raw []byte) (*Info, error) {
+func parseNodeCertificate(raw []byte) (*Info, *x509.Certificate, error) {
 	var result struct {
 		OK        bool   `json:"ok"`
 		Error     string `json:"error"`
+		CertPEM   string `json:"cert_pem"`
 		NotAfter  string `json:"not_after"`
 		NotBefore string `json:"not_before"`
 	}
 	if err := json.Unmarshal(raw, &result); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !result.OK {
-		return nil, errors.New(result.Error)
+		return nil, nil, errors.New(result.Error)
+	}
+	if result.CertPEM != "" {
+		block, _ := pem.Decode([]byte(result.CertPEM))
+		if block == nil {
+			return nil, nil, errors.New("node certificate PEM is empty")
+		}
+		certificate, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, nil, err
+		}
+		return certificateInfo(certificate), certificate, nil
 	}
 	notAfter, err := time.Parse(time.RFC3339, result.NotAfter)
 	if err != nil {
-		return nil, fmt.Errorf("parse node certificate not_after: %w", err)
+		return nil, nil, fmt.Errorf("parse node certificate not_after: %w", err)
 	}
 	notBefore, err := time.Parse(time.RFC3339, result.NotBefore)
 	if err != nil {
-		return nil, fmt.Errorf("parse node certificate not_before: %w", err)
+		return nil, nil, fmt.Errorf("parse node certificate not_before: %w", err)
 	}
-	return &Info{NotAfter: notAfter, NotBefore: notBefore}, nil
+	return &Info{NotAfter: notAfter, NotBefore: notBefore}, nil, nil
 }
 
 // nodeRenewalDependencies are seams for the node renewal orchestration so it
@@ -165,7 +179,7 @@ func parseNodeCertificateInfo(raw []byte) (*Info, error) {
 var nodeRenewalDependencies = struct {
 	loadNode  func(id uint64) (*model.Node, error)
 	newClient func(node *model.Node) (*agentclient.Client, error)
-	certInfo  func(ctx context.Context, node *model.Node, client *agentclient.Client, certPath string) (*Info, error)
+	certInfo  func(ctx context.Context, node *model.Node, client *agentclient.Client, certPath string) (*Info, *x509.Certificate, error)
 	issue     func(ctx context.Context, node *model.Node, client *agentclient.Client, name string, payload *ConfigPayload, log *Logger) (*model.Cert, error)
 }{
 	loadNode: func(id uint64) (*model.Node, error) {
@@ -173,7 +187,7 @@ var nodeRenewalDependencies = struct {
 		return n.Where(n.ID.Eq(id)).First()
 	},
 	newClient: agentclient.New,
-	certInfo:  NodeCertificateInfo,
+	certInfo:  NodeCertificate,
 	issue:     IssueOnNode,
 }
 
@@ -193,14 +207,21 @@ func renewNodeCertificate(certModel *model.Cert, log *Logger) (bool, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), nodeIssueTimeout)
 	defer cancel()
-	info, err := nodeRenewalDependencies.certInfo(ctx, node, client, certModel.SSLCertificatePath)
+	info, certificate, err := nodeRenewalDependencies.certInfo(ctx, node, client, certModel.SSLCertificatePath)
 	if err != nil {
 		return false, fmt.Errorf("read certificate on node %d: %w", node.ID, err)
 	}
-	if !shouldRenewACMECertificate(info, time.Now(), settings.CertSettings.GetCertRenewalInterval()) {
+	now := time.Now()
+	renewalThresholdDays := settings.CertSettings.GetCertRenewalInterval()
+	scheduleDecision := getRenewalScheduleDecision(certModel, certificate, now)
+	if scheduleDecision.UsesARI {
+		if !scheduleDecision.Due {
+			return false, nil
+		}
+	} else if !shouldRenewACMECertificate(info, now, renewalThresholdDays) {
 		return false, nil
 	}
-	payload := newAutoRenewPayload(certModel, info, "")
+	payload := newAutoRenewPayload(certModel, info, scheduleDecision.ReplacesCertID)
 	payload.UseExistingCertificatePaths(certModel.SSLCertificatePath, certModel.SSLCertificateKeyPath)
 	if _, err := nodeRenewalDependencies.issue(ctx, node, client, certModel.Filename, payload, log); err != nil {
 		return false, err

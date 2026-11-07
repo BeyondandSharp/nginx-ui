@@ -1,10 +1,12 @@
 # Certificate Renewal on Nodes (Design)
 
 > Status: partially implemented. `IssueNodeID` is recorded at issuance, and
-> automatic renewal asks the origin node for the certificate validity window and
-> dispatches `acme.issue` through its `acme-node` module. The renewal-spec store
-> in the module data directory, node-side ARI, replica synchronization for
-> node-origin certificates and the handover flow are still design.
+> automatic renewal asks the origin node for the leaf certificate and dispatches
+> `acme.issue` through its `acme-node` module. Short-lived node certificates use
+> the same ARI schedule as local ones; longer-lived ones use the renewal
+> threshold. The renewal-spec store in the module data directory, replica
+> synchronization for node-origin certificates and the handover flow are still
+> design.
 
 ## Goal
 
