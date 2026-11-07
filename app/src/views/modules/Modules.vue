@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import type { ModuleSetting, RegistryModule } from '@/api/modules'
+import type { CapabilityState, ModuleSetting, RegistryModule } from '@/api/modules'
 import { message } from 'antdv-next'
 import modulesApi from '@/api/modules'
 import { bytesToSize } from '@/lib/helper'
 import { refreshNavigation } from '@/lib/node/navigation'
 
 const modules = ref<RegistryModule[]>([])
+const capabilities = ref<Record<string, CapabilityState>>({})
 const audits = ref<Array<{ time: string, module: string, action: string }>>([])
 const loading = ref(true)
 const toggling = ref<Record<string, boolean>>({})
@@ -23,12 +24,14 @@ function moduleKey(module: RegistryModule): string {
 async function load() {
   loading.value = true
   try {
-    const [response, auditResponse] = await Promise.all([
+    const [response, auditResponse, capabilityResponse] = await Promise.all([
       modulesApi.registry(),
       modulesApi.audits(20),
+      modulesApi.capabilities(),
     ])
     modules.value = response.modules ?? []
     audits.value = auditResponse.audits ?? []
+    capabilities.value = capabilityResponse.capabilities ?? {}
   }
   catch {
     // The HTTP interceptor already reported the failure.
@@ -282,6 +285,33 @@ onMounted(load)
           </ACard>
         </div>
       </ASpin>
+      <ACard
+        v-if="Object.keys(capabilities).length"
+        class="mt-4"
+        :title="$gettext('Capability Resolution')"
+        size="small"
+        variant="outlined"
+      >
+        <div class="flex flex-col gap-2">
+          <div
+            v-for="(state, capability) in capabilities"
+            :key="capability"
+            class="flex flex-wrap items-center gap-2"
+          >
+            <span class="font-medium">{{ capability }}</span>
+            <ATag :color="state.available ? 'green' : 'default'">
+              {{ state.available ? $gettext('Available') : $gettext('Disabled') }}
+            </ATag>
+            <ATag
+              v-for="provider in state.providers"
+              :key="`${provider.scope}:${provider.module}`"
+              color="blue"
+            >
+              {{ provider.module }} ({{ provider.scope }})
+            </ATag>
+          </div>
+        </div>
+      </ACard>
       <ACard v-if="audits.length" class="mt-4" :title="$gettext('Sensitive Module Audit')" size="small" variant="outlined">
         <div v-for="audit in audits" :key="audit.time + audit.module + audit.action" class="flex flex-wrap items-center gap-3 text-sm">
           <span class="op-60">{{ new Date(audit.time).toLocaleString() }}</span>

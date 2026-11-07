@@ -123,9 +123,11 @@ ok := host.CapabilityAvailable("settings") // at least one provider
 ```
 
 Resolution order is local provider, then a reachable remote provider, then
-disabled. Remote resolution still belongs to the node dispatcher and is not
-implemented yet; a module that reads through the local files interface falls
-back to direct I/O when the provider is missing.
+disabled. The dispatcher resolves the capabilities of the selected node with
+`nodemodule.Capabilities`, and `GET /api/modules/capabilities` exposes the
+result to the module manager. A controller preferring a remote provider for one
+of its own local features is still pending; a module that reads through the
+local files interface falls back to direct I/O when the provider is missing.
 
 ## Runtime protocols
 

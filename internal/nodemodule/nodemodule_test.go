@@ -15,6 +15,7 @@ type fakeRunner struct {
 	action  string
 	payload []byte
 	allow   bool
+	modules []Module
 }
 
 func (f *fakeRunner) Ensure(_ context.Context, name string) error {
@@ -51,7 +52,7 @@ func (f *fakeRunner) Settings(name string) (agentapi.ModuleSettingsPayload, bool
 func (f *fakeRunner) SaveSettings(string, map[string]string) error   { return nil }
 func (f *fakeRunner) SetEnabled(context.Context, string, bool) error { return nil }
 func (f *fakeRunner) Uninstall(string) error                         { return nil }
-func (f *fakeRunner) Modules() []Module                              { return nil }
+func (f *fakeRunner) Modules() []Module                              { return f.modules }
 
 func (f *fakeRunner) RestartWorker(string) {}
 func (f *fakeRunner) Rollback(name string) (agentapi.ModuleState, error) {
@@ -253,5 +254,36 @@ func TestRunWithEnforcesPermissions(t *testing.T) {
 	}
 	if _, err := RunWith(context.Background(), nil, nil, "demo", "http", nil, Options{Sensitive: true}); err == nil {
 		t.Fatal("sensitive action without the secrets permission must be denied")
+	}
+}
+
+func TestCapabilitiesResolveLocalProviders(t *testing.T) {
+	runner := &fakeRunner{modules: []Module{
+		{Scope: "local", Name: "files", Installed: true, Enabled: true, Active: true, Health: "healthy", Provides: []string{"files"}},
+		{Scope: "local", Name: "unhealthy", Installed: true, Enabled: true, Active: true, Health: "worker-stopped", Provides: []string{"metrics"}},
+		{Scope: "local", Name: "consumer", Installed: true, Enabled: true, Active: true, Capabilities: []string{"files", "settings"}},
+		{Scope: "local", Name: "disabled", Installed: true, Enabled: false, Provides: []string{"logs"}},
+	}}
+	SetLocal(runner)
+	t.Cleanup(func() { SetLocal(nil) })
+
+	states, err := Capabilities(context.Background(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !states["files"].Available || len(states["files"].Providers) != 1 || states["files"].Providers[0].Module != "files" {
+		t.Fatalf("files capability = %+v", states["files"])
+	}
+	if states["metrics"].Available {
+		t.Fatal("an unhealthy provider must not make a capability available")
+	}
+	if states["settings"].Available {
+		t.Fatal("a required capability without a provider must be disabled")
+	}
+	if _, listed := states["settings"]; !listed {
+		t.Fatal("a required capability without a provider must still be listed")
+	}
+	if _, listed := states["logs"]; listed {
+		t.Fatal("a disabled module must not require or provide a capability")
 	}
 }

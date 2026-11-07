@@ -33,6 +33,21 @@ export interface ModuleRegistry {
   modules: RegistryModule[]
 }
 
+export interface CapabilityProvider {
+  module: string
+  scope: 'local' | 'node'
+  health?: string
+}
+
+export interface CapabilityState {
+  available: boolean
+  providers: CapabilityProvider[]
+}
+
+export interface CapabilityList {
+  capabilities: Record<string, CapabilityState>
+}
+
 export interface ModuleSetting {
   key: string
   title: string
@@ -68,6 +83,9 @@ export interface RuntimeModuleList {
 const modulesApi = {
   audits(limit = 100): Promise<{ audits: Array<{ time: string, module: string, action: string }> }> {
     return http.get(`/modules/audits?limit=${limit}`) as Promise<{ audits: Array<{ time: string, module: string, action: string }> }>
+  },
+  capabilities(): Promise<CapabilityList> {
+    return http.get('/modules/capabilities') as Promise<CapabilityList>
   },
   registry(): Promise<ModuleRegistry> {
     return http.get('/modules/registry') as Promise<ModuleRegistry>

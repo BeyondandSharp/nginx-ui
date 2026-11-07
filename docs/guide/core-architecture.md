@@ -170,10 +170,11 @@ migration order for one capability is:
   nginx basic control is not part of it.
 - `internal/moduleio` is the seam a module uses to reach the local files module
   without importing the plugin host, keeping the module package acyclic.
-- Modules declare provided and required capabilities. The host resolves a
-  capability to enabled and healthy local providers (`Providers`,
-  `CapabilityAvailable`), and the registry exposes both lists. Remote provider
-  resolution is still pending.
+- Modules declare provided and required capabilities. The host resolves local
+  providers, and `nodemodule.Capabilities` resolves the selected node's
+  capabilities for `GET /api/modules/capabilities`. The module manager shows
+  which capabilities are available and which module provides them. A page-level
+  capability gate and a controller preferring a remote provider are pending.
 - Uninstalling a module with enabled dependents is rejected unless the caller
   requests a cascade; a cascade removes dependents deepest first and the module
   manager lists them in the confirmation.
