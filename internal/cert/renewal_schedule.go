@@ -14,6 +14,7 @@ import (
 	"github.com/go-acme/lego/v5/lego"
 	"github.com/pkg/errors"
 	"github.com/uozi-tech/cosy/logger"
+	"gorm.io/gorm"
 )
 
 const (
@@ -143,13 +144,15 @@ func updateAutoRenewSchedule(certModel *model.Cert, checkedAt time.Time, renewAt
 		updates["next_auto_renew_at"] = renewAt
 	}
 
-	db := model.UseDB()
-	if db == nil || certModel.ID == 0 {
-		return
-	}
-	if err := db.Model(&model.Cert{}).Where("id = ?", certModel.ID).Updates(updates).Error; err != nil {
-		logger.Error(err)
-	}
+	updateCertColumns(certModel.ID, func(stored *model.Cert) {
+		stored.LastRenewalInfoCheckAt = &checkedAt
+		stored.AutoRenewScheduleFingerprint = fingerprint
+		if replaceSchedule {
+			stored.NextAutoRenewAt = renewAt
+		}
+	}, func(db *gorm.DB) error {
+		return db.Model(&model.Cert{}).Where("id = ?", certModel.ID).Updates(updates).Error
+	})
 }
 
 func clearAutoRenewSchedule(certModel *model.Cert) {
@@ -160,15 +163,15 @@ func clearAutoRenewSchedule(certModel *model.Cert) {
 	certModel.LastRenewalInfoCheckAt = nil
 	certModel.AutoRenewScheduleFingerprint = ""
 
-	db := model.UseDB()
-	if db == nil || certModel.ID == 0 {
-		return
-	}
-	if err := db.Model(&model.Cert{}).Where("id = ?", certModel.ID).Updates(map[string]any{
-		"next_auto_renew_at":              nil,
-		"last_renewal_info_check_at":      nil,
-		"auto_renew_schedule_fingerprint": "",
-	}).Error; err != nil {
-		logger.Error(err)
-	}
+	updateCertColumns(certModel.ID, func(stored *model.Cert) {
+		stored.NextAutoRenewAt = nil
+		stored.LastRenewalInfoCheckAt = nil
+		stored.AutoRenewScheduleFingerprint = ""
+	}, func(db *gorm.DB) error {
+		return db.Model(&model.Cert{}).Where("id = ?", certModel.ID).Updates(map[string]any{
+			"next_auto_renew_at":              nil,
+			"last_renewal_info_check_at":      nil,
+			"auto_renew_schedule_fingerprint": "",
+		}).Error
+	})
 }

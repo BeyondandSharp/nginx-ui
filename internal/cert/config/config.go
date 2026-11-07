@@ -30,7 +30,7 @@ func GetConfig(filename string) ([]byte, error) {
 	if !exists {
 		return nil, fmt.Errorf("config file %s not found", filename)
 	}
-	
+
 	return data, nil
 }
 
@@ -40,7 +40,7 @@ func ListConfigs() ([]string, error) {
 	for filename := range decompressedFS {
 		filenames = append(filenames, filename)
 	}
-	
+
 	return filenames, nil
 }
 
@@ -51,12 +51,12 @@ func decompressConfigs() (map[string][]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to create xz reader: %w", err)
 	}
-	
+
 	// Read decompressed tar data
 	tarReader := tar.NewReader(xzReader)
-	
+
 	files := make(map[string][]byte)
-	
+
 	for {
 		header, err := tarReader.Next()
 		if err == io.EOF {
@@ -65,16 +65,16 @@ func decompressConfigs() (map[string][]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to read tar header: %w", err)
 		}
-		
+
 		if header.Typeflag == tar.TypeReg {
 			data, err := io.ReadAll(tarReader)
 			if err != nil {
 				return nil, fmt.Errorf("failed to read file %s: %w", header.Name, err)
 			}
-			
+
 			files[header.Name] = data
 		}
 	}
-	
+
 	return files, nil
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/uozi-tech/cosy/logger"
+	"gorm.io/gorm"
 )
 
 type expiryNotificationStage string
@@ -225,15 +226,15 @@ func updateExpiryNotificationState(certModel *model.Cert, notAfter time.Time,
 	certModel.LastExpiryNotifyNotAfter = &notAfter
 	certModel.LastExpiryNotifyStage = string(stage)
 
-	db := model.UseDB()
-	if db == nil || certModel.ID == 0 {
-		return
-	}
-	if err := db.Model(&model.Cert{}).Where("id = ?", certModel.ID).Updates(map[string]any{
-		"last_expiry_notify_at":        notifiedAt,
-		"last_expiry_notify_not_after": notAfter,
-		"last_expiry_notify_stage":     string(stage),
-	}).Error; err != nil {
-		logger.Error(err)
-	}
+	updateCertColumns(certModel.ID, func(stored *model.Cert) {
+		stored.LastExpiryNotifyAt = &notifiedAt
+		stored.LastExpiryNotifyNotAfter = &notAfter
+		stored.LastExpiryNotifyStage = string(stage)
+	}, func(db *gorm.DB) error {
+		return db.Model(&model.Cert{}).Where("id = ?", certModel.ID).Updates(map[string]any{
+			"last_expiry_notify_at":        notifiedAt,
+			"last_expiry_notify_not_after": notAfter,
+			"last_expiry_notify_stage":     string(stage),
+		}).Error
+	})
 }

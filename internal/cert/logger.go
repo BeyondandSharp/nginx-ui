@@ -11,6 +11,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gorilla/websocket"
 	"github.com/uozi-tech/cosy/logger"
+	"gorm.io/gorm"
 )
 
 type Logger struct {
@@ -97,8 +98,11 @@ func (t *Logger) Close() {
 		return
 	}
 
-	_ = t.cert.Updates(&model.Cert{
-		Log: t.ToString(),
+	content := t.ToString()
+	updateCertColumns(t.cert.ID, func(stored *model.Cert) {
+		stored.Log = content
+	}, func(db *gorm.DB) error {
+		return t.cert.Updates(&model.Cert{Log: content})
 	})
 }
 

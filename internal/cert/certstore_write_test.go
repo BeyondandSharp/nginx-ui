@@ -3,6 +3,7 @@ package cert
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	certstorestore "github.com/0xJacky/Nginx-UI/internal/modules/certstore/store"
 	"github.com/0xJacky/Nginx-UI/internal/storage"
@@ -58,6 +59,38 @@ func TestMarkCertStatusThroughProvider(t *testing.T) {
 	// The failed renewal must keep the previously issued material.
 	require.Equal(t, "new-cert", string(stored.Resource.Certificate))
 	require.Equal(t, uint64(3), stored.Version)
+
+	renewedAt := time.Now().Truncate(time.Second)
+	updateAutoRenewStatus(&stored, renewedAt, "renew failed")
+	require.NoError(t, db.First(&stored, record.ID).Error)
+	require.NotNil(t, stored.LastAutoRenewAt)
+	require.Equal(t, renewedAt.Unix(), stored.LastAutoRenewAt.Unix())
+	require.Equal(t, "renew failed", stored.LastAutoRenewError)
+	require.Equal(t, uint64(4), stored.Version)
+
+	checkedAt := time.Now().Add(-time.Minute).Truncate(time.Second)
+	nextRenewAt := time.Now().Add(24 * time.Hour).Truncate(time.Second)
+	updateAutoRenewSchedule(&stored, checkedAt, &nextRenewAt, "fingerprint", true)
+	require.NoError(t, db.First(&stored, record.ID).Error)
+	require.NotNil(t, stored.NextAutoRenewAt)
+	require.Equal(t, nextRenewAt.Unix(), stored.NextAutoRenewAt.Unix())
+	require.Equal(t, "fingerprint", stored.AutoRenewScheduleFingerprint)
+	require.Equal(t, uint64(5), stored.Version)
+
+	clearAutoRenewSchedule(&stored)
+	require.NoError(t, db.First(&stored, record.ID).Error)
+	require.Nil(t, stored.NextAutoRenewAt)
+	require.Nil(t, stored.LastRenewalInfoCheckAt)
+	require.Empty(t, stored.AutoRenewScheduleFingerprint)
+	require.Equal(t, uint64(6), stored.Version)
+
+	notifiedAt := time.Now().Truncate(time.Second)
+	notAfter := time.Now().Add(30 * 24 * time.Hour).Truncate(time.Second)
+	updateExpiryNotificationState(&stored, notAfter, expiryStageNotice, notifiedAt)
+	require.NoError(t, db.First(&stored, record.ID).Error)
+	require.Equal(t, string(expiryStageNotice), stored.LastExpiryNotifyStage)
+	require.NotNil(t, stored.LastExpiryNotifyAt)
+	require.Equal(t, uint64(7), stored.Version)
 }
 
 func TestMarkCertStatusFallsBackWithoutProvider(t *testing.T) {

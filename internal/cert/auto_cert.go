@@ -15,6 +15,7 @@ import (
 	pkgerrors "github.com/pkg/errors"
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/logger"
+	"gorm.io/gorm"
 )
 
 const (
@@ -248,20 +249,17 @@ func updateAutoRenewStatus(certModel *model.Cert, at time.Time, renewalError str
 	certModel.LastAutoRenewAt = &at
 	certModel.LastAutoRenewError = renewalError
 
-	db := model.UseDB()
-	if db == nil || certModel.ID == 0 {
-		return
-	}
-
-	err := db.Model(&model.Cert{}).
-		Where("id = ?", certModel.ID).
-		Updates(map[string]any{
-			"last_auto_renew_at":    at,
-			"last_auto_renew_error": renewalError,
-		}).Error
-	if err != nil {
-		logger.Error(err)
-	}
+	updateCertColumns(certModel.ID, func(stored *model.Cert) {
+		stored.LastAutoRenewAt = &at
+		stored.LastAutoRenewError = renewalError
+	}, func(db *gorm.DB) error {
+		return db.Model(&model.Cert{}).
+			Where("id = ?", certModel.ID).
+			Updates(map[string]any{
+				"last_auto_renew_at":    at,
+				"last_auto_renew_error": renewalError,
+			}).Error
+	})
 }
 
 func buildAutoRenewNotificationDetails(name string, err error) map[string]any {

@@ -12,6 +12,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/translation"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/uozi-tech/cosy/logger"
+	"gorm.io/gorm"
 )
 
 // issueInterruptedMessage is recorded when an issuance returns without
@@ -294,4 +295,24 @@ func NewStreamLogger(sink func(message *translation.Container)) (*Logger, func()
 
 func isCertStorageUnavailable(err error) bool {
 	return errors.Is(err, certstorestore.ErrUnavailable) || errors.Is(err, certstorestore.ErrDisabled)
+}
+
+// updateCertColumns applies bookkeeping through the certificate provider when
+// it is registered and falls back to the direct update before bootstrap.
+func updateCertColumns(id uint64, mutate func(*model.Cert), fallback func(*gorm.DB) error) {
+	if id != 0 {
+		if _, err := certstorestore.UpdateCertificate(context.Background(), id, mutate); err == nil {
+			return
+		} else if !isCertStorageUnavailable(err) {
+			logger.Error(err)
+			return
+		}
+	}
+	db := model.UseDB()
+	if db == nil {
+		return
+	}
+	if err := fallback(db); err != nil {
+		logger.Error(err)
+	}
 }
