@@ -23,7 +23,8 @@ func (localRunner) Modules() []nodemodule.Module {
 			Kind: state.Kind, Runtime: state.Runtime, Builtin: state.Builtin,
 			Mandatory: state.Mandatory, Routes: state.Routes,
 			LegacyRoutes: state.LegacyRoutes, Menu: state.Menu, Permissions: state.Permissions,
-			Features: state.Features, Dependencies: state.Dependencies, Settings: state.Settings,
+			Features: state.Features, Dependencies: state.Dependencies,
+			Provides: state.Provides, Capabilities: state.Capabilities, Settings: state.Settings,
 			Health: state.Health,
 		})
 	}

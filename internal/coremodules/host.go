@@ -220,6 +220,8 @@ func (h *Host) stateLocked(item *module) agentapi.ModuleState {
 		Permissions:   item.manifest.Permissions,
 		Features:      item.manifest.Features,
 		Dependencies:  item.manifest.Dependencies,
+		Provides:      item.manifest.Provides,
+		Capabilities:  item.manifest.Capabilities,
 		Env:           item.manifest.Env,
 		LastError:     item.lastError,
 		LastCollected: item.lastCollected,
@@ -1067,6 +1069,16 @@ func validateManifest(manifest agentapi.ModuleManifest) error {
 		if dependency == manifest.Name {
 			return fmt.Errorf("module %q depends on itself", manifest.Name)
 		}
+	}
+	seenCapabilities := make(map[string]bool, len(manifest.Provides)+len(manifest.Capabilities))
+	for _, capability := range append(append([]string{}, manifest.Provides...), manifest.Capabilities...) {
+		if !namePattern.MatchString(capability) {
+			return fmt.Errorf("invalid capability name %q", capability)
+		}
+		if seenCapabilities[capability] {
+			return fmt.Errorf("duplicate capability %q", capability)
+		}
+		seenCapabilities[capability] = true
 	}
 	for key := range manifest.Env {
 		if strings.TrimSpace(key) == "" || strings.Contains(key, "=") {

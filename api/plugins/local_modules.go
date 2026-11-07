@@ -32,6 +32,8 @@ type localModuleSpec struct {
 	Routes       []agentapi.ModuleRoute
 	LegacyRoutes []agentapi.ModuleLegacyRoute
 	Menu         []agentapi.ModuleMenu
+	Provides     []string
+	Capabilities []string
 	Env          func() map[string]string
 }
 
@@ -44,7 +46,7 @@ var localModuleSpecs = []localModuleSpec{
 	{Name: "nginx-acme", Entry: "acme", Artifact: "nginx-acme-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"certificates"}, Env: localNginxEnv},
 	{Name: "nginx-reboot", Entry: "reboot", Artifact: "nginx-reboot-module", APIVersion: "action.v1", Env: localNginxEnv},
 	{Name: "nginx-selfcheck", Entry: "selfcheck", Artifact: "nginx-selfcheck-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"selfcheck"}, Env: localNginxEnv},
-	{Name: "files", Entry: "files", Artifact: "nginx-files-module", APIVersion: "action.v1", Runtime: "worker", Env: localFilesEnv},
+	{Name: "files", Entry: "files", Artifact: "nginx-files-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"files"}, Env: localFilesEnv},
 }
 
 func localModuleSpecByName(name string) (localModuleSpec, bool) {
@@ -256,5 +258,6 @@ func localModuleManifest(spec localModuleSpec, version, sha string) agentapi.Mod
 		Settings: spec.Settings, Dependencies: spec.Dependencies,
 		Permissions: spec.Permissions, Routes: spec.Routes,
 		LegacyRoutes: spec.LegacyRoutes, Menu: spec.Menu, SHA256: sha,
+		Provides: spec.Provides, Capabilities: spec.Capabilities,
 	}
 }

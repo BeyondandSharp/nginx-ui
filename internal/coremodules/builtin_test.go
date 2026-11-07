@@ -18,17 +18,19 @@ import (
 // testBuiltin is a compiled-in module used by the host tests. It exercises the
 // optional action, router and lifecycle interfaces.
 type testBuiltin struct {
-	name      string
-	mandatory bool
-	handler   func(ctx context.Context, action string, params map[string]any) ([]byte, error)
-	mounted   bool
+	name         string
+	mandatory    bool
+	provides     []string
+	capabilities []string
+	handler      func(ctx context.Context, action string, params map[string]any) ([]byte, error)
+	mounted      bool
 }
 
 func (b *testBuiltin) Manifest() agentapi.ModuleManifest {
 	return agentapi.ModuleManifest{
 		Name: b.name, Version: "1.0.0", APIVersion: "builtin.v1",
 		Runtime: "builtin", Builtin: true, Mandatory: b.mandatory,
-		Permissions: []string{"http"},
+		Permissions: []string{"http"}, Provides: b.provides, Capabilities: b.capabilities,
 	}
 }
 
@@ -201,4 +203,66 @@ func TestBuiltinManifestValidation(t *testing.T) {
 		Entry: "third-party", SHA256: "0000000000000000000000000000000000000000000000000000000000000000",
 		Mandatory: true,
 	}))
+}
+
+func TestCapabilityProvidersResolveLocally(t *testing.T) {
+	host := newBuiltinTestHost(t,
+		&testBuiltin{name: "files", provides: []string{"files"}},
+		&testBuiltin{name: "settings", provides: []string{"settings"}},
+		&testBuiltin{name: "nginx-management", capabilities: []string{"files", "settings"}},
+	)
+
+	providers := host.Providers("files")
+	require.Len(t, providers, 1)
+	require.Equal(t, "files", providers[0].Module)
+	require.True(t, host.CapabilityAvailable("files"))
+	require.True(t, host.CapabilityAvailable("settings"))
+	require.False(t, host.CapabilityAvailable("metrics"))
+
+	state, ok := host.Status("nginx-management")
+	require.True(t, ok)
+	require.Equal(t, []string{"files", "settings"}, state.Capabilities)
+	require.Empty(t, state.Provides)
+
+	// A disabled or uninstalled provider disappears from resolution.
+	require.NoError(t, host.SetEnabled("files", false))
+	require.False(t, host.CapabilityAvailable("files"))
+	require.NoError(t, host.SetEnabled("files", true))
+	require.True(t, host.CapabilityAvailable("files"))
+	require.NoError(t, host.Disable("files"))
+	require.False(t, host.CapabilityAvailable("files"))
+}
+
+func TestCapabilityProvidersAreSorted(t *testing.T) {
+	host := newBuiltinTestHost(t,
+		&testBuiltin{name: "z-provider", provides: []string{"logs"}},
+		&testBuiltin{name: "a-provider", provides: []string{"logs"}},
+	)
+	providers := host.Providers("logs")
+	require.Len(t, providers, 2)
+	require.Equal(t, "a-provider", providers[0].Module)
+	require.Equal(t, "z-provider", providers[1].Module)
+}
+
+func TestValidateCapabilities(t *testing.T) {
+	base := agentapi.ModuleManifest{
+		Name: "demo", Version: "1.0.0", APIVersion: "builtin.v1", Builtin: true,
+	}
+	invalid := base
+	invalid.Provides = []string{"Bad Cap"}
+	require.Error(t, validateBuiltinManifest(invalid))
+
+	duplicate := base
+	duplicate.Provides = []string{"files", "files"}
+	require.Error(t, validateBuiltinManifest(duplicate))
+
+	overlap := base
+	overlap.Provides = []string{"files"}
+	overlap.Capabilities = []string{"files"}
+	require.Error(t, validateBuiltinManifest(overlap))
+
+	valid := base
+	valid.Provides = []string{"files"}
+	valid.Capabilities = []string{"settings"}
+	require.NoError(t, validateBuiltinManifest(valid))
 }

@@ -40,6 +40,8 @@ type Module struct {
 	Permissions  []string
 	Features     []string
 	Dependencies []string
+	Provides     []string
+	Capabilities []string
 	Settings     []agentapi.ModuleSetting
 	Health       string
 	Error        string
@@ -63,7 +65,8 @@ func List(ctx context.Context, node *model.Node, client *agentclient.Client) ([]
 			Kind: item.Kind, Runtime: item.Runtime, Builtin: item.Builtin,
 			Mandatory: item.Mandatory, Routes: item.Routes,
 			LegacyRoutes: item.LegacyRoutes, Menu: item.Menu, Permissions: item.Permissions,
-			Features: item.Features, Dependencies: item.Dependencies, Settings: item.Settings,
+			Features: item.Features, Dependencies: item.Dependencies,
+			Provides: item.Provides, Capabilities: item.Capabilities, Settings: item.Settings,
 			Health: item.Health, Error: item.Error, Size: item.Size,
 		})
 	}

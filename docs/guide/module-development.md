@@ -46,6 +46,8 @@ layout.
 | `settings` | Editable values the core persists and exports to the module |
 | `legacy_routes` | Existing `/api/...` prefixes the module takes over |
 | `migrations` | SQL executed when a plugin is installed on a full core |
+| `provides` | Capability names this module exposes to other modules |
+| `capabilities` | Capability names this module needs at run time |
 | `env` | Extra environment for the module process |
 
 The core refuses an artifact whose SHA-256 does not match the manifest. It
@@ -92,7 +94,7 @@ Rules:
 - Add the module to `internal/builtinmodules`. A headless core does not link
   that package, so its binary stays small.
 
-## Dependencies
+## Dependencies and capabilities
 
 `dependencies` is the list of modules that must be installed and enabled. The
 host enforces it:
@@ -102,8 +104,20 @@ host enforces it:
   it; the error lists the dependents.
 - A mandatory module cannot be uninstalled or disabled at all.
 
-Capability dependencies, where a display module only needs a reachable
-provider, are not hard dependencies and must not be declared in `dependencies`.
+Capability dependencies, where a display or management module only needs a
+reachable provider, are not hard dependencies. Declare what a module exposes in
+`provides` and what it needs in `capabilities`; the host resolves a capability
+to an enabled and healthy local provider:
+
+```go
+providers := host.Providers("files")       // enabled and healthy providers
+ok := host.CapabilityAvailable("settings") // at least one provider
+```
+
+Resolution order is local provider, then a reachable remote provider, then
+disabled. Remote resolution still belongs to the node dispatcher and is not
+implemented yet; a module that reads through the local files interface falls
+back to direct I/O when the provider is missing.
 
 ## Runtime protocols
 

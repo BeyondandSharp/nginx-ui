@@ -8,6 +8,8 @@ export interface PluginManifest {
   builtin?: boolean
   mandatory?: boolean
   permissions?: string[]
+  provides?: string[]
+  capabilities?: string[]
   routes?: Array<{ method: string, path: string }>
   menu?: Array<{ path: string, title: string, icon?: string }>
 }

@@ -96,6 +96,12 @@ onMounted(async () => {
               <ATag v-if="plugin.manifest.runtime">
                 {{ plugin.manifest.runtime }}
               </ATag>
+              <ATag v-for="capability in plugin.manifest.provides" :key="`provides-${capability}`" color="cyan">
+                {{ $gettext('Provides') }}: {{ capability }}
+              </ATag>
+              <ATag v-for="capability in plugin.manifest.capabilities" :key="`needs-${capability}`" color="geekblue">
+                {{ $gettext('Needs') }}: {{ capability }}
+              </ATag>
             </div>
             <AButton
               v-if="!plugin.manifest.builtin"

@@ -269,7 +269,7 @@ Examples:
 | `users-ext` | Done. Built-in optional module in `internal/modules/usersext`: OIDC and CASdoor sign-in, with a hard dependency on `users-base` |
 | `files` | Done. One external module named `files` owns allowlisted reads and transactional writes on both node kinds; `nginx-files` and `nginx-apply` are gone, and their left-over registrations are retired on upgrade |
 | `nginx-management` | Partial. Built-in module in `internal/modules/nginxmanagement` owns the management API (sites, streams, snippets, access control, config, templates, upstreams, ingress) and mounts the WebSocket routes of sites and upstreams. The record stores and the maintenance page remain core, and the management interface is not exposed remotely yet |
-| Capability resolution | Pending: display and management modules still call their provider directly; there is no local-or-remote resolution yet |
+| Capability resolution | Partial. Modules declare `provides` and `capabilities`; the host resolves a capability to enabled, healthy local providers and the registry exposes both lists. Remote provider resolution and the frontend capability gate are pending |
 | Rest of the migration order | Pending, see below |
 
 ## Migration order

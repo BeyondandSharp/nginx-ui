@@ -32,6 +32,8 @@ type moduleSpec struct {
 	Features     []string
 	Settings     []agentapi.ModuleSetting
 	Dependencies []string
+	Provides     []string
+	Capabilities []string
 	Permissions  []string
 	Routes       []agentapi.ModuleRoute
 	LegacyRoutes []agentapi.ModuleLegacyRoute
@@ -63,6 +65,7 @@ var filesSpec = moduleSpec{
 	Runtime: "worker",
 	Name:    "files", Version: "1.1.0", APIVersion: "action.v1",
 	Entry: "files", Artifact: "nginx-files-module",
+	Provides: []string{"files"},
 }
 
 var selfcheckSpec = moduleSpec{
@@ -146,6 +149,8 @@ func buildManifest(node *model.Node, client *agentclient.Client, ctx context.Con
 		Features:     spec.Features,
 		Settings:     spec.Settings,
 		Dependencies: spec.Dependencies,
+		Provides:     spec.Provides,
+		Capabilities: spec.Capabilities,
 		Permissions:  spec.Permissions,
 		Routes:       spec.Routes,
 		LegacyRoutes: spec.LegacyRoutes,

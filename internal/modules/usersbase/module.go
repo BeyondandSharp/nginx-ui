@@ -30,6 +30,7 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Builtin:     true,
 		Mandatory:   true,
 		Permissions: []string{"http"},
+		Provides:    []string{"auth"},
 	}
 }
 

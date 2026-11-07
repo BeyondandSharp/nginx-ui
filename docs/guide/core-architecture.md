@@ -162,6 +162,10 @@ migration order for one capability is:
   control is not part of it.
 - `internal/moduleio` is the seam a module uses to reach the local files module
   without importing the plugin host, keeping the module package acyclic.
+- Modules declare provided and required capabilities. The host resolves a
+  capability to enabled and healthy local providers (`Providers`,
+  `CapabilityAvailable`), and the registry exposes both lists. Remote provider
+  resolution is still pending.
 - `internal/modules/settings` owns the settings center API.
   `internal/modules/usersbase` owns local sign-in, account state and user
   management; `internal/modules/usersext` owns OIDC and CASdoor. The account

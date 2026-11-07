@@ -32,12 +32,13 @@ func New() *Module {
 // Manifest describes the nginx-management module to the host.
 func (Module) Manifest() agentapi.ModuleManifest {
 	return agentapi.ModuleManifest{
-		Name:        Name,
-		Version:     "1.0.0",
-		APIVersion:  "builtin.v1",
-		Runtime:     "builtin",
-		Builtin:     true,
-		Permissions: []string{"http"},
+		Name:         Name,
+		Version:      "1.0.0",
+		APIVersion:   "builtin.v1",
+		Runtime:      "builtin",
+		Builtin:      true,
+		Permissions:  []string{"http"},
+		Capabilities: []string{"files", "settings"},
 	}
 }
 

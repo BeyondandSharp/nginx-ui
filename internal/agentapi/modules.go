@@ -79,7 +79,13 @@ type ModuleManifest struct {
 	Permissions  []string            `json:"permissions,omitempty"`
 	Features     []string            `json:"features,omitempty"`
 	Dependencies []string            `json:"dependencies,omitempty"`
-	Env          map[string]string   `json:"env,omitempty"`
+	// Provides lists capability names the module exposes to other modules.
+	Provides []string `json:"provides,omitempty"`
+	// Capabilities lists capability names the module needs at run time. Unlike
+	// Dependencies, a missing capability disables a feature instead of
+	// blocking installation.
+	Capabilities []string          `json:"capabilities,omitempty"`
+	Env          map[string]string `json:"env,omitempty"`
 }
 
 // ModuleState is the public lifecycle state of the installed module.
@@ -107,6 +113,8 @@ type ModuleState struct {
 	Permissions   []string            `json:"permissions,omitempty"`
 	Features      []string            `json:"features,omitempty"`
 	Dependencies  []string            `json:"dependencies,omitempty"`
+	Provides      []string            `json:"provides,omitempty"`
+	Capabilities  []string            `json:"capabilities,omitempty"`
 	Health        string              `json:"health,omitempty"`
 	Env           map[string]string   `json:"env,omitempty"`
 }
@@ -182,5 +190,7 @@ func SameContract(state ModuleState, manifest ModuleManifest) bool {
 		reflect.DeepEqual(state.Settings, manifest.Settings) &&
 		reflect.DeepEqual(state.Permissions, manifest.Permissions) &&
 		reflect.DeepEqual(state.Features, manifest.Features) &&
-		reflect.DeepEqual(state.Dependencies, manifest.Dependencies)
+		reflect.DeepEqual(state.Dependencies, manifest.Dependencies) &&
+		reflect.DeepEqual(state.Provides, manifest.Provides) &&
+		reflect.DeepEqual(state.Capabilities, manifest.Capabilities)
 }

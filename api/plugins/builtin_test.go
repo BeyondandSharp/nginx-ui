@@ -43,12 +43,14 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, state.Installed)
 	require.True(t, state.Enabled)
 	require.Equal(t, "healthy", state.Health)
+	require.Equal(t, []string{"settings"}, state.Provides)
 	require.ErrorIs(t, host.Disable("settings"), coremodules.ErrMandatory)
 
 	users, ok := host.Status("users-base")
 	require.True(t, ok)
 	require.True(t, users.Builtin)
 	require.True(t, users.Mandatory)
+	require.Equal(t, []string{"auth"}, users.Provides)
 	require.ErrorIs(t, host.Disable("users-base"), coremodules.ErrMandatory)
 
 	ext, ok := host.Status("users-ext")
@@ -61,6 +63,11 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, ok)
 	require.True(t, management.Builtin)
 	require.False(t, management.Mandatory)
+	require.Equal(t, []string{"files", "settings"}, management.Capabilities)
+	require.True(t, host.CapabilityAvailable("settings"))
+	require.True(t, host.CapabilityAvailable("auth"))
+	// The files artifact installs on demand, so it is not a local provider yet.
+	require.False(t, host.CapabilityAvailable("files"))
 
 	// Uninstalling the management module gates its routes without touching
 	// the core or the other modules.

@@ -33,6 +33,8 @@ type ModuleInfo struct {
 	Permissions  []string                     `json:"permissions,omitempty"`
 	Features     []string                     `json:"features,omitempty"`
 	Dependencies []string                     `json:"dependencies,omitempty"`
+	Provides     []string                     `json:"provides,omitempty"`
+	Capabilities []string                     `json:"capabilities,omitempty"`
 	Health       string                       `json:"health,omitempty"`
 	Error        string                       `json:"error,omitempty"`
 }
@@ -82,6 +84,8 @@ func List(ctx context.Context, client *agentclient.Client) []ModuleInfo {
 		item.Menu = state.Menu
 		item.Settings = state.Settings
 		item.Permissions = state.Permissions
+		item.Provides = state.Provides
+		item.Capabilities = state.Capabilities
 		item.Health = state.Health
 		item.Dependencies = state.Dependencies
 		if len(state.Features) > 0 {

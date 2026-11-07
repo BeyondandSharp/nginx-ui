@@ -17,6 +17,8 @@ export interface RuntimeModule {
   menu?: Array<{ path: string, title: string, icon?: string }>
   permissions?: string[]
   dependencies?: string[]
+  provides?: string[]
+  capabilities?: string[]
   settings?: ModuleSetting[]
   error?: string
 }
