@@ -357,6 +357,7 @@ The implementation is concentrated in a few packages:
 | `internal/storageapi` | Standard-library-only storage contract types and interfaces (Phase 0) |
 | `internal/storage` | Host-side storage broker with grants, routing, audit and an in-memory provider (Phase 0) |
 | `internal/storage/fileprovider` | AES-GCM file-backed storage provider for module data directories |
+| `internal/storagehost` | Gateway, broker and provider registration shared by the full core and the headless agent |
 | `internal/modules/usersbase`, `internal/modules/usersext` | Built-in user modules: local sign-in and account management, external identity providers |
 | `internal/authredirect` | Shared SPA login redirects for callbacks and MFA pre-auth |
 | `app/src/lib/node/navigation.ts` | Frontend navigation, feature flags and page gating |

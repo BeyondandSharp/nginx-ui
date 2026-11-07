@@ -150,7 +150,10 @@ gateway in its environment:
 | `NGINX_UI_STORAGE_COLLECTIONS` | Comma-separated granted collections |
 
 `modulekit.StorageFromEnv()` returns a `storageapi.Store` over that gateway;
-`modulekit.StorageCollections()` lists the grants. Collections are opaque typed
+`modulekit.StorageCollections()` lists the grants. A module that provides a
+collection declares `provides: store:<owner>/<name>`; the full core or the
+headless agent registers a file provider for it, rooted at the module data
+directory, when the module is installed and enabled. Collections are opaque typed
 documents with optimistic versions, cursor pagination, atomic batches and secret
 redaction. The contract, providers and migration plan are documented in
 [Module Storage Contract](./module-storage-contract.md).

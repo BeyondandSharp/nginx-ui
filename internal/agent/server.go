@@ -29,6 +29,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth/signing"
 	"github.com/0xJacky/Nginx-UI/internal/runtimecore/config"
+	"github.com/0xJacky/Nginx-UI/internal/storagehost"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 )
@@ -60,6 +61,7 @@ type Server struct {
 	logger   *slog.Logger
 	version  string
 	modules  *coremodules.Host
+	storage  *storagehost.Manager
 	limiter  *rateLimiter
 	handler  http.Handler
 	http     *http.Server
@@ -82,6 +84,7 @@ func New(cfg *config.Config, core Core, store *Store, version string, logger *sl
 		limiter: newRateLimiter(20, 40),
 	}
 	if cfg.Agent.Modules {
+		storageManager := storagehost.New(filepath.Join(cfg.Node.DataDir, "module-data"))
 		moduleHost, err := coremodules.New(coremodules.Config{
 			Root:     filepath.Join(cfg.Node.DataDir, "modules"),
 			DataRoot: filepath.Join(cfg.Node.DataDir, "module-data"),
@@ -100,7 +103,8 @@ func New(cfg *config.Config, core Core, store *Store, version string, logger *sl
 				"NGINX_SBIN_PATH=" + cfg.Nginx.SbinPath,
 				"NGINX_UI_FILE_ROOTS=" + fileRoots(cfg.Nginx),
 			},
-			Verify: server.verifyModuleSignature,
+			Verify:   server.verifyModuleSignature,
+			ExtraEnv: storageManager.EnvFor,
 		})
 		if err != nil {
 			return nil, err
@@ -111,6 +115,10 @@ func New(cfg *config.Config, core Core, store *Store, version string, logger *sl
 			_ = moduleHost.Disable(legacy)
 		}
 		server.modules = moduleHost
+		server.storage = storageManager
+		for _, state := range moduleHost.List() {
+			server.ensureStorageProvider(state)
+		}
 	}
 
 	server.verifier = &signing.Verifier{
@@ -551,6 +559,7 @@ func (s *Server) handleModuleInstall(w http.ResponseWriter, r *http.Request) {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, err.Error(), nil)
 		return
 	}
+	s.ensureStorageProvider(state)
 	agentapi.WriteData(w, http.StatusOK, state)
 }
 
@@ -564,6 +573,7 @@ func (s *Server) handleModuleDisable(w http.ResponseWriter, r *http.Request) {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, err.Error(), nil)
 		return
 	}
+	s.removeStorageProvider(request.Name)
 	state, _ := s.modules.Status(request.Name)
 	agentapi.WriteData(w, http.StatusOK, state)
 }
@@ -576,12 +586,32 @@ func (s *Server) handleModuleUninstall(w http.ResponseWriter, r *http.Request) {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "invalid module request", nil)
 		return
 	}
-	if _, err := s.modules.Uninstall(request.Name, request.Cascade); err != nil {
+	removed, err := s.modules.Uninstall(request.Name, request.Cascade)
+	if err != nil {
 		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, err.Error(), nil)
 		return
 	}
+	for _, name := range removed {
+		s.removeStorageProvider(name)
+	}
 	state, _ := s.modules.Status(request.Name)
 	agentapi.WriteData(w, http.StatusOK, state)
+}
+
+// ensureStorageProvider registers the file provider of a provider module.
+func (s *Server) ensureStorageProvider(state agentapi.ModuleState) {
+	if s.storage == nil || !state.Installed || !state.Enabled {
+		return
+	}
+	_ = s.storage.EnsureProvider(storagehost.ManifestFromState(state))
+}
+
+// removeStorageProvider unregisters the provider of a disabled or removed
+// module; its data directory stays on disk.
+func (s *Server) removeStorageProvider(name string) {
+	if s.storage != nil {
+		s.storage.RemoveProvider(name)
+	}
 }
 
 func (s *Server) handleModuleCollect(w http.ResponseWriter, r *http.Request) {

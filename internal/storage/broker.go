@@ -62,6 +62,21 @@ func (b *Broker) Register(provider storageapi.Provider) error {
 	return nil
 }
 
+// Unregister removes every collection of a provider. It is used when a module
+// is disabled or uninstalled.
+func (b *Broker) Unregister(provider storageapi.Provider) {
+	if provider == nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, collection := range provider.Collections() {
+		if b.providers[collection] == provider {
+			delete(b.providers, collection)
+		}
+	}
+}
+
 // Grant allows one module to use the collections. The host calls it with the
 // grants it parsed from the manifest.
 func (b *Broker) Grant(module string, collections ...storageapi.Collection) {

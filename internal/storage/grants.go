@@ -43,3 +43,28 @@ func GrantsFromManifest(manifest agentapi.ModuleManifest) []storageapi.Collectio
 func GrantsSecrets(manifest agentapi.ModuleManifest) bool {
 	return slices.Contains(manifest.Permissions, "secrets") || slices.Contains(manifest.Permissions, "*")
 }
+
+// ProvidedCollections returns the store collections a provider module owns:
+// the "store:<owner>/<name>" entries in provides. It requires the database
+// permission like any storage grant.
+func ProvidedCollections(manifest agentapi.ModuleManifest) []storageapi.Collection {
+	if !slices.Contains(manifest.Permissions, "database") && !slices.Contains(manifest.Permissions, "*") {
+		return nil
+	}
+	seen := make(map[storageapi.Collection]bool)
+	for _, name := range manifest.Provides {
+		if !strings.HasPrefix(name, storeCapabilityPrefix) {
+			continue
+		}
+		collection := strings.TrimSpace(strings.TrimPrefix(name, storeCapabilityPrefix))
+		if collection != "" {
+			seen[storageapi.Collection(collection)] = true
+		}
+	}
+	collections := make([]storageapi.Collection, 0, len(seen))
+	for collection := range seen {
+		collections = append(collections, collection)
+	}
+	sort.Slice(collections, func(i, j int) bool { return collections[i] < collections[j] })
+	return collections
+}

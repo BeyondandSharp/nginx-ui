@@ -22,6 +22,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/moduleio"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/internal/performance"
+	"github.com/0xJacky/Nginx-UI/internal/storagehost"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 )
@@ -68,9 +69,10 @@ func getHost() (*coremodules.Host, error) {
 		if dataRoot == "" {
 			dataRoot = "/etc/nginx-ui/module-data"
 		}
+		storageManager := storagehost.New(dataRoot)
 		host, hostErr = coremodules.New(coremodules.Config{
 			Root: root, DataRoot: dataRoot, Builtins: builtinmodules.All(),
-			ExtraEnv: storageEnvFor,
+			ExtraEnv: storageManager.EnvFor,
 		})
 		if hostErr == nil {
 			// The files module replaced these two artifacts; removing their
