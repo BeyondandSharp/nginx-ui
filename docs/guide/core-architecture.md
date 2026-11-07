@@ -246,9 +246,9 @@ migration order for one capability is:
 | Log management | `log-management` (builtin) | module | not available |
 | DNS records and challenges | `dns` (builtin) + `dns-node` | module, fallback | `dns-node` |
 | ACME accounts, issuance and key rotation | `acme` (builtin) | module, core pipeline | `acme-node` |
-| Log store | `log-store` (builtin) | module (indexer service still core) | not available |
+| Log store | `log-store` (builtin) | module (indexer started by the kernel) | not available |
 | Log collection | `log-collect` (builtin) | module (cron runs it) | not available |
-| Log indexing, search, analytics | `log-store` + `log-management` (builtin) | module (core indexer today) | not available |
+| Log indexing, search, analytics | `log-store` + `log-management` (builtin) | module (kernel-started indexer) | not available |
 | Sites, streams, snippets, config | `nginx-management` (builtin) | module | not available |
 | Certificate store and deployment | `cert-store` (builtin) | module | not available |
 | Settings center | `settings` (builtin) | module | not available |
@@ -302,9 +302,10 @@ branch. The phases landed incrementally, each one building and testing clean.
   asks that node for the certificate validity window and dispatches `acme.issue`
   there. The node-side renewal spec, node ARI, replica sync for node-origin
   certificates and the handover flow remain pending.
-- Log indexing, search and analytics remain in the core and are unavailable on
-  a headless node. `log-collect` owns the incremental indexing job, but the cron
-  scheduler still runs it regardless of the module's enabled state.
+- The log indexer now lives in `internal/modules/logstore/nginxlog`, but the
+  kernel still starts it, so a headless node cannot index logs. `log-collect`
+  owns the incremental indexing job, yet the cron scheduler still runs it
+  regardless of the module's enabled state.
 - Modules installed in the pre-branch per-module directories are not migrated;
   the core reinstalls them on demand.
 
@@ -324,6 +325,9 @@ The implementation is concentrated in a few packages:
 | `internal/modules/nginxmanagement` | Built-in management module: sites, streams, snippets, access control, config, templates, upstreams, ingress |
 | `internal/modules/metricsdisplay` | Built-in dashboard display module: feature, analytics API and analytics WebSocket |
 | `internal/modules/logmanagement` | Built-in log management module: raw page, search, analytics, geo maps, index administration |
+| `internal/modules/logstore` | Built-in log store module: log-store capability |
+| `internal/modules/logstore/nginxlog` | Log parser, indexer, searcher and analytics service used by the store |
+| `internal/modules/logcollect` | Built-in log collection module: incremental indexing job |
 | `internal/modules/certstore` | Built-in certificate store module: import, export, archive, revoke, self-signed, deployment |
 | `internal/modules/acme` | Built-in ACME module: accounts, DNS credentials and providers, issuance WebSocket |
 | `internal/modules/notify` | Built-in notify module: in-app and external notification APIs |

@@ -4,7 +4,7 @@ import (
 	"net/netip"
 	"slices"
 
-	"github.com/0xJacky/Nginx-UI/internal/nginx_log/parser"
+	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog/parser"
 	"github.com/uozi-tech/cosy/geoip"
 )
 

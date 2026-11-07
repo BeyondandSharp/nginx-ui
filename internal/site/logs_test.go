@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/0xJacky/Nginx-UI/internal/nginx_log/utils"
+	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog/utils"
 	"github.com/0xJacky/Nginx-UI/settings"
 )
 

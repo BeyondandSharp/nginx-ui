@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/event"
-	"github.com/0xJacky/Nginx-UI/internal/nginx_log"
-	"github.com/0xJacky/Nginx-UI/internal/nginx_log/indexer"
+	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog"
+	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog/indexer"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/logger"

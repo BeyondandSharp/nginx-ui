@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0xJacky/Nginx-UI/internal/nginx_log"
-	"github.com/0xJacky/Nginx-UI/internal/nginx_log/indexer"
+	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog"
+	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog/indexer"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/stretchr/testify/assert"

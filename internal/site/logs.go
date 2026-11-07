@@ -3,8 +3,8 @@ package site
 import (
 	"os"
 
+	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog/utils"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
-	"github.com/0xJacky/Nginx-UI/internal/nginx_log/utils"
 )
 
 // LogEntry represents a log file associated with a site.

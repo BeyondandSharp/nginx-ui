@@ -1,6 +1,7 @@
 // Package logstore is the built-in log store module. It owns the log-store
-// capability and will own the index service; the indexer implementation still
-// lives in internal/nginx_log while the service split continues.
+// capability, and the parser, indexer and searcher service lives in its
+// nginxlog subpackage. The kernel still starts that service; handing the
+// lifecycle to the module is the remaining split.
 package logstore
 
 import (
