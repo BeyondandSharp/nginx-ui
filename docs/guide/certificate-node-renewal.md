@@ -26,7 +26,7 @@ three outcomes:
 
 | Outcome | Condition | Example |
 | --- | --- | --- |
-| Node | The node has a healthy module for the capability | Dashboard metrics, terminal, nginx control |
+| Node | The node has a healthy module for the capability | Dashboard metrics, terminal, self-check |
 | Controller | The node lacks it, and the controller can produce the same result | Certificate issuance and renewal, DNS records |
 | Disabled | Neither side can produce it, or the capability cannot leave the node | A node-local shell when the terminal module is absent |
 

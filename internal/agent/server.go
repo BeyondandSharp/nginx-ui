@@ -163,6 +163,12 @@ func (s *Server) routes() http.Handler {
 	// accepted solely by the pairing endpoint.
 	mux.Handle("GET "+agentapi.PathInfo, s.paired(http.HandlerFunc(s.handleInfo)))
 	mux.Handle("GET "+agentapi.PathStatus, s.paired(http.HandlerFunc(s.handleStatus)))
+	// Nginx basic functions stay in the core so an operator can always test,
+	// reload or restart nginx, even when every optional module is uninstalled.
+	mux.Handle("POST "+agentapi.PathNginxTest, s.paired(http.HandlerFunc(s.handleNginxTest)))
+	mux.Handle("POST "+agentapi.PathNginxReload, s.paired(http.HandlerFunc(s.handleNginxReload)))
+	mux.Handle("POST "+agentapi.PathNginxRestart, s.paired(http.HandlerFunc(s.handleNginxRestart)))
+	mux.Handle("GET "+agentapi.PathOperations, s.paired(http.HandlerFunc(s.handleNginxOperation)))
 	if !s.cfg.Agent.Modules {
 		// Module-enabled agents use the files module instead. Keep the legacy
 		// endpoint only for compatibility/test hosts that have no module host.
@@ -220,6 +226,47 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	agentapi.WriteData(w, http.StatusOK, status)
+}
+
+func (s *Server) handleNginxTest(w http.ResponseWriter, r *http.Request) {
+	result, err := s.core.Test(r.Context())
+	if err != nil {
+		agentapi.WriteCodedError(w, err)
+		return
+	}
+	agentapi.WriteData(w, http.StatusOK, result)
+}
+
+func (s *Server) handleNginxReload(w http.ResponseWriter, r *http.Request) {
+	result, err := s.core.Reload(r.Context())
+	if err != nil {
+		agentapi.WriteCodedError(w, err)
+		return
+	}
+	agentapi.WriteData(w, http.StatusOK, result)
+}
+
+func (s *Server) handleNginxRestart(w http.ResponseWriter, r *http.Request) {
+	operation, err := s.core.Restart(r.Context())
+	if err != nil {
+		agentapi.WriteCodedError(w, err)
+		return
+	}
+	agentapi.WriteData(w, http.StatusOK, operation)
+}
+
+func (s *Server) handleNginxOperation(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" {
+		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "operation id is required", nil)
+		return
+	}
+	operation, ok := s.core.Operation(r.Context(), id)
+	if !ok {
+		agentapi.WriteError(w, http.StatusNotFound, agentapi.CodeNotFound, "operation not found", nil)
+		return
+	}
+	agentapi.WriteData(w, http.StatusOK, operation)
 }
 
 func (s *Server) handleApply(w http.ResponseWriter, r *http.Request) {

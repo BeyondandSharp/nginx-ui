@@ -183,6 +183,10 @@ migration order for one capability is:
 - The `files` module owns allowlisted file reads and transactional writes on
   both node kinds; it replaced the separate `nginx-files` and `nginx-apply`
   artifacts, and the core retires the old registrations on upgrade.
+- Nginx basic `test`, `reload` and `restart` run in the core on both node kinds.
+  The agent exposes them under `/agent/v1/nginx/*`; the controller keeps the
+  caller's restart operation id and translates the agent snapshot on status
+  polls, so the frontend poller is unchanged.
 - Raw log pages are served by the `nginx-log` module on both node kinds with
   the same byte paging; the in-process reader remains the fallback.
 - DNS record management and ACME challenge handling go through the `nginx-dns`
@@ -199,7 +203,7 @@ migration order for one capability is:
 | Dashboard metrics | `nginx-performance` (worker) | module, in-process fallback | module |
 | Server dashboard | `nginx-performance` | module, fallback | module |
 | Web terminal | `nginx-terminal` (duplex) | module, fallback | module |
-| nginx test/reload/restart | `nginx-control` | module, fallback | module |
+| nginx test/reload/restart | Core | core | core |
 | Self check | `nginx-selfcheck` | module, fallback | module |
 | File reads and transactional writes | `files` | module hooks | module |
 | Raw log page | `nginx-log` | module, fallback | module |
@@ -227,7 +231,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 0 contract | done | Signed manifest with routes, legacy routes, menu, settings, permissions, dependencies; ADR |
 | 1 core merge | done | One module host (`coremodules`), one dispatcher (`nodemodule`), one neutral module view for local and remote nodes |
 | 2 local parity | done | Every bundled module installs and runs on a full core; lifecycle, settings and pages match a headless node |
-| 3 feature modules | partial | Module-backed: dashboard metrics, terminal, nginx control, self-check, file I/O, raw log page, DNS records and challenges. Still core: local ACME issuance, log indexing/analytics, database-backed records |
+| 3 feature modules | partial | Module-backed: dashboard metrics, terminal, self-check, file I/O, raw log page, DNS records and challenges. Core-owned: nginx basic control. Still core: local ACME issuance, log indexing/analytics, database-backed records |
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, pages and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |

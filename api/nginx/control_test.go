@@ -2,6 +2,7 @@ package nginx
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	internalnginx "github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
@@ -333,4 +335,69 @@ func TestRestartPassesValidOperationID(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, recorder.Code)
 	assert.Equal(t, operationID, receivedOperationID)
+}
+
+func TestTranslateRemoteOperationMapsStateAndID(t *testing.T) {
+	finished := time.Now()
+	control := translateRemoteOperation("caller", agentapi.Operation{
+		ID: "agent", Action: "restart", State: "succeeded", Message: "ok",
+		StartedAt: time.Now().Add(-time.Minute), FinishedAt: &finished,
+	})
+	assert.Equal(t, "caller", control.ID)
+	assert.Equal(t, internalnginx.ControlOperationSucceeded, control.State)
+	assert.Equal(t, 1, control.Level)
+	assert.Equal(t, "ok", control.Message)
+	assert.NotNil(t, control.FinishedAt)
+
+	failed := translateRemoteOperation("caller", agentapi.Operation{State: "failed"})
+	assert.Equal(t, internalnginx.ControlOperationFailed, failed.State)
+	assert.Equal(t, 4, failed.Level)
+	assert.Equal(t, "restart", failed.Action)
+}
+
+func TestRemoteRestartTrackerRefreshesAndExpires(t *testing.T) {
+	remoteRestarts.Lock()
+	remoteRestarts.records = map[uint64]remoteRestartRecord{}
+	remoteRestarts.Unlock()
+	t.Cleanup(func() {
+		remoteRestarts.Lock()
+		remoteRestarts.records = map[uint64]remoteRestartRecord{}
+		remoteRestarts.Unlock()
+	})
+
+	storeRemoteRestart(7, "caller-7", agentapi.Operation{ID: "agent-7", Action: "restart", State: "running"})
+
+	// A stale running snapshot is refreshed from the agent.
+	remoteRestarts.Lock()
+	record := remoteRestarts.records[7]
+	record.updated = time.Now().Add(-time.Second)
+	remoteRestarts.records[7] = record
+	remoteRestarts.Unlock()
+
+	calls := 0
+	fetch := func(context.Context, string) (*agentapi.Operation, error) {
+		calls++
+		return &agentapi.Operation{ID: "agent-7", Action: "restart", State: "succeeded"}, nil
+	}
+	control := remoteRestartControlWith(context.Background(), 7, fetch)
+	assert.NotNil(t, control)
+	assert.Equal(t, "caller-7", control.ID)
+	assert.Equal(t, internalnginx.ControlOperationSucceeded, control.State)
+	assert.Equal(t, 1, calls)
+
+	// A finished operation is served from the cache, not fetched again.
+	assert.NotNil(t, remoteRestartControlWith(context.Background(), 7, fetch))
+	assert.Equal(t, 1, calls)
+
+	// An expired finished record is dropped.
+	remoteRestarts.Lock()
+	record = remoteRestarts.records[7]
+	record.updated = time.Now().Add(-remoteRestartTTL - time.Minute)
+	remoteRestarts.records[7] = record
+	remoteRestarts.Unlock()
+	assert.Nil(t, remoteRestartControlWith(context.Background(), 7, fetch))
+	remoteRestarts.Lock()
+	_, ok := remoteRestarts.records[7]
+	remoteRestarts.Unlock()
+	assert.False(t, ok)
 }

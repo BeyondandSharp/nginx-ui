@@ -103,8 +103,42 @@ func (c *Client) Status(ctx context.Context) (*agentapi.Status, error) {
 }
 
 // Test runs `nginx -t` on the agent.
+func (c *Client) Test(ctx context.Context) (*agentapi.ControlResult, error) {
+	var result agentapi.ControlResult
+	if err := c.doJSON(ctx, http.MethodPost, agentapi.PathNginxTest, nil, nil, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
 
 // Reload reloads nginx on the agent.
+func (c *Client) Reload(ctx context.Context) (*agentapi.ControlResult, error) {
+	var result agentapi.ControlResult
+	if err := c.doJSON(ctx, http.MethodPost, agentapi.PathNginxReload, nil, nil, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Restart starts an asynchronous restart on the agent and returns the
+// operation snapshot.
+func (c *Client) Restart(ctx context.Context) (*agentapi.Operation, error) {
+	var operation agentapi.Operation
+	if err := c.doJSON(ctx, http.MethodPost, agentapi.PathNginxRestart, nil, nil, &operation); err != nil {
+		return nil, err
+	}
+	return &operation, nil
+}
+
+// Operation returns the current snapshot of one restart operation.
+func (c *Client) Operation(ctx context.Context, id string) (*agentapi.Operation, error) {
+	query := url.Values{"id": []string{id}}
+	var operation agentapi.Operation
+	if err := c.doJSON(ctx, http.MethodGet, agentapi.PathOperations, query, nil, &operation); err != nil {
+		return nil, err
+	}
+	return &operation, nil
+}
 
 // Apply sends an atomic primitive plan.
 func (c *Client) Apply(ctx context.Context, request *agentapi.ApplyRequest) (*agentapi.ApplyResult, error) {

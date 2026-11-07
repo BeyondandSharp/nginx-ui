@@ -238,3 +238,40 @@ func TestModuleHTTPActionWrapsRawBody(t *testing.T) {
 		t.Fatalf("unexpected envelope %+v", envelope.Data)
 	}
 }
+
+func TestNginxControlEndpointsUseCore(t *testing.T) {
+	env := newTestEnv(t)
+
+	for _, path := range []string{agentapi.PathNginxTest, agentapi.PathNginxReload} {
+		request := env.signed(t, http.MethodPost, path, nil)
+		recorder := httptest.NewRecorder()
+		env.handler.ServeHTTP(recorder, request)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+		result := decodeData[agentapi.ControlResult](t, recorder)
+		require.True(t, result.OK)
+	}
+
+	request := env.signed(t, http.MethodPost, agentapi.PathNginxRestart, nil)
+	recorder := httptest.NewRecorder()
+	env.handler.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	operation := decodeData[agentapi.Operation](t, recorder)
+	require.Equal(t, "op-1", operation.ID)
+
+	request = env.signed(t, http.MethodGet, agentapi.PathOperations+"?id=op-1", nil)
+	recorder = httptest.NewRecorder()
+	env.handler.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	snapshot := decodeData[agentapi.Operation](t, recorder)
+	require.Equal(t, "op-1", snapshot.ID)
+
+	request = env.signed(t, http.MethodGet, agentapi.PathOperations+"?id=missing", nil)
+	recorder = httptest.NewRecorder()
+	env.handler.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusNotFound, recorder.Code)
+
+	request = env.signed(t, http.MethodGet, agentapi.PathOperations, nil)
+	recorder = httptest.NewRecorder()
+	env.handler.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusBadRequest, recorder.Code)
+}

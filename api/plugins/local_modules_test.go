@@ -56,7 +56,7 @@ func TestEnsureLocalModuleInstallsBundledArtifact(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := "#!/bin/sh\nwhile read line; do printf '%s\\n' '{\"ok\":true,\"output\":\"ok\"}'; done\n"
-	artifact := filepath.Join(artifactDir, "nginx-control-module")
+	artifact := filepath.Join(artifactDir, "nginx-selfcheck-module")
 	if err := os.WriteFile(artifact, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -64,21 +64,21 @@ func TestEnsureLocalModuleInstallsBundledArtifact(t *testing.T) {
 	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(root, "plugins"))
 
 	ctx := context.Background()
-	if err := ensureLocalModule(ctx, "nginx-control"); err != nil {
+	if err := ensureLocalModule(ctx, "nginx-selfcheck"); err != nil {
 		t.Fatal(err)
 	}
 	h, err := getHost()
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, ok := h.Status("nginx-control")
+	state, ok := h.Status("nginx-selfcheck")
 	if !ok || !state.Enabled || state.Version != localModuleVersion() {
 		t.Fatalf("unexpected module state %+v", state)
 	}
 	if state.Env["NGINX_CONF_PATH"] == "" {
 		t.Fatal("module environment is missing NGINX_CONF_PATH")
 	}
-	out, err := h.RunAction(ctx, "nginx-control", "test", nil)
+	out, err := h.RunAction(ctx, "nginx-selfcheck", "test", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestEnsureLocalModuleInstallsBundledArtifact(t *testing.T) {
 		t.Fatalf("unexpected module response %q", out)
 	}
 	// A second call must not reinstall.
-	if err := ensureLocalModule(ctx, "nginx-control"); err != nil {
+	if err := ensureLocalModule(ctx, "nginx-selfcheck"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -157,7 +157,7 @@ func TestLocalModuleManifestCarriesContract(t *testing.T) {
 		Name: "demo", Entry: "demo", Artifact: "demo", APIVersion: "action.v1", Runtime: "worker",
 		Features:     []string{"demo_feature"},
 		Settings:     []agentapi.ModuleSetting{{Key: "k", Title: "K", Type: "string"}},
-		Dependencies: []string{"nginx-control"},
+		Dependencies: []string{"nginx-selfcheck"},
 		Permissions:  []string{"http"},
 		Routes:       []agentapi.ModuleRoute{{Method: "GET", Path: "demo"}},
 		LegacyRoutes: []agentapi.ModuleLegacyRoute{{Prefix: "/api/demo"}},

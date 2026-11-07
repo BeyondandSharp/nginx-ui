@@ -34,7 +34,7 @@ func TestBundledModulesReportsAvailability(t *testing.T) {
 	if !apply.Available || apply.Installed || apply.Size == 0 {
 		t.Fatalf("unexpected apply module state %+v", apply)
 	}
-	if control := byName["nginx-control"]; control.Available {
-		t.Fatalf("control module reported available without an artifact: %+v", control)
+	if dns := byName["nginx-dns"]; dns.Available {
+		t.Fatalf("dns module reported available without an artifact: %+v", dns)
 	}
 }

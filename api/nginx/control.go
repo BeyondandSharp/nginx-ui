@@ -1,6 +1,7 @@
 package nginx
 
 import (
+	"context"
 	"errors"
 	"io"
 	"math"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/agentclient"
 	internalconfig "github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
@@ -43,6 +45,106 @@ type reloadDependencies struct {
 }
 
 var manualReloadGate = &reloadGate{cooldown: reloadCooldown}
+
+// remoteRestartRecord maps the caller's restart operation id to the operation
+// the agent allocated, so the status poller sees a stable id.
+type remoteRestartRecord struct {
+	callerID  string
+	agentID   string
+	operation nginx.ControlOperation
+	updated   time.Time
+}
+
+const (
+	remoteRestartTTL     = 10 * time.Minute
+	remoteRestartRefresh = 500 * time.Millisecond
+)
+
+var remoteRestarts = struct {
+	sync.Mutex
+	records map[uint64]remoteRestartRecord
+}{records: make(map[uint64]remoteRestartRecord)}
+
+func storeRemoteRestart(nodeID uint64, callerID string, operation agentapi.Operation) {
+	remoteRestarts.Lock()
+	remoteRestarts.records[nodeID] = remoteRestartRecord{
+		callerID:  callerID,
+		agentID:   operation.ID,
+		operation: translateRemoteOperation(callerID, operation),
+		updated:   time.Now(),
+	}
+	remoteRestarts.Unlock()
+}
+
+// translateRemoteOperation maps an agent operation snapshot onto the shape the
+// frontend polls, keeping the caller's operation id.
+func translateRemoteOperation(callerID string, operation agentapi.Operation) nginx.ControlOperation {
+	action := operation.Action
+	if action == "" {
+		action = "restart"
+	}
+	level := 1
+	if operation.State == "failed" {
+		level = 4
+	}
+	return nginx.ControlOperation{
+		ID:         callerID,
+		Action:     action,
+		State:      nginx.ControlOperationState(operation.State),
+		StartedAt:  operation.StartedAt,
+		FinishedAt: operation.FinishedAt,
+		Message:    operation.Message,
+		Level:      level,
+		ExitCode:   operation.ExitCode,
+	}
+}
+
+// remoteRestartControl returns the latest restart snapshot for a node. While
+// the operation runs it refreshes the agent snapshot at a bounded rate, so a
+// status poll does not become an extra round trip on every refresh.
+func remoteRestartControl(ctx context.Context, node *model.Node, client *agentclient.Client) *nginx.ControlOperation {
+	if node == nil || client == nil {
+		return nil
+	}
+	return remoteRestartControlWith(ctx, node.ID, client.Operation)
+}
+
+// remoteRestartControlWith implements remoteRestartControl with an injectable
+// fetch so the tracker can be tested without a live agent.
+func remoteRestartControlWith(ctx context.Context, nodeID uint64, fetch func(context.Context, string) (*agentapi.Operation, error)) *nginx.ControlOperation {
+	remoteRestarts.Lock()
+	record, ok := remoteRestarts.records[nodeID]
+	remoteRestarts.Unlock()
+	if !ok {
+		return nil
+	}
+	if record.operation.State == nginx.ControlOperationRunning && time.Since(record.updated) >= remoteRestartRefresh {
+		snapshot, err := fetch(ctx, record.agentID)
+		if err == nil {
+			record.operation = translateRemoteOperation(record.callerID, *snapshot)
+			record.updated = time.Now()
+			remoteRestarts.Lock()
+			remoteRestarts.records[nodeID] = record
+			remoteRestarts.Unlock()
+		}
+	}
+	if time.Since(record.updated) > remoteRestartTTL && record.operation.State != nginx.ControlOperationRunning {
+		remoteRestarts.Lock()
+		delete(remoteRestarts.records, nodeID)
+		remoteRestarts.Unlock()
+		return nil
+	}
+	operation := record.operation
+	return &operation
+}
+
+// controlLevel maps an agent control result onto the local log level scale.
+func controlLevel(result *agentapi.ControlResult) int {
+	if result.OK {
+		return 1
+	}
+	return 4
+}
 
 func defaultReloadDependencies() reloadDependencies {
 	return reloadDependencies{
@@ -142,7 +244,7 @@ func Reload(c *gin.Context) {
 }
 
 func reload(c *gin.Context, dependencies reloadDependencies, gate *reloadGate) {
-	node, client, remote, ok := controlTarget(c)
+	_, client, remote, ok := controlTarget(c)
 	if !ok {
 		return
 	}
@@ -169,34 +271,27 @@ func reload(c *gin.Context, dependencies reloadDependencies, gate *reloadGate) {
 		gate.finish(dependencies.now(), attempted)
 	}()
 
-	// The module performs its own test and reload, but the gate still
-	// serializes callers and a local reload keeps the configuration apply
-	// lock, so a module-installed node cannot reload during a config write.
-	if !remote {
-		releaseApply, locked := dependencies.tryLockApply()
-		if !locked {
-			c.JSON(http.StatusConflict, gin.H{
-				"message": "another Nginx configuration operation is already running",
-			})
+	// Nginx basic functions belong to the core, so a remote node runs its own
+	// core reload. The gate still serializes callers here, and the local path
+	// also holds the configuration apply lock so a reload never races a write.
+	if remote {
+		attempted = true
+		result, err := client.Reload(c.Request.Context())
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 			return
 		}
-		defer releaseApply()
-	}
-
-	var moduleResult struct {
-		OK     bool   `json:"ok"`
-		Output string `json:"output"`
-	}
-	moduleErr := nodemodule.RunInto(c.Request.Context(), node, client, "nginx-control", "reload", nil, &moduleResult)
-	if moduleErr == nil {
-		attempted = true
-		c.JSON(http.StatusOK, gin.H{"message": moduleResult.Output, "level": boolLevel(moduleResult.OK)})
+		c.JSON(http.StatusOK, gin.H{"message": result.Output, "level": controlLevel(result)})
 		return
 	}
-	if remote {
-		c.JSON(http.StatusBadGateway, gin.H{"message": moduleErr.Error()})
+	releaseApply, locked := dependencies.tryLockApply()
+	if !locked {
+		c.JSON(http.StatusConflict, gin.H{
+			"message": "another Nginx configuration operation is already running",
+		})
 		return
 	}
+	defer releaseApply()
 
 	testResult, reloadResult, ok := dependencies.tryTestAndReload()
 	if !ok {
@@ -216,21 +311,21 @@ func reload(c *gin.Context, dependencies reloadDependencies, gate *reloadGate) {
 
 // TestConfig tests the nginx config
 func TestConfig(c *gin.Context) {
-	node, client, remote, ok := controlTarget(c)
+	_, client, remote, ok := controlTarget(c)
 	if !ok {
 		return
 	}
-	var moduleResult struct {
-		OK     bool   `json:"ok"`
-		Output string `json:"output"`
-	}
-	moduleErr := nodemodule.RunInto(c.Request.Context(), node, client, "nginx-control", "test", nil, &moduleResult)
-	if moduleErr == nil {
-		c.JSON(http.StatusOK, nginx.NewTestConfigResult(moduleResult.Output, nil, nginx.TestScopeGlobal, ""))
-		return
-	}
 	if remote {
-		c.JSON(http.StatusBadGateway, gin.H{"message": moduleErr.Error()})
+		result, err := client.Test(c.Request.Context())
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+			return
+		}
+		testResult := nginx.NewTestConfigResult(result.Output, nil, nginx.TestScopeGlobal, "")
+		if !result.OK && testResult.Level != nginx.Error {
+			testResult.Level = nginx.Error
+		}
+		c.JSON(http.StatusOK, testResult)
 		return
 	}
 	lastResult := nginx.Control(nginx.TestConfig)
@@ -296,23 +391,6 @@ func restart(c *gin.Context, startRestart startRestartFunc) {
 	if !ok {
 		return
 	}
-	var moduleResult struct {
-		OK     bool   `json:"ok"`
-		Output string `json:"output"`
-	}
-	moduleErr := nodemodule.RunInto(c.Request.Context(), node, client, "nginx-control", "restart", nil, &moduleResult)
-	if moduleErr == nil {
-		if !moduleResult.OK {
-			c.JSON(http.StatusBadGateway, gin.H{"message": moduleResult.Output})
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{"message": "ok", "control": gin.H{"state": "success"}})
-		return
-	}
-	if remote {
-		c.JSON(http.StatusBadGateway, gin.H{"message": moduleErr.Error()})
-		return
-	}
 	var request restartRequest
 	if err := c.ShouldBindJSON(&request); err != nil && !errors.Is(err, io.EOF) {
 		c.JSON(http.StatusBadRequest, gin.H{
@@ -327,6 +405,35 @@ func restart(c *gin.Context, startRestart startRestartFunc) {
 			})
 			return
 		}
+	}
+
+	// A remote node runs its own core restart. The agent allocates the
+	// operation id, so the controller remembers the caller's id and translates
+	// every status snapshot back to it for the frontend poller.
+	if remote {
+		callerID := request.OperationID
+		if callerID == "" {
+			callerID = uuid.NewString()
+		}
+		agentOperation, err := client.Restart(c.Request.Context())
+		if err != nil {
+			var agentErr *agentclient.Error
+			if errors.As(err, &agentErr) && agentErr.StatusCode == http.StatusConflict {
+				c.JSON(http.StatusConflict, gin.H{
+					"message": "another Nginx control operation is already running",
+					"control": remoteRestartControl(c.Request.Context(), node, client),
+				})
+				return
+			}
+			c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+			return
+		}
+		storeRemoteRestart(node.ID, callerID, *agentOperation)
+		c.JSON(http.StatusOK, gin.H{
+			"message": "ok",
+			"control": translateRemoteOperation(callerID, *agentOperation),
+		})
+		return
 	}
 
 	operation, err := startRestart(request.OperationID)
@@ -366,15 +473,6 @@ func Status(c *gin.Context) {
 	})
 }
 
-func runtimeAgent(c *gin.Context) (*agentclient.Client, bool) {
-	client, err := nodecontext.Agent(c)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
-		return nil, false
-	}
-	return client, true
-}
-
 // controlTarget resolves the node a control action targets. The local node has
 // no node and no client, so handlers run one code path for every node.
 func controlTarget(c *gin.Context) (*model.Node, *agentclient.Client, bool, bool) {
@@ -387,8 +485,9 @@ func controlTarget(c *gin.Context) (*model.Node, *agentclient.Client, bool, bool
 }
 
 func runtimeStatus(c *gin.Context) {
-	client, ok := runtimeAgent(c)
-	if !ok {
+	node, client, err := nodemodule.Target(c)
+	if err != nil || client == nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": "runtime node context is missing"})
 		return
 	}
 	status, err := client.Status(c.Request.Context())
@@ -396,16 +495,13 @@ func runtimeStatus(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
+	payload := gin.H{
 		"running": status.Nginx.Running,
 		"message": status.Nginx.Version,
 		"level":   "success",
-	})
-}
-
-func boolLevel(ok bool) int {
-	if ok {
-		return 1
 	}
-	return 4
+	if control := remoteRestartControl(c.Request.Context(), node, client); control != nil {
+		payload["control"] = control
+	}
+	c.JSON(http.StatusOK, payload)
 }

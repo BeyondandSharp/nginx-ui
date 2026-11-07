@@ -44,13 +44,12 @@ var moduleDescriptions = map[string]string{
 	acmeSpec.Name:      "ACME certificate ordering, HTTP-01/DNS-01 challenges and certificate writing.",
 	rebootSpec.Name:    "Host reboot action for the runtime node.",
 	selfcheckSpec.Name: "Runtime node self-check task set.",
-	controlSpec.Name:   "Nginx test and reload actions for the runtime node.",
 	filesSpec.Name:     "Allowlisted file reads and transactional writes with nginx test/reload.",
 	terminalSpec.Name:  "Interactive node PTY exposed over the module WebSocket.",
 }
 
 func specs() []moduleSpec {
-	return []moduleSpec{collectorSpec, logSpec, terminalSpec, dnsSpec, acmeSpec, rebootSpec, selfcheckSpec, controlSpec, filesSpec}
+	return []moduleSpec{collectorSpec, logSpec, terminalSpec, dnsSpec, acmeSpec, rebootSpec, selfcheckSpec, filesSpec}
 }
 
 // List returns the state of every module the controller knows how to manage.

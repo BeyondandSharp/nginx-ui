@@ -246,7 +246,7 @@ Examples:
 
 | Target module | Current state |
 | --- | --- |
-| Core nginx basic | Currently inside the `nginx-control` module; move back to the core |
+| Core nginx basic | Done. The core runs `test`, `reload` and `restart` locally and exposes them on the node API; the `nginx-control` module is gone |
 | `nginx-management` | Sites, streams, snippets, access control, config, templates, upstreams and ingress are still core: the largest gap |
 | `metrics-collect` | `nginx-performance` provides collection and the remote interface |
 | `metrics-display` | Display still lives in the frontend SPA |
@@ -263,6 +263,7 @@ Examples:
 | Item | Status |
 | --- | --- |
 | Built-in module kind | Done. The host registers compiled-in modules, refuses to uninstall mandatory ones, enforces hard dependencies and gates their routes on the enabled state |
+| Core nginx basic | Done. `test`, `reload` and `restart` live in the core on both node kinds; the controller translates the remote restart operation id to the agent's |
 | `settings` | Done. Built-in mandatory module; the settings center API lives in `internal/modules/settings` and mounts on the authenticated API group |
 | `users-base` | Done. Built-in mandatory module in `internal/modules/usersbase`: local accounts, sign-in, sessions, 2FA, passkeys, recovery codes, API tokens, sign-in protection and user management |
 | `users-ext` | Done. Built-in optional module in `internal/modules/usersext`: OIDC and CASdoor sign-in, with a hard dependency on `users-base` |

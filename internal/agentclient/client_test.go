@@ -193,3 +193,38 @@ func TestUninstallModuleSendsName(t *testing.T) {
 		t.Fatalf("body = %+v state = %+v", body, state)
 	}
 }
+
+func TestNginxControlRoundTrip(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case agentapi.PathNginxTest, agentapi.PathNginxReload:
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": agentapi.ControlResult{OK: true, Output: "ok", Level: "success"}})
+		case agentapi.PathNginxRestart:
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": agentapi.Operation{ID: "op-1", Action: "restart", State: "running"}})
+		case agentapi.PathOperations:
+			if r.URL.Query().Get("id") != "op-1" {
+				t.Errorf("query = %s", r.URL.RawQuery)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": agentapi.Operation{ID: "op-1", Action: "restart", State: "succeeded"}})
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	})
+
+	result, err := client.Test(context.Background())
+	if err != nil || !result.OK {
+		t.Fatalf("test result = %+v, err = %v", result, err)
+	}
+	reload, err := client.Reload(context.Background())
+	if err != nil || !reload.OK {
+		t.Fatalf("reload result = %+v, err = %v", reload, err)
+	}
+	operation, err := client.Restart(context.Background())
+	if err != nil || operation.ID != "op-1" {
+		t.Fatalf("restart = %+v, err = %v", operation, err)
+	}
+	snapshot, err := client.Operation(context.Background(), "op-1")
+	if err != nil || snapshot.State != "succeeded" {
+		t.Fatalf("operation = %+v, err = %v", snapshot, err)
+	}
+}

@@ -10,12 +10,15 @@ import "time"
 const (
 	APIPrefix = "/agent/v1"
 
-	PathHealth     = APIPrefix + "/health"
-	PathInfo       = APIPrefix + "/info"
-	PathStatus     = APIPrefix + "/status"
-	PathOperations = APIPrefix + "/nginx/operations"
-	PathApply      = APIPrefix + "/apply"
-	PathLogs       = APIPrefix + "/logs"
+	PathHealth       = APIPrefix + "/health"
+	PathInfo         = APIPrefix + "/info"
+	PathStatus       = APIPrefix + "/status"
+	PathOperations   = APIPrefix + "/nginx/operations"
+	PathNginxTest    = APIPrefix + "/nginx/test"
+	PathNginxReload  = APIPrefix + "/nginx/reload"
+	PathNginxRestart = APIPrefix + "/nginx/restart"
+	PathApply        = APIPrefix + "/apply"
+	PathLogs         = APIPrefix + "/logs"
 
 	// Pairing endpoints intentionally match the full-node wire contract, so the
 	// controller's existing relationship code can pair with an agent unchanged.
