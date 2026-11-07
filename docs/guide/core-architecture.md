@@ -156,6 +156,8 @@ migration order for one capability is:
 - `internal/builtinmodules` is the canonical list of modules compiled into a
   full node. `settings` and `users-base` are mandatory builtins; `users-ext`
   is optional and declares a hard dependency on `users-base`.
+- `internal/modules/notify` owns the notification and external-notification
+  APIs; delivery services stay in the core.
 - `internal/modules/certstore` owns the certificate store, basic management
   and revocation; `internal/modules/acme` owns ACME accounts, DNS credentials
   and providers, issuance and the issuance WebSocket. The certificate page
@@ -241,7 +243,8 @@ migration order for one capability is:
 | Certificate store and deployment | `cert-store` (builtin) | module | not available |
 | Settings center | `settings` (builtin) | module | not available |
 | Users and auth | `users-base`, `users-ext` (builtin) | module | not available |
-| Backup, upgrade, notifications, MCP, LLM | none | core services | not available |
+| Notifications | `notify` (builtin) | module | not available |
+| Backup, upgrade, MCP, LLM | none | core services | not available |
 
 The remaining core capabilities are either central services (authentication,
 settings, database-backed records) or features whose data model is the core's
@@ -262,7 +265,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, pages and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
-| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store` and `acme` are builtins |
+| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme` and `notify` are builtins |
 
 ### Verification
 
@@ -302,6 +305,7 @@ The implementation is concentrated in a few packages:
 | `internal/modules/logmanagement` | Built-in log management module: raw page, search, analytics, geo maps, index administration |
 | `internal/modules/certstore` | Built-in certificate store module: import, export, archive, revoke, self-signed, deployment |
 | `internal/modules/acme` | Built-in ACME module: accounts, DNS credentials and providers, issuance WebSocket |
+| `internal/modules/notify` | Built-in notify module: in-app and external notification APIs |
 | `internal/moduleio` | Local files module seam for in-core modules |
 | `internal/modules/usersbase`, `internal/modules/usersext` | Built-in user modules: local sign-in and account management, external identity providers |
 | `internal/authredirect` | Shared SPA login redirects for callbacks and MFA pre-auth |

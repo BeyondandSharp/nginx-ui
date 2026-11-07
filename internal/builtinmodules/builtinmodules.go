@@ -13,6 +13,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement"
+	"github.com/0xJacky/Nginx-UI/internal/modules/notify"
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
 	"github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
 	"github.com/0xJacky/Nginx-UI/internal/modules/usersext"
@@ -29,6 +30,7 @@ var modules = []coremodules.Builtin{
 	logmanagement.New(),
 	certstore.New(),
 	acme.New(),
+	notify.New(),
 }
 
 // All returns every module compiled into the core.

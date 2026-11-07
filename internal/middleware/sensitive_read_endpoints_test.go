@@ -22,7 +22,6 @@ import (
 
 	backupapi "github.com/0xJacky/Nginx-UI/api/backup"
 	dnsapi "github.com/0xJacky/Nginx-UI/api/dns"
-	externalnotifyapi "github.com/0xJacky/Nginx-UI/api/external_notify"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
 	"github.com/0xJacky/Nginx-UI/internal/cert/dns"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
@@ -31,6 +30,7 @@ import (
 	certstore "github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	configapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/config"
 	sitesapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/sites"
+	externalnotifyapi "github.com/0xJacky/Nginx-UI/internal/modules/notify/externalnotify"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"

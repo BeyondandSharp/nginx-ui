@@ -8,14 +8,12 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/crypto"
 	dnsapi "github.com/0xJacky/Nginx-UI/api/dns"
 	"github.com/0xJacky/Nginx-UI/api/event"
-	"github.com/0xJacky/Nginx-UI/api/external_notify"
 	"github.com/0xJacky/Nginx-UI/api/geolite"
 	"github.com/0xJacky/Nginx-UI/api/host"
 	"github.com/0xJacky/Nginx-UI/api/license"
 	"github.com/0xJacky/Nginx-UI/api/llm"
 	modules "github.com/0xJacky/Nginx-UI/api/modules"
 	"github.com/0xJacky/Nginx-UI/api/nginx"
-	"github.com/0xJacky/Nginx-UI/api/notification"
 	"github.com/0xJacky/Nginx-UI/api/pages"
 	plugins "github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/api/public"
@@ -107,8 +105,6 @@ func InitRouter() {
 			cluster.InitRouter(g)
 			cluster.InitRebootRouter(g)
 			host.InitRouter(g)
-			notification.InitRouter(g)
-			external_notify.InitRouter(g)
 			backup.InitAutoBackupRouter(g)
 			modules.InitRouter(g)
 			plugins.InitRouter(g)
