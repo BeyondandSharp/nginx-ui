@@ -283,7 +283,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, page ownership and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
-| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode`, `nodes`, `dns`, `terminal`, `selfcheck`, `audit`, `log-store` and `log-collect` are builtins |
+| 7 built-in modules | done | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode`, `nodes`, `dns`, `terminal`, `selfcheck`, `audit`, `log-store` and `log-collect` are builtins |
 
 ### Verification
 

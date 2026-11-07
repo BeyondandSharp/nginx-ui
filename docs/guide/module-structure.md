@@ -1,8 +1,10 @@
 # Module Structure (Design Baseline)
 
-> Status: partially implemented. The core now has a built-in module kind with
-> mandatory modules and hard dependency enforcement, and `settings` is the first
-> capability in it. The remaining migration order is tracked at the end.
+> Status: implemented for module surfaces. Every capability in the inventory is
+> a built-in or external module with a manifest, dependency rules and capability
+> declarations; the migration order is complete. Long-lived stores stay in the
+> core and the node-renewal artifacts remain design work, as recorded in the
+> implementation status and known gaps.
 
 ## Principles
 
@@ -250,11 +252,11 @@ Examples:
 | `nginx-management` | Partial. Built-in module owns the API of sites, streams, snippets, access control, config, templates, upstreams and ingress plus the public maintenance page. The record stores and file orchestration remain in the core |
 | `metrics-collect` | Done. The collector module is named `metrics-collect` and provides the `metrics` capability; the external interface is unchanged |
 | `metrics-display` | Partial. A builtin display module owns the dashboard feature and the analytics API/WebSocket. The page itself is still an SPA route, and the module needs the `metrics` capability at run time |
-| `log-store`, `log-collect`, `log-management` | The log API (raw page, search, analytics, geo, index administration) is a built-in `log-management` module. `log-store` now provides the log-store capability, and `log-collect` (hard dependency on `log-store`) owns the periodic incremental indexing job. The indexer service is still started from the core; splitting it into `log-store` is the remaining step |
+| `log-store`, `log-collect`, `log-management` | The log API (raw page, search, analytics, geo, index administration) is a built-in `log-management` module. `log-store` provides the log-store capability and owns the indexer lifecycle; `log-collect` (hard dependency on `log-store`) owns the periodic incremental indexing job and checks the module state on each run |
 | `log-display` | Partial. The external raw-log reader is named `log-display` and provides the `logs` capability. The page itself is still an SPA route gated by `log-management` |
 | `reboot`, `files` | Existing modules, mostly aligned |
 | `cert-store` | Partial. The built-in module in `internal/modules/certstore` owns the certificate store and basic management (import, export, archive, revoke, self-signed, deployment). The certificate store service stays in the core |
-| `acme` | Partial. The built-in `acme` module owns ACME accounts, DNS credentials/providers, issuance and account key rotation; the node-side executor is `acme-node` (formerly `nginx-acme`). Automatic renewal and ARI are implemented in the core cert service; node-owned renewal affinity remains pending |
+| `acme` | Partial. The built-in `acme` module owns ACME accounts, DNS credentials/providers, issuance and account key rotation; the node-side executor is `acme-node` (formerly `nginx-acme`). Automatic renewal and ARI are implemented in the core cert service; a node-issued certificate's renewal is dispatched to its origin node. The node renewal spec, node ARI, replica sync and handover remain pending |
 | `users-base`, `users-ext` | API split into built-in modules. The account store and session service stay in the core so the authentication middleware and mandatory modules keep direct access |
 | `audit` | Partial. The built-in module owns the sensitive module-action audit read API (`GET /api/audit/module-actions`) over the core module-audit log. General request auditing and its local store/search are still core work |
 
@@ -270,7 +272,7 @@ Examples:
 | `files` | Done. One external module named `files` owns allowlisted reads and transactional writes on both node kinds; `nginx-files` and `nginx-apply` are gone, and their left-over registrations are retired on upgrade |
 | `nginx-management` | Partial. Built-in module in `internal/modules/nginxmanagement` owns the management API (sites, streams, snippets, access control, config, templates, upstreams, ingress), the WebSocket routes of sites and upstreams and the public maintenance page. The record stores remain core, and the management interface is not exposed remotely yet |
 | `metrics-collect` | Done. External collector module (formerly `nginx-performance`) provides the `metrics` capability and the remote interface |
-| `cert-store` | Partial. Built-in module owns the certificate store, basic management and revocation WebSocket, provides the `certificates` capability and gates the certificate page. ACME accounts and issuance are still core |
+| `cert-store` | Partial. Built-in module owns the certificate store, basic management and revocation WebSocket, provides the `certificates` capability and gates the certificate page. The store service stays in the core; ACME accounts and issuance are owned by the `acme` module |
 | `acme` | Partial. Built-in module in `internal/modules/acme` owns the ACME account API, DNS credentials/providers, issuance, account key rotation and the issuance WebSocket. It declares a hard dependency on `cert-store`, so removing the store requires a cascade. The external node executor is `acme-node`. Automatic renewal and ARI scheduling run in the core cert service; a node-issued certificate records `IssueNodeID` and its renewal is dispatched to that node. The node renewal spec, node ARI, replica sync and handover remain pending |
 | `notify` | Partial. Built-in module in `internal/modules/notify` owns the notification and external-notification APIs and provides the `notify` capability. Delivery services and their stores stay in the core |
 | `license` | Partial. Built-in module in `internal/modules/license` owns the component license inventory API; the inventory service stays in the core |
@@ -283,13 +285,13 @@ Examples:
 | `dns` | Partial. Built-in module in `internal/modules/dns` owns domains, records, DDNS and ACME challenge endpoints; providers stay in the core and the node executor is `dns-node` (formerly `nginx-dns`) |
 | `terminal` | Partial. Built-in module in `internal/modules/terminal` owns the PTY endpoint and terminal page feature; the node executes the `terminal-node` duplex module, and the in-process PTY remains a fallback |
 | `selfcheck` | Partial. Built-in module in `internal/modules/selfcheck` owns the self-check API, probe WebSocket and page feature; the node executes the `selfcheck-node` task set, and the in-process checks remain a fallback |
-| `metrics-display` | Partial. Built-in module owns the dashboard feature, the analytics API and the analytics WebSocket. It declares the `metrics` capability dependency and renders without a local collector while reporting the capability disabled |
-| `log-management` | Partial. Built-in module in `internal/modules/logmanagement` owns the log API: raw page, search, analytics, geo maps and index administration, plus the log WebSocket. `log-store` provides the log-store capability and `log-collect` owns the incremental indexing job, but the indexer service itself is still started from the core |
+| `metrics-display` | Partial. Built-in module owns the dashboard feature, the analytics API and the analytics WebSocket. It declares the `metrics` capability dependency; the module manager reports the resolved provider, while a page-level disabled state is still pending |
+| `log-management` | Partial. Built-in module in `internal/modules/logmanagement` owns the log API: raw page, search, analytics, geo maps and index administration, plus the log WebSocket. `log-store` provides the log-store capability and owns the indexer lifecycle; `log-collect` owns the incremental indexing job and checks the module state on each run |
 | `log-display` | Partial. The external raw-log reader (formerly `nginx-log`) provides the `logs` capability. The page feature is owned by `log-management` until the display/management split is complete |
 | Capability resolution | Partial. Modules declare `provides` and `capabilities`; the host resolves local providers, the dispatcher resolves the capabilities of the selected node, `GET /api/modules/capabilities` exposes them and the module manager shows availability. A frontend page-level capability gate is pending |
 | Frontend page ownership | Done. Modules declare the route prefixes they own; the navigation endpoint reports each page with its module and enabled flag, and the SPA gates routes and sidebar entries from that data instead of a hardcoded feature-to-route map |
 | Dependency rules | Partial. Hard dependencies, mandatory modules and cascade uninstall (dependents first) are enforced in the host; `acme` depends on `cert-store` so the store cannot be removed alone. The node API and the module manager support the cascade confirmation. Capability providers such as `files` still degrade instead of blocking, and a remote cascade reports only the target state |
-| Rest of the migration order | Pending, see below |
+| Migration order | Done. Steps 1-6 are executed: settings/users-base/files, nginx-management, the metrics and log split, cert-store/acme with renewal, account rotation and ARI, the remaining modules, and the dependency rules. Stores that still live in the core and the node-renewal design are tracked as known gaps |
 
 ## Migration order
 
