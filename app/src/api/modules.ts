@@ -19,6 +19,7 @@ export interface RuntimeModule {
   dependencies?: string[]
   provides?: string[]
   capabilities?: string[]
+  pages?: string[]
   settings?: ModuleSetting[]
   error?: string
 }

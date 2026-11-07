@@ -233,6 +233,9 @@ onMounted(load)
                   <ATag v-for="capability in module.capabilities" :key="`needs-${capability}`" color="geekblue">
                     {{ $gettext('Needs') }}: {{ capability }}
                   </ATag>
+                  <ATag v-for="page in module.pages" :key="`page-${page}`" color="blue">
+                    {{ $gettext('Page') }}: {{ page }}
+                  </ATag>
                   <ATag v-for="permission in module.permissions" :key="permission" color="purple">
                     {{ permission }}
                   </ATag>

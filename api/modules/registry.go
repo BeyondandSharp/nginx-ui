@@ -30,6 +30,7 @@ type registryEntry struct {
 	Dependencies []string                 `json:"dependencies,omitempty"`
 	Provides     []string                 `json:"provides,omitempty"`
 	Capabilities []string                 `json:"capabilities,omitempty"`
+	Pages        []string                 `json:"pages,omitempty"`
 }
 
 // Registry returns the modules of the selected node in one shape, including
@@ -60,6 +61,7 @@ func Registry(c *gin.Context) {
 			Settings: module.Settings, Permissions: module.Permissions, Size: module.Size,
 			Health: module.Health, Dependencies: module.Dependencies,
 			Provides: module.Provides, Capabilities: module.Capabilities,
+			Pages: module.Pages,
 		})
 	}
 	if !nodemodule.IsRemote(node) {

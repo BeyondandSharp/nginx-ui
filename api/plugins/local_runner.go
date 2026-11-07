@@ -24,7 +24,8 @@ func (localRunner) Modules() []nodemodule.Module {
 			Mandatory: state.Mandatory, Routes: state.Routes,
 			LegacyRoutes: state.LegacyRoutes, Menu: state.Menu, Permissions: state.Permissions,
 			Features: state.Features, Dependencies: state.Dependencies,
-			Provides: state.Provides, Capabilities: state.Capabilities, Settings: state.Settings,
+			Provides: state.Provides, Capabilities: state.Capabilities,
+			Pages: state.Pages, Settings: state.Settings,
 			Health: state.Health,
 		})
 	}

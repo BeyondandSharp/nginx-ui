@@ -288,7 +288,8 @@ branch. The phases landed incrementally, each one building and testing clean.
 ### Verification
 
 - `GOWORK=off go build -tags=unembed ./...`
-- `GOWORK=off go test -tags=unembed -race -cover -count=1 ./...` (120 packages, no data race)
+- `GOWORK=off go build -tags=jsoniter ./...` (release build tags)
+- `GOWORK=off go test -tags=unembed -race -cover -count=1 ./...` (128 packages, no data race)
 - `GOWORK=off go vet -tags=unembed ./...`
 - `bun run lint`, `bun run typecheck`, `bun run test`, `bun run build`
 

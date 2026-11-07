@@ -42,6 +42,7 @@ type Module struct {
 	Dependencies []string
 	Provides     []string
 	Capabilities []string
+	Pages        []string
 	Settings     []agentapi.ModuleSetting
 	Health       string
 	Error        string
