@@ -4,8 +4,13 @@
 package dnsmodule
 
 import (
+	"context"
+
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	dnsstore "github.com/0xJacky/Nginx-UI/internal/modules/dns/store"
+	"github.com/0xJacky/Nginx-UI/internal/storage"
+	"github.com/0xJacky/Nginx-UI/model"
 )
 
 // Name is the stable module name used by the host and the registry.
@@ -34,6 +39,20 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Capabilities:     []string{"settings"},
 		CapabilityScopes: map[string]string{"settings": "local"},
 	}
+}
+
+// Start registers the DNS domain storage provider.
+func (Module) Start(context.Context) error {
+	if model.UseDB() == nil {
+		return nil
+	}
+	return dnsstore.Initialize(model.UseDB(), storage.DefaultBroker())
+}
+
+// Stop unregisters the DNS domain storage provider.
+func (Module) Stop(context.Context) error {
+	dnsstore.Disable()
+	return nil
 }
 
 // Mount registers record, DDNS and challenge routes on the proxy group.

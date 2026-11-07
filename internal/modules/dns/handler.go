@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cast"
 	"github.com/uozi-tech/cosy"
 	cosyModel "github.com/uozi-tech/cosy/model"
+	cosySettings "github.com/uozi-tech/cosy/settings"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -19,11 +20,60 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/cron"
 	dnsService "github.com/0xJacky/Nginx-UI/internal/dns"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
+	dnsstore "github.com/0xJacky/Nginx-UI/internal/modules/dns/store"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/model"
 )
 
 func ListDomains(c *gin.Context) {
+	page := cast.ToInt(c.Query("page"))
+	if page < 1 {
+		page = 1
+	}
+	pageSize := cosySettings.AppSettings.PageSize
+	if raw := c.Query("page_size"); raw != "" {
+		if parsed := cast.ToInt(raw); parsed > 0 {
+			pageSize = parsed
+		}
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	values := c.QueryArray("domain[]")
+	if len(values) == 0 {
+		if single := c.Query("domain"); single != "" {
+			values = []string{single}
+		}
+	}
+	domains, total, err := dnsstore.List(c.Request.Context(), page, pageSize, dnsstore.Filters{
+		DescriptionLike: c.Query("description"), DomainTerms: expandDomainSearchTerms(values),
+	})
+	if isDnsStorageUnavailable(err) {
+		legacyListDomains(c)
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	var data any = domains
+	if internalmcp.IsReadOnlyServiceTokenRequest(c) {
+		redacted := make([]model.DnsDomain, 0, len(domains))
+		for index := range domains {
+			redacted = append(redacted, redactDomainCredential(&domains[index]))
+		}
+		data = redacted
+	}
+	c.JSON(http.StatusOK, cosyModel.DataList{
+		Data: data,
+		Pagination: cosyModel.Pagination{
+			Total: total, PerPage: pageSize, CurrentPage: page,
+			TotalPages: cosyModel.TotalPage(total, pageSize),
+		},
+	})
+}
+
+func legacyListDomains(c *gin.Context) {
 	core := cosy.Core[model.DnsDomain](c).
 		SetPreloads("DnsCredential").
 		SetFussy("description").
@@ -32,6 +82,10 @@ func ListDomains(c *gin.Context) {
 		core.SetTransformer(redactDomainCredential)
 	}
 	core.PagingList()
+}
+
+func isDnsStorageUnavailable(err error) bool {
+	return errors.Is(err, dnsstore.ErrUnavailable) || errors.Is(err, dnsstore.ErrDisabled)
 }
 
 // redactDomainCredential hides the preloaded provider credential values from
@@ -121,11 +175,25 @@ func fuzzyLikeClause() string {
 }
 
 func GetDomain(c *gin.Context) {
-	core := cosy.Core[model.DnsDomain](c).SetPreloads("DnsCredential")
-	if internalmcp.IsReadOnlyServiceTokenRequest(c) {
-		core.SetTransformer(redactDomainCredential)
+	id := cast.ToUint64(c.Param("id"))
+	domain, err := dnsstore.Get(c.Request.Context(), id)
+	if isDnsStorageUnavailable(err) {
+		core := cosy.Core[model.DnsDomain](c).SetPreloads("DnsCredential")
+		if internalmcp.IsReadOnlyServiceTokenRequest(c) {
+			core.SetTransformer(redactDomainCredential)
+		}
+		core.Get()
+		return
 	}
-	core.Get()
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if internalmcp.IsReadOnlyServiceTokenRequest(c) {
+		c.JSON(http.StatusOK, redactDomainCredential(domain))
+		return
+	}
+	c.JSON(http.StatusOK, domain)
 }
 
 func CreateDomain(c *gin.Context) {
