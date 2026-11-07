@@ -132,36 +132,93 @@ func legacyAutoBackupList(c *gin.Context) {
 //
 // Request Body: AutoBackup model with required fields
 // Response: Created auto backup configuration
+type autoBackupCreatePayload struct {
+	Name              string            `json:"name" binding:"required"`
+	BackupType        model.BackupType  `json:"backup_type" binding:"required"`
+	StorageType       model.StorageType `json:"storage_type" binding:"required"`
+	BackupPath        string            `json:"backup_path"`
+	StoragePath       string            `json:"storage_path" binding:"required"`
+	CronExpression    string            `json:"cron_expression" binding:"required"`
+	Enabled           *bool             `json:"enabled"`
+	RetentionCount    int               `json:"retention_count" binding:"omitempty,min=0"`
+	S3Endpoint        string            `json:"s3_endpoint"`
+	S3AccessKeyID     string            `json:"s3_access_key_id"`
+	S3SecretAccessKey string            `json:"s3_secret_access_key"`
+	S3Bucket          string            `json:"s3_bucket"`
+	S3Region          string            `json:"s3_region"`
+}
+
+type autoBackupModifyPayload struct {
+	Name              *string            `json:"name"`
+	BackupType        *model.BackupType  `json:"backup_type"`
+	StorageType       *model.StorageType `json:"storage_type"`
+	BackupPath        *string            `json:"backup_path"`
+	StoragePath       *string            `json:"storage_path"`
+	CronExpression    *string            `json:"cron_expression"`
+	Enabled           *bool              `json:"enabled"`
+	RetentionCount    *int               `json:"retention_count"`
+	S3Endpoint        *string            `json:"s3_endpoint"`
+	S3AccessKeyID     *string            `json:"s3_access_key_id"`
+	S3SecretAccessKey *string            `json:"s3_secret_access_key"`
+	S3Bucket          *string            `json:"s3_bucket"`
+	S3Region          *string            `json:"s3_region"`
+}
+
 func CreateAutoBackup(c *gin.Context) {
-	cosy.Core[model.AutoBackup](c).SetValidRules(gin.H{
-		"name":                 "required",
-		"backup_type":          "required",
-		"storage_type":         "required",
-		"storage_path":         "required",
-		"cron_expression":      "required",
-		"enabled":              "omitempty",
-		"retention_count":      "omitempty,min=0",
-		"backup_path":          "omitempty",
-		"s3_endpoint":          "omitempty",
-		"s3_access_key_id":     "omitempty",
-		"s3_secret_access_key": "omitempty",
-		"s3_bucket":            "omitempty",
-		"s3_region":            "omitempty",
-	}).BeforeExecuteHook(func(ctx *cosy.Ctx[model.AutoBackup]) {
-		// Validate backup configuration before creation
-		if err := backup.ValidateAutoBackupConfig(&ctx.Model); err != nil {
-			ctx.AbortWithError(err)
+	var body autoBackupCreatePayload
+	if !cosy.BindAndValid(c, &body) {
+		return
+	}
+	enabled := true
+	if body.Enabled != nil {
+		enabled = *body.Enabled
+	}
+	job := &model.AutoBackup{
+		Name: body.Name, BackupType: body.BackupType, StorageType: body.StorageType,
+		BackupPath: body.BackupPath, StoragePath: body.StoragePath, CronExpression: body.CronExpression,
+		Enabled: enabled, RetentionCount: body.RetentionCount,
+		S3Endpoint: body.S3Endpoint, S3AccessKeyID: body.S3AccessKeyID,
+		S3SecretAccessKey: body.S3SecretAccessKey, S3Bucket: body.S3Bucket, S3Region: body.S3Region,
+	}
+	if err := backup.ValidateAutoBackupConfig(job); err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	created, err := backupstore.PutAutoBackup(c.Request.Context(), job)
+	if errors.Is(err, backupstore.ErrUnavailable) || errors.Is(err, backupstore.ErrDisabled) {
+		createAutoBackupDirect(c, job)
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if created.Enabled {
+		if err := cron.AddAutoBackupJob(created.ID, created.CronExpression); err != nil {
+			cosy.ErrHandler(c, err)
 			return
 		}
-	}).ExecutedHook(func(ctx *cosy.Ctx[model.AutoBackup]) {
-		// Register cron job only if the backup is enabled
-		if ctx.Model.Enabled {
-			if err := cron.AddAutoBackupJob(ctx.Model.ID, ctx.Model.CronExpression); err != nil {
-				ctx.AbortWithError(err)
-				return
-			}
+	}
+	c.JSON(http.StatusOK, created)
+}
+
+func createAutoBackupDirect(c *gin.Context, job *model.AutoBackup) {
+	db := model.UseDB()
+	if db == nil {
+		cosy.ErrHandler(c, errors.New("database is not initialized"))
+		return
+	}
+	if err := db.Create(job).Error; err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if job.Enabled {
+		if err := cron.AddAutoBackupJob(job.ID, job.CronExpression); err != nil {
+			cosy.ErrHandler(c, err)
+			return
 		}
-	}).Create()
+	}
+	c.JSON(http.StatusOK, job)
 }
 
 // GetAutoBackup retrieves a single auto backup configuration by ID.
@@ -201,40 +258,114 @@ func GetAutoBackup(c *gin.Context) {
 // Request Body: Partial AutoBackup model with fields to update
 // Response: Updated auto backup configuration
 func ModifyAutoBackup(c *gin.Context) {
-	cosy.Core[model.AutoBackup](c).SetValidRules(gin.H{
-		"name":                 "omitempty",
-		"backup_type":          "omitempty",
-		"storage_type":         "omitempty",
-		"storage_path":         "omitempty",
-		"cron_expression":      "omitempty",
-		"backup_path":          "omitempty",
-		"enabled":              "omitempty",
-		"retention_count":      "omitempty,min=0",
-		"s3_endpoint":          "omitempty",
-		"s3_access_key_id":     "omitempty",
-		"s3_secret_access_key": "omitempty",
-		"s3_bucket":            "omitempty",
-		"s3_region":            "omitempty",
-	}).BeforeExecuteHook(func(ctx *cosy.Ctx[model.AutoBackup]) {
-		// Validate backup configuration before modification
-		if err := backup.ValidateAutoBackupConfig(&ctx.Model); err != nil {
-			ctx.AbortWithError(err)
+	var body autoBackupModifyPayload
+	if !cosy.BindAndValid(c, &body) {
+		return
+	}
+	id := cast.ToUint64(c.Param("id"))
+	job, err := backupstore.Get(c.Request.Context(), id)
+	if errors.Is(err, backupstore.ErrUnavailable) || errors.Is(err, backupstore.ErrDisabled) {
+		modifyAutoBackupDirect(c, id, body)
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	applyAutoBackupPayload(job, body)
+	if err := backup.ValidateAutoBackupConfig(job); err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	updated, err := backupstore.PutAutoBackup(c.Request.Context(), job)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if updated.Enabled {
+		if err := cron.UpdateAutoBackupJob(updated.ID, updated.CronExpression); err != nil {
+			cosy.ErrHandler(c, err)
 			return
 		}
-	}).ExecutedHook(func(ctx *cosy.Ctx[model.AutoBackup]) {
-		// Update cron job based on enabled status
-		if ctx.Model.Enabled {
-			if err := cron.UpdateAutoBackupJob(ctx.Model.ID, ctx.Model.CronExpression); err != nil {
-				ctx.AbortWithError(err)
-				return
-			}
-		} else {
-			if err := cron.RemoveAutoBackupJob(ctx.Model.ID); err != nil {
-				ctx.AbortWithError(err)
-				return
-			}
+	} else if err := cron.RemoveAutoBackupJob(updated.ID); err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, updated)
+}
+
+func applyAutoBackupPayload(job *model.AutoBackup, body autoBackupModifyPayload) {
+	if body.Name != nil {
+		job.Name = *body.Name
+	}
+	if body.BackupType != nil {
+		job.BackupType = *body.BackupType
+	}
+	if body.StorageType != nil {
+		job.StorageType = *body.StorageType
+	}
+	if body.BackupPath != nil {
+		job.BackupPath = *body.BackupPath
+	}
+	if body.StoragePath != nil {
+		job.StoragePath = *body.StoragePath
+	}
+	if body.CronExpression != nil {
+		job.CronExpression = *body.CronExpression
+	}
+	if body.Enabled != nil {
+		job.Enabled = *body.Enabled
+	}
+	if body.RetentionCount != nil {
+		job.RetentionCount = *body.RetentionCount
+	}
+	if body.S3Endpoint != nil {
+		job.S3Endpoint = *body.S3Endpoint
+	}
+	if body.S3AccessKeyID != nil {
+		job.S3AccessKeyID = *body.S3AccessKeyID
+	}
+	if body.S3SecretAccessKey != nil {
+		job.S3SecretAccessKey = *body.S3SecretAccessKey
+	}
+	if body.S3Bucket != nil {
+		job.S3Bucket = *body.S3Bucket
+	}
+	if body.S3Region != nil {
+		job.S3Region = *body.S3Region
+	}
+}
+
+func modifyAutoBackupDirect(c *gin.Context, id uint64, body autoBackupModifyPayload) {
+	db := model.UseDB()
+	if db == nil {
+		cosy.ErrHandler(c, errors.New("database is not initialized"))
+		return
+	}
+	var job model.AutoBackup
+	if err := db.First(&job, id).Error; err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	applyAutoBackupPayload(&job, body)
+	if err := backup.ValidateAutoBackupConfig(&job); err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if err := db.Save(&job).Error; err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if job.Enabled {
+		if err := cron.UpdateAutoBackupJob(job.ID, job.CronExpression); err != nil {
+			cosy.ErrHandler(c, err)
+			return
 		}
-	}).Modify()
+	} else if err := cron.RemoveAutoBackupJob(job.ID); err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, &job)
 }
 
 // DestroyAutoBackup deletes an auto backup configuration and removes its cron job.

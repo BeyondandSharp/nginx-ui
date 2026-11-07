@@ -289,8 +289,21 @@ func (p *Provider) put(caller storageapi.Caller, req storageapi.Request) (storag
 			S3AccessKeyID: s3Secrets.AccessKeyID, S3SecretAccessKey: s3Secrets.SecretAccessKey,
 			Version: 1,
 		}
-		if err := p.db.Create(job).Error; err != nil {
+		if job.LastBackupStatus == "" {
+			job.LastBackupStatus = model.BackupStatusPending
+		}
+		// Select every column so the enabled=false value is not replaced by
+		// the GORM default tag on create.
+		if err := p.db.Select("*").Create(job).Error; err != nil {
 			return fail(storageapi.CodeUnavailable, err.Error()), nil
+		}
+		if job.Enabled != item.Enabled {
+			// GORM still applies the default tag to zero bools on some paths.
+			if err := p.db.Model(&model.AutoBackup{}).Where("id = ?", job.ID).
+				Update("enabled", item.Enabled).Error; err != nil {
+				return fail(storageapi.CodeUnavailable, err.Error()), nil
+			}
+			job.Enabled = item.Enabled
 		}
 		data, secretData, err := encode(job, false)
 		if err != nil {
@@ -370,6 +383,29 @@ func (p *Provider) delete(req storageapi.Request) (storageapi.Response, error) {
 		return fail(storageapi.CodeUnavailable, err.Error()), nil
 	}
 	return storageapi.Response{}, nil
+}
+
+// PutAutoBackup creates or updates one configuration through the contract.
+func PutAutoBackup(ctx context.Context, job *model.AutoBackup) (*model.AutoBackup, error) {
+	read, err := readClient()
+	if err != nil {
+		return nil, err
+	}
+	data, secretData, err := encode(job, true)
+	if err != nil {
+		return nil, err
+	}
+	record := storageapi.Record{
+		Collection: Collection, Version: job.Version, Data: data, Secrets: secretData,
+	}
+	if job.ID != 0 {
+		record.ID = strconv.FormatUint(job.ID, 10)
+	}
+	result, err := read.Put(ctx, record)
+	if err != nil {
+		return nil, err
+	}
+	return decode(result, storageapi.Caller{Secrets: true})
 }
 
 // DeleteAutoBackup removes one auto-backup configuration through the provider.
