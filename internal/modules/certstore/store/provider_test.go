@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	certstorestore "github.com/0xJacky/Nginx-UI/internal/modules/certstore/store"
@@ -89,4 +90,50 @@ func TestCertificateProviderDisable(t *testing.T) {
 
 func mustID(id uint64) string {
 	return fmt.Sprintf("%d", id)
+}
+
+func TestCertificateVersionedWrites(t *testing.T) {
+	broker, db := newStore(t)
+	record := &model.Cert{
+		Name: "example.com", Domains: []string{"example.com"}, Filename: "example.conf",
+		SSLCertificatePath: "/etc/nginx/ssl/example.crt", SSLCertificateKeyPath: "/etc/nginx/ssl/example.key",
+		Status:   model.CertStatusPending,
+		Resource: &model.CertificateResource{PrivateKey: []byte("old-key"), Certificate: []byte("old-cert")},
+	}
+	require.NoError(t, db.Create(record).Error)
+
+	got, err := certstorestore.Get(context.Background(), record.ID)
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), got.Version)
+
+	got.Status = model.CertStatusFailure
+	got.LastError = "boom"
+	updated, err := certstorestore.PutCertificate(context.Background(), got)
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), updated.Version)
+
+	replaced := &model.CertificateResource{PrivateKey: []byte("new-key"), Certificate: []byte("new-cert")}
+	final, err := certstorestore.UpdateCertificate(context.Background(), record.ID, func(certModel *model.Cert) {
+		certModel.Status = model.CertStatusSuccess
+		certModel.LastError = ""
+		certModel.Resource = replaced
+	})
+	require.NoError(t, err)
+	require.Equal(t, uint64(3), final.Version)
+	require.Equal(t, model.CertStatusSuccess, final.Status)
+	require.Equal(t, "new-cert", string(final.Resource.Certificate))
+
+	// A stale version is rejected.
+	stale, err := certstorestore.Get(context.Background(), record.ID)
+	require.NoError(t, err)
+	stale.Version = 1
+	_, err = certstorestore.PutCertificate(context.Background(), stale)
+	require.Error(t, err)
+
+	broker.Grant("plain-writer", certstorestore.Collection)
+	plain, err := broker.Client("plain-writer", nil)
+	require.NoError(t, err)
+	recordWithSecrets, err := plain.Get(context.Background(), certstorestore.Collection, strconv.FormatUint(record.ID, 10))
+	require.NoError(t, err)
+	require.Nil(t, recordWithSecrets.Secrets)
 }

@@ -89,6 +89,7 @@ type Cert struct {
 	Status                            string                `json:"status"`
 	LastError                         string                `json:"last_error"`
 	LastAttemptAt                     *time.Time            `json:"last_attempt_at"`
+	Version                           uint64                `json:"-" gorm:"not null;default:1"`
 }
 
 func FirstCert(confName string) (c Cert, err error) {

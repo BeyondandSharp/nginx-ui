@@ -136,7 +136,7 @@ At minimum:
 | Notification channels | `notify/channels` | Done | Done (create/modify/delete API) | Config in Secrets; API validation in the handler |
 | Auto backup | `backup/auto_backup` | Done | Done (create/modify/delete API) | S3 keys in Secrets; validation before write, cron reconciled after |
 | License | `license/components` | Done | Unsupported | Embedded inventory, no database |
-| Certificates | `cert-store/certificates` | Done | Not yet | Issuance and renewal stay in core |
+| Certificates | `cert-store/certificates` | Done | Partial (status bookkeeping) | Material in Secrets; draft/renew scheduling stays in core |
 | ACME accounts | `acme/accounts` | Done | Not yet | Key and EAB HMAC in Secrets |
 | DNS credentials | `acme/dns_credentials` | Done | Not yet | Provider config in Secrets |
 | DNS domains | `dns/domains` | Done | Not yet | Joined credential config in Secrets |

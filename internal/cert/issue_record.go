@@ -1,11 +1,14 @@
 package cert
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/helper"
+	certstorestore "github.com/0xJacky/Nginx-UI/internal/modules/certstore/store"
 	"github.com/0xJacky/Nginx-UI/internal/translation"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/uozi-tech/cosy/logger"
@@ -117,6 +120,18 @@ func PersistCertDraft(name string, payload *ConfigPayload) (*model.Cert, error) 
 // a renew failure does not destroy the previously-issued certificate.
 // Map-based Updates is safe here because neither column has a serializer tag.
 func MarkCertFailure(id uint64, lastError string) {
+	if model.UseDB() == nil {
+		return
+	}
+	if _, err := certstorestore.UpdateCertificate(context.Background(), id, func(certModel *model.Cert) {
+		certModel.Status = model.CertStatusFailure
+		certModel.LastError = lastError
+	}); err == nil {
+		return
+	} else if !isCertStorageUnavailable(err) {
+		logger.Errorf("markCertFailure: %v", err)
+		return
+	}
 	db := model.UseDB()
 	if db == nil {
 		return
@@ -135,6 +150,24 @@ func MarkCertFailure(id uint64, lastError string) {
 // zero-valued LastError ("").
 func MarkCertSuccess(id uint64, sslCertificatePath, sslCertificateKeyPath string,
 	resource *model.CertificateResource, profile string) {
+	if model.UseDB() == nil {
+		return
+	}
+	if _, err := certstorestore.UpdateCertificate(context.Background(), id, func(certModel *model.Cert) {
+		certModel.SSLCertificatePath = sslCertificatePath
+		certModel.SSLCertificateKeyPath = sslCertificateKeyPath
+		if resource != nil {
+			certModel.Resource = resource
+		}
+		certModel.Profile = profile
+		certModel.Status = model.CertStatusSuccess
+		certModel.LastError = ""
+	}); err == nil {
+		return
+	} else if !isCertStorageUnavailable(err) {
+		logger.Errorf("markCertSuccess: %v", err)
+		return
+	}
 	db := model.UseDB()
 	if db == nil {
 		return
@@ -257,4 +290,8 @@ func NewStreamLogger(sink func(message *translation.Container)) (*Logger, func()
 		l.Close()
 		<-drained
 	}
+}
+
+func isCertStorageUnavailable(err error) bool {
+	return errors.Is(err, certstorestore.ErrUnavailable) || errors.Is(err, certstorestore.ErrDisabled)
 }

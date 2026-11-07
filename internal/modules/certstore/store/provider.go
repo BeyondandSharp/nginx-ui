@@ -53,7 +53,7 @@ func (p *Provider) Collections() []storageapi.Collection {
 
 // Operations implements storageapi.Provider.
 func (p *Provider) Operations() []string {
-	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount}
+	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount, storageapi.OpPut}
 }
 
 type entry struct {
@@ -69,6 +69,7 @@ type entry struct {
 	DnsCredentialID                   uint64                      `json:"dns_credential_id"`
 	ACMEUserID                        uint64                      `json:"acme_user_id"`
 	KeyType                           certcrypto.KeyType          `json:"key_type"`
+	Log                               string                      `json:"log"`
 	SyncNodeIds                       []uint64                    `json:"sync_node_ids"`
 	IssueNodeID                       uint64                      `json:"issue_node_id"`
 	MustStaple                        bool                        `json:"must_staple"`
@@ -77,9 +78,35 @@ type entry struct {
 	EnableCommonName                  bool                        `json:"enable_common_name"`
 	RevokeOld                         bool                        `json:"revoke_old"`
 	SelfSignedConfig                  *model.SelfSignedCertConfig `json:"self_signed_config,omitempty"`
+	LastAutoRenewAt                   *int64                      `json:"last_auto_renew_at,omitempty"`
+	LastAutoRenewError                string                      `json:"last_auto_renew_error,omitempty"`
+	NextAutoRenewAt                   *int64                      `json:"next_auto_renew_at,omitempty"`
+	LastRenewalInfoCheckAt            *int64                      `json:"last_renewal_info_check_at,omitempty"`
+	AutoRenewScheduleFingerprint      string                      `json:"auto_renew_schedule_fingerprint,omitempty"`
+	LastExpiryNotifyAt                *int64                      `json:"last_expiry_notify_at,omitempty"`
+	LastExpiryNotifyNotAfter          *int64                      `json:"last_expiry_notify_not_after,omitempty"`
+	LastExpiryNotifyStage             string                      `json:"last_expiry_notify_stage,omitempty"`
+	LastDeploymentIssueHash           string                      `json:"last_deployment_issue_hash,omitempty"`
+	LastDeploymentIssueNotifyAt       *int64                      `json:"last_deployment_issue_notify_at,omitempty"`
 	Status                            string                      `json:"status"`
 	LastError                         string                      `json:"last_error"`
 	LastAttemptAt                     *int64                      `json:"last_attempt_at,omitempty"`
+}
+
+func unixPointer(value *time.Time) *int64 {
+	if value == nil {
+		return nil
+	}
+	unix := value.Unix()
+	return &unix
+}
+
+func timePointer(value *int64) *time.Time {
+	if value == nil {
+		return nil
+	}
+	at := time.Unix(*value, 0)
+	return &at
 }
 
 func encode(certModel *model.Cert, withSecrets bool) (json.RawMessage, json.RawMessage, error) {
@@ -89,15 +116,24 @@ func encode(certModel *model.Cert, withSecrets bool) (json.RawMessage, json.RawM
 		Fingerprint: certModel.Fingerprint, AutoCert: certModel.AutoCert,
 		ChallengeMethod: certModel.ChallengeMethod, Profile: certModel.Profile,
 		DnsCredentialID: certModel.DnsCredentialID, ACMEUserID: certModel.ACMEUserID,
-		KeyType: certModel.KeyType, SyncNodeIds: certModel.SyncNodeIds, IssueNodeID: certModel.IssueNodeID,
+		KeyType: certModel.KeyType, Log: certModel.Log,
+		SyncNodeIds: certModel.SyncNodeIds, IssueNodeID: certModel.IssueNodeID,
 		MustStaple: certModel.MustStaple, LegoDisableCNAMESupport: certModel.LegoDisableCNAMESupport,
 		DisableAuthoritativeNSPropagation: certModel.DisableAuthoritativeNSPropagation,
 		EnableCommonName:                  certModel.EnableCommonName, RevokeOld: certModel.RevokeOld,
-		SelfSignedConfig: certModel.SelfSignedConfig, Status: certModel.Status, LastError: certModel.LastError,
-	}
-	if certModel.LastAttemptAt != nil {
-		unix := certModel.LastAttemptAt.Unix()
-		item.LastAttemptAt = &unix
+		SelfSignedConfig:             certModel.SelfSignedConfig,
+		LastAutoRenewAt:              unixPointer(certModel.LastAutoRenewAt),
+		LastAutoRenewError:           certModel.LastAutoRenewError,
+		NextAutoRenewAt:              unixPointer(certModel.NextAutoRenewAt),
+		LastRenewalInfoCheckAt:       unixPointer(certModel.LastRenewalInfoCheckAt),
+		AutoRenewScheduleFingerprint: certModel.AutoRenewScheduleFingerprint,
+		LastExpiryNotifyAt:           unixPointer(certModel.LastExpiryNotifyAt),
+		LastExpiryNotifyNotAfter:     unixPointer(certModel.LastExpiryNotifyNotAfter),
+		LastExpiryNotifyStage:        certModel.LastExpiryNotifyStage,
+		LastDeploymentIssueHash:      certModel.LastDeploymentIssueHash,
+		LastDeploymentIssueNotifyAt:  unixPointer(certModel.LastDeploymentIssueNotifyAt),
+		Status:                       certModel.Status, LastError: certModel.LastError,
+		LastAttemptAt: unixPointer(certModel.LastAttemptAt),
 	}
 	data, err := json.Marshal(item)
 	if err != nil {
@@ -128,17 +164,27 @@ func decode(record storageapi.Record, caller storageapi.Caller) (*model.Cert, er
 		Fingerprint: item.Fingerprint, AutoCert: item.AutoCert,
 		ChallengeMethod: item.ChallengeMethod, Profile: item.Profile,
 		DnsCredentialID: item.DnsCredentialID, ACMEUserID: item.ACMEUserID,
-		KeyType: item.KeyType, SyncNodeIds: item.SyncNodeIds, IssueNodeID: item.IssueNodeID,
+		KeyType: item.KeyType, Log: item.Log,
+		SyncNodeIds: item.SyncNodeIds, IssueNodeID: item.IssueNodeID,
 		MustStaple: item.MustStaple, LegoDisableCNAMESupport: item.LegoDisableCNAMESupport,
 		DisableAuthoritativeNSPropagation: item.DisableAuthoritativeNSPropagation,
 		EnableCommonName:                  item.EnableCommonName, RevokeOld: item.RevokeOld,
-		SelfSignedConfig: item.SelfSignedConfig, Status: item.Status, LastError: item.LastError,
+		SelfSignedConfig:             item.SelfSignedConfig,
+		LastAutoRenewAt:              timePointer(item.LastAutoRenewAt),
+		LastAutoRenewError:           item.LastAutoRenewError,
+		NextAutoRenewAt:              timePointer(item.NextAutoRenewAt),
+		LastRenewalInfoCheckAt:       timePointer(item.LastRenewalInfoCheckAt),
+		AutoRenewScheduleFingerprint: item.AutoRenewScheduleFingerprint,
+		LastExpiryNotifyAt:           timePointer(item.LastExpiryNotifyAt),
+		LastExpiryNotifyNotAfter:     timePointer(item.LastExpiryNotifyNotAfter),
+		LastExpiryNotifyStage:        item.LastExpiryNotifyStage,
+		LastDeploymentIssueHash:      item.LastDeploymentIssueHash,
+		LastDeploymentIssueNotifyAt:  timePointer(item.LastDeploymentIssueNotifyAt),
+		Status:                       item.Status, LastError: item.LastError,
+		LastAttemptAt: timePointer(item.LastAttemptAt),
 	}
 	certModel.ID = id
-	if item.LastAttemptAt != nil {
-		value := timeFromUnix(*item.LastAttemptAt)
-		certModel.LastAttemptAt = &value
-	}
+	certModel.Version = record.Version
 	if caller.Secrets && len(record.Secrets) > 0 {
 		var resource model.CertificateResource
 		if err := json.Unmarshal(record.Secrets, &resource); err != nil {
@@ -147,10 +193,6 @@ func decode(record storageapi.Record, caller storageapi.Caller) (*model.Cert, er
 		certModel.Resource = &resource
 	}
 	return certModel, nil
-}
-
-func timeFromUnix(value int64) (result time.Time) {
-	return time.Unix(value, 0)
 }
 
 // Serve implements storageapi.Provider.
@@ -162,6 +204,8 @@ func (p *Provider) Serve(_ context.Context, caller storageapi.Caller, req storag
 		return p.list(caller, req)
 	case storageapi.OpCount:
 		return p.count(req)
+	case storageapi.OpPut:
+		return p.put(caller, req)
 	default:
 		return fail(storageapi.CodeUnsupported, "operation "+req.Op+" is not supported"), nil
 	}
@@ -184,7 +228,7 @@ func (p *Provider) get(caller storageapi.Caller, req storageapi.Request) (storag
 		return fail(storageapi.CodeUnavailable, err.Error()), nil
 	}
 	return storageapi.Response{Record: &storageapi.Record{
-		ID: strconv.FormatUint(certModel.ID, 10), Collection: Collection, Version: 1,
+		ID: strconv.FormatUint(certModel.ID, 10), Collection: Collection, Version: certModel.Version,
 		Data: data, Secrets: secretData,
 	}}, nil
 }
@@ -225,7 +269,7 @@ func (p *Provider) list(caller storageapi.Caller, req storageapi.Request) (stora
 			return fail(storageapi.CodeUnavailable, err.Error()), nil
 		}
 		records = append(records, storageapi.Record{
-			ID: strconv.FormatUint(row.ID, 10), Collection: Collection, Version: 1,
+			ID: strconv.FormatUint(row.ID, 10), Collection: Collection, Version: row.Version,
 			Data: data, Secrets: secretData,
 		})
 	}
@@ -270,6 +314,174 @@ func (p *Provider) filteredQuery(where json.RawMessage) (*gorm.DB, error) {
 		}
 	}
 	return query, nil
+}
+
+var certificateColumns = []string{
+	"name", "domains", "filename", "ssl_certificate_path", "ssl_certificate_key_path",
+	"fingerprint", "auto_cert", "challenge_method", "profile", "dns_credential_id",
+	"acme_user_id", "key_type", "log", "sync_node_ids", "issue_node_id", "must_staple",
+	"lego_disable_cname_support", "disable_authoritative_ns_propagation", "enable_common_name",
+	"revoke_old", "self_signed_config", "last_auto_renew_at", "last_auto_renew_error",
+	"next_auto_renew_at", "last_renewal_info_check_at", "auto_renew_schedule_fingerprint",
+	"last_expiry_notify_at", "last_expiry_notify_not_after", "last_expiry_notify_stage",
+	"last_deployment_issue_hash", "last_deployment_issue_notify_at", "status", "last_error",
+	"last_attempt_at", "resource", "version",
+}
+
+func (p *Provider) put(caller storageapi.Caller, req storageapi.Request) (storageapi.Response, error) {
+	if len(req.Mutations) != 1 || req.Mutations[0].Record == nil {
+		return fail(storageapi.CodeUnsupported, "put requires exactly one record"), nil
+	}
+	mutation := req.Mutations[0]
+	var item entry
+	if err := json.Unmarshal(mutation.Record.Data, &item); err != nil {
+		return fail(storageapi.CodeUnsupported, "invalid certificate payload"), nil
+	}
+	var resource *model.CertificateResource
+	if len(mutation.Record.Secrets) > 0 {
+		if !caller.Secrets {
+			return fail(storageapi.CodeDenied, "certificate material requires the secrets permission"), nil
+		}
+		resource = &model.CertificateResource{}
+		if err := json.Unmarshal(mutation.Record.Secrets, resource); err != nil {
+			return fail(storageapi.CodeUnsupported, "invalid certificate material"), nil
+		}
+	}
+
+	apply := func(certModel *model.Cert, version uint64) *model.Cert {
+		certModel.Name = item.Name
+		certModel.Domains = item.Domains
+		certModel.Filename = item.Filename
+		certModel.SSLCertificatePath = item.SSLCertificatePath
+		certModel.SSLCertificateKeyPath = item.SSLCertificateKeyPath
+		certModel.Fingerprint = item.Fingerprint
+		certModel.AutoCert = item.AutoCert
+		certModel.ChallengeMethod = item.ChallengeMethod
+		certModel.Profile = item.Profile
+		certModel.DnsCredentialID = item.DnsCredentialID
+		certModel.ACMEUserID = item.ACMEUserID
+		certModel.KeyType = item.KeyType
+		certModel.Log = item.Log
+		certModel.SyncNodeIds = item.SyncNodeIds
+		certModel.IssueNodeID = item.IssueNodeID
+		certModel.MustStaple = item.MustStaple
+		certModel.LegoDisableCNAMESupport = item.LegoDisableCNAMESupport
+		certModel.DisableAuthoritativeNSPropagation = item.DisableAuthoritativeNSPropagation
+		certModel.EnableCommonName = item.EnableCommonName
+		certModel.RevokeOld = item.RevokeOld
+		certModel.SelfSignedConfig = item.SelfSignedConfig
+		certModel.LastAutoRenewAt = timePointer(item.LastAutoRenewAt)
+		certModel.LastAutoRenewError = item.LastAutoRenewError
+		certModel.NextAutoRenewAt = timePointer(item.NextAutoRenewAt)
+		certModel.LastRenewalInfoCheckAt = timePointer(item.LastRenewalInfoCheckAt)
+		certModel.AutoRenewScheduleFingerprint = item.AutoRenewScheduleFingerprint
+		certModel.LastExpiryNotifyAt = timePointer(item.LastExpiryNotifyAt)
+		certModel.LastExpiryNotifyNotAfter = timePointer(item.LastExpiryNotifyNotAfter)
+		certModel.LastExpiryNotifyStage = item.LastExpiryNotifyStage
+		certModel.LastDeploymentIssueHash = item.LastDeploymentIssueHash
+		certModel.LastDeploymentIssueNotifyAt = timePointer(item.LastDeploymentIssueNotifyAt)
+		certModel.Status = item.Status
+		certModel.LastError = item.LastError
+		certModel.LastAttemptAt = timePointer(item.LastAttemptAt)
+		certModel.Version = version
+		if resource != nil {
+			certModel.Resource = resource
+		}
+		return certModel
+	}
+
+	if mutation.Record.ID == "" {
+		if mutation.IfVersion != nil {
+			return fail(storageapi.CodeUnsupported, "create does not take a version"), nil
+		}
+		certModel := apply(&model.Cert{}, 1)
+		if err := p.db.Select("*").Create(certModel).Error; err != nil {
+			return fail(storageapi.CodeUnavailable, err.Error()), nil
+		}
+		data, secretData, err := encode(certModel, caller.Secrets)
+		if err != nil {
+			return fail(storageapi.CodeUnavailable, err.Error()), nil
+		}
+		return storageapi.Response{Record: &storageapi.Record{
+			ID: strconv.FormatUint(certModel.ID, 10), Collection: Collection, Version: certModel.Version,
+			Data: data, Secrets: secretData,
+		}}, nil
+	}
+
+	id, err := strconv.ParseUint(mutation.Record.ID, 10, 64)
+	if err != nil {
+		return fail(storageapi.CodeNotFound, "record not found"), nil
+	}
+	var current model.Cert
+	if err := p.db.First(&current, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fail(storageapi.CodeNotFound, "record not found"), nil
+		}
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	if mutation.IfVersion == nil || current.Version != *mutation.IfVersion {
+		return fail(storageapi.CodeConflict, "stale version"), nil
+	}
+	update := apply(&model.Cert{}, current.Version+1)
+	if resource == nil {
+		update.Resource = current.Resource
+	}
+	if err := p.db.Model(&model.Cert{}).Where("id = ?", current.ID).
+		Select(certificateColumns).Updates(update).Error; err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	data, secretData, err := encode(update, caller.Secrets)
+	if err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	return storageapi.Response{Record: &storageapi.Record{
+		ID: strconv.FormatUint(current.ID, 10), Collection: Collection, Version: update.Version,
+		Data: data, Secrets: secretData,
+	}}, nil
+}
+
+// PutCertificate writes one certificate record through the contract.
+func PutCertificate(ctx context.Context, certModel *model.Cert) (*model.Cert, error) {
+	read, err := readClient()
+	if err != nil {
+		return nil, err
+	}
+	data, secretData, err := encode(certModel, true)
+	if err != nil {
+		return nil, err
+	}
+	record := storageapi.Record{
+		Collection: Collection, Version: certModel.Version, Data: data, Secrets: secretData,
+	}
+	if certModel.ID != 0 {
+		record.ID = strconv.FormatUint(certModel.ID, 10)
+	}
+	result, err := read.Put(ctx, record)
+	if err != nil {
+		return nil, err
+	}
+	return decode(result, storageapi.Caller{Secrets: true})
+}
+
+// UpdateCertificate reads the current record, applies mutate and writes it
+// back; a version conflict is retried once with fresh data.
+func UpdateCertificate(ctx context.Context, id uint64, mutate func(*model.Cert)) (*model.Cert, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		certModel, err := Get(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		mutate(certModel)
+		updated, err := PutCertificate(ctx, certModel)
+		if err == nil {
+			return updated, nil
+		}
+		var storageErr *storageapi.Error
+		if !errors.As(err, &storageErr) || storageErr.Code != storageapi.CodeConflict {
+			return nil, err
+		}
+	}
+	return nil, errors.New("certificate update kept conflicting")
 }
 
 // Filters mirrors the certificate list query parameters.
