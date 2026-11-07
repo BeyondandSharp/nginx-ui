@@ -136,6 +136,25 @@ advisory banner and keeps the page usable.
 Features remain capability signals a page may consult; page visibility comes
 from `pages`.
 
+## Storage access
+
+A module never receives a database handle or SQL. A module that declares the
+`database` permission and one or more `store:<owner>/<name>` entries in
+`capabilities` (a consumer) or `provides` (a provider) receives a scoped storage
+gateway in its environment:
+
+| Variable | Meaning |
+| --- | --- |
+| `NGINX_UI_STORAGE_ENDPOINT` | Loopback or Unix-socket endpoint of the storage gateway |
+| `NGINX_UI_STORAGE_TOKEN` | Short-lived token scoped to the module, collections, node and secret access |
+| `NGINX_UI_STORAGE_COLLECTIONS` | Comma-separated granted collections |
+
+`modulekit.StorageFromEnv()` returns a `storageapi.Store` over that gateway;
+`modulekit.StorageCollections()` lists the grants. Collections are opaque typed
+documents with optimistic versions, cursor pagination, atomic batches and secret
+redaction. The contract, providers and migration plan are documented in
+[Module Storage Contract](./module-storage-contract.md).
+
 ## Dependencies and capabilities
 
 `dependencies` is the list of modules that must be installed and enabled. The

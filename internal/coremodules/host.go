@@ -75,6 +75,10 @@ type Config struct {
 	// Builtins are the modules compiled into the core. They are registered at
 	// construction time and never installed from an artifact.
 	Builtins []Builtin
+	// ExtraEnv returns additional environment variables for one module. The
+	// host appends them after the standard module variables. A nil function
+	// adds nothing.
+	ExtraEnv func(manifest agentapi.ModuleManifest) (map[string]string, error)
 }
 
 type module struct {
@@ -896,6 +900,19 @@ func (h *Host) moduleEnv(manifest agentapi.ModuleManifest) []string {
 		"NGINX_UI_MODULE_DATA_DIR=" + dataDir,
 	}
 	env = append(env, h.cfg.Env...)
+	if h.cfg.ExtraEnv != nil {
+		extra, err := h.cfg.ExtraEnv(manifest)
+		if err == nil {
+			keys := make([]string, 0, len(extra))
+			for key := range extra {
+				keys = append(keys, key)
+			}
+			slices.Sort(keys)
+			for _, key := range keys {
+				env = append(env, key+"="+extra[key])
+			}
+		}
+	}
 	env = append(env, settingsEnv(manifest.Settings, h.settingsFor(manifest.Name))...)
 	keys := make([]string, 0, len(manifest.Env))
 	for key := range manifest.Env {

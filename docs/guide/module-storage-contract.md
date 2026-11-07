@@ -728,9 +728,11 @@ Phase 0 (contract foundation):
 | `internal/storage` broker | Done. Provider registry by collection, module grants, secrets grant, request routing, operation support checks and `moduleaudit` entries for writes |
 | In-memory provider | Done. Versions and optimistic guards, opaque-cursor pagination, secret redaction, atomic batches, idempotent replay and multi-provider batch rejection; used by the conformance tests |
 | Conformance tests | Done. `internal/storage/storage_test.go` covers CRUD/versioning, denial, unknown collections, pagination, redaction, batch atomicity, idempotency and cross-provider batches |
-| Signed gateway and artifact client | Not implemented. `modulekit.Storage`, the loopback gateway and remote routing come with Phase 1 |
+| Signed gateway and artifact client | Done. `internal/storage.Gateway` serves `POST /request` on a loopback listener with an HMAC token scoped to module, collections, node, secrets and expiry; `modulekit.Storage`/`StorageFromEnv` implement the same `Store` semantics for artifacts, including Unix sockets. The gateway and client are covered by end-to-end tests |
+| Host environment injection | Done. A module with the `database` permission and `store:` grants receives `NGINX_UI_STORAGE_ENDPOINT`, `NGINX_UI_STORAGE_TOKEN` and `NGINX_UI_STORAGE_COLLECTIONS`; the broker records the grants when the token is issued. Provider registration is not exposed yet |
+| Manifest grant parsing | Partial. `GrantsFromManifest` parses `store:<owner>/<name>` from `capabilities`/`provides` and requires the `database` permission; `secrets` maps to `GrantsSecrets`. The event bus is not implemented |
+| Token lifetime | Open. Tokens live 24 hours; a long-lived worker needs a refresh mechanism (see Open questions) |
 | Database and file providers | Not implemented |
-| Manifest grant parsing and event bus | Not implemented; the broker takes explicit grants for now |
 | Encryption at rest and secret-read audit | Not implemented in the in-memory provider; providers add them before a store moves |
 
 Next step: Phase 1 (notify, backup, license) as described above.
@@ -771,6 +773,11 @@ Next step: Phase 1 (notify, backup, license) as described above.
 12. Does `settings` need the contract for the module settings it persists, or
     does it stay a configuration-file store outside the database contract?
 
+13. How should a long-lived artifact worker refresh its storage token? The
+    current gateway issues a 24-hour token in the process environment, which a
+    worker can outlive; a per-action reissue or a signed refresh endpoint is
+    needed.
+
 ## References
 
 - [Module Structure](./module-structure.md): mandatory modules, capability
@@ -779,8 +786,8 @@ Next step: Phase 1 (notify, backup, license) as described above.
   the promised versioned storage API, the headless profile and the known gaps.
 - [Module Development](./module-development.md): manifest fields, permissions,
   migrations, the module data directory and the runtime protocols.
-- `internal/storageapi` (proposed), `internal/storage` (proposed),
-  `internal/modulekit`, `internal/moduleio`.
+- `internal/storageapi`, `internal/storage`, `internal/modulekit`,
+  `internal/moduleio`.
 - `internal/coremodules` and `internal/nodemodule`: the host, permissions,
   capability resolution and remote dispatch.
 - `api/plugins/router.go` and `internal/migrate`: the migration ledger and the

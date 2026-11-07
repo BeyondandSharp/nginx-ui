@@ -70,6 +70,7 @@ func getHost() (*coremodules.Host, error) {
 		}
 		host, hostErr = coremodules.New(coremodules.Config{
 			Root: root, DataRoot: dataRoot, Builtins: builtinmodules.All(),
+			ExtraEnv: storageEnvFor,
 		})
 		if hostErr == nil {
 			// The files module replaced these two artifacts; removing their
