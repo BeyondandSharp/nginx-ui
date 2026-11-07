@@ -10,7 +10,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/event"
 	"github.com/0xJacky/Nginx-UI/api/geolite"
 	"github.com/0xJacky/Nginx-UI/api/host"
-	"github.com/0xJacky/Nginx-UI/api/license"
 	"github.com/0xJacky/Nginx-UI/api/llm"
 	modules "github.com/0xJacky/Nginx-UI/api/modules"
 	"github.com/0xJacky/Nginx-UI/api/nginx"
@@ -75,7 +74,6 @@ func InitRouter() {
 		// browser, even while the UI is managing a selected remote node.
 		local := root.Group("/", middleware.AuthRequired())
 		{
-			license.InitRouter(local)
 			llm.InitLocalRouter(local)
 		}
 

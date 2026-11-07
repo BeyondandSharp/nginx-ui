@@ -40,6 +40,7 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/dns_credentials"], "acme did not mount the DNS credential list")
 	require.True(t, mounted["GET /api/certificate/dns_providers"], "acme did not mount the DNS provider list")
 	require.True(t, mounted["GET /api/notifications"], "notify did not mount the notification list")
+	require.True(t, mounted["GET /api/licenses"], "license did not mount the license list")
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -105,6 +106,11 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.False(t, notifyModule.Mandatory)
 	require.Equal(t, []string{"notify"}, notifyModule.Provides)
 	require.True(t, host.CapabilityAvailable("notify"))
+
+	licenseModule, ok := host.Status("license")
+	require.True(t, ok)
+	require.True(t, licenseModule.Builtin)
+	require.Equal(t, []string{"license"}, licenseModule.Provides)
 
 	display, ok := host.Status("metrics-display")
 	require.True(t, ok)

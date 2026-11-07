@@ -10,6 +10,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
+	licensemodule "github.com/0xJacky/Nginx-UI/internal/modules/license"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement"
@@ -31,6 +32,7 @@ var modules = []coremodules.Builtin{
 	certstore.New(),
 	acme.New(),
 	notify.New(),
+	licensemodule.New(),
 }
 
 // All returns every module compiled into the core.
