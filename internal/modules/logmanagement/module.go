@@ -26,6 +26,7 @@ func New() *Module {
 func (Module) Manifest() agentapi.ModuleManifest {
 	return agentapi.ModuleManifest{
 		Name:        Name,
+		Pages:       []string{"/nginx_log"},
 		Version:     "1.0.0",
 		APIVersion:  "builtin.v1",
 		Runtime:     "builtin",

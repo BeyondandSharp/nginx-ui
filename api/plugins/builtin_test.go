@@ -213,3 +213,30 @@ func TestLocalUIFeatureStateTracksDisplayModules(t *testing.T) {
 	require.NoError(t, host.SetEnabled("metrics-display", false))
 	require.False(t, LocalUIFeatureState()["dashboard"], "a disabled display module must hide the dashboard")
 }
+
+func TestLocalPagesExposeBuiltinRoutes(t *testing.T) {
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+
+	pages := LocalPages()
+	byPath := make(map[string]LocalPage, len(pages))
+	for _, page := range pages {
+		byPath[page.Path] = page
+	}
+	require.Equal(t, "settings", byPath["/preference"].Module)
+	require.True(t, byPath["/preference"].Enabled)
+	require.Equal(t, "metrics-display", byPath["/dashboard"].Module)
+	require.Equal(t, "host-mode", byPath["/preference/nginx-host-setup"].Module)
+	require.Equal(t, "nginx-management", byPath["/sites"].Module)
+
+	host, err := getHost()
+	require.NoError(t, err)
+	require.NoError(t, host.SetEnabled("metrics-display", false))
+	byPath = make(map[string]LocalPage)
+	for _, page := range LocalPages() {
+		byPath[page.Path] = page
+	}
+	require.False(t, byPath["/dashboard"].Enabled, "a disabled display module must disable its page")
+	require.True(t, byPath["/preference"].Enabled, "other module pages stay enabled")
+}

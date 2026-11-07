@@ -69,10 +69,17 @@ export interface NavigationMenu {
   icon?: string
 }
 
+export interface NavigationPage {
+  path: string
+  module: string
+  enabled: boolean
+}
+
 export interface Navigation {
   node_kind: 'full' | 'runtime'
   features: Record<string, boolean>
   menus: NavigationMenu[]
+  pages: NavigationPage[]
   unsupported_pages: string[]
 }
 

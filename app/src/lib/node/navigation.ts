@@ -1,4 +1,4 @@
-import type { Navigation } from '@/api/modules'
+import type { Navigation, NavigationPage } from '@/api/modules'
 import modulesApi from '@/api/modules'
 import { nodeScopeGeneration, onNodeScopeReset } from '@/lib/node/nodeScope'
 
@@ -7,6 +7,7 @@ function emptyNavigation(): Navigation {
     node_kind: 'full',
     features: {},
     menus: [],
+    pages: [],
     unsupported_pages: [],
   }
 }
@@ -21,20 +22,26 @@ export const navigation = ref<Navigation>(emptyNavigation())
 let loaded = false
 let pending: Promise<void> | null = null
 
-const featureRoutes: Record<string, string> = {
-  dashboard: 'dashboard',
-  nginx_log: 'nginx_log',
-  terminal: 'terminal',
-  dns: 'dns',
-  certificates: 'certificates',
+/**
+ * Returns the module page that owns a route, preferring the longest prefix so
+ * a sub-page can belong to a different module than its parent.
+ */
+export function pageForPath(path: string): NavigationPage | undefined {
+  let match: NavigationPage | undefined
+  for (const page of navigation.value.pages) {
+    const prefix = page.path.replace(/\/$/, '')
+    if (path !== prefix && !path.startsWith(`${prefix}/`))
+      continue
+    if (!match || prefix.length > match.path.length)
+      match = page
+  }
+  return match
 }
 
-/** Maps a route path to the feature that gates it. */
-export function featureForPath(path: string): string {
-  if (path.startsWith('/system/self_check'))
-    return 'selfcheck'
-  const segment = path.replace(/^\//, '').split('/')[0]
-  return featureRoutes[segment] ?? ''
+/** Reports whether a page is served by an installed and enabled module. */
+export function isPageEnabled(path: string): boolean {
+  const page = pageForPath(path)
+  return !page || page.enabled
 }
 
 export async function loadNavigation(force = false): Promise<void> {

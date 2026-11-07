@@ -222,6 +222,7 @@ func (h *Host) stateLocked(item *module) agentapi.ModuleState {
 		Dependencies:  item.manifest.Dependencies,
 		Provides:      item.manifest.Provides,
 		Capabilities:  item.manifest.Capabilities,
+		Pages:         item.manifest.Pages,
 		Env:           item.manifest.Env,
 		LastError:     item.lastError,
 		LastCollected: item.lastCollected,
@@ -1098,6 +1099,14 @@ func validateManifest(manifest agentapi.ModuleManifest) error {
 		}
 		if dependency == manifest.Name {
 			return fmt.Errorf("module %q depends on itself", manifest.Name)
+		}
+	}
+	for _, page := range manifest.Pages {
+		if !strings.HasPrefix(page, "/") || strings.Contains(page, "?") || strings.Contains(page, "#") {
+			return fmt.Errorf("invalid module page %q", page)
+		}
+		if page != "/" && strings.HasSuffix(page, "/") {
+			return fmt.Errorf("module page %q must not end with /", page)
 		}
 	}
 	seenCapabilities := make(map[string]bool, len(manifest.Provides)+len(manifest.Capabilities))

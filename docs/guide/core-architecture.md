@@ -84,9 +84,12 @@ serving its routes even though the code stays in the binary.
 ### Frontend
 
 One SPA. It owns the shell: login, layout, error pages, preferences storage and
-the generic module page host. Routes, menus, icons and feature flags come from
-the module registry; the frontend must not hardcode a feature to route map or
-branch on the node kind.
+the generic module page host. Routes, menus, icons, feature flags and page
+ownership come from the module registry; the frontend must not hardcode a
+feature to route map or branch on the node kind. Each module declares the route
+prefixes it owns in `pages`; the navigation endpoint reports them with an
+enabled flag and the SPA gates routes and sidebar entries on the longest
+matching prefix.
 
 ## Deployment profiles
 
@@ -188,8 +191,8 @@ migration order for one capability is:
   selected node. Handlers call `Ensure`/`Run`/`RunInto` once instead of
   branching on the node kind; the core injects the runner for modules it hosts.
 - `GET /api/modules/navigation` is the single source for the node kind, feature
-  flags, module menus and the pages a node cannot serve. The frontend keeps no
-  local copy of that knowledge.
+  flags, module menus, page ownership and the pages a node cannot serve. The
+  frontend keeps no local copy of that knowledge.
 - The module manager drives every node through the module API; it no longer
   picks between a plugin endpoint and a node endpoint.
 - A module serves its page or API through `/api/modules/<name>/http/<path>`.
@@ -272,7 +275,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 1 core merge | done | One module host (`coremodules`), one dispatcher (`nodemodule`), one neutral module view for local and remote nodes |
 | 2 local parity | done | Every bundled module installs and runs on a full core; lifecycle, settings and pages match a headless node |
 | 3 feature modules | partial | Module-backed: dashboard metrics, terminal, self-check, file I/O, raw log page, DNS records and challenges. Core-owned: nginx basic control. Still core: local ACME issuance, log indexing/analytics, database-backed records |
-| 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, pages and unsupported pages from the registry; no local copies of route/feature maps |
+| 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, page ownership and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
 | 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode`, `nodes`, `dns`, `terminal` and `selfcheck` are builtins |

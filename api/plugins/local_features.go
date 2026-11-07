@@ -1,5 +1,7 @@
 package plugins
 
+import "slices"
+
 // LocalFeatureState returns feature availability for controller-local modules.
 // Features without an installed local module remain caller-controlled so the
 // controller's built-in pages keep their existing availability.
@@ -51,4 +53,47 @@ func declaresUI(permissions []string) bool {
 		}
 	}
 	return false
+}
+
+// LocalPage is one frontend page a local module owns.
+type LocalPage struct {
+	Path    string
+	Module  string
+	Enabled bool
+}
+
+// LocalPages returns the frontend pages owned by local modules, including
+// disabled modules, so the frontend can gate a page on module availability
+// without keeping its own route map.
+func LocalPages() []LocalPage {
+	h, err := getHost()
+	if err != nil {
+		return nil
+	}
+	pages := make([]LocalPage, 0)
+	for _, module := range h.List() {
+		for _, path := range module.Pages {
+			pages = append(pages, LocalPage{
+				Path:    path,
+				Module:  module.Name,
+				Enabled: module.Installed && module.Enabled && module.Active,
+			})
+		}
+	}
+	slices.SortFunc(pages, func(left, right LocalPage) int {
+		if left.Path != right.Path {
+			if left.Path < right.Path {
+				return -1
+			}
+			return 1
+		}
+		if left.Module < right.Module {
+			return -1
+		}
+		if left.Module > right.Module {
+			return 1
+		}
+		return 0
+	})
+	return pages
 }

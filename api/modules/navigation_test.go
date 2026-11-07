@@ -28,6 +28,7 @@ func TestNavigationForLocalNode(t *testing.T) {
 		NodeKind         string           `json:"node_kind"`
 		Features         map[string]bool  `json:"features"`
 		Menus            []NavigationMenu `json:"menus"`
+		Pages            []NavigationPage `json:"pages"`
 		UnsupportedPages []string         `json:"unsupported_pages"`
 	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
@@ -44,5 +45,8 @@ func TestNavigationForLocalNode(t *testing.T) {
 	}
 	if payload.Menus == nil {
 		t.Fatal("menus must be an array")
+	}
+	if payload.Pages == nil {
+		t.Fatal("pages must be an array")
 	}
 }

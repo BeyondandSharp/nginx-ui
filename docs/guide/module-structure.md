@@ -287,6 +287,7 @@ Examples:
 | `log-management` | Partial. Built-in module in `internal/modules/logmanagement` owns the log API: raw page, search, analytics, geo maps and index administration, plus the log WebSocket. The indexer and collection pipeline remain core, and `log-store`/`log-collect` are still pending |
 | `log-display` | Partial. The external raw-log reader (formerly `nginx-log`) provides the `logs` capability. The page feature is owned by `log-management` until the display/management split is complete |
 | Capability resolution | Partial. Modules declare `provides` and `capabilities`; the host resolves local providers, the dispatcher resolves the capabilities of the selected node, `GET /api/modules/capabilities` exposes them and the module manager shows availability. A frontend page-level capability gate is pending |
+| Frontend page ownership | Done. Modules declare the route prefixes they own; the navigation endpoint reports each page with its module and enabled flag, and the SPA gates routes and sidebar entries from that data instead of a hardcoded feature-to-route map |
 | Dependency rules | Partial. Hard dependencies, mandatory modules and cascade uninstall (dependents first) are enforced in the host; the node API and the module manager support the cascade confirmation. Remote cascade reports only the target state |
 | Rest of the migration order | Pending, see below |
 

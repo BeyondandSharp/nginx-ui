@@ -84,8 +84,12 @@ type ModuleManifest struct {
 	// Capabilities lists capability names the module needs at run time. Unlike
 	// Dependencies, a missing capability disables a feature instead of
 	// blocking installation.
-	Capabilities []string          `json:"capabilities,omitempty"`
-	Env          map[string]string `json:"env,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	// Pages lists the frontend route prefixes this module owns. The frontend
+	// gates those pages on the module's installed and enabled state instead of
+	// keeping its own feature-to-route map.
+	Pages []string          `json:"pages,omitempty"`
+	Env   map[string]string `json:"env,omitempty"`
 }
 
 // ModuleState is the public lifecycle state of the installed module.
@@ -115,6 +119,7 @@ type ModuleState struct {
 	Dependencies  []string            `json:"dependencies,omitempty"`
 	Provides      []string            `json:"provides,omitempty"`
 	Capabilities  []string            `json:"capabilities,omitempty"`
+	Pages         []string            `json:"pages,omitempty"`
 	Health        string              `json:"health,omitempty"`
 	Env           map[string]string   `json:"env,omitempty"`
 }
@@ -194,5 +199,6 @@ func SameContract(state ModuleState, manifest ModuleManifest) bool {
 		reflect.DeepEqual(state.Features, manifest.Features) &&
 		reflect.DeepEqual(state.Dependencies, manifest.Dependencies) &&
 		reflect.DeepEqual(state.Provides, manifest.Provides) &&
-		reflect.DeepEqual(state.Capabilities, manifest.Capabilities)
+		reflect.DeepEqual(state.Capabilities, manifest.Capabilities) &&
+		reflect.DeepEqual(state.Pages, manifest.Pages)
 }

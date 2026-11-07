@@ -48,6 +48,7 @@ layout.
 | `migrations` | SQL executed when a plugin is installed on a full core |
 | `provides` | Capability names this module exposes to other modules |
 | `capabilities` | Capability names this module needs at run time |
+| `pages` | Frontend route prefixes this module owns; the navigation endpoint reports them with an enabled flag |
 | `env` | Extra environment for the module process |
 
 The core refuses an artifact whose SHA-256 does not match the manifest. It
@@ -99,6 +100,25 @@ Rules:
   installing it again turns it back on. The code stays in the binary.
 - Add the module to `internal/builtinmodules`. A headless core does not link
   that package, so its binary stays small.
+
+## Pages
+
+A builtin that renders a page declares the route prefixes it owns:
+
+```json
+"pages": ["/certificates"]
+```
+
+`GET /api/modules/navigation` returns each page with its module and an
+`enabled` flag, built from the controller's local modules. The frontend gates a
+route on the longest matching prefix, so a sub-page can belong to a different
+module than its parent (`/preference` belongs to `settings`,
+`/preference/nginx-host-setup` to `host-mode`). A page owned by a disabled or
+uninstalled module is not reachable, and the SPA keeps no feature-to-route map
+of its own.
+
+Features remain capability signals a page may consult; page visibility comes
+from `pages`.
 
 ## Dependencies and capabilities
 

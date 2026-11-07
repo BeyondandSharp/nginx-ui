@@ -1,6 +1,6 @@
 import type { RouteRecordRaw } from 'vue-router'
 import { createRouter, createWebHashHistory } from 'vue-router'
-import { featureForPath, isModuleFeatureEnabled, isRouteSupported, loadNavigation } from '@/lib/node/navigation'
+import { isPageEnabled, isRouteSupported, loadNavigation } from '@/lib/node/navigation'
 import { useNProgress } from '@/lib/nprogress/nprogress'
 import { useUserStore } from '@/pinia'
 import { accessListsRoutes } from './modules/access_lists'
@@ -114,7 +114,7 @@ router.beforeEach(async to => {
   await loadNavigation()
   if (!isRouteSupported(to.path))
     return { path: '/dashboard' }
-  if (!isModuleFeatureEnabled(featureForPath(to.path)))
+  if (!isPageEnabled(to.path))
     return { path: '/' }
 
   if (to.meta.noAuth || user.isLogin)

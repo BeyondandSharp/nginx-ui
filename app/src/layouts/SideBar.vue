@@ -6,7 +6,7 @@ import { RouterLink } from 'vue-router'
 import ngx from '@/api/ngx'
 import Logo from '@/components/Logo'
 import NodeIndicator from '@/components/NodeIndicator'
-import { featureForPath, isModuleFeatureEnabled, isRouteSupported, loadNavigation, navigation } from '@/lib/node/navigation'
+import { isPageEnabled, isRouteSupported, loadNavigation, navigation } from '@/lib/node/navigation'
 import { useGlobalStore } from '@/pinia/moudule/global'
 import { routes } from '@/routes'
 
@@ -94,7 +94,7 @@ const visible: ComputedRef<Sidebar[]> = computed(() => {
     if (!isRouteSupported(s.path)) {
       return
     }
-    if (!isModuleFeatureEnabled(featureForPath(s.path))) {
+    if (!isPageEnabled(s.path)) {
       return
     }
     if (s.meta && ((typeof s.meta.hiddenInSidebar === 'boolean' && s.meta.hiddenInSidebar)
@@ -123,7 +123,7 @@ const visible: ComputedRef<Sidebar[]> = computed(() => {
       if (!isRouteSupported(c.path)) {
         return
       }
-      if (!isModuleFeatureEnabled(featureForPath(c.path))) {
+      if (!isPageEnabled(c.path)) {
         return
       }
       if (c.meta && ((typeof c.meta.hiddenInSidebar === 'boolean' && c.meta.hiddenInSidebar)

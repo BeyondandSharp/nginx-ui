@@ -3,6 +3,7 @@ package modules
 import (
 	"net/http"
 
+	"github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
@@ -14,6 +15,14 @@ type NavigationMenu struct {
 	Path   string `json:"path"`
 	Title  string `json:"title"`
 	Icon   string `json:"icon,omitempty"`
+}
+
+// NavigationPage is one frontend page owned by a local module. The frontend
+// gates the page on Enabled instead of keeping a feature-to-route map.
+type NavigationPage struct {
+	Path    string `json:"path"`
+	Module  string `json:"module"`
+	Enabled bool   `json:"enabled"`
 }
 
 // runtimeUnsupportedPages are frontend page prefixes a runtime node cannot
@@ -35,6 +44,7 @@ func Navigation(c *gin.Context) {
 		"node_kind":         navigationNodeKind(c),
 		"features":          features,
 		"menus":             navigationMenus(c),
+		"pages":             navigationPages(),
 		"unsupported_pages": navigationUnsupportedPages(c),
 	})
 }
@@ -44,6 +54,18 @@ func navigationNodeKind(c *gin.Context) string {
 		return "runtime"
 	}
 	return "full"
+}
+
+// navigationPages returns the pages owned by this core's modules. The page is
+// rendered by the controller even when a remote node is selected, so the list
+// does not depend on the selected node.
+func navigationPages() []NavigationPage {
+	localPages := plugins.LocalPages()
+	pages := make([]NavigationPage, 0, len(localPages))
+	for _, page := range localPages {
+		pages = append(pages, NavigationPage{Path: page.Path, Module: page.Module, Enabled: page.Enabled})
+	}
+	return pages
 }
 
 func navigationUnsupportedPages(c *gin.Context) []string {
