@@ -1,4 +1,4 @@
-package backup
+package backupmodule
 
 import (
 	"encoding/base64"

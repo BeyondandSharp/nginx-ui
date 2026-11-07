@@ -20,13 +20,13 @@ import (
 	"testing"
 	"time"
 
-	backupapi "github.com/0xJacky/Nginx-UI/api/backup"
 	dnsapi "github.com/0xJacky/Nginx-UI/api/dns"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
 	"github.com/0xJacky/Nginx-UI/internal/cert/dns"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
+	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	certstore "github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	configapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/config"
 	sitesapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/sites"
@@ -144,7 +144,7 @@ func setupSensitiveReadEndpoints(t *testing.T) sensitiveReadTestState {
 	router := gin.New()
 	group := router.Group("/api", middleware.AuthRequired())
 	acme.InitRouter(group)
-	backupapi.InitAutoBackupRouter(group)
+	backupmodule.InitAutoBackupRouter(group)
 
 	t.Cleanup(func() {
 		cache.Shutdown()

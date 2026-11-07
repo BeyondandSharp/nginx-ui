@@ -1,4 +1,4 @@
-package backup
+package backupmodule
 
 import (
 	"github.com/0xJacky/Nginx-UI/internal/middleware"

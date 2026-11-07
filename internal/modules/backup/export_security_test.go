@@ -1,4 +1,4 @@
-package backup
+package backupmodule
 
 import (
 	"archive/zip"

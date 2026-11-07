@@ -9,6 +9,7 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
+	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	geoip "github.com/0xJacky/Nginx-UI/internal/modules/geoip"
 	licensemodule "github.com/0xJacky/Nginx-UI/internal/modules/license"
@@ -37,6 +38,7 @@ var modules = []coremodules.Builtin{
 	licensemodule.New(),
 	geoip.New(),
 	upgrademodule.New(),
+	backupmodule.New(),
 }
 
 // All returns every module compiled into the core.

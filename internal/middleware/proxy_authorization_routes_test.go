@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0xJacky/Nginx-UI/api/backup"
 	"github.com/0xJacky/Nginx-UI/api/cluster"
 	"github.com/0xJacky/Nginx-UI/api/dns"
 	"github.com/0xJacky/Nginx-UI/api/event"
@@ -17,6 +16,7 @@ import (
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
+	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	certstore "github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement/logapi"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
@@ -83,7 +83,7 @@ func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
 			certstore.InitRouter(group)
 			acme.InitRouter(group)
 			analytic.InitRouter(group)
-			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dns.InitRouter, system.InitPrivateRouter, llm.InitRouter, mcp.InitManagementRouter, cluster.InitRouter, host.InitRouter, notification.InitRouter, external_notify.InitRouter, backup.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
+			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dns.InitRouter, system.InitPrivateRouter, llm.InitRouter, mcp.InitManagementRouter, cluster.InitRouter, host.InitRouter, notification.InitRouter, external_notify.InitRouter, backupmodule.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
 				register(group)
 			}
 		}

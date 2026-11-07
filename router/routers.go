@@ -3,7 +3,6 @@ package router
 import (
 	"net/http"
 
-	"github.com/0xJacky/Nginx-UI/api/backup"
 	"github.com/0xJacky/Nginx-UI/api/cluster"
 	"github.com/0xJacky/Nginx-UI/api/crypto"
 	dnsapi "github.com/0xJacky/Nginx-UI/api/dns"
@@ -60,12 +59,10 @@ func InitRouter() {
 		crypto.InitPublicRouter(root)
 
 		system.InitPublicRouter(root)
-		backup.InitRouter(root)
 
 		setup := root.Group("/setup", middleware.SetupAuthRequired())
 		{
 			system.InitSetupRouter(setup)
-			backup.InitSetupRouter(setup)
 		}
 
 		// Local-only routes (no proxy) - authorization required. Account and
@@ -102,7 +99,6 @@ func InitRouter() {
 			cluster.InitRouter(g)
 			cluster.InitRebootRouter(g)
 			host.InitRouter(g)
-			backup.InitAutoBackupRouter(g)
 			modules.InitRouter(g)
 			plugins.InitRouter(g)
 		}
@@ -122,6 +118,6 @@ func InitRouter() {
 		// Modules compiled into the core keep their public paths: their routes
 		// are mounted on the same groups the built-in handlers used before the
 		// capability moved into the module.
-		plugins.MountBuiltinModules(plugins.MountPoints{Public: root, Local: local, Proxy: g, WebSocket: w})
+		plugins.MountBuiltinModules(plugins.MountPoints{Public: root, Local: local, Proxy: g, WebSocket: w, Setup: setup})
 	}
 }

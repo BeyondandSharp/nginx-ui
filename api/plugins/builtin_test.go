@@ -19,7 +19,8 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 
 	engine := gin.New()
 	api := engine.Group("/api")
-	MountBuiltinModules(MountPoints{Public: api, Local: api, Proxy: api})
+	setup := engine.Group("/api/setup")
+	MountBuiltinModules(MountPoints{Public: api, Local: api, Proxy: api, WebSocket: api, Setup: setup})
 
 	mounted := make(map[string]bool)
 	for _, route := range engine.Routes() {
@@ -43,6 +44,9 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/licenses"], "license did not mount the license list")
 	require.True(t, mounted["GET /api/geolite/status"], "geoip did not mount the status route")
 	require.True(t, mounted["GET /api/upgrade/release"], "upgrade did not mount the release route")
+	require.True(t, mounted["GET /api/auto_backup"], "backup did not mount the auto-backup list")
+	require.True(t, mounted["GET /api/backup"], "backup did not mount the backup route")
+	require.True(t, mounted["POST /api/setup/restore"], "backup did not mount the setup restore route")
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -108,6 +112,12 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.False(t, notifyModule.Mandatory)
 	require.Equal(t, []string{"notify"}, notifyModule.Provides)
 	require.True(t, host.CapabilityAvailable("notify"))
+
+	backupModule, ok := host.Status("backup")
+	require.True(t, ok)
+	require.True(t, backupModule.Builtin)
+	require.Equal(t, []string{"backup"}, backupModule.Provides)
+	require.Equal(t, []string{"files"}, backupModule.Capabilities)
 
 	upgradeModule, ok := host.Status("upgrade")
 	require.True(t, ok)

@@ -247,7 +247,8 @@ migration order for one capability is:
 | License inventory | `license` (builtin) | module | not available |
 | GeoIP database download | `geoip` (builtin) | module | not available |
 | Upgrade and release channel | `upgrade` (builtin) | module | not available |
-| Backup, MCP, LLM | none | core services | not available |
+| Backup, restore and auto backup | `backup` (builtin) | module | not available |
+| MCP, LLM | none | core services | not available |
 
 The remaining core capabilities are either central services (authentication,
 settings, database-backed records) or features whose data model is the core's
@@ -268,7 +269,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, pages and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
-| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip` and `upgrade` are builtins |
+| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade` and `backup` are builtins |
 
 ### Verification
 
@@ -280,8 +281,8 @@ branch. The phases landed incrementally, each one building and testing clean.
 ### Known gaps
 
 - Module state is node-local. A shared storage contract for database-backed
-  capabilities is not implemented; moving sites, users or backups into modules
-  needs that decision first.
+  capabilities is not implemented. Built-in modules can use the core services
+  directly, but moving their stores out of the core still needs that decision.
 - Certificate issuance still runs in the core for the local node. A certificate
   issued through a node's ACME module records no node affinity, so renewal of
   such a certificate is not dispatched to that node yet.
@@ -312,6 +313,7 @@ The implementation is concentrated in a few packages:
 | `internal/modules/license` | Built-in license inventory module |
 | `internal/modules/geoip` | Built-in GeoIP database status and download module |
 | `internal/modules/upgrade` | Built-in upgrade module: release discovery, channel, upgrade WebSocket |
+| `internal/modules/backup` | Built-in backup module: backup, restore (setup included), auto backup |
 | `internal/moduleio` | Local files module seam for in-core modules |
 | `internal/modules/usersbase`, `internal/modules/usersext` | Built-in user modules: local sign-in and account management, external identity providers |
 | `internal/authredirect` | Shared SPA login redirects for callbacks and MFA pre-auth |

@@ -87,8 +87,11 @@ Rules:
   manifest (name, version, permissions, routes, dependencies, settings) with
   the same rules as an artifact.
 - Mount public routes (sign-in, callbacks) on `points.Public`, controller-local
-  routes on `points.Local`, and capability pages on `points.Proxy`. The host
-  gates every group on the module's installed and enabled state.
+  routes on `points.Local`, capability pages on `points.Proxy`, duplex or
+  server-push endpoints on `points.WebSocket`, and first-run routes on
+  `points.Setup`. The host gates every group on the module's installed and
+  enabled state. A nil group stays nil, so a module can tell which levels the
+  caller exposes.
 - Uninstalling an optional builtin marks it uninstalled and stops its routes;
   installing it again turns it back on. The code stays in the binary.
 - Add the module to `internal/builtinmodules`. A headless core does not link
