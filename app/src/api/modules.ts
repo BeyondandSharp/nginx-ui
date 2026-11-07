@@ -34,6 +34,17 @@ export interface ModuleRegistry {
   modules: RegistryModule[]
 }
 
+export interface AuditEvent {
+  time: string
+  request_id?: string
+  user_id?: string
+  ip?: string
+  method: string
+  path: string
+  status?: string
+  latency?: string
+}
+
 export interface CapabilityProvider {
   module: string
   scope: 'local' | 'node'
@@ -91,6 +102,9 @@ export interface RuntimeModuleList {
 const modulesApi = {
   audits(limit = 100): Promise<{ audits: Array<{ time: string, module: string, action: string }> }> {
     return http.get(`/audit/module-actions?limit=${limit}`) as Promise<{ audits: Array<{ time: string, module: string, action: string }> }>
+  },
+  auditEvents(limit = 100): Promise<{ events: AuditEvent[] }> {
+    return http.get(`/audit/events?limit=${limit}`) as Promise<{ events: AuditEvent[] }>
   },
   capabilities(): Promise<CapabilityList> {
     return http.get('/modules/capabilities') as Promise<CapabilityList>

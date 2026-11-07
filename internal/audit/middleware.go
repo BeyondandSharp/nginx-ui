@@ -2,9 +2,12 @@ package audit
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
+	"time"
 
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
+	auditmodule "github.com/0xJacky/Nginx-UI/internal/modules/audit"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cast"
@@ -44,6 +47,7 @@ func LoggingMiddleware() gin.HandlerFunc {
 		}
 		logMap["user_id"] = cast.ToString(userId)
 		sanitizeAuditLog(c, logMap)
+		recordRequest(c, logMap)
 	})
 }
 
@@ -106,4 +110,24 @@ func sanitizeAuditLog(c *gin.Context, logMap map[string]string) {
 			logMap["resp_body"] = "[sensitive response redacted]"
 		}
 	}
+}
+
+// recordRequest stores one mutating request in the audit module's local trail.
+// Headers, bodies and query strings are never copied; the path alone is kept.
+func recordRequest(c *gin.Context, logMap map[string]string) {
+	switch c.Request.Method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+	default:
+		return
+	}
+	auditmodule.Record(auditmodule.Entry{
+		Time:      time.Now().UTC(),
+		RequestID: logMap["request_id"],
+		UserID:    logMap["user_id"],
+		IP:        logMap["ip"],
+		Method:    c.Request.Method,
+		Path:      c.Request.URL.Path,
+		Status:    logMap["resp_status_code"],
+		Latency:   logMap["latency"],
+	})
 }

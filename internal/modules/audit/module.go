@@ -1,9 +1,10 @@
-// Package auditmodule is the built-in audit module. It owns the audit read
-// surface for sensitive module actions. General request auditing and its local
-// store are still core platform work.
+// Package auditmodule is the built-in audit module. It owns the local audit
+// store, the request audit read API and the sensitive module-action read API.
 package auditmodule
 
 import (
+	"context"
+
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 )
@@ -30,6 +31,18 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Permissions: []string{"http"},
 		Provides:    []string{"audit"},
 	}
+}
+
+// Start enables request recording while the module is enabled.
+func (Module) Start(context.Context) error {
+	SetEnabled(true)
+	return nil
+}
+
+// Stop disables request recording when the module is disabled or removed.
+func (Module) Stop(context.Context) error {
+	SetEnabled(false)
+	return nil
 }
 
 // Mount registers the audit read endpoints on the proxy group.

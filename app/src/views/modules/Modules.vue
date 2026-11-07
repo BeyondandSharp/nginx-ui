@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CapabilityState, ModuleSetting, RegistryModule } from '@/api/modules'
+import type { AuditEvent, CapabilityState, ModuleSetting, RegistryModule } from '@/api/modules'
 import { message } from 'antdv-next'
 import modulesApi from '@/api/modules'
 import { bytesToSize } from '@/lib/helper'
@@ -7,6 +7,7 @@ import { refreshNavigation } from '@/lib/node/navigation'
 
 const modules = ref<RegistryModule[]>([])
 const capabilities = ref<Record<string, CapabilityState>>({})
+const auditEvents = ref<AuditEvent[]>([])
 const audits = ref<Array<{ time: string, module: string, action: string }>>([])
 const loading = ref(true)
 const toggling = ref<Record<string, boolean>>({})
@@ -24,15 +25,17 @@ function moduleKey(module: RegistryModule): string {
 async function load() {
   loading.value = true
   try {
-    const [response, auditResponse, capabilityResponse] = await Promise.all([
+    const [response, auditResponse, eventResponse, capabilityResponse] = await Promise.all([
       modulesApi.registry(),
       // The audit and capability endpoints belong to optional modules; a
       // disabled module must not break the module manager itself.
       modulesApi.audits(20).catch(() => ({ audits: [] })),
+      modulesApi.auditEvents(20).catch(() => ({ events: [] })),
       modulesApi.capabilities().catch(() => ({ capabilities: {} })),
     ])
     modules.value = response.modules ?? []
     audits.value = auditResponse.audits ?? []
+    auditEvents.value = eventResponse.events ?? []
     capabilities.value = capabilityResponse.capabilities ?? {}
   }
   catch {
@@ -168,6 +171,14 @@ async function uninstall(module: RegistryModule) {
   catch {
     // The HTTP interceptor already reported the failure.
   }
+}
+
+function auditStatusColor(status: string): string {
+  if (status.startsWith('2'))
+    return 'green'
+  if (status.startsWith('4'))
+    return 'orange'
+  return 'red'
 }
 
 async function restart(module: RegistryModule) {
@@ -315,6 +326,21 @@ onMounted(load)
               {{ provider.module }} ({{ provider.scope }})
             </ATag>
           </div>
+        </div>
+      </ACard>
+      <ACard v-if="auditEvents.length" class="mt-4" :title="$gettext('Request Audit')" size="small" variant="outlined">
+        <div
+          v-for="event in auditEvents"
+          :key="event.request_id || `${event.time}-${event.path}`"
+          class="flex flex-wrap items-center gap-3 text-sm"
+        >
+          <span class="op-60">{{ new Date(event.time).toLocaleString() }}</span>
+          <ATag>{{ event.method }}</ATag>
+          <span class="break-all">{{ event.path }}</span>
+          <ATag v-if="event.status" :color="auditStatusColor(event.status)">
+            {{ event.status }}
+          </ATag>
+          <span v-if="event.user_id" class="op-60">{{ $gettext('User') }}: {{ event.user_id }}</span>
         </div>
       </ACard>
       <ACard v-if="audits.length" class="mt-4" :title="$gettext('Sensitive Module Audit')" size="small" variant="outlined">
