@@ -69,8 +69,8 @@ var filesSpec = moduleSpec{
 }
 
 var selfcheckSpec = moduleSpec{
-	Features: []string{"selfcheck"}, Runtime: "worker", Name: "nginx-selfcheck", Version: "1.0.1", APIVersion: "action.v1",
-	Entry: "selfcheck", Artifact: "nginx-selfcheck-module",
+	Runtime: "worker", Name: "selfcheck-node", Version: "1.0.1", APIVersion: "action.v1",
+	Entry: "selfcheck", Artifact: "nginx-selfcheck-module", Provides: []string{"selfcheck"},
 }
 
 var rebootSpec = moduleSpec{

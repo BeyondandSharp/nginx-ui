@@ -14,12 +14,6 @@ func InitPublicRouter(r *gin.RouterGroup) {
 func InitSetupRouter(r *gin.RouterGroup) {
 	r.POST("install", middleware.EncryptedParams(), InstallNginxUI)
 
-	g := r.Group("self_check", middleware.Proxy())
-	g.GET("", SelfCheck)
-	g.POST("/:name/fix", SelfCheckFix)
-	g.GET("timeout", TimeoutCheck)
-
-	r.GET("self_check/websocket", middleware.ProxyWs(), CheckWebSocket)
 }
 
 func InitPrivateRouter(r *gin.RouterGroup) {
@@ -28,13 +22,4 @@ func InitPrivateRouter(r *gin.RouterGroup) {
 	r.Any("system/stats", GetProcessStats)
 	// Restarting takes the whole demo container down with it.
 	r.Any("system/restart", middleware.RequireSecureSession(), middleware.RejectInDemo(), Restart)
-
-	g := r.Group("self_check")
-	g.GET("", SelfCheck)
-	g.POST("/:name/fix", middleware.RequireSecureSession(), SelfCheckFix)
-	g.GET("timeout", TimeoutCheck)
-}
-
-func InitWebSocketRouter(r *gin.RouterGroup) {
-	r.GET("self_check/websocket", CheckWebSocket)
 }

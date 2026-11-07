@@ -9,6 +9,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/event"
 	"github.com/0xJacky/Nginx-UI/api/nginx"
 	"github.com/0xJacky/Nginx-UI/api/system"
+	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
@@ -30,6 +31,7 @@ import (
 	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
 	"github.com/0xJacky/Nginx-UI/internal/modules/notify/externalnotify"
 	"github.com/0xJacky/Nginx-UI/internal/modules/notify/notification"
+	selfcheckmodule "github.com/0xJacky/Nginx-UI/internal/modules/selfcheck"
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
 	userapi "github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
@@ -74,11 +76,13 @@ func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
 		}
 		group := router.Group("/api", probe, proxy)
 		if ws {
+			selfcheckmodule.New().Mount(coremodules.MountPoints{WebSocket: group})
 			analytic.InitWebSocketRouter(group)
-			for _, register := range []func(*gin.RouterGroup){acme.InitIssuanceWebSocketRouter, certstore.InitWebSocketRouter, event.InitRouter, nginx_log.InitWebSocketRouter, sites.InitWebSocketRouter, upstream.InitWebSocketRouter, system.InitWebSocketRouter, nginx.InitWebSocketRouter, nodesmodule.InitWebSocketRouter} {
+			for _, register := range []func(*gin.RouterGroup){acme.InitIssuanceWebSocketRouter, certstore.InitWebSocketRouter, event.InitRouter, nginx_log.InitWebSocketRouter, sites.InitWebSocketRouter, upstream.InitWebSocketRouter, nginx.InitWebSocketRouter, nodesmodule.InitWebSocketRouter} {
 				register(group)
 			}
 		} else {
+			selfcheckmodule.New().Mount(coremodules.MountPoints{Proxy: group})
 			settingsmodule.InitRouter(group)
 			certstore.InitRouter(group)
 			acme.InitRouter(group)

@@ -64,21 +64,21 @@ func TestEnsureLocalModuleInstallsBundledArtifact(t *testing.T) {
 	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(root, "plugins"))
 
 	ctx := context.Background()
-	if err := ensureLocalModule(ctx, "nginx-selfcheck"); err != nil {
+	if err := ensureLocalModule(ctx, "selfcheck-node"); err != nil {
 		t.Fatal(err)
 	}
 	h, err := getHost()
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, ok := h.Status("nginx-selfcheck")
+	state, ok := h.Status("selfcheck-node")
 	if !ok || !state.Enabled || state.Version != localModuleVersion() {
 		t.Fatalf("unexpected module state %+v", state)
 	}
 	if state.Env["NGINX_CONF_PATH"] == "" {
 		t.Fatal("module environment is missing NGINX_CONF_PATH")
 	}
-	out, err := h.RunAction(ctx, "nginx-selfcheck", "test", nil)
+	out, err := h.RunAction(ctx, "selfcheck-node", "test", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestEnsureLocalModuleInstallsBundledArtifact(t *testing.T) {
 		t.Fatalf("unexpected module response %q", out)
 	}
 	// A second call must not reinstall.
-	if err := ensureLocalModule(ctx, "nginx-selfcheck"); err != nil {
+	if err := ensureLocalModule(ctx, "selfcheck-node"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -157,7 +157,7 @@ func TestLocalModuleManifestCarriesContract(t *testing.T) {
 		Name: "demo", Entry: "demo", Artifact: "demo", APIVersion: "action.v1", Runtime: "worker",
 		Features:     []string{"demo_feature"},
 		Settings:     []agentapi.ModuleSetting{{Key: "k", Title: "K", Type: "string"}},
-		Dependencies: []string{"nginx-selfcheck"},
+		Dependencies: []string{"selfcheck-node"},
 		Permissions:  []string{"http"},
 		Routes:       []agentapi.ModuleRoute{{Method: "GET", Path: "demo"}},
 		LegacyRoutes: []agentapi.ModuleLegacyRoute{{Prefix: "/api/demo"}},

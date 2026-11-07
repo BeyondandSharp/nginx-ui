@@ -96,7 +96,6 @@ func InitRouter() {
 		w := root.Group("/", middleware.AuthRequiredWS(), middleware.ProxyWs())
 		{
 			event.InitRouter(w)
-			system.InitWebSocketRouter(w)
 			nginx.InitWebSocketRouter(w)
 		}
 

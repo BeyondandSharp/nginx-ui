@@ -45,7 +45,7 @@ var localModuleSpecs = []localModuleSpec{
 	{Name: "dns-node", Entry: "dns", Artifact: "nginx-dns-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"dns"}, Settings: localDNSSettings, Env: localNginxEnv},
 	{Name: "acme-node", Entry: "acme", Artifact: "nginx-acme-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"acme"}, Env: localNginxEnv},
 	{Name: "nginx-reboot", Entry: "reboot", Artifact: "nginx-reboot-module", APIVersion: "action.v1", Env: localNginxEnv},
-	{Name: "nginx-selfcheck", Entry: "selfcheck", Artifact: "nginx-selfcheck-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"selfcheck"}, Env: localNginxEnv},
+	{Name: "selfcheck-node", Entry: "selfcheck", Artifact: "nginx-selfcheck-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"selfcheck"}, Env: localNginxEnv},
 	{Name: "files", Entry: "files", Artifact: "nginx-files-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"files"}, Env: localFilesEnv},
 }
 

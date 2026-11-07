@@ -234,7 +234,7 @@ migration order for one capability is:
 | Server dashboard | `metrics-display` + `metrics-collect` | module, fallback | module |
 | Web terminal | `terminal` (builtin) + `terminal-node` | module, fallback | `terminal-node` |
 | nginx test/reload/restart | Core | core | core |
-| Self check | `nginx-selfcheck` | module, fallback | module |
+| Self check | `selfcheck` (builtin) + `selfcheck-node` | module, fallback | `selfcheck-node` |
 | File reads and transactional writes | `files` | module hooks | module |
 | Raw log page | `log-display` | module, fallback | module |
 | Log management | `log-management` (builtin) | module | not available |
@@ -274,7 +274,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, pages and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
-| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode`, `nodes`, `dns` and `terminal` are builtins |
+| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode`, `nodes`, `dns`, `terminal` and `selfcheck` are builtins |
 
 ### Verification
 
@@ -324,6 +324,7 @@ The implementation is concentrated in a few packages:
 | `internal/modules/nodes` | Built-in nodes module: pairing, credentials, cluster sync, namespaces, reboot |
 | `internal/modules/dns` | Built-in DNS module: domains, records, DDNS, ACME challenges |
 | `internal/modules/terminal` | Built-in terminal module: PTY endpoint and page feature |
+| `internal/modules/selfcheck` | Built-in self-check module: API, probe WebSocket and page feature |
 | `internal/moduleio` | Local files module seam for in-core modules |
 | `internal/modules/usersbase`, `internal/modules/usersext` | Built-in user modules: local sign-in and account management, external identity providers |
 | `internal/authredirect` | Shared SPA login redirects for callbacks and MFA pre-auth |

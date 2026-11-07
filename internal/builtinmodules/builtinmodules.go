@@ -21,6 +21,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement"
 	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
 	"github.com/0xJacky/Nginx-UI/internal/modules/notify"
+	selfcheckmodule "github.com/0xJacky/Nginx-UI/internal/modules/selfcheck"
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
 	terminalmodule "github.com/0xJacky/Nginx-UI/internal/modules/terminal"
 	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
@@ -49,6 +50,7 @@ var modules = []coremodules.Builtin{
 	nodesmodule.New(),
 	dnsmodule.New(),
 	terminalmodule.New(),
+	selfcheckmodule.New(),
 }
 
 // All returns every module compiled into the core.

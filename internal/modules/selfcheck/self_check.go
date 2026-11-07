@@ -1,4 +1,4 @@
-package system
+package selfcheckmodule
 
 import (
 	"net/http"
@@ -21,8 +21,8 @@ func SelfCheck(c *gin.Context) {
 		return
 	}
 	remote := nodemodule.IsRemote(node)
-	if ensureErr := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-selfcheck"); ensureErr == nil {
-		raw, runErr := nodemodule.Run(c.Request.Context(), node, client, "nginx-selfcheck", "self_check.run", nil)
+	if ensureErr := nodemodule.Ensure(c.Request.Context(), node, client, "selfcheck-node"); ensureErr == nil {
+		raw, runErr := nodemodule.Run(c.Request.Context(), node, client, "selfcheck-node", "self_check.run", nil)
 		if runErr == nil {
 			c.Data(http.StatusOK, "application/json; charset=utf-8", raw)
 			return
