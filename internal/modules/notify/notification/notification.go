@@ -1,8 +1,10 @@
 package notification
 
 import (
+	"errors"
 	"net/http"
 
+	notifystore "github.com/0xJacky/Nginx-UI/internal/modules/notify/store"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/gin-gonic/gin"
@@ -11,12 +13,13 @@ import (
 )
 
 func Get(c *gin.Context) {
-	n := query.Notification
-
 	id := cast.ToUint64(c.Param("id"))
 
-	data, err := n.FirstByID(id)
-
+	data, err := notifystore.Get(c.Request.Context(), id)
+	if errors.Is(err, notifystore.ErrUnavailable) || errors.Is(err, notifystore.ErrDisabled) {
+		n := query.Notification
+		data, err = n.FirstByID(id)
+	}
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -25,6 +28,8 @@ func Get(c *gin.Context) {
 	c.JSON(http.StatusOK, data)
 }
 
+// GetList keeps cosy paging while the provider has no count operation; the
+// data is the same table the provider writes.
 func GetList(c *gin.Context) {
 	cosy.Core[model.Notification](c).
 		SetEqual("type").
@@ -32,7 +37,17 @@ func GetList(c *gin.Context) {
 }
 
 func Destroy(c *gin.Context) {
-	cosy.Core[model.Notification](c).Destroy()
+	id := cast.ToUint64(c.Param("id"))
+	err := notifystore.Delete(c.Request.Context(), id)
+	if errors.Is(err, notifystore.ErrUnavailable) || errors.Is(err, notifystore.ErrDisabled) {
+		cosy.Core[model.Notification](c).Destroy()
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func DestroyAll(c *gin.Context) {

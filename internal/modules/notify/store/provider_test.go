@@ -121,3 +121,37 @@ func TestNotificationProviderImmutabilityAndDelete(t *testing.T) {
 func itoa(value uint64) string {
 	return fmt.Sprintf("%d", value)
 }
+
+func TestNotificationStoreDisableAndEnable(t *testing.T) {
+	broker, client, db := newStore(t)
+	ctx := context.Background()
+	require.NoError(t, notifystore.Create(ctx, &model.Notification{
+		Type: model.NotificationInfo, Title: "before disable",
+	}))
+
+	notifystore.Disable()
+	err := notifystore.Create(ctx, &model.Notification{Title: "after disable"})
+	require.ErrorIs(t, err, notifystore.ErrDisabled)
+	_, err = client.List(ctx, storageapi.Query{Collection: notifystore.Collection})
+	require.Error(t, err, "the provider is unregistered while disabled")
+
+	require.NoError(t, notifystore.Enable(db, broker))
+	require.NoError(t, notifystore.Create(ctx, &model.Notification{Title: "after enable"}))
+}
+
+func TestNotificationGetAndDeleteHelpers(t *testing.T) {
+	_, _, _ = newStore(t)
+	ctx := context.Background()
+	notification := &model.Notification{
+		Type: model.NotificationInfo, Title: "helper", Content: "body",
+	}
+	require.NoError(t, notifystore.Create(ctx, notification))
+	require.NotZero(t, notification.ID)
+
+	got, err := notifystore.Get(ctx, notification.ID)
+	require.NoError(t, err)
+	require.Equal(t, "body", got.Content)
+	require.NoError(t, notifystore.Delete(ctx, notification.ID))
+	_, err = notifystore.Get(ctx, notification.ID)
+	require.Error(t, err)
+}

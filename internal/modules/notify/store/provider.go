@@ -24,8 +24,12 @@ const Collection = storageapi.Collection("notify/notifications")
 // consumerName is the core notification writer's broker identity.
 const consumerName = "notification-core"
 
-// ErrUnavailable reports that the notification store was not initialized.
+// ErrUnavailable reports that the notification store was not initialized yet.
 var ErrUnavailable = errors.New("notification storage is unavailable")
+
+// ErrDisabled reports that the notify module was disabled and its provider
+// unregistered; callers must not fall back to direct writes in that case.
+var ErrDisabled = errors.New("notification storage is disabled")
 
 // Provider adapts model.Notification to the storage contract.
 type Provider struct {
@@ -218,15 +222,36 @@ func fail(code, message string) storageapi.Response {
 }
 
 var (
-	clientMu     sync.RWMutex
-	activeClient storageapi.Store
-	bootstrap    sync.Once
-	bootstrapErr error
+	stateMu        sync.Mutex
+	activeClient   storageapi.Store
+	activeProvider *Provider
+	activeBroker   *storage.Broker
+	bootstrapped   bool
+	disabled       bool
 )
 
 // Initialize registers the provider on broker and installs the core writer
 // client. It is exported for tests and for an explicit host bootstrap.
 func Initialize(db *gorm.DB, broker *storage.Broker) error {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	if err := enableLocked(db, broker); err != nil {
+		return err
+	}
+	bootstrapped = true
+	disabled = false
+	return nil
+}
+
+func enableLocked(db *gorm.DB, broker *storage.Broker) error {
+	if activeProvider != nil && activeBroker == broker {
+		if activeClient != nil {
+			return nil
+		}
+	}
+	if activeProvider != nil && activeBroker != nil {
+		activeBroker.Unregister(activeProvider)
+	}
 	provider, err := NewProvider(db)
 	if err != nil {
 		return err
@@ -239,34 +264,70 @@ func Initialize(db *gorm.DB, broker *storage.Broker) error {
 	if err != nil {
 		return err
 	}
-	clientMu.Lock()
+	activeProvider = provider
+	activeBroker = broker
 	activeClient = client
-	clientMu.Unlock()
 	return nil
 }
 
 // Bootstrap registers the notification provider on the process broker during
 // core startup. It is idempotent and does nothing without a database.
 func Bootstrap() error {
-	bootstrap.Do(func() {
-		db := model.UseDB()
-		if db == nil {
-			bootstrapErr = ErrUnavailable
-			return
-		}
-		bootstrapErr = Initialize(db, storage.DefaultBroker())
-	})
-	return bootstrapErr
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	if bootstrapped {
+		return nil
+	}
+	db := model.UseDB()
+	if db == nil {
+		return ErrUnavailable
+	}
+	if err := enableLocked(db, storage.DefaultBroker()); err != nil {
+		return err
+	}
+	bootstrapped = true
+	disabled = false
+	return nil
+}
+
+// Enable registers the provider for the builtin module lifecycle.
+func Enable(db *gorm.DB, broker *storage.Broker) error {
+	if err := Initialize(db, broker); err != nil {
+		return err
+	}
+	return nil
+}
+
+// Disable unregisters the provider and marks the store disabled, so callers do
+// not fall back to direct writes.
+func Disable() {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	if activeProvider != nil && activeBroker != nil {
+		activeBroker.Unregister(activeProvider)
+	}
+	activeProvider = nil
+	activeBroker = nil
+	activeClient = nil
+	disabled = true
+}
+
+// Enabled reports whether a writer client is active.
+func Enabled() bool {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	return activeClient != nil
 }
 
 // Create stores one notification through the contract and fills its ID and
 // timestamps. Callers fall back to direct writes when ErrUnavailable is
 // returned before the core bootstrap ran.
 func Create(ctx context.Context, notification *model.Notification) error {
-	clientMu.RLock()
-	client := activeClient
-	clientMu.RUnlock()
-	if client == nil || notification == nil {
+	client, err := writerClient()
+	if err != nil {
+		return err
+	}
+	if notification == nil {
 		return ErrUnavailable
 	}
 	raw, err := encode(notification)
@@ -289,4 +350,43 @@ func Create(ctx context.Context, notification *model.Notification) error {
 		}
 	}
 	return nil
+}
+
+func writerClient() (storageapi.Store, error) {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	if activeClient != nil {
+		return activeClient, nil
+	}
+	if disabled {
+		return nil, ErrDisabled
+	}
+	return nil, ErrUnavailable
+}
+
+// Get returns one notification through the contract.
+func Get(ctx context.Context, id uint64) (*model.Notification, error) {
+	client, err := writerClient()
+	if err != nil {
+		return nil, err
+	}
+	record, err := client.Get(ctx, Collection, strconv.FormatUint(id, 10))
+	if err != nil {
+		return nil, err
+	}
+	notification, err := decode(record.Data)
+	if err != nil {
+		return nil, err
+	}
+	notification.ID = id
+	return notification, nil
+}
+
+// Delete removes one notification through the contract.
+func Delete(ctx context.Context, id uint64) error {
+	client, err := writerClient()
+	if err != nil {
+		return err
+	}
+	return client.Delete(ctx, Collection, strconv.FormatUint(id, 10), nil)
 }

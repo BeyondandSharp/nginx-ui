@@ -4,10 +4,15 @@
 package notify
 
 import (
+	"context"
+
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	externalnotify "github.com/0xJacky/Nginx-UI/internal/modules/notify/externalnotify"
 	"github.com/0xJacky/Nginx-UI/internal/modules/notify/notification"
+	notifystore "github.com/0xJacky/Nginx-UI/internal/modules/notify/store"
+	"github.com/0xJacky/Nginx-UI/internal/storage"
+	"github.com/0xJacky/Nginx-UI/model"
 )
 
 // Name is the stable module name used by the host and the registry.
@@ -33,6 +38,23 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Permissions: []string{"http"},
 		Provides:    []string{"notify"},
 	}
+}
+
+// Start registers the notification storage provider while the module is
+// enabled. The kernel bootstrap already does this on a fresh start; this keeps
+// re-enable after a disable working.
+func (Module) Start(context.Context) error {
+	if model.UseDB() == nil {
+		return nil
+	}
+	return notifystore.Enable(model.UseDB(), storage.DefaultBroker())
+}
+
+// Stop unregisters the provider; notification writes then report the storage as
+// disabled instead of silently falling back to the table.
+func (Module) Stop(context.Context) error {
+	notifystore.Disable()
+	return nil
 }
 
 // Mount registers the notification and external notification routes.
