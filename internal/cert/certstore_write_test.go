@@ -10,6 +10,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/settings"
+	"github.com/go-acme/lego/v5/certcrypto"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -113,4 +114,49 @@ func TestMarkCertStatusFallsBackWithoutProvider(t *testing.T) {
 	require.NoError(t, db.First(&stored, record.ID).Error)
 	require.Equal(t, model.CertStatusFailure, stored.Status)
 	require.Equal(t, "fallback error", stored.LastError)
+}
+
+func TestPersistCertDraftThroughProvider(t *testing.T) {
+	t.Setenv("NGINX_UI_MODULE_AUDIT_PATH", filepath.Join(t.TempDir(), "module-audit.jsonl"))
+	previousSecret := settings.CryptoSettings.Secret
+	settings.CryptoSettings.Secret = "cert-draft-key"
+	t.Cleanup(func() { settings.CryptoSettings.Secret = previousSecret })
+
+	db, err := gorm.Open(sqlite.Open(testdb.DSN(t)), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.Cert{}))
+	broker := storage.NewBroker()
+	require.NoError(t, certstorestore.Initialize(db, broker))
+	previousDB := model.UseDB()
+	model.Use(db)
+	t.Cleanup(func() {
+		certstorestore.Disable()
+		model.Use(previousDB)
+	})
+
+	existing := &model.Cert{
+		Name: "old.example.com", Filename: "site.conf", KeyType: certcrypto.EC256,
+		Status:   model.CertStatusSuccess,
+		Resource: &model.CertificateResource{PrivateKey: []byte("key"), Certificate: []byte("cert")},
+	}
+	require.NoError(t, db.Create(existing).Error)
+
+	payload := &ConfigPayload{
+		ServerName:      []string{"new.example.com"},
+		ChallengeMethod: "http01",
+		Profile:         "shortlived",
+		KeyType:         certcrypto.EC256,
+	}
+	draft, err := PersistCertDraft("site.conf", payload)
+	require.NoError(t, err)
+	require.Equal(t, model.CertStatusPending, draft.Status)
+	require.Empty(t, draft.LastError)
+	require.Equal(t, []string{"new.example.com"}, draft.Domains)
+
+	var stored model.Cert
+	require.NoError(t, db.First(&stored, existing.ID).Error)
+	require.Equal(t, model.CertStatusPending, stored.Status)
+	require.Equal(t, "shortlived", stored.Profile)
+	require.Equal(t, uint64(2), stored.Version)
+	require.Equal(t, "cert", string(stored.Resource.Certificate))
 }

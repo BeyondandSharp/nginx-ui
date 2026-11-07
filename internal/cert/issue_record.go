@@ -97,14 +97,33 @@ func PersistCertDraft(name string, payload *ConfigPayload) (*model.Cert, error) 
 		LastError:     "",
 		LastAttemptAt: &now,
 	}
-	if err := db.Model(&model.Cert{}).Where("id = ?", seed.ID).
-		Select(
-			"name", "domains", "challenge_method", "profile", "dns_credential_id", "acme_user_id",
-			"auto_cert", "must_staple", "lego_disable_cname_support",
-			"disable_authoritative_ns_propagation", "enable_common_name",
-			"revoke_old", "issue_node_id", "status", "last_error", "last_attempt_at",
-		).
-		Updates(updates).Error; err != nil {
+	if err := updateCertColumns(seed.ID, func(stored *model.Cert) {
+		stored.Name = updates.Name
+		stored.Domains = updates.Domains
+		stored.ChallengeMethod = updates.ChallengeMethod
+		stored.Profile = updates.Profile
+		stored.DnsCredentialID = updates.DnsCredentialID
+		stored.ACMEUserID = updates.ACMEUserID
+		stored.AutoCert = updates.AutoCert
+		stored.MustStaple = updates.MustStaple
+		stored.LegoDisableCNAMESupport = updates.LegoDisableCNAMESupport
+		stored.DisableAuthoritativeNSPropagation = updates.DisableAuthoritativeNSPropagation
+		stored.EnableCommonName = updates.EnableCommonName
+		stored.RevokeOld = updates.RevokeOld
+		stored.IssueNodeID = updates.IssueNodeID
+		stored.Status = updates.Status
+		stored.LastError = updates.LastError
+		stored.LastAttemptAt = updates.LastAttemptAt
+	}, func(tx *gorm.DB) error {
+		return tx.Model(&model.Cert{}).Where("id = ?", seed.ID).
+			Select(
+				"name", "domains", "challenge_method", "profile", "dns_credential_id", "acme_user_id",
+				"auto_cert", "must_staple", "lego_disable_cname_support",
+				"disable_authoritative_ns_propagation", "enable_common_name",
+				"revoke_old", "issue_node_id", "status", "last_error", "last_attempt_at",
+			).
+			Updates(updates).Error
+	}); err != nil {
 		return nil, err
 	}
 
@@ -299,20 +318,22 @@ func isCertStorageUnavailable(err error) bool {
 
 // updateCertColumns applies bookkeeping through the certificate provider when
 // it is registered and falls back to the direct update before bootstrap.
-func updateCertColumns(id uint64, mutate func(*model.Cert), fallback func(*gorm.DB) error) {
+func updateCertColumns(id uint64, mutate func(*model.Cert), fallback func(*gorm.DB) error) error {
 	if id != 0 {
 		if _, err := certstorestore.UpdateCertificate(context.Background(), id, mutate); err == nil {
-			return
+			return nil
 		} else if !isCertStorageUnavailable(err) {
 			logger.Error(err)
-			return
+			return err
 		}
 	}
 	db := model.UseDB()
 	if db == nil {
-		return
+		return nil
 	}
 	if err := fallback(db); err != nil {
 		logger.Error(err)
+		return err
 	}
+	return nil
 }
