@@ -56,6 +56,14 @@ func autoCert(certModel *model.Cert) {
 		return
 	}
 
+	if certModel.IssueNodeID != 0 {
+		// The certificate material lives on the node that issued it. Renewing
+		// locally would write to paths that do not exist on this host and could
+		// mark a stale certificate as renewed.
+		handleAutoRenewFailure(certModel, log, targetName, nodeOwnedRenewalError(certModel.IssueNodeID))
+		return
+	}
+
 	if len(certModel.Filename) == 0 {
 		handleAutoRenewFailure(certModel, log, targetName, ErrCertModelFilenameEmpty)
 		return
@@ -136,6 +144,12 @@ func autoCert(certModel *model.Cert) {
 // no pre-issuance route check for renewals: the check never blocks issuance
 // anyway, and unattended renewals do not need its log. The route is probed
 // only after a failed renewal, to explain the failure.
+// nodeOwnedRenewalError explains why a node-issued certificate is not renewed
+// by the controller yet.
+func nodeOwnedRenewalError(nodeID uint64) error {
+	return fmt.Errorf("certificate was issued on node %d; renewal is not dispatched to that node yet", nodeID)
+}
+
 func newAutoRenewPayload(certModel *model.Cert, certInfo *Info, replacesCertID string) *ConfigPayload {
 	return &ConfigPayload{
 		CertID:                            certModel.ID,

@@ -44,9 +44,13 @@ func PersistCertDraft(name string, payload *ConfigPayload) (*model.Cert, error) 
 		DisableAuthoritativeNSPropagation: payload.DisableAuthoritativeNSPropagation,
 		EnableCommonName:                  payload.EnableCommonName,
 		RevokeOld:                         payload.RevokeOld,
-		Status:                            model.CertStatusPending,
-		LastError:                         "",
-		LastAttemptAt:                     &now,
+		// A local issuance produces material on this host, so a previous
+		// node origin no longer applies. Runtime issuance sets the node
+		// immediately after this call.
+		IssueNodeID:   0,
+		Status:        model.CertStatusPending,
+		LastError:     "",
+		LastAttemptAt: &now,
 	}
 
 	// FirstOrCreate by (filename, key_type). Name is the certificate identifier,
@@ -81,16 +85,20 @@ func PersistCertDraft(name string, payload *ConfigPayload) (*model.Cert, error) 
 		DisableAuthoritativeNSPropagation: payload.DisableAuthoritativeNSPropagation,
 		EnableCommonName:                  payload.EnableCommonName,
 		RevokeOld:                         payload.RevokeOld,
-		Status:                            model.CertStatusPending,
-		LastError:                         "",
-		LastAttemptAt:                     &now,
+		// A local issuance produces material on this host, so a previous
+		// node origin no longer applies. Runtime issuance sets the node
+		// immediately after this call.
+		IssueNodeID:   0,
+		Status:        model.CertStatusPending,
+		LastError:     "",
+		LastAttemptAt: &now,
 	}
 	if err := db.Model(&model.Cert{}).Where("id = ?", seed.ID).
 		Select(
 			"name", "domains", "challenge_method", "profile", "dns_credential_id", "acme_user_id",
 			"auto_cert", "must_staple", "lego_disable_cname_support",
 			"disable_authoritative_ns_propagation", "enable_common_name",
-			"revoke_old", "status", "last_error", "last_attempt_at",
+			"revoke_old", "issue_node_id", "status", "last_error", "last_attempt_at",
 		).
 		Updates(updates).Error; err != nil {
 		return nil, err

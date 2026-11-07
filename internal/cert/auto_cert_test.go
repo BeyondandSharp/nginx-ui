@@ -263,3 +263,10 @@ func TestCertificateRenewalTimeUsesMidpointForOversizedThreshold(t *testing.T) {
 		t.Fatalf("certificateRenewalTime() = %s, want %s", got, want)
 	}
 }
+
+func TestNodeOwnedRenewalErrorCarriesTheNode(t *testing.T) {
+	err := nodeOwnedRenewalError(42)
+	if err == nil || !strings.Contains(err.Error(), "node 42") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}

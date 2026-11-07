@@ -29,6 +29,13 @@ func issueRuntimeCertificate(ctx context.Context, c *gin.Context, name string, p
 	if err != nil {
 		return nil, err
 	}
+	// Record the origin: the material and challenge live on this node, so a
+	// later renewal must be resolved against it rather than run locally.
+	certModel.IssueNodeID = node.ID
+	if err := model.UseDB().Model(certModel).Update("issue_node_id", node.ID).Error; err != nil {
+		cert.MarkCertFailure(certModel.ID, cert.ShortError(err))
+		return certModel, err
+	}
 	payload.CertID = certModel.ID
 	payload.UseExistingCertificatePaths(certModel.SSLCertificatePath, certModel.SSLCertificateKeyPath)
 	log.SetCertModel(certModel)

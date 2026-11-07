@@ -293,8 +293,9 @@ branch. The phases landed incrementally, each one building and testing clean.
   capabilities is not implemented. Built-in modules can use the core services
   directly, but moving their stores out of the core still needs that decision.
 - Certificate issuance still runs in the core for the local node. A certificate
-  issued through a node's ACME module records no node affinity, so renewal of
-  such a certificate is not dispatched to that node yet.
+  issued through a node's ACME module now records its `IssueNodeID`, and the
+  controller refuses to renew it locally; dispatch of renewal to that node is
+  still pending.
 - Log indexing, search and analytics remain in the core and are unavailable on
   a headless node.
 - Modules installed in the pre-branch per-module directories are not migrated;

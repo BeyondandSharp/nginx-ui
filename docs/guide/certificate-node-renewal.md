@@ -1,6 +1,9 @@
 # Certificate Renewal on Nodes (Design)
 
-> Status: design proposal. Nothing in this document is implemented yet.
+> Status: partially implemented. `IssueNodeID` is recorded at issuance and the
+> controller refuses to renew a node-issued certificate locally until dispatch
+> to the node is implemented. The renewal-spec store and handover are still
+> design.
 
 ## Goal
 
