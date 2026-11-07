@@ -100,7 +100,6 @@ func InitRouter() {
 			debug.InitRouter(g)
 			nginx.InitRouter(g)
 			nginx.InitPerformanceModuleRouter(g)
-			certificate.InitCertificateRouter(g)
 			certificate.InitDNSCredentialRouter(g)
 			certificate.InitAcmeUserRouter(g)
 			dnsapi.InitRouter(g)
@@ -125,7 +124,7 @@ func InitRouter() {
 		// Authorization required and websocket request (no cookie fallback to prevent CSWSH)
 		w := root.Group("/", middleware.AuthRequiredWS(), middleware.ProxyWs())
 		{
-			certificate.InitCertificateWebSocketRouter(w)
+			certificate.InitIssuanceWebSocketRouter(w)
 			event.InitRouter(w)
 			system.InitWebSocketRouter(w)
 			nginx.InitWebSocketRouter(w)

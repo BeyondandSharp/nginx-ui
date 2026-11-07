@@ -1,4 +1,4 @@
-package certificate
+package certstore
 
 import (
 	"errors"
@@ -12,6 +12,14 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/spf13/cast"
 	"github.com/uozi-tech/cosy/logger"
+)
+
+// Revocation status values of the certificate WebSocket stream.
+const (
+	statusSuccess = "success"
+	statusInfo    = "info"
+	statusWarning = "warning"
+	statusError   = "error"
 )
 
 type RevokeCertResponse struct {
@@ -28,7 +36,7 @@ func handleRevokeCertLogChan(writer *helper.SafeWebSocketWriter, logChan chan st
 
 	for logString := range logChan {
 		err := writer.WriteJSON(RevokeCertResponse{
-			Status:    Info,
+			Status:    statusInfo,
 			Container: translation.C(logString),
 		})
 		if err != nil {
@@ -68,7 +76,7 @@ func RevokeCert(c *gin.Context) {
 	if err != nil {
 		logger.Error(err)
 		_ = wsWriter.WriteJSON(RevokeCertResponse{
-			Status: Error,
+			Status: statusError,
 			Container: translation.C("Certificate not found: %{error}", map[string]any{
 				"error": err.Error(),
 			}),
@@ -109,7 +117,7 @@ func RevokeCert(c *gin.Context) {
 	// user asked to remove it anyway.
 	if revokeErr != nil && !deleteOnFailure {
 		_ = wsWriter.WriteJSON(RevokeCertResponse{
-			Status: Error,
+			Status: statusError,
 			Container: translation.C("Failed to revoke certificate: %{error}", map[string]any{
 				"error": revokeErr.Error(),
 			}),
@@ -122,7 +130,7 @@ func RevokeCert(c *gin.Context) {
 	if err != nil {
 		logger.Error(err)
 		_ = wsWriter.WriteJSON(RevokeCertResponse{
-			Status: Error,
+			Status: statusError,
 			Container: translation.C("Failed to delete certificate from database: %{error}", map[string]any{
 				"error": err.Error(),
 			}),
@@ -132,7 +140,7 @@ func RevokeCert(c *gin.Context) {
 
 	if revokeErr != nil {
 		_ = wsWriter.WriteJSON(RevokeCertResponse{
-			Status: Warning,
+			Status: statusWarning,
 			Container: translation.C("Certificate deleted, but revocation failed: %{error}", map[string]any{
 				"error": revokeErr.Error(),
 			}),
@@ -141,7 +149,7 @@ func RevokeCert(c *gin.Context) {
 	}
 
 	err = wsWriter.WriteJSON(RevokeCertResponse{
-		Status:    Success,
+		Status:    statusSuccess,
 		Container: translation.C("Certificate revoked successfully"),
 	})
 	if err != nil {

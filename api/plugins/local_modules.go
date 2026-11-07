@@ -43,7 +43,7 @@ var localModuleSpecs = []localModuleSpec{
 	{Name: "log-display", Entry: "log", Artifact: "nginx-log-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"logs"}, Env: localNginxLogEnv},
 	{Name: "nginx-terminal", Entry: "terminal", Artifact: "nginx-terminal-module", APIVersion: "duplex.v1", Runtime: "duplex", Features: []string{"terminal"}, Env: localTerminalEnv},
 	{Name: "nginx-dns", Entry: "dns", Artifact: "nginx-dns-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"dns"}, Settings: localDNSSettings, Env: localNginxEnv},
-	{Name: "nginx-acme", Entry: "acme", Artifact: "nginx-acme-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"certificates"}, Env: localNginxEnv},
+	{Name: "nginx-acme", Entry: "acme", Artifact: "nginx-acme-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"certificates"}, Env: localNginxEnv},
 	{Name: "nginx-reboot", Entry: "reboot", Artifact: "nginx-reboot-module", APIVersion: "action.v1", Env: localNginxEnv},
 	{Name: "nginx-selfcheck", Entry: "selfcheck", Artifact: "nginx-selfcheck-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"selfcheck"}, Env: localNginxEnv},
 	{Name: "files", Entry: "files", Artifact: "nginx-files-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"files"}, Env: localFilesEnv},

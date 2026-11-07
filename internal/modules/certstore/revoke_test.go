@@ -1,4 +1,4 @@
-package certificate
+package certstore
 
 import (
 	"encoding/json"
@@ -85,8 +85,8 @@ func TestRevokeCertKeepsRecordWhenRevocationFails(t *testing.T) {
 
 	statuses := revokeCertStatuses(t, record, "")
 
-	assert.Contains(t, statuses, Error)
-	assert.NotContains(t, statuses, Success, "a failed revocation must not be reported as successful")
+	assert.Contains(t, statuses, statusError)
+	assert.NotContains(t, statuses, statusSuccess, "a failed revocation must not be reported as successful")
 	assert.Equal(t, int64(1), certRecordCount(t, db, record), "the certificate record must survive a failed revocation")
 }
 
@@ -95,6 +95,6 @@ func TestRevokeCertDeletesRecordOnFailureWhenRequested(t *testing.T) {
 
 	statuses := revokeCertStatuses(t, record, "delete_on_failure=true")
 
-	assert.Equal(t, []string{Warning}, statuses, "a deletion after a failed revocation must be reported once, as a warning")
+	assert.Equal(t, []string{statusWarning}, statuses, "a deletion after a failed revocation must be reported once, as a warning")
 	assert.Equal(t, int64(0), certRecordCount(t, db, record), "the record must be deleted when requested despite the failed revocation")
 }

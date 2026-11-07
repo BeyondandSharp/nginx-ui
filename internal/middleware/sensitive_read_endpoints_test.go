@@ -28,6 +28,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/cert/dns"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	certstore "github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	configapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/config"
 	sitesapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/sites"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
@@ -515,7 +516,7 @@ func setupStoredSecretReadEndpoints(t *testing.T) storedSecretReadState {
 	require.NoError(t, database.Create(domain).Error)
 
 	register := func(group *gin.RouterGroup) {
-		certificateapi.InitCertificateRouter(group)
+		certstore.InitRouter(group)
 		configapi.InitRouter(group)
 		dnsapi.InitRouter(group)
 		externalnotifyapi.InitRouter(group)

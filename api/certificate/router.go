@@ -6,6 +6,8 @@ import (
 )
 
 func InitDNSCredentialRouter(r *gin.RouterGroup) {
+	r.GET("certificate/dns_providers", GetDNSProvidersList)
+	r.GET("certificate/dns_provider/:code", GetDNSProvider)
 	r.GET("dns_credentials", GetDnsCredentialList)
 	r.GET("dns_credentials/:id", GetDnsCredential)
 	o := r.Group("", middleware.RequireSecureSession())
@@ -16,34 +18,11 @@ func InitDNSCredentialRouter(r *gin.RouterGroup) {
 	}
 }
 
-func InitCertificateRouter(r *gin.RouterGroup) {
-	r.GET("certs", GetCertList)
-	r.GET("certs/:id", GetCert)
-	r.POST("certs/:id/download", DownloadCert)
-	r.POST("cert_recommendation", RecommendCert)
-	r.GET("certificate/dns_providers", GetDNSProvidersList)
-	r.GET("certificate/dns_provider/:code", GetDNSProvider)
-	o := r.Group("", middleware.RequireSecureSession())
-	{
-		o.POST("certs", AddCert)
-		o.POST("certs/:id", ModifyCert)
-		o.DELETE("certs/:id", RemoveCert)
-		o.POST("cert_import", ImportExistingCert)
-		o.POST("cert_discover_new", DiscoverNewCerts)
-		o.POST("cert_parse_archive", ParseCertificateArchive)
-		o.PUT("cert_sync", SyncCertificate)
-		o.POST("self_signed_cert", GenerateSelfSignedCert)
-		o.POST("self_signed_cert/:id", ModifySelfSignedCert)
-	}
-}
-
-func InitCertificateWebSocketRouter(r *gin.RouterGroup) {
-	// Issuing and revoking talk to a real ACME CA, so they stay closed in demo mode.
+// InitIssuanceWebSocketRouter registers certificate issuance. It talks to a
+// real ACME CA, so it stays closed in demo mode.
+func InitIssuanceWebSocketRouter(r *gin.RouterGroup) {
 	o := r.Group("", middleware.RequireSecureSession(), middleware.RejectInDemo())
-	{
-		o.GET("domain/:name/cert", IssueCert)
-		o.GET("certs/:id/revoke", RevokeCert)
-	}
+	o.GET("domain/:name/cert", IssueCert)
 }
 
 func InitAcmeUserRouter(r *gin.RouterGroup) {

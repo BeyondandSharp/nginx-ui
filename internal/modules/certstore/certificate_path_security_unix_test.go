@@ -1,6 +1,6 @@
 //go:build unix
 
-package certificate
+package certstore
 
 import (
 	"net/http"

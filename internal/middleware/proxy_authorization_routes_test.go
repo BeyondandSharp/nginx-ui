@@ -19,6 +19,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/system"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	certstore "github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement/logapi"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
 	accesslist "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/access_list"
@@ -74,13 +75,14 @@ func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
 		group := router.Group("/api", probe, proxy)
 		if ws {
 			analytic.InitWebSocketRouter(group)
-			for _, register := range []func(*gin.RouterGroup){certificate.InitCertificateWebSocketRouter, event.InitRouter, nginx_log.InitWebSocketRouter, sites.InitWebSocketRouter, upstream.InitWebSocketRouter, system.InitWebSocketRouter, nginx.InitWebSocketRouter, cluster.InitWebSocketRouter} {
+			for _, register := range []func(*gin.RouterGroup){certificate.InitIssuanceWebSocketRouter, certstore.InitWebSocketRouter, event.InitRouter, nginx_log.InitWebSocketRouter, sites.InitWebSocketRouter, upstream.InitWebSocketRouter, system.InitWebSocketRouter, nginx.InitWebSocketRouter, cluster.InitWebSocketRouter} {
 				register(group)
 			}
 		} else {
 			settingsmodule.InitRouter(group)
+			certstore.InitRouter(group)
 			analytic.InitRouter(group)
-			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, certificate.InitCertificateRouter, certificate.InitDNSCredentialRouter, certificate.InitAcmeUserRouter, dns.InitRouter, system.InitPrivateRouter, llm.InitRouter, mcp.InitManagementRouter, cluster.InitRouter, host.InitRouter, notification.InitRouter, external_notify.InitRouter, backup.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
+			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, certificate.InitDNSCredentialRouter, certificate.InitAcmeUserRouter, dns.InitRouter, system.InitPrivateRouter, llm.InitRouter, mcp.InitManagementRouter, cluster.InitRouter, host.InitRouter, notification.InitRouter, external_notify.InitRouter, backup.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
 				register(group)
 			}
 		}

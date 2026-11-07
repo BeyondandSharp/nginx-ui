@@ -35,6 +35,7 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/config"], "nginx-management did not mount the config API")
 	require.True(t, mounted["GET /api/nginx_logs"], "log-management did not mount the log list")
 	require.True(t, mounted["POST /api/nginx_log"], "log-management did not keep the legacy log page route")
+	require.True(t, mounted["GET /api/certs"], "cert-store did not mount the certificate list")
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -77,6 +78,14 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.False(t, logs.Mandatory)
 	require.Equal(t, []string{"nginx_log"}, logs.Features)
 	require.Equal(t, []string{"logs"}, logs.Capabilities)
+
+	certs, ok := host.Status("cert-store")
+	require.True(t, ok)
+	require.True(t, certs.Builtin)
+	require.False(t, certs.Mandatory)
+	require.Equal(t, []string{"certificates"}, certs.Provides)
+	require.Equal(t, []string{"files"}, certs.Capabilities)
+	require.True(t, host.CapabilityAvailable("certificates"))
 
 	display, ok := host.Status("metrics-display")
 	require.True(t, ok)

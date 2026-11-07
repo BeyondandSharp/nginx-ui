@@ -1,4 +1,4 @@
-package certificate
+package certstore
 
 import (
 	"bytes"
