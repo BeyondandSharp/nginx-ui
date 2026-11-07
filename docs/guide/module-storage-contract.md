@@ -1,12 +1,14 @@
 # Module Storage Contract (Design Baseline)
 
-> Status: proposed. This page defines how a builtin or an artifact module gets
-> persistent storage. It extends [Module Structure](./module-structure.md),
+> Status: design baseline, partially implemented. This page defines how a
+> builtin or an artifact module gets persistent storage. It extends
+> [Module Structure](./module-structure.md),
 > [Core, Modules and Frontend](./core-architecture.md) and
 > [Module Development](./module-development.md); those pages stay normative for
-> the module host, the capability resolution and the frontend. No store has been
-> moved yet, so this page records a decision to implement, not an implementation
-> status.
+> the module host, the capability resolution and the frontend. The contract,
+> broker, gateway, providers and the first per-store pilots exist; see
+> Implementation status. The step-by-step migration checklist lives in
+> [Moving a Store Behind the Storage Contract](./module-store-adoption.md).
 
 ## Context
 

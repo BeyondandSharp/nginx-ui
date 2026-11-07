@@ -59,17 +59,20 @@ func (m *Manager) Broker() *storage.Broker {
 	return m.broker
 }
 
+// publishStorageChange forwards a committed storage write to the event bus.
+func publishStorageChange(collection storageapi.Collection, recordID string, operation string, version uint64) {
+	event.Publish(event.Event{
+		Type: event.Type(string(collection) + ".changed"),
+		Data: map[string]any{
+			"schema": storageapi.EventSchema, "collection": string(collection),
+			"id": recordID, "operation": operation, "version": version,
+		},
+	})
+}
+
 func (m *Manager) start() error {
 	m.once.Do(func() {
-		m.broker.SetPublisher(func(collection storageapi.Collection, recordID string, operation string, version uint64) {
-			event.Publish(event.Event{
-				Type: event.Type(string(collection) + ".changed"),
-				Data: map[string]any{
-					"schema": storageapi.EventSchema, "collection": string(collection),
-					"id": recordID, "operation": operation, "version": version,
-				},
-			})
-		})
+		m.broker.SetPublisher(publishStorageChange)
 		key, err := storage.NewKey()
 		if err != nil {
 			m.startErr = err

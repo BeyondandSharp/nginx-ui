@@ -158,7 +158,9 @@ headless agent registers a file provider for it, rooted at the module data
 directory, when the module is installed and enabled. Collections are opaque typed
 documents with optimistic versions, cursor pagination, atomic batches and secret
 redaction. The contract, providers and migration plan are documented in
-[Module Storage Contract](./module-storage-contract.md).
+[Module Storage Contract](./module-storage-contract.md) and the provider
+migration checklist in
+[Moving a Store Behind the Storage Contract](./module-store-adoption.md).
 
 ## Dependencies and capabilities
 
