@@ -256,7 +256,7 @@ Examples:
 | `cert-store` | Partial. The built-in module in `internal/modules/certstore` owns the certificate store and basic management (import, export, archive, revoke, self-signed, deployment). The certificate store service stays in the core |
 | `acme` | Partial. The built-in `acme` module owns ACME accounts, DNS credentials/providers, issuance and account key rotation; the node-side executor is `acme-node` (formerly `nginx-acme`). Automatic renewal and ARI are implemented in the core cert service; node-owned renewal affinity remains pending |
 | `users-base`, `users-ext` | API split into built-in modules. The account store and session service stay in the core so the authentication middleware and mandatory modules keep direct access |
-| `audit` | Still in the core; the audit trail is middleware and has no API surface of its own yet |
+| `audit` | Partial. The built-in module owns the sensitive module-action audit read API (`GET /api/audit/module-actions`) over the core module-audit log. General request auditing and its local store/search are still core work |
 
 ## Implementation status
 

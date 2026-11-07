@@ -26,8 +26,10 @@ async function load() {
   try {
     const [response, auditResponse, capabilityResponse] = await Promise.all([
       modulesApi.registry(),
-      modulesApi.audits(20),
-      modulesApi.capabilities(),
+      // The audit and capability endpoints belong to optional modules; a
+      // disabled module must not break the module manager itself.
+      modulesApi.audits(20).catch(() => ({ audits: [] })),
+      modulesApi.capabilities().catch(() => ({ capabilities: {} })),
     ])
     modules.value = response.modules ?? []
     audits.value = auditResponse.audits ?? []

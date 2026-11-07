@@ -55,6 +55,7 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/dns/domains"], "dns did not mount the domain list")
 	require.True(t, mounted["GET /api/pty"], "terminal did not mount the PTY endpoint")
 	require.True(t, mounted["GET /api/self_check"], "selfcheck did not mount the check route")
+	require.True(t, mounted["GET /api/audit/module-actions"], "audit did not mount the module action list")
 	require.True(t, mounted["GET /pages/maintenance"], "nginx-management did not mount the maintenance page")
 	require.True(t, mounted["GET /mcp"], "ai did not mount the MCP endpoint")
 	require.True(t, mounted["GET /api/service_tokens"], "ai did not mount the MCP token management")
@@ -123,6 +124,11 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.False(t, notifyModule.Mandatory)
 	require.Equal(t, []string{"notify"}, notifyModule.Provides)
 	require.True(t, host.CapabilityAvailable("notify"))
+
+	auditModule, ok := host.Status("audit")
+	require.True(t, ok)
+	require.True(t, auditModule.Builtin)
+	require.Equal(t, []string{"audit"}, auditModule.Provides)
 
 	selfcheckModule, ok := host.Status("selfcheck")
 	require.True(t, ok)

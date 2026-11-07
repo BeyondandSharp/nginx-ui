@@ -1,4 +1,4 @@
-package modules
+package auditmodule
 
 import (
 	"net/http"

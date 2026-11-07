@@ -252,6 +252,7 @@ migration order for one capability is:
 | Settings center | `settings` (builtin) | module | not available |
 | Users and auth | `users-base`, `users-ext` (builtin) | module | not available |
 | Notifications | `notify` (builtin) | module | not available |
+| Audit records | `audit` (builtin) | module | not available |
 | License inventory | `license` (builtin) | module | not available |
 | GeoIP database download | `geoip` (builtin) | module | not available |
 | Upgrade and release channel | `upgrade` (builtin) | module | not available |
@@ -280,7 +281,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, page ownership and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
-| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode`, `nodes`, `dns`, `terminal` and `selfcheck` are builtins |
+| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode`, `nodes`, `dns`, `terminal`, `selfcheck` and `audit` are builtins |
 
 ### Verification
 
@@ -323,6 +324,7 @@ The implementation is concentrated in a few packages:
 | `internal/modules/certstore` | Built-in certificate store module: import, export, archive, revoke, self-signed, deployment |
 | `internal/modules/acme` | Built-in ACME module: accounts, DNS credentials and providers, issuance WebSocket |
 | `internal/modules/notify` | Built-in notify module: in-app and external notification APIs |
+| `internal/modules/audit` | Built-in audit module: sensitive module-action audit read API |
 | `internal/modules/license` | Built-in license inventory module |
 | `internal/modules/geoip` | Built-in GeoIP database status and download module |
 | `internal/modules/upgrade` | Built-in upgrade module: release discovery, channel, upgrade WebSocket |
