@@ -51,12 +51,16 @@ func (Module) Start(context.Context) error {
 	if model.UseDB() == nil {
 		return nil
 	}
-	return acmestore.Initialize(model.UseDB(), storage.DefaultBroker())
+	if err := acmestore.Initialize(model.UseDB(), storage.DefaultBroker()); err != nil {
+		return err
+	}
+	return acmestore.InitializeDnsCredentials(model.UseDB(), storage.DefaultBroker())
 }
 
 // Stop unregisters the ACME account storage provider.
 func (Module) Stop(context.Context) error {
 	acmestore.Disable()
+	acmestore.DisableDnsCredentials()
 	return nil
 }
 

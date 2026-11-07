@@ -6,11 +6,14 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/cert/dns"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
+	acmestore "github.com/0xJacky/Nginx-UI/internal/modules/acme/store"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cast"
 	"github.com/uozi-tech/cosy"
+	cosyModel "github.com/uozi-tech/cosy/model"
+	cosySettings "github.com/uozi-tech/cosy/settings"
 )
 
 type redactedDnsCredential struct {
@@ -32,9 +35,11 @@ func redactDnsCredential(credential *model.DnsCredential) redactedDnsCredential 
 func GetDnsCredential(c *gin.Context) {
 	id := cast.ToUint64(c.Param("id"))
 
-	d := query.DnsCredential
-
-	dnsCredential, err := d.FirstByID(id)
+	dnsCredential, err := acmestore.GetDnsCredential(c.Request.Context(), id)
+	if isStorageUnavailable(err) {
+		d := query.DnsCredential
+		dnsCredential, err = d.FirstByID(id)
+	}
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -60,14 +65,52 @@ func GetDnsCredential(c *gin.Context) {
 }
 
 func GetDnsCredentialList(c *gin.Context) {
-	core := cosy.Core[model.DnsCredential](c).
-		SetEqual("provider_code").
-		SetEqual("provider").
-		SetFussy("name")
-	if internalmcp.IsServiceTokenRequest(c) {
-		core.SetTransformer(redactDnsCredential)
+	page := cast.ToInt(c.Query("page"))
+	if page < 1 {
+		page = 1
 	}
-	core.PagingList()
+	pageSize := cosySettings.AppSettings.PageSize
+	if raw := c.Query("page_size"); raw != "" {
+		if parsed := cast.ToInt(raw); parsed > 0 {
+			pageSize = parsed
+		}
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	credentials, total, err := acmestore.ListDnsCredentials(c.Request.Context(), page, pageSize, acmestore.DnsCredentialFilters{
+		NameLike: c.Query("name"), Provider: c.Query("provider"), ProviderCode: c.Query("provider_code"),
+	})
+	if isStorageUnavailable(err) {
+		core := cosy.Core[model.DnsCredential](c).
+			SetEqual("provider_code").
+			SetEqual("provider").
+			SetFussy("name")
+		if internalmcp.IsServiceTokenRequest(c) {
+			core.SetTransformer(redactDnsCredential)
+		}
+		core.PagingList()
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	var data any = credentials
+	if internalmcp.IsServiceTokenRequest(c) {
+		redacted := make([]redactedDnsCredential, 0, len(credentials))
+		for index := range credentials {
+			redacted = append(redacted, redactDnsCredential(&credentials[index]))
+		}
+		data = redacted
+	}
+	c.JSON(http.StatusOK, cosyModel.DataList{
+		Data: data,
+		Pagination: cosyModel.Pagination{
+			Total: total, PerPage: pageSize, CurrentPage: page,
+			TotalPages: cosyModel.TotalPage(total, pageSize),
+		},
+	})
 }
 
 type DnsCredentialManageJson struct {
