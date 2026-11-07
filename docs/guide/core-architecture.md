@@ -342,6 +342,7 @@ The implementation is concentrated in a few packages:
 | `internal/modules/certstore` | Built-in certificate store module: import, export, archive, revoke, self-signed, deployment |
 | `internal/modules/acme` | Built-in ACME module: accounts, DNS credentials and providers, issuance WebSocket |
 | `internal/modules/notify` | Built-in notify module: in-app and external notification APIs |
+| `internal/modules/notify/store` | Notification per-domain storage provider (`notify/notifications`) and the core write client |
 | `internal/modules/audit` | Built-in audit module: sensitive module-action audit read API |
 | `internal/modules/license` | Built-in license inventory module |
 | `internal/modules/geoip` | Built-in GeoIP database status and download module |

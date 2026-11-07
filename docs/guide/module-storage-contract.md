@@ -742,6 +742,7 @@ Phase 0 (contract foundation):
 | Secret-read audit | Done. A secret read by a caller with the `secrets` grant appends `store.secrets <collection>` to `moduleaudit`; parameters and secrets are never logged |
 | Idempotency persistence | Done. The DB provider records batch keys in `storage_idempotency`; the file provider writes one key file under `.idempotency`. A replay after a restart returns success without applying the mutations again |
 | Observability | Done. `GET /api/modules/storage` returns the broker snapshot: registered collections and operations, grants (with the secrets flag), grants without a provider and whether the change publisher is installed. The module manager shows it in a Module Storage card |
+| Pilot: notifications | Partial. `internal/modules/notify/store` exposes `notify/notifications` over the existing `notifications` table (get/list/put/delete, newest-first cursor, type filter, immutable records). The kernel bootstrap registers the provider on the process broker and core notification writes go through the contract, with the historical direct write as a fallback before bootstrap. The notify module API still reads/deletes with GORM and disabling the module does not unregister the provider yet |
 
 Next step: Phase 1 (notify, backup, license) as described above; the per-domain adapters are still missing before a real store can move.
 

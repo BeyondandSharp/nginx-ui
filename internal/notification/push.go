@@ -1,10 +1,13 @@
 package notification
 
 import (
+	"context"
+	"errors"
 	"net/url"
 	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/event"
+	notifystore "github.com/0xJacky/Nginx-UI/internal/modules/notify/store"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/0xJacky/Nginx-UI/settings"
@@ -154,7 +157,12 @@ func pushWithExternalTargets(nType model.NotificationType, title string, content
 		Details: details,
 	}
 
-	err := n.Create(data)
+	err := notifystore.Create(context.Background(), data)
+	if errors.Is(err, notifystore.ErrUnavailable) {
+		// The core bootstrap installs the storage client; before that (or on a
+		// core without the pilot) keep the historical direct write.
+		err = n.Create(data)
+	}
 	if err != nil {
 		logger.Error(err)
 		return

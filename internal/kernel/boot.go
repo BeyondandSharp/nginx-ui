@@ -26,6 +26,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/mcp"
 	logstore "github.com/0xJacky/Nginx-UI/internal/modules/logstore"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog"
+	notifystore "github.com/0xJacky/Nginx-UI/internal/modules/notify/store"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/internal/passkey"
 	"github.com/0xJacky/Nginx-UI/internal/self_check"
@@ -101,6 +102,11 @@ func InitAfterDatabase(ctx context.Context) {
 		// Before sitecheck.Init, so the site prober sees the seeded rows.
 		demo.Seed,
 		sitecheck.Init,
+		func(context.Context) {
+			if err := notifystore.Bootstrap(); err != nil {
+				logger.Warnf("Notification storage bootstrap: %v", err)
+			}
+		},
 	}
 
 	for _, v := range syncs {
