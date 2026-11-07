@@ -223,6 +223,9 @@ func ensureLocalModule(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	if existing, ok := h.Status(name); ok && existing.Builtin {
+		return nil
+	}
 	spec, ok := localModuleSpecByName(name)
 	if !ok {
 		return fmt.Errorf("unknown local module %q", name)

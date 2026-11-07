@@ -17,20 +17,21 @@ import (
 // internal/demo, so that fabricated behaviour lives in one place instead of
 // growing back as per-module branches.
 //
-// The four api/ entries are refusals, not fabrication. A refusal expressed as a
-// flag branch fails loudly when it is wrong; fabrication expressed the same way
-// fails silently, which is why only refusals are grandfathered here.
+// The remaining entries outside internal/ and settings/ are refusals, not
+// fabrication. A refusal expressed as a flag branch fails loudly when it is
+// wrong; fabrication expressed the same way fails silently, which is why only
+// refusals are grandfathered here.
 var allowedDemoReaders = map[string]string{
-	"internal/demo/demo.go":       "the single reader the rest of the tree delegates to",
-	"internal/middleware/demo.go": "RejectInDemo/DemoReadOnly route guards",
-	"api/terminal/pty.go":         "refuses the PTY upgrade",
-	"api/user/otp.go":             "refuses TOTP enrollment",
-	"api/user/user.go":            "refuses editing the initial user",
-	"internal/upgrader/binary.go": "refuses to install a self-upgrade",
-	"settings/node.go":            "declares the field",
-	"settings/server_v1.go":       "migrates the legacy key",
-	"api/settings/settings.go":    "exposes the flag to the frontend",
-	"api/public/layout.go":        "exposes the flag to the frontend before login",
+	"internal/demo/demo.go":                 "the single reader the rest of the tree delegates to",
+	"internal/middleware/demo.go":           "RejectInDemo/DemoReadOnly route guards",
+	"api/terminal/pty.go":                   "refuses the PTY upgrade",
+	"internal/modules/usersbase/otp.go":     "refuses TOTP enrollment",
+	"internal/modules/usersbase/user.go":    "refuses editing the initial user",
+	"internal/upgrader/binary.go":           "refuses to install a self-upgrade",
+	"settings/node.go":                      "declares the field",
+	"settings/server_v1.go":                 "migrates the legacy key",
+	"internal/modules/settings/settings.go": "exposes the flag to the frontend",
+	"api/public/layout.go":                  "exposes the flag to the frontend before login",
 }
 
 func TestNoDemoBranchesOutsideDemoPackage(t *testing.T) {

@@ -53,6 +53,58 @@ also rejects an invalid contract (unknown permission, bad route method,
 mistyped setting and so on), and reinstalls a module whose declared contract
 changed even when the version did not.
 
+## Built-in modules
+
+A module that must exist before any artifact can be resolved, or that needs the
+core store directly, is compiled into the core instead of shipped as an
+executable. It is registered with the same host, so the registry, navigation,
+permissions, settings and dependency rules apply unchanged.
+
+```go
+type Builtin interface {
+    Manifest() agentapi.ModuleManifest
+}
+
+type BuiltinRouter interface {
+    Builtin
+    // Mount attaches HTTP routes to the Public, Local or Proxy group.
+    Mount(points MountPoints)
+}
+
+type BuiltinActioner interface {
+    Builtin
+    Handle(ctx context.Context, action string, params map[string]any) ([]byte, error)
+}
+```
+
+Rules:
+
+- Set `builtin: true` in the manifest. Only a builtin may set
+  `mandatory: true`, and the host refuses to uninstall or disable it.
+- A builtin has no `entry` or `sha256`; the host validates the rest of the
+  manifest (name, version, permissions, routes, dependencies, settings) with
+  the same rules as an artifact.
+- Mount public routes (sign-in, callbacks) on `points.Public`, controller-local
+  routes on `points.Local`, and capability pages on `points.Proxy`. The host
+  gates every group on the module's installed and enabled state.
+- Uninstalling an optional builtin marks it uninstalled and stops its routes;
+  installing it again turns it back on. The code stays in the binary.
+- Add the module to `internal/builtinmodules`. A headless core does not link
+  that package, so its binary stays small.
+
+## Dependencies
+
+`dependencies` is the list of modules that must be installed and enabled. The
+host enforces it:
+
+- Installing or enabling a module fails while a hard dependency is missing.
+- Disabling or uninstalling a module fails while an enabled module depends on
+  it; the error lists the dependents.
+- A mandatory module cannot be uninstalled or disabled at all.
+
+Capability dependencies, where a display module only needs a reachable
+provider, are not hard dependencies and must not be declared in `dependencies`.
+
 ## Runtime protocols
 
 ### One shot

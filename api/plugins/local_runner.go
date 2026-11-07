@@ -19,8 +19,9 @@ func (localRunner) Modules() []nodemodule.Module {
 	for _, state := range states {
 		modules = append(modules, nodemodule.Module{
 			Scope: "local", Name: state.Name, Version: state.Version,
-			Installed: true, Enabled: state.Enabled, Active: state.Active,
-			Kind: state.Kind, Runtime: state.Runtime, Routes: state.Routes,
+			Installed: state.Installed, Enabled: state.Enabled, Active: state.Active,
+			Kind: state.Kind, Runtime: state.Runtime, Builtin: state.Builtin,
+			Mandatory: state.Mandatory, Routes: state.Routes,
 			LegacyRoutes: state.LegacyRoutes, Menu: state.Menu, Permissions: state.Permissions,
 			Features: state.Features, Dependencies: state.Dependencies, Settings: state.Settings,
 			Health: state.Health,
@@ -40,10 +41,12 @@ func (localRunner) Ensure(ctx context.Context, name string) error {
 	}
 	// A module installed by a third party is not part of the bundled specs and
 	// must not be replaced by ensureLocalModule.
-	if _, ok := h.Status(name); !ok {
-		if err := ensureLocalModule(ctx, name); err != nil {
-			return err
+	if state, ok := h.Status(name); ok {
+		if state.Builtin && (!state.Installed || !state.Enabled) {
+			return h.SetEnabled(name, true)
 		}
+	} else if err := ensureLocalModule(ctx, name); err != nil {
+		return err
 	}
 	spec, ok := localModuleSpecByName(name)
 	if !ok {

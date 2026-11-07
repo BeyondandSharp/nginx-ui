@@ -21,16 +21,16 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/nginx"
 	"github.com/0xJacky/Nginx-UI/api/nginx_log"
 	"github.com/0xJacky/Nginx-UI/api/notification"
-	settingsapi "github.com/0xJacky/Nginx-UI/api/settings"
 	"github.com/0xJacky/Nginx-UI/api/sites"
 	"github.com/0xJacky/Nginx-UI/api/snippet"
 	"github.com/0xJacky/Nginx-UI/api/streams"
 	"github.com/0xJacky/Nginx-UI/api/system"
 	"github.com/0xJacky/Nginx-UI/api/template"
 	"github.com/0xJacky/Nginx-UI/api/upstream"
-	userapi "github.com/0xJacky/Nginx-UI/api/user"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
+	userapi "github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
 	"github.com/0xJacky/Nginx-UI/mcp"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -77,7 +77,8 @@ func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
 				register(group)
 			}
 		} else {
-			for _, register := range []func(*gin.RouterGroup){analytic.InitRouter, userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, certificate.InitCertificateRouter, certificate.InitDNSCredentialRouter, certificate.InitAcmeUserRouter, dns.InitRouter, system.InitPrivateRouter, settingsapi.InitRouter, llm.InitRouter, mcp.InitManagementRouter, cluster.InitRouter, host.InitRouter, notification.InitRouter, external_notify.InitRouter, backup.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
+			settingsmodule.InitRouter(group)
+			for _, register := range []func(*gin.RouterGroup){analytic.InitRouter, userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, certificate.InitCertificateRouter, certificate.InitDNSCredentialRouter, certificate.InitAcmeUserRouter, dns.InitRouter, system.InitPrivateRouter, llm.InitRouter, mcp.InitManagementRouter, cluster.InitRouter, host.InitRouter, notification.InitRouter, external_notify.InitRouter, backup.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
 				register(group)
 			}
 		}

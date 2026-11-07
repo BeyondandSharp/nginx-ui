@@ -84,6 +84,12 @@ onMounted(async () => {
               <ATag :color="plugin.enabled ? 'green' : 'default'">
                 {{ plugin.enabled ? $gettext('Enabled') : $gettext('Disabled') }}
               </ATag>
+              <ATag v-if="plugin.manifest.builtin" color="cyan">
+                {{ $gettext('Built-in') }}
+              </ATag>
+              <ATag v-if="plugin.manifest.mandatory" color="gold">
+                {{ $gettext('Required') }}
+              </ATag>
               <ATag v-if="plugin.manifest.kind">
                 {{ plugin.manifest.kind }}
               </ATag>
@@ -91,7 +97,13 @@ onMounted(async () => {
                 {{ plugin.manifest.runtime }}
               </ATag>
             </div>
-            <AButton class="mt-2" size="small" danger @click="removePlugin(plugin.manifest.name)">
+            <AButton
+              v-if="!plugin.manifest.builtin"
+              class="mt-2"
+              size="small"
+              danger
+              @click="removePlugin(plugin.manifest.name)"
+            >
               {{ $gettext('Remove') }}
             </AButton>
             <div v-if="plugin.manifest.routes?.length" class="mt-2 text-xs op-60">

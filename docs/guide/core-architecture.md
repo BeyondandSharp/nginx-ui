@@ -67,6 +67,20 @@ Modules never receive the user's session cookie. The core calls them with a
 signed principal that contains the user id, permissions, request id and the
 data scope of the request.
 
+A module is either a signed artifact or **built into the core**. A builtin module
+is compiled into a full node, has no entry executable and runs in-process, so it
+can use core services directly. The host still treats it as a module: it appears
+in the registry and navigation, declares permissions, dependencies and menus, and
+obeys the same lifecycle. `settings` is the first builtin. Mandatory modules
+(`settings`, `users-base`) are builtins because every instance needs them before
+any artifact can be resolved, and the plan forbids uninstalling them.
+
+A builtin module mounts its HTTP routes on one of three router groups:
+`Public` (reachable before sign-in), `Local` (authenticated, controller-local)
+and `Proxy` (authenticated, may target the selected node). The host wraps each
+group with an availability gate, so uninstalling an optional builtin stops
+serving its routes even though the code stays in the binary.
+
 ### Frontend
 
 One SPA. It owns the shell: login, layout, error pages, preferences storage and
@@ -136,6 +150,17 @@ migration order for one capability is:
 - `internal/coremodules` hosts modules for both a full node and a headless
   node. It owns install, version retention, rollback, workers, permissions,
   health, collect and the per-module data directory.
+- `internal/coremodules` also registers built-in modules, refuses to uninstall
+  a mandatory module, enforces hard dependencies on install, disable and
+  uninstall, and gates the routes of a disabled builtin.
+- `internal/builtinmodules` is the canonical list of modules compiled into a
+  full node. `settings` and `users-base` are mandatory builtins; `users-ext`
+  is optional and declares a hard dependency on `users-base`.
+- `internal/modules/settings` owns the settings center API.
+  `internal/modules/usersbase` owns local sign-in, account state and user
+  management; `internal/modules/usersext` owns OIDC and CASdoor. The account
+  store and session service stay in the core, because the authentication
+  middleware needs them before a module can be reached.
 - `internal/nodemodule` returns one neutral module view for a local and a
   remote node, and dispatches a capability action to the module of the
   selected node. Handlers call `Ensure`/`Run`/`RunInto` once instead of
@@ -181,7 +206,9 @@ migration order for one capability is:
 | Log indexing, search, analytics | none | core indexer | not available |
 | Sites, streams, snippets, config | none | core orchestration + module I/O | core orchestration |
 | Certificate store and deployment | none | core | core |
-| Users, auth, settings, backup, upgrade, notifications, MCP, LLM | none | core services | not available |
+| Settings center | `settings` (builtin) | module | not available |
+| Users and auth | `users-base`, `users-ext` (builtin) | module | not available |
+| Backup, upgrade, notifications, MCP, LLM | none | core services | not available |
 
 The remaining core capabilities are either central services (authentication,
 settings, database-backed records) or features whose data model is the core's
@@ -202,6 +229,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, pages and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
+| 7 built-in modules | in progress | Builtin module kind, mandatory modules and hard dependency rules are in place; `settings`, `users-base` and `users-ext` are builtins |
 
 ### Verification
 
@@ -233,7 +261,11 @@ The implementation is concentrated in a few packages:
 | `internal/nodemodule` | Dispatcher: neutral module view, actions, permissions, lifecycle |
 | `internal/agent`, `internal/agentapi`, `internal/agentclient` | Node API, wire contract, client |
 | `api/modules` | Registry, navigation, HTTP gateway, settings, legacy dispatch |
-| `api/plugins` | bundled module table, local runner, file/read hooks, third-party plugin host |
+| `api/plugins` | bundled module table, builtin registration and mounting, local runner, file/read hooks, third-party plugin host |
+| `internal/builtinmodules` | Modules compiled into a full node |
+| `internal/modules/settings` | Built-in settings module and its routes |
+| `internal/modules/usersbase`, `internal/modules/usersext` | Built-in user modules: local sign-in and account management, external identity providers |
+| `internal/authredirect` | Shared SPA login redirects for callbacks and MFA pre-auth |
 | `app/src/lib/node/navigation.ts` | Frontend navigation, feature flags and page gating |
 | `.github/scripts/build-modules.sh` | Bundled module artifacts |
 | `docs/guide/module-development.md`, `docs/guide/core-migration.md` | Module contract and upgrade notes |

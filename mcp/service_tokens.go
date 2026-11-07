@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/0xJacky/Nginx-UI/api/audit"
+	"github.com/0xJacky/Nginx-UI/internal/audit"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/model"

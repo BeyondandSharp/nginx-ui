@@ -167,6 +167,12 @@ onMounted(load)
                   <ATag :color="module.scope === 'local' ? 'purple' : 'geekblue'">
                     {{ module.scope === 'local' ? $gettext('Local') : $gettext('Node') }}
                   </ATag>
+                  <ATag v-if="module.builtin" color="cyan">
+                    {{ $gettext('Built-in') }}
+                  </ATag>
+                  <ATag v-if="module.mandatory" color="gold">
+                    {{ $gettext('Required') }}
+                  </ATag>
                   <ATag v-if="module.installed === false" color="default">
                     {{ module.available === false ? $gettext('Unavailable') : $gettext('Not installed') }}
                   </ATag>
@@ -219,12 +225,14 @@ onMounted(load)
               >
                 {{ $gettext('Settings') }}
               </AButton>
-              <AButton v-if="module.installed !== false" size="small" @click="rollback(module)">
+              <AButton v-if="module.installed !== false && !module.builtin" size="small" @click="rollback(module)">
                 {{ $gettext('Rollback') }}
               </AButton>
               <APopconfirm
-                v-if="module.installed !== false"
-                :title="$gettext('Uninstall this module? Its files and data directory are removed.')"
+                v-if="module.installed !== false && !module.mandatory"
+                :title="module.builtin
+                  ? $gettext('Uninstall this module? It stays compiled into the core and can be installed again.')
+                  : $gettext('Uninstall this module? Its files and data directory are removed.')"
                 @confirm="uninstall(module)"
               >
                 <AButton size="small" danger>
@@ -237,6 +245,7 @@ onMounted(load)
               <ASwitch
                 v-if="module.installed !== false"
                 :checked="module.enabled"
+                :disabled="module.mandatory"
                 :loading="toggling[moduleKey(module)]"
                 @change="value => toggle(module, Boolean(value))"
               />

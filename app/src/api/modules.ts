@@ -11,6 +11,8 @@ export interface RuntimeModule {
   kind?: string
   health?: string
   runtime?: string
+  builtin?: boolean
+  mandatory?: boolean
   routes?: Array<{ method: string, path: string }>
   menu?: Array<{ path: string, title: string, icon?: string }>
   permissions?: string[]

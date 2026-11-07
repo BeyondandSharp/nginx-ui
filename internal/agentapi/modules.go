@@ -56,15 +56,21 @@ type ModuleSetting struct {
 
 // ModuleManifest is the signed description of one module artifact.
 type ModuleManifest struct {
-	Name         string              `json:"name"`
-	Version      string              `json:"version"`
-	APIVersion   string              `json:"api_version"`
-	GOOS         string              `json:"goos"`
-	GOARCH       string              `json:"goarch"`
-	Entry        string              `json:"entry"`
-	SHA256       string              `json:"sha256"`
-	Kind         string              `json:"kind,omitempty"`    // agent, controller, both
-	Runtime      string              `json:"runtime,omitempty"` // action, collect, duplex, http
+	Name       string `json:"name"`
+	Version    string `json:"version"`
+	APIVersion string `json:"api_version"`
+	GOOS       string `json:"goos"`
+	GOARCH     string `json:"goarch"`
+	Entry      string `json:"entry"`
+	SHA256     string `json:"sha256"`
+	Kind       string `json:"kind,omitempty"`    // agent, controller, both
+	Runtime    string `json:"runtime,omitempty"` // action, collect, duplex, http
+	// Builtin marks a module compiled into the core instead of shipped as a
+	// signed artifact. A builtin runs in-process and has no entry executable.
+	Builtin bool `json:"builtin,omitempty"`
+	// Mandatory marks a module the operator cannot uninstall. Only a builtin
+	// module may be mandatory.
+	Mandatory    bool                `json:"mandatory,omitempty"`
 	Routes       []ModuleRoute       `json:"routes,omitempty"`
 	LegacyRoutes []ModuleLegacyRoute `json:"legacy_routes,omitempty"`
 	Menu         []ModuleMenu        `json:"menu,omitempty"`
@@ -91,6 +97,8 @@ type ModuleState struct {
 	LastError     string              `json:"last_error,omitempty"`
 	Kind          string              `json:"kind,omitempty"`
 	Runtime       string              `json:"runtime,omitempty"`
+	Builtin       bool                `json:"builtin,omitempty"`
+	Mandatory     bool                `json:"mandatory,omitempty"`
 	Routes        []ModuleRoute       `json:"routes,omitempty"`
 	LegacyRoutes  []ModuleLegacyRoute `json:"legacy_routes,omitempty"`
 	Menu          []ModuleMenu        `json:"menu,omitempty"`
@@ -166,6 +174,8 @@ type ModuleActionRequest struct {
 func SameContract(state ModuleState, manifest ModuleManifest) bool {
 	return state.APIVersion == manifest.APIVersion &&
 		state.Runtime == manifest.Runtime &&
+		state.Builtin == manifest.Builtin &&
+		state.Mandatory == manifest.Mandatory &&
 		reflect.DeepEqual(state.Routes, manifest.Routes) &&
 		reflect.DeepEqual(state.LegacyRoutes, manifest.LegacyRoutes) &&
 		reflect.DeepEqual(state.Menu, manifest.Menu) &&

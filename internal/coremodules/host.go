@@ -72,10 +72,15 @@ type Config struct {
 	WorkerTimeout  time.Duration
 	MaxArtifact    int64
 	Workers        int
+	// Builtins are the modules compiled into the core. They are registered at
+	// construction time and never installed from an artifact.
+	Builtins []Builtin
 }
 
 type module struct {
 	manifest      agentapi.ModuleManifest
+	builtin       bool
+	installed     bool
 	enabled       bool
 	installedAt   time.Time
 	lastCollected *time.Time
@@ -91,7 +96,8 @@ type stateRecord struct {
 }
 
 type stateFile struct {
-	Modules map[string]stateRecord `json:"modules"`
+	Modules  map[string]stateRecord   `json:"modules"`
+	Builtins map[string]builtinRecord `json:"builtins,omitempty"`
 }
 
 // Host installs and runs modules below one root directory.
@@ -99,8 +105,10 @@ type Host struct {
 	cfg       Config
 	statePath string
 
-	mu      sync.Mutex
-	modules map[string]*module
+	mu             sync.Mutex
+	modules        map[string]*module
+	builtins       map[string]Builtin
+	builtinRecords map[string]builtinRecord
 
 	workerMu   sync.Mutex
 	workers    map[string][]*worker
@@ -137,13 +145,18 @@ func New(cfg Config) (*Host, error) {
 		cfg.Workers = defaultWorkers
 	}
 	host := &Host{
-		cfg:        cfg,
-		statePath:  filepath.Join(cfg.Root, "state.json"),
-		modules:    make(map[string]*module),
-		workers:    make(map[string][]*worker),
-		workerNext: make(map[string]uint64),
+		cfg:            cfg,
+		statePath:      filepath.Join(cfg.Root, "state.json"),
+		modules:        make(map[string]*module),
+		builtins:       make(map[string]Builtin),
+		builtinRecords: make(map[string]builtinRecord),
+		workers:        make(map[string][]*worker),
+		workerNext:     make(map[string]uint64),
 	}
 	if err := host.load(); err != nil {
+		return nil, err
+	}
+	if err := host.registerBuiltins(cfg.Builtins); err != nil {
 		return nil, err
 	}
 	return host, nil
@@ -190,9 +203,11 @@ func (h *Host) stateLocked(item *module) agentapi.ModuleState {
 		Name:          item.manifest.Name,
 		Version:       item.manifest.Version,
 		APIVersion:    item.manifest.APIVersion,
-		Installed:     true,
-		Enabled:       item.enabled,
-		Active:        item.enabled,
+		Builtin:       item.builtin,
+		Mandatory:     item.manifest.Mandatory,
+		Installed:     item.installed,
+		Enabled:       item.enabled && item.installed,
+		Active:        item.enabled && item.installed,
 		SHA256:        strings.ToLower(item.manifest.SHA256),
 		Entry:         item.manifest.Entry,
 		Kind:          item.manifest.Kind,
@@ -213,7 +228,7 @@ func (h *Host) stateLocked(item *module) agentapi.ModuleState {
 		installed := item.installedAt
 		state.InstalledAt = &installed
 	}
-	if state.Enabled {
+	if state.Enabled && !item.builtin {
 		if _, err := h.entryPath(item.manifest); err != nil {
 			state.Active = false
 			state.Enabled = false
@@ -243,6 +258,10 @@ func (h *Host) Executable(name string) (string, error) {
 	if !ok || !item.enabled {
 		h.mu.Unlock()
 		return "", ErrNotEnabled
+	}
+	if item.builtin {
+		h.mu.Unlock()
+		return "", ErrNotExecutable
 	}
 	manifest := item.manifest
 	h.mu.Unlock()
@@ -278,10 +297,18 @@ func (h *Host) Health(name string) string {
 		return "missing"
 	}
 	enabled := item.enabled
+	installed := item.installed
+	builtin := item.builtin
 	manifest := item.manifest
 	h.mu.Unlock()
+	if !installed {
+		return "uninstalled"
+	}
 	if !enabled {
 		return "disabled"
+	}
+	if builtin {
+		return "healthy"
 	}
 	if _, err := h.entryPath(manifest); err != nil {
 		return "missing-entry"
@@ -320,10 +347,23 @@ func (h *Host) InstallArtifact(_ context.Context, manifest agentapi.ModuleManife
 	if err := validateManifest(manifest); err != nil {
 		return agentapi.ModuleState{}, err
 	}
+	if manifest.Builtin {
+		return agentapi.ModuleState{}, errors.New("builtin modules are compiled into the core and cannot be installed")
+	}
 	sum := sha256.Sum256(artifact)
 	if !strings.EqualFold(hex.EncodeToString(sum[:]), manifest.SHA256) {
 		return agentapi.ModuleState{}, errors.New("module artifact checksum mismatch")
 	}
+	h.mu.Lock()
+	if existing, ok := h.modules[manifest.Name]; ok && existing.builtin {
+		h.mu.Unlock()
+		return agentapi.ModuleState{}, fmt.Errorf("module %q is built into the core", manifest.Name)
+	}
+	if err := h.checkDependenciesLocked(manifest); err != nil {
+		h.mu.Unlock()
+		return agentapi.ModuleState{}, err
+	}
+	h.mu.Unlock()
 
 	versionDir := filepath.Join(h.cfg.Root, manifest.Name, manifest.Version)
 	if err := os.MkdirAll(versionDir, 0o700); err != nil {
@@ -345,6 +385,8 @@ func (h *Host) InstallArtifact(_ context.Context, manifest agentapi.ModuleManife
 		h.modules[manifest.Name] = item
 	}
 	item.manifest = manifest
+	item.builtin = false
+	item.installed = true
 	item.enabled = true
 	item.installedAt = time.Now().UTC()
 	item.lastError = ""
@@ -377,6 +419,9 @@ func (h *Host) rollbackLocked(name string) (agentapi.ModuleState, error) {
 	item, ok := h.modules[name]
 	if !ok {
 		return agentapi.ModuleState{}, errors.New("module is not installed")
+	}
+	if item.builtin {
+		return agentapi.ModuleState{}, errors.New("a builtin module cannot be rolled back")
 	}
 	current := item.manifest.Version
 	entries, err := os.ReadDir(filepath.Join(h.cfg.Root, name))
@@ -419,7 +464,9 @@ func (h *Host) rollbackLocked(name string) (agentapi.ModuleState, error) {
 	return state, nil
 }
 
-// Disable uninstalls a module and stops its workers.
+// Disable uninstalls a module and stops its workers. A builtin module stays
+// compiled in; uninstalling it only removes it from the registry and stops
+// serving its routes until it is installed again.
 func (h *Host) Disable(name string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -427,7 +474,18 @@ func (h *Host) Disable(name string) error {
 	if !ok {
 		return nil
 	}
+	if item.manifest.Mandatory {
+		return fmt.Errorf("%w: %s cannot be uninstalled", ErrMandatory, name)
+	}
+	if dependents := h.enabledDependentsLocked(name); len(dependents) > 0 {
+		return dependencyError(name, dependents)
+	}
 	h.stopWorkerLocked(name)
+	if item.builtin {
+		item.installed = false
+		item.enabled = false
+		return h.persistLocked()
+	}
 	if err := os.RemoveAll(filepath.Join(h.cfg.Root, item.manifest.Name)); err != nil {
 		return fmt.Errorf("remove module: %w", err)
 	}
@@ -435,13 +493,26 @@ func (h *Host) Disable(name string) error {
 	return h.persistLocked()
 }
 
-// SetEnabled toggles a module without removing its files.
+// SetEnabled toggles a module without removing its files. Enabling a builtin
+// module installs it again; disabling one keeps it installed but stops serving
+// its routes.
 func (h *Host) SetEnabled(name string, enabled bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	item, ok := h.modules[name]
 	if !ok {
 		return fmt.Errorf("unknown module %q", name)
+	}
+	if !enabled && item.manifest.Mandatory {
+		return fmt.Errorf("%w: %s cannot be disabled", ErrMandatory, name)
+	}
+	if enabled {
+		if err := h.checkDependenciesLocked(item.manifest); err != nil {
+			return err
+		}
+		item.installed = true
+	} else if dependents := h.enabledDependentsLocked(name); len(dependents) > 0 {
+		return dependencyError(name, dependents)
 	}
 	item.enabled = enabled
 	if !enabled {
@@ -476,6 +547,12 @@ func (h *Host) RunDuplex(ctx context.Context, name string, stdin io.Reader, stdo
 
 // RunAction executes one action on a module.
 func (h *Host) RunAction(ctx context.Context, name, action string, params map[string]any) ([]byte, error) {
+	if actioner, ok := h.builtinActioner(name); ok {
+		return actioner.Handle(ctx, action, params)
+	}
+	if h.isBuiltin(name) {
+		return nil, fmt.Errorf("builtin module %q does not handle actions", name)
+	}
 	entry, env, runtimeType, err := h.execution(name)
 	if err != nil {
 		return nil, err
@@ -704,6 +781,10 @@ func (h *Host) execution(name string) (entry string, env []string, runtimeType s
 		h.mu.Unlock()
 		return "", nil, "", ErrNotEnabled
 	}
+	if item.builtin {
+		h.mu.Unlock()
+		return "", nil, "", ErrNotExecutable
+	}
 	manifest := item.manifest
 	h.mu.Unlock()
 	entry, err = h.entryPath(manifest)
@@ -879,17 +960,30 @@ func (h *Host) load() error {
 	for name, record := range file.Modules {
 		h.modules[name] = &module{
 			manifest:    record.Manifest,
+			installed:   true,
 			enabled:     record.Enabled,
 			installedAt: record.InstalledAt,
 			settings:    record.Settings,
 		}
 	}
+	for name, record := range file.Builtins {
+		h.builtinRecords[name] = record
+	}
 	return nil
 }
 
 func (h *Host) persistLocked() error {
-	file := stateFile{Modules: make(map[string]stateRecord, len(h.modules))}
+	file := stateFile{
+		Modules:  make(map[string]stateRecord, len(h.modules)),
+		Builtins: make(map[string]builtinRecord, len(h.builtins)),
+	}
 	for name, item := range h.modules {
+		if item.builtin {
+			file.Builtins[name] = builtinRecord{
+				Installed: item.installed, Enabled: item.enabled, Settings: item.settings,
+			}
+			continue
+		}
 		file.Modules[name] = stateRecord{
 			Manifest: item.manifest, Enabled: item.enabled, InstalledAt: item.installedAt,
 			Settings: item.settings,
@@ -923,6 +1017,9 @@ func validateManifest(manifest agentapi.ModuleManifest) error {
 	}
 	if !versionPattern.MatchString(manifest.Version) {
 		return errors.New("invalid module version")
+	}
+	if manifest.Mandatory && !manifest.Builtin {
+		return errors.New("only a builtin module can be mandatory")
 	}
 	if manifest.APIVersion == "" {
 		return errors.New("module api version is required")

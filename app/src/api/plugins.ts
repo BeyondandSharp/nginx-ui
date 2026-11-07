@@ -5,6 +5,8 @@ export interface PluginManifest {
   version: string
   kind?: string
   runtime?: string
+  builtin?: boolean
+  mandatory?: boolean
   permissions?: string[]
   routes?: Array<{ method: string, path: string }>
   menu?: Array<{ path: string, title: string, icon?: string }>

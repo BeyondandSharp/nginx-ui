@@ -1,0 +1,43 @@
+// Package usersbase is the built-in users-base module. It owns local user
+// management and everything that signs a local account in: password sign-in,
+// sessions, 2FA, passkeys, recovery codes, API tokens and sign-in protection.
+// External identity providers live in the users-ext module.
+package usersbase
+
+import (
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+)
+
+// Name is the stable module name used by the host and the registry.
+const Name = "users-base"
+
+// Module is the built-in users-base module.
+type Module struct{}
+
+// New returns the users-base module.
+func New() *Module {
+	return &Module{}
+}
+
+// Manifest describes the users-base module to the host.
+func (Module) Manifest() agentapi.ModuleManifest {
+	return agentapi.ModuleManifest{
+		Name:        Name,
+		Version:     "1.0.0",
+		APIVersion:  "builtin.v1",
+		Runtime:     "builtin",
+		Builtin:     true,
+		Mandatory:   true,
+		Permissions: []string{"http"},
+	}
+}
+
+// Mount registers the user routes on the three authorization levels: sign-in
+// is public, account state is local, and user management is proxied.
+func (Module) Mount(points coremodules.MountPoints) {
+	InitAuthRouter(points.Public)
+	InitTokenRouter(points.Local)
+	InitUserRouter(points.Local)
+	InitManageUserRouter(points.Proxy)
+}

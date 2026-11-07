@@ -13,12 +13,12 @@ import (
 	"strings"
 	"testing"
 
-	userapi "github.com/0xJacky/Nginx-UI/api/user"
 	internalbackup "github.com/0xJacky/Nginx-UI/internal/backup"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
 	"github.com/0xJacky/Nginx-UI/internal/crypto"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	userapi "github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
 	internaluser "github.com/0xJacky/Nginx-UI/internal/user"
 	"github.com/0xJacky/Nginx-UI/mcp"
 	"github.com/0xJacky/Nginx-UI/model"

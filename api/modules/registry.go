@@ -20,6 +20,8 @@ type registryEntry struct {
 	Active       bool                     `json:"active"`
 	Kind         string                   `json:"kind,omitempty"`
 	Runtime      string                   `json:"runtime,omitempty"`
+	Builtin      bool                     `json:"builtin,omitempty"`
+	Mandatory    bool                     `json:"mandatory,omitempty"`
 	Features     []string                 `json:"features,omitempty"`
 	Settings     []agentapi.ModuleSetting `json:"settings,omitempty"`
 	Permissions  []string                 `json:"permissions,omitempty"`
@@ -48,10 +50,11 @@ func Registry(c *gin.Context) {
 			installedLocal[module.Name] = true
 		}
 		entries = append(entries, registryEntry{
-			Scope: module.Scope, Installed: module.Installed || module.Scope == "local", Available: true,
+			Scope: module.Scope, Installed: module.Installed, Available: true,
 			Name: module.Name, Version: module.Version, Description: module.Description,
 			Enabled: module.Enabled, Active: module.Active,
-			Kind: module.Kind, Runtime: module.Runtime, Features: module.Features,
+			Kind: module.Kind, Runtime: module.Runtime, Builtin: module.Builtin,
+			Mandatory: module.Mandatory, Features: module.Features,
 			Settings: module.Settings, Permissions: module.Permissions, Size: module.Size,
 			Health: module.Health, Dependencies: module.Dependencies,
 		})

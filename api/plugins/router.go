@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/builtinmodules"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
@@ -68,7 +69,9 @@ func getHost() (*coremodules.Host, error) {
 		if dataRoot == "" {
 			dataRoot = "/etc/nginx-ui/module-data"
 		}
-		host, hostErr = coremodules.New(coremodules.Config{Root: root, DataRoot: dataRoot})
+		host, hostErr = coremodules.New(coremodules.Config{
+			Root: root, DataRoot: dataRoot, Builtins: builtinmodules.All(),
+		})
 	})
 	return host, hostErr
 }
@@ -98,6 +101,41 @@ func InitRouter(r *gin.RouterGroup) {
 	}
 	g.Any(":name/proxy/*path", Proxy)
 	g.GET(":name/ws", WebSocket)
+}
+
+// MountPoints mirrors coremodules.MountPoints for callers in the router
+// package that should not import the module host directly.
+type MountPoints = coremodules.MountPoints
+
+// MountBuiltinModules mounts the routes of the modules compiled into the core.
+// Availability is checked lazily so startup never depends on the module host
+// state file.
+func MountBuiltinModules(points MountPoints) {
+	for _, item := range builtinmodules.All() {
+		router, ok := item.(coremodules.BuiltinRouter)
+		if !ok {
+			continue
+		}
+		name := item.Manifest().Name
+		gate := func(r *gin.RouterGroup) *gin.RouterGroup {
+			if r == nil {
+				return nil
+			}
+			return r.Group("", func(c *gin.Context) {
+				host, err := getHost()
+				if err == nil && host != nil && !host.BuiltinAvailable(name) {
+					c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"message": "module is not available"})
+					return
+				}
+				c.Next()
+			})
+		}
+		router.Mount(MountPoints{
+			Public: gate(points.Public),
+			Local:  gate(points.Local),
+			Proxy:  gate(points.Proxy),
+		})
+	}
 }
 
 func Config(c *gin.Context) {
@@ -232,17 +270,30 @@ func Install(c *gin.Context) {
 // InstallBundled installs one module that ships with the core.
 func InstallBundled(c *gin.Context) {
 	name := c.Param("name")
+	h, err := getHost()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
+		return
+	}
+	if state, ok := h.Status(name); ok && state.Builtin {
+		if state.Mandatory {
+			c.JSON(http.StatusBadRequest, gin.H{"message": "module is mandatory"})
+			return
+		}
+		if err := h.SetEnabled(name, true); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+			return
+		}
+		state, _ = h.Status(name)
+		c.JSON(http.StatusOK, pluginFromState(state))
+		return
+	}
 	if _, ok := localModuleSpecByName(name); !ok {
 		c.JSON(http.StatusNotFound, gin.H{"message": "unknown bundled module"})
 		return
 	}
 	if err := ensureLocalModule(c.Request.Context(), name); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
-		return
-	}
-	h, err := getHost()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
 		return
 	}
 	state, _ := h.Status(name)

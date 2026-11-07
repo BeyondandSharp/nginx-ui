@@ -24,6 +24,8 @@ type ModuleInfo struct {
 	Size         int64                        `json:"size"`
 	Kind         string                       `json:"kind,omitempty"`
 	Runtime      string                       `json:"runtime,omitempty"`
+	Builtin      bool                         `json:"builtin,omitempty"`
+	Mandatory    bool                         `json:"mandatory,omitempty"`
 	Routes       []agentapi.ModuleRoute       `json:"routes,omitempty"`
 	LegacyRoutes []agentapi.ModuleLegacyRoute `json:"legacy_routes,omitempty"`
 	Menu         []agentapi.ModuleMenu        `json:"menu,omitempty"`
@@ -75,6 +77,8 @@ func List(ctx context.Context, client *agentclient.Client) []ModuleInfo {
 		item.Active = state.Active
 		item.Kind = state.Kind
 		item.Runtime = state.Runtime
+		item.Builtin = state.Builtin
+		item.Mandatory = state.Mandatory
 		item.Routes = state.Routes
 		item.LegacyRoutes = state.LegacyRoutes
 		item.Menu = state.Menu

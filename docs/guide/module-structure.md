@@ -1,6 +1,8 @@
 # Module Structure (Design Baseline)
 
-> Status: design baseline. Nothing in this document is implemented yet.
+> Status: partially implemented. The core now has a built-in module kind with
+> mandatory modules and hard dependency enforcement, and `settings` is the first
+> capability in it. The remaining migration order is tracked at the end.
 
 ## Principles
 
@@ -135,7 +137,7 @@ interface. User management is not exposed remotely by default.
 
 | Module | Sub-items | Required | Hard dependency |
 | --- | --- | --- | --- |
-| Core | Nginx basic, basic remote interface, module architecture | Core | — |
+| Core | Nginx basic, basic remote interface, module architecture, built-in module kind, mandatory modules, hard dependency resolution | Core | — |
 | `settings` | Settings center, module settings registration | Yes | — |
 | `users-base` | User store and management | Yes | — |
 | `users-ext` | User remote interface and external identity | No | `users-base` |
@@ -253,8 +255,20 @@ Examples:
 | `terminal`, `dns`, `selfcheck`, `reboot`, `files` | Existing modules, mostly aligned |
 | `cert-store` | Certificate store and deployment still in the core |
 | `acme` | Module exists for issuance; renewal, account rotation and ARI are missing |
-| `users-base`, `users-ext` | Core `api/user`; not split |
-| `settings`, `nodes`, `backup`, `upgrade`, `notify`, `audit`, `license`, `ai`, `geoip`, `host-mode` | All in the core; not modularized |
+| `users-base`, `users-ext` | API split into built-in modules. The account store and session service stay in the core so the authentication middleware and mandatory modules keep direct access |
+| `nodes`, `backup`, `upgrade`, `notify`, `audit`, `license`, `ai`, `geoip`, `host-mode` | All in the core; not modularized |
+
+## Implementation status
+
+| Item | Status |
+| --- | --- |
+| Built-in module kind | Done. The host registers compiled-in modules, refuses to uninstall mandatory ones, enforces hard dependencies and gates their routes on the enabled state |
+| `settings` | Done. Built-in mandatory module; the settings center API lives in `internal/modules/settings` and mounts on the authenticated API group |
+| `users-base` | Done. Built-in mandatory module in `internal/modules/usersbase`: local accounts, sign-in, sessions, 2FA, passkeys, recovery codes, API tokens, sign-in protection and user management |
+| `users-ext` | Done. Built-in optional module in `internal/modules/usersext`: OIDC and CASdoor sign-in, with a hard dependency on `users-base` |
+| `files` | Pending: `nginx-files` and `nginx-apply` are still external artifacts |
+| Capability resolution | Pending: display and management modules still call their provider directly; there is no local-or-remote resolution yet |
+| Rest of the migration order | Pending, see below |
 
 ## Migration order
 

@@ -1,0 +1,54 @@
+package plugins
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+	gin.SetMode(gin.TestMode)
+
+	engine := gin.New()
+	api := engine.Group("/api")
+	MountBuiltinModules(MountPoints{Public: api, Local: api, Proxy: api})
+
+	mounted := make(map[string]bool)
+	for _, route := range engine.Routes() {
+		mounted[route.Method+" "+route.Path] = true
+	}
+	require.True(t, mounted["GET /api/settings"], "the settings module did not mount its routes")
+	require.True(t, mounted["POST /api/login"], "users-base did not mount the public sign-in route")
+	require.True(t, mounted["GET /api/user"], "users-base did not mount the local account route")
+	require.True(t, mounted["GET /api/users"], "users-base did not mount user management")
+	require.True(t, mounted["GET /api/oidc_uri"], "users-ext did not mount the identity route")
+
+	host, err := getHost()
+	require.NoError(t, err)
+	state, ok := host.Status("settings")
+	require.True(t, ok)
+	require.True(t, state.Builtin)
+	require.True(t, state.Mandatory)
+	require.True(t, state.Installed)
+	require.True(t, state.Enabled)
+	require.Equal(t, "healthy", state.Health)
+	require.ErrorIs(t, host.Disable("settings"), coremodules.ErrMandatory)
+
+	users, ok := host.Status("users-base")
+	require.True(t, ok)
+	require.True(t, users.Builtin)
+	require.True(t, users.Mandatory)
+	require.ErrorIs(t, host.Disable("users-base"), coremodules.ErrMandatory)
+
+	ext, ok := host.Status("users-ext")
+	require.True(t, ok)
+	require.True(t, ext.Builtin)
+	require.False(t, ext.Mandatory)
+	require.Equal(t, []string{"users-base"}, ext.Dependencies)
+}

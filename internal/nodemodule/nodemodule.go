@@ -32,6 +32,8 @@ type Module struct {
 	Active       bool
 	Kind         string
 	Runtime      string
+	Builtin      bool
+	Mandatory    bool
 	Routes       []agentapi.ModuleRoute
 	LegacyRoutes []agentapi.ModuleLegacyRoute
 	Menu         []agentapi.ModuleMenu
@@ -58,7 +60,8 @@ func List(ctx context.Context, node *model.Node, client *agentclient.Client) ([]
 		modules = append(modules, Module{
 			Scope: "node", Name: item.Name, Version: item.Version, Description: item.Description,
 			Installed: item.Installed, Enabled: item.Enabled, Active: item.Active,
-			Kind: item.Kind, Runtime: item.Runtime, Routes: item.Routes,
+			Kind: item.Kind, Runtime: item.Runtime, Builtin: item.Builtin,
+			Mandatory: item.Mandatory, Routes: item.Routes,
 			LegacyRoutes: item.LegacyRoutes, Menu: item.Menu, Permissions: item.Permissions,
 			Features: item.Features, Dependencies: item.Dependencies, Settings: item.Settings,
 			Health: item.Health, Error: item.Error, Size: item.Size,
