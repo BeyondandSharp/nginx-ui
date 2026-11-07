@@ -1,4 +1,4 @@
-package dns
+package dnsmodule
 
 import (
 	"net/http"
@@ -23,7 +23,7 @@ func dnsChallengeAction(c *gin.Context, action string) {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-dns"); err != nil {
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "dns-node"); err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
@@ -37,7 +37,7 @@ func dnsChallengeAction(c *gin.Context, action string) {
 		"name": request.Name, "expected": request.Expected,
 		"dns_provider": request.DNSProvider, "dns_env": request.DNSEnv,
 	}
-	result, err := nodemodule.RunWith(c.Request.Context(), node, client, "nginx-dns", action, params, nodemodule.Options{Sensitive: true})
+	result, err := nodemodule.RunWith(c.Request.Context(), node, client, "dns-node", action, params, nodemodule.Options{Sensitive: true})
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return

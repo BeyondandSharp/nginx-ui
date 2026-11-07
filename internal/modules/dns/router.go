@@ -1,4 +1,4 @@
-package dns
+package dnsmodule
 
 import (
 	"github.com/0xJacky/Nginx-UI/internal/middleware"

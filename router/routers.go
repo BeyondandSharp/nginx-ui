@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	"github.com/0xJacky/Nginx-UI/api/crypto"
-	dnsapi "github.com/0xJacky/Nginx-UI/api/dns"
 	"github.com/0xJacky/Nginx-UI/api/event"
 	modules "github.com/0xJacky/Nginx-UI/api/modules"
 	"github.com/0xJacky/Nginx-UI/api/nginx"
@@ -86,8 +85,6 @@ func InitRouter() {
 			debug.InitRouter(g)
 			nginx.InitRouter(g)
 			nginx.InitPerformanceModuleRouter(g)
-			dnsapi.InitRouter(g)
-			dnsapi.InitChallengeRouter(g)
 			system.InitPrivateRouter(g)
 			mcp.InitManagementRouter(g)
 			modules.InitRouter(g)

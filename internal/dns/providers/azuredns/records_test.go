@@ -805,7 +805,7 @@ func TestChunkTXTKeepsRunesIntact(t *testing.T) {
 }
 
 func TestFallbackPriorityAndWeightAreRangeChecked(t *testing.T) {
-	// api/dns/dto.go does not range check these form fields, so an out of range
+	// internal/modules/dns/dto.go does not range check these form fields, so an out of range
 	// value must be rejected rather than silently truncated by an int32 cast.
 	for _, out := range []int{-1, 65536, 4294967296} {
 		_, err := parseMXValue("mail.example.com", ptr(out))

@@ -20,7 +20,6 @@ import (
 	"testing"
 	"time"
 
-	dnsapi "github.com/0xJacky/Nginx-UI/api/dns"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
 	"github.com/0xJacky/Nginx-UI/internal/cert/dns"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
@@ -28,6 +27,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	certstore "github.com/0xJacky/Nginx-UI/internal/modules/certstore"
+	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
 	configapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/config"
 	sitesapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/sites"
 	externalnotifyapi "github.com/0xJacky/Nginx-UI/internal/modules/notify/externalnotify"
@@ -517,7 +517,7 @@ func setupStoredSecretReadEndpoints(t *testing.T) storedSecretReadState {
 	register := func(group *gin.RouterGroup) {
 		certstore.InitRouter(group)
 		configapi.InitRouter(group)
-		dnsapi.InitRouter(group)
+		dnsmodule.InitRouter(group)
 		externalnotifyapi.InitRouter(group)
 		sitesapi.InitRouter(group)
 	}

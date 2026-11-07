@@ -52,6 +52,7 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/code_completion"], "ai did not mount the code completion stream")
 	require.True(t, mounted["GET /api/host/setup/publickey"], "host-mode did not mount the setup wizard")
 	require.True(t, mounted["GET /api/nodes"], "nodes did not mount the node list")
+	require.True(t, mounted["GET /api/dns/domains"], "dns did not mount the domain list")
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -109,7 +110,7 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.Equal(t, []string{"acme"}, acmeModule.Provides)
 	require.Equal(t, []string{"certificates", "dns", "settings"}, acmeModule.Capabilities)
 	require.True(t, host.CapabilityAvailable("acme"))
-	require.False(t, host.CapabilityAvailable("dns"), "the dns artifact installs on demand")
+	require.True(t, host.CapabilityAvailable("dns"), "the built-in dns module provides the dns capability")
 
 	notifyModule, ok := host.Status("notify")
 	require.True(t, ok)
@@ -117,6 +118,12 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.False(t, notifyModule.Mandatory)
 	require.Equal(t, []string{"notify"}, notifyModule.Provides)
 	require.True(t, host.CapabilityAvailable("notify"))
+
+	dnsModule, ok := host.Status("dns")
+	require.True(t, ok)
+	require.True(t, dnsModule.Builtin)
+	require.Equal(t, []string{"dns"}, dnsModule.Provides)
+	require.True(t, host.CapabilityAvailable("dns"), "the built-in dns module should provide the dns capability")
 
 	nodesModule, ok := host.Status("nodes")
 	require.True(t, ok)

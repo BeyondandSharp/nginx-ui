@@ -79,8 +79,8 @@ var rebootSpec = moduleSpec{
 }
 
 var dnsSpec = moduleSpec{
-	Features: []string{"dns"}, Runtime: "worker", Name: "nginx-dns", Version: "1.1.0", APIVersion: "action.v1",
-	Entry: "dns", Artifact: "nginx-dns-module",
+	Runtime: "worker", Name: "dns-node", Version: "1.1.0", APIVersion: "action.v1",
+	Entry: "dns", Artifact: "nginx-dns-module", Provides: []string{"dns"},
 	Settings: []agentapi.ModuleSetting{
 		{Key: "resolver", Title: "DNS resolver", Type: "string",
 			Description: "Address of the resolver used for checks, for example 1.1.1.1:53. Empty uses the system resolver."},

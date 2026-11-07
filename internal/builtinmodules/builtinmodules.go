@@ -12,6 +12,7 @@ import (
 	aimodule "github.com/0xJacky/Nginx-UI/internal/modules/ai"
 	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
+	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
 	geoip "github.com/0xJacky/Nginx-UI/internal/modules/geoip"
 	hostmode "github.com/0xJacky/Nginx-UI/internal/modules/hostmode"
 	licensemodule "github.com/0xJacky/Nginx-UI/internal/modules/license"
@@ -45,6 +46,7 @@ var modules = []coremodules.Builtin{
 	aimodule.New(),
 	hostmode.New(),
 	nodesmodule.New(),
+	dnsmodule.New(),
 }
 
 // All returns every module compiled into the core.

@@ -216,8 +216,9 @@ migration order for one capability is:
   `nginx-log`) with the same byte paging; the in-process reader remains the
   fallback. The log page, search, analytics, geo maps and index administration
   are served by the built-in `log-management` module.
-- DNS record management and ACME challenge handling go through the `nginx-dns`
-  module on both node kinds; provider credentials travel with the action.
+- DNS record management and ACME challenge handling go through the built-in
+  `dns` module; a node runs the `dns-node` executor (formerly `nginx-dns`) and
+  provider credentials travel with the action.
 - `internal/localmodules` is gone; the controller's local modules use the same
   host as a headless node.
 - `legacy_routes` in the manifest lets a module take over an existing `/api`
@@ -236,7 +237,7 @@ migration order for one capability is:
 | File reads and transactional writes | `files` | module hooks | module |
 | Raw log page | `log-display` | module, fallback | module |
 | Log management | `log-management` (builtin) | module | not available |
-| DNS records and challenges | `nginx-dns` | module, fallback | module |
+| DNS records and challenges | `dns` (builtin) + `dns-node` | module, fallback | `dns-node` |
 | ACME accounts and issuance | `acme` (builtin) | module, core pipeline | `acme-node` |
 | Log indexing, search, analytics | none | core indexer | not available |
 | Sites, streams, snippets, config | `nginx-management` (builtin) | module | not available |
@@ -272,7 +273,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, pages and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
-| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode` and `nodes` are builtins |
+| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode`, `nodes` and `dns` are builtins |
 
 ### Verification
 
@@ -320,6 +321,7 @@ The implementation is concentrated in a few packages:
 | `internal/modules/ai` | Built-in AI module: LLM sessions, completions, models, code completion WebSocket |
 | `internal/modules/hostmode` | Built-in host-mode module: SSH setup wizard and host key trust |
 | `internal/modules/nodes` | Built-in nodes module: pairing, credentials, cluster sync, namespaces, reboot |
+| `internal/modules/dns` | Built-in DNS module: domains, records, DDNS, ACME challenges |
 | `internal/moduleio` | Local files module seam for in-core modules |
 | `internal/modules/usersbase`, `internal/modules/usersext` | Built-in user modules: local sign-in and account management, external identity providers |
 | `internal/authredirect` | Shared SPA login redirects for callbacks and MFA pre-auth |

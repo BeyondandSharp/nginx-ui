@@ -1,4 +1,4 @@
-package dns
+package dnsmodule
 
 import (
 	"net/http"

@@ -12,10 +12,10 @@ func TestRecordAndList(t *testing.T) {
 	cosysettings.ConfPath = filepath.Join(t.TempDir(), "app.ini")
 	t.Cleanup(func() { cosysettings.ConfPath = previous })
 
-	Record("nginx-dns", "dns.records.list")
+	Record("dns-node", "dns.records.list")
 	Record("acme-node", "acme.issue")
 	entries := List(10)
-	if len(entries) != 2 || entries[0].Action != "acme.issue" || entries[1].Module != "nginx-dns" {
+	if len(entries) != 2 || entries[0].Action != "acme.issue" || entries[1].Module != "dns-node" {
 		t.Fatalf("unexpected entries %#v", entries)
 	}
 }

@@ -1,4 +1,4 @@
-package dns
+package dnsmodule
 
 import (
 	"encoding/json"
@@ -276,13 +276,13 @@ func dnsRecordModule(c *gin.Context, params map[string]any, action string) (json
 	if err != nil {
 		return nil, err
 	}
-	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-dns"); err != nil {
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "dns-node"); err != nil {
 		if nodemodule.IsRemote(node) {
 			return nil, err
 		}
 		return nil, errDNSModuleUnavailable
 	}
-	return nodemodule.RunWith(c.Request.Context(), node, client, "nginx-dns", action, params, nodemodule.Options{Sensitive: true})
+	return nodemodule.RunWith(c.Request.Context(), node, client, "dns-node", action, params, nodemodule.Options{Sensitive: true})
 }
 
 func writeDNSRecordError(c *gin.Context, err error) {
