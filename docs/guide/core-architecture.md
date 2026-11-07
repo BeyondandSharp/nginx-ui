@@ -178,8 +178,9 @@ migration order for one capability is:
 - Modules declare provided and required capabilities. The host resolves local
   providers, and `nodemodule.Capabilities` resolves the selected node's
   capabilities for `GET /api/modules/capabilities`. The module manager shows
-  which capabilities are available and which module provides them. A page-level
-  capability gate and a controller preferring a remote provider are pending.
+  which capabilities are available and which module provides them, and a page
+  with a missing declared capability shows an advisory banner. A controller
+  preferring a remote provider for one of its own features is still pending.
 - Uninstalling a module with enabled dependents is rejected unless the caller
   requests a cascade; a cascade removes dependents deepest first and the module
   manager lists them in the confirmation.

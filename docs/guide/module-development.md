@@ -128,7 +128,9 @@ route on the longest matching prefix, so a sub-page can belong to a different
 module than its parent (`/preference` belongs to `settings`,
 `/preference/nginx-host-setup` to `host-mode`). A page owned by a disabled or
 uninstalled module is not reachable, and the SPA keeps no feature-to-route map
-of its own.
+of its own. Each page also carries `missing_capabilities`, the declared
+capabilities with no local or selected-node provider; the SPA reports them in an
+advisory banner and keeps the page usable.
 
 Features remain capability signals a page may consult; page visibility comes
 from `pages`.

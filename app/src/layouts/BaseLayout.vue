@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia'
 import settings from '@/api/settings'
 import Breadcrumb from '@/components/Breadcrumb'
 import { useRouteHashScroll } from '@/composables/useRouteHashScroll'
+import { missingCapabilitiesForPath } from '@/lib/node/navigation'
 import { useSettingsStore, useUserStore, useWebSocketEventBusStore } from '@/pinia'
 import { useNodeAvailabilityStore } from '@/pinia/moudule/nodeAvailability'
 import { useProxyAvailabilityStore } from '@/pinia/moudule/proxyAvailability'
@@ -12,6 +13,8 @@ import HeaderLayout from './HeaderLayout.vue'
 import SideBar from './SideBar.vue'
 
 const { handleRouteEnter } = useRouteHashScroll()
+const currentRoute = useRoute()
+const missingCapabilities = computed(() => missingCapabilitiesForPath(currentRoute.path))
 
 const drawerVisible = ref(false)
 const collapsed = ref(false)
@@ -114,6 +117,13 @@ provide('breadList', breadList)
         <div v-if="hideLayoutSidebar" class="mobile-breadcrumb">
           <Breadcrumb show-node compact />
         </div>
+        <AAlert
+          v-if="missingCapabilities.length"
+          class="mx-4 mt-4"
+          type="warning"
+          show-icon
+          :message="$gettext('Some features are unavailable: %{capabilities}', { capabilities: missingCapabilities.join(', ') })"
+        />
         <div class="router-view">
           <RouterView v-slot="{ Component, route }">
             <Transition name="slide-fade" @after-enter="handleRouteEnter">

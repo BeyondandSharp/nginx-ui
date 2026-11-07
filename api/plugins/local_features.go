@@ -97,3 +97,41 @@ func LocalPages() []LocalPage {
 	})
 	return pages
 }
+
+// LocalCapabilityStates reports which capabilities a healthy local module
+// provides.
+func LocalCapabilityStates() map[string]bool {
+	states := make(map[string]bool)
+	h, err := getHost()
+	if err != nil {
+		return states
+	}
+	for _, module := range h.List() {
+		if !module.Installed || !module.Enabled || !module.Active {
+			continue
+		}
+		if module.Health != "" && module.Health != "healthy" {
+			continue
+		}
+		for _, capability := range module.Provides {
+			states[capability] = true
+		}
+	}
+	return states
+}
+
+// LocalModuleCapabilities returns the runtime capabilities each module needs.
+func LocalModuleCapabilities() map[string][]string {
+	requirements := make(map[string][]string)
+	h, err := getHost()
+	if err != nil {
+		return requirements
+	}
+	for _, module := range h.List() {
+		if len(module.Capabilities) == 0 {
+			continue
+		}
+		requirements[module.Name] = module.Capabilities
+	}
+	return requirements
+}

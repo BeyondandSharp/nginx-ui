@@ -44,6 +44,11 @@ export function isPageEnabled(path: string): boolean {
   return !page || page.enabled
 }
 
+/** Returns the capabilities the current page needs but no provider offers. */
+export function missingCapabilitiesForPath(path: string): string[] {
+  return pageForPath(path)?.missing_capabilities ?? []
+}
+
 export async function loadNavigation(force = false): Promise<void> {
   if (loaded && !force)
     return

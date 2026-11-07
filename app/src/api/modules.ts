@@ -85,6 +85,7 @@ export interface NavigationPage {
   path: string
   module: string
   enabled: boolean
+  missing_capabilities?: string[]
 }
 
 export interface Navigation {

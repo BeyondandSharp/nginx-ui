@@ -49,4 +49,16 @@ func TestNavigationForLocalNode(t *testing.T) {
 	if payload.Pages == nil {
 		t.Fatal("pages must be an array")
 	}
+	var dashboard *NavigationPage
+	for i := range payload.Pages {
+		if payload.Pages[i].Path == "/dashboard" {
+			dashboard = &payload.Pages[i]
+		}
+	}
+	if dashboard == nil {
+		t.Fatal("dashboard page is missing from the navigation")
+	}
+	if len(dashboard.MissingCapabilities) != 1 || dashboard.MissingCapabilities[0] != "metrics" {
+		t.Fatalf("dashboard missing capabilities = %v, want [metrics] with no collector installed", dashboard.MissingCapabilities)
+	}
 }

@@ -2,6 +2,7 @@ package modules
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
@@ -23,6 +24,10 @@ type NavigationPage struct {
 	Path    string `json:"path"`
 	Module  string `json:"module"`
 	Enabled bool   `json:"enabled"`
+	// MissingCapabilities lists declared capability dependencies with no
+	// provider on this core or the selected node. The page stays reachable;
+	// the frontend reports the capability as unavailable.
+	MissingCapabilities []string `json:"missing_capabilities,omitempty"`
 }
 
 // runtimeUnsupportedPages are frontend page prefixes a runtime node cannot
@@ -44,7 +49,7 @@ func Navigation(c *gin.Context) {
 		"node_kind":         navigationNodeKind(c),
 		"features":          features,
 		"menus":             navigationMenus(c),
-		"pages":             navigationPages(),
+		"pages":             navigationPages(c),
 		"unsupported_pages": navigationUnsupportedPages(c),
 	})
 }
@@ -57,15 +62,48 @@ func navigationNodeKind(c *gin.Context) string {
 }
 
 // navigationPages returns the pages owned by this core's modules. The page is
-// rendered by the controller even when a remote node is selected, so the list
-// does not depend on the selected node.
-func navigationPages() []NavigationPage {
+// rendered by the controller even when a remote node is selected, so the page
+// list does not depend on the selected node; capability resolution does.
+func navigationPages(c *gin.Context) []NavigationPage {
 	localPages := plugins.LocalPages()
+	requirements := plugins.LocalModuleCapabilities()
+	localStates := plugins.LocalCapabilityStates()
+	nodeStates := map[string]nodemodule.CapabilityState{}
+	if nodecontext.IsRuntime(c) {
+		if node, client, err := nodemodule.Target(c); err == nil {
+			if resolved, resolveErr := nodemodule.Capabilities(c.Request.Context(), node, client); resolveErr == nil {
+				nodeStates = resolved
+			}
+		}
+	}
 	pages := make([]NavigationPage, 0, len(localPages))
 	for _, page := range localPages {
-		pages = append(pages, NavigationPage{Path: page.Path, Module: page.Module, Enabled: page.Enabled})
+		pages = append(pages, NavigationPage{
+			Path:                page.Path,
+			Module:              page.Module,
+			Enabled:             page.Enabled,
+			MissingCapabilities: missingCapabilities(requirements[page.Module], localStates, nodeStates),
+		})
 	}
 	return pages
+}
+
+// missingCapabilities returns the requirements without a local or selected-node
+// provider. The core's in-process fallbacks are not module providers; a missing
+// entry is reported to the user instead of hiding the page.
+func missingCapabilities(required []string, local map[string]bool, node map[string]nodemodule.CapabilityState) []string {
+	missing := make([]string, 0)
+	for _, capability := range required {
+		if local[capability] {
+			continue
+		}
+		if state, ok := node[capability]; ok && state.Available {
+			continue
+		}
+		missing = append(missing, capability)
+	}
+	slices.Sort(missing)
+	return missing
 }
 
 func navigationUnsupportedPages(c *gin.Context) []string {
