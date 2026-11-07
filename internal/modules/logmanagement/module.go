@@ -35,7 +35,8 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Features:    []string{"nginx_log"},
 		// The management surface needs a log interface at run time, local or
 		// remote. The indexer stays in the core for now.
-		Capabilities: []string{"logs"},
+		Capabilities:     []string{"logs"},
+		CapabilityScopes: map[string]string{"logs": "node"},
 	}
 }
 

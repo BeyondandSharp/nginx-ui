@@ -32,9 +32,10 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Permissions: []string{"http", "ui"},
 		// The certificate page is rendered by this core, so the store owns the
 		// feature flag.
-		Features:     []string{"certificates"},
-		Provides:     []string{"certificates"},
-		Capabilities: []string{"files"},
+		Features:         []string{"certificates"},
+		Provides:         []string{"certificates"},
+		Capabilities:     []string{"files"},
+		CapabilityScopes: map[string]string{"files": "local"},
 	}
 }
 

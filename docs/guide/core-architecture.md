@@ -175,9 +175,11 @@ migration order for one capability is:
   nginx basic control is not part of it.
 - `internal/moduleio` is the seam a module uses to reach the local files module
   without importing the plugin host, keeping the module package acyclic.
-- Modules declare provided and required capabilities. The host resolves local
-  providers, and `nodemodule.Capabilities` resolves the selected node's
-  capabilities for `GET /api/modules/capabilities`. The module manager shows
+- Modules declare provided and required capabilities, with optional
+  per-capability scopes (`local` or `node`). The host resolves local providers,
+  and `nodemodule.Capabilities` resolves the selected node's capabilities for
+  `GET /api/modules/capabilities`; page resolution checks only the allowed
+  side. The module manager shows
   which capabilities are available and which module provides them, and a page
   with a missing declared capability shows an advisory banner. A controller
   preferring a remote provider for one of its own features is still pending.

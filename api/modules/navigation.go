@@ -66,7 +66,7 @@ func navigationNodeKind(c *gin.Context) string {
 // list does not depend on the selected node; capability resolution does.
 func navigationPages(c *gin.Context) []NavigationPage {
 	localPages := plugins.LocalPages()
-	requirements := plugins.LocalModuleCapabilities()
+	requirements := plugins.LocalModuleRequirements()
 	localStates := plugins.LocalCapabilityStates()
 	nodeStates := map[string]nodemodule.CapabilityState{}
 	if nodecontext.IsRuntime(c) {
@@ -77,30 +77,42 @@ func navigationPages(c *gin.Context) []NavigationPage {
 		}
 	}
 	pages := make([]NavigationPage, 0, len(localPages))
+	runtime := nodecontext.IsRuntime(c)
 	for _, page := range localPages {
+		requirement := requirements[page.Module]
 		pages = append(pages, NavigationPage{
 			Path:                page.Path,
 			Module:              page.Module,
 			Enabled:             page.Enabled,
-			MissingCapabilities: missingCapabilities(requirements[page.Module], localStates, nodeStates),
+			MissingCapabilities: missingCapabilities(requirement.Capabilities, requirement.Scopes, localStates, nodeStates, runtime),
 		})
 	}
 	return pages
 }
 
-// missingCapabilities returns the requirements without a local or selected-node
-// provider. The core's in-process fallbacks are not module providers; a missing
-// entry is reported to the user instead of hiding the page.
-func missingCapabilities(required []string, local map[string]bool, node map[string]nodemodule.CapabilityState) []string {
+// missingCapabilities returns the requirements without a provider on the side
+// their scope allows. The core's in-process fallbacks are not module providers;
+// a missing entry is reported to the user instead of hiding the page.
+func missingCapabilities(required []string, scopes map[string]string,
+	local map[string]bool, node map[string]nodemodule.CapabilityState, runtime bool) []string {
 	missing := make([]string, 0)
 	for _, capability := range required {
-		if local[capability] {
-			continue
+		localAvailable := local[capability]
+		nodeAvailable := localAvailable
+		if runtime {
+			state, ok := node[capability]
+			nodeAvailable = ok && state.Available
 		}
-		if state, ok := node[capability]; ok && state.Available {
-			continue
+		available := localAvailable || nodeAvailable
+		switch scopes[capability] {
+		case "local":
+			available = localAvailable
+		case "node":
+			available = nodeAvailable
 		}
-		missing = append(missing, capability)
+		if !available {
+			missing = append(missing, capability)
+		}
 	}
 	slices.Sort(missing)
 	return missing

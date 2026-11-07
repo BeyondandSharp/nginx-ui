@@ -22,16 +22,17 @@ func New() *Module {
 // Manifest describes the terminal module to the host.
 func (Module) Manifest() agentapi.ModuleManifest {
 	return agentapi.ModuleManifest{
-		Name:         Name,
-		Pages:        []string{"/terminal"},
-		Version:      "1.0.0",
-		APIVersion:   "builtin.v1",
-		Runtime:      "builtin",
-		Builtin:      true,
-		Permissions:  []string{"websocket", "ui", "secrets"},
-		Features:     []string{"terminal"},
-		Provides:     []string{"terminal"},
-		Capabilities: []string{"auth"},
+		Name:             Name,
+		Pages:            []string{"/terminal"},
+		Version:          "1.0.0",
+		APIVersion:       "builtin.v1",
+		Runtime:          "builtin",
+		Builtin:          true,
+		Permissions:      []string{"websocket", "ui", "secrets"},
+		Features:         []string{"terminal"},
+		Provides:         []string{"terminal"},
+		Capabilities:     []string{"auth"},
+		CapabilityScopes: map[string]string{"auth": "local"},
 	}
 }
 

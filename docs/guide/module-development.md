@@ -48,6 +48,7 @@ layout.
 | `migrations` | SQL executed when a plugin is installed on a full core |
 | `provides` | Capability names this module exposes to other modules |
 | `capabilities` | Capability names this module needs at run time |
+| `capability_scopes` | Where each capability must be provided: `local` on this core, `node` on the selected node; an absent entry allows either |
 | `pages` | Frontend route prefixes this module owns; the navigation endpoint reports them with an enabled flag |
 | `env` | Extra environment for the module process |
 
@@ -156,6 +157,13 @@ to an enabled and healthy local provider:
 providers := host.Providers("files")       // enabled and healthy providers
 ok := host.CapabilityAvailable("settings") // at least one provider
 ```
+
+By default a capability may be satisfied by a local or selected-node provider.
+A module narrows that with `capability_scopes`, for example
+`{"files": "node", "settings": "local"}` on `nginx-management`: file access is
+resolved on the selected node while the settings center stays on this core. The
+navigation resolver checks only the allowed side and reports a missing
+capability in the page banner.
 
 Resolution order is local provider, then a reachable remote provider, then
 disabled. The dispatcher resolves the capabilities of the selected node with

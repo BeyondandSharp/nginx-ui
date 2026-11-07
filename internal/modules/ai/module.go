@@ -23,14 +23,15 @@ func New() *Module {
 // Manifest describes the ai module to the host.
 func (Module) Manifest() agentapi.ModuleManifest {
 	return agentapi.ModuleManifest{
-		Name:         Name,
-		Version:      "1.0.0",
-		APIVersion:   "builtin.v1",
-		Runtime:      "builtin",
-		Builtin:      true,
-		Permissions:  []string{"http", "websocket", "secrets"},
-		Provides:     []string{"ai"},
-		Capabilities: []string{"settings"},
+		Name:             Name,
+		Version:          "1.0.0",
+		APIVersion:       "builtin.v1",
+		Runtime:          "builtin",
+		Builtin:          true,
+		Permissions:      []string{"http", "websocket", "secrets"},
+		Provides:         []string{"ai"},
+		Capabilities:     []string{"settings"},
+		CapabilityScopes: map[string]string{"settings": "local"},
 	}
 }
 

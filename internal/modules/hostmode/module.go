@@ -22,15 +22,16 @@ func New() *Module {
 // Manifest describes the host-mode module to the host.
 func (Module) Manifest() agentapi.ModuleManifest {
 	return agentapi.ModuleManifest{
-		Name:         Name,
-		Pages:        []string{"/preference/nginx-host-setup"},
-		Version:      "1.0.0",
-		APIVersion:   "builtin.v1",
-		Runtime:      "builtin",
-		Builtin:      true,
-		Permissions:  []string{"http", "secrets"},
-		Provides:     []string{"host-mode"},
-		Capabilities: []string{"files"},
+		Name:             Name,
+		Pages:            []string{"/preference/nginx-host-setup"},
+		Version:          "1.0.0",
+		APIVersion:       "builtin.v1",
+		Runtime:          "builtin",
+		Builtin:          true,
+		Permissions:      []string{"http", "secrets"},
+		Provides:         []string{"host-mode"},
+		Capabilities:     []string{"files"},
+		CapabilityScopes: map[string]string{"files": "local"},
 	}
 }
 

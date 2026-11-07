@@ -22,15 +22,16 @@ func New() *Module {
 // Manifest describes the backup module to the host.
 func (Module) Manifest() agentapi.ModuleManifest {
 	return agentapi.ModuleManifest{
-		Name:         Name,
-		Pages:        []string{"/backup"},
-		Version:      "1.0.0",
-		APIVersion:   "builtin.v1",
-		Runtime:      "builtin",
-		Builtin:      true,
-		Permissions:  []string{"http"},
-		Provides:     []string{"backup"},
-		Capabilities: []string{"files"},
+		Name:             Name,
+		Pages:            []string{"/backup"},
+		Version:          "1.0.0",
+		APIVersion:       "builtin.v1",
+		Runtime:          "builtin",
+		Builtin:          true,
+		Permissions:      []string{"http"},
+		Provides:         []string{"backup"},
+		Capabilities:     []string{"files"},
+		CapabilityScopes: map[string]string{"files": "local"},
 	}
 }
 

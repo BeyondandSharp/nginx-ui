@@ -36,7 +36,8 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Dependencies: []string{certstore.Name},
 		// Issuance needs the certificate record interface, a DNS provider for
 		// DNS-01 and the settings interface at run time.
-		Capabilities: []string{"certificates", "dns", "settings"},
+		Capabilities:     []string{"certificates", "dns", "settings"},
+		CapabilityScopes: map[string]string{"certificates": "local", "dns": "local", "settings": "local"},
 	}
 }
 

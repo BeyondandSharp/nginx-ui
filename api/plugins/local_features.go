@@ -120,9 +120,16 @@ func LocalCapabilityStates() map[string]bool {
 	return states
 }
 
-// LocalModuleCapabilities returns the runtime capabilities each module needs.
-func LocalModuleCapabilities() map[string][]string {
-	requirements := make(map[string][]string)
+// LocalModuleRequirement is the runtime capability contract of one module.
+type LocalModuleRequirement struct {
+	Capabilities []string
+	Scopes       map[string]string
+}
+
+// LocalModuleRequirements returns the runtime capabilities each module needs
+// and where each one must be satisfied ("local" or "node"; empty means either).
+func LocalModuleRequirements() map[string]LocalModuleRequirement {
+	requirements := make(map[string]LocalModuleRequirement)
 	h, err := getHost()
 	if err != nil {
 		return requirements
@@ -131,7 +138,10 @@ func LocalModuleCapabilities() map[string][]string {
 		if len(module.Capabilities) == 0 {
 			continue
 		}
-		requirements[module.Name] = module.Capabilities
+		requirements[module.Name] = LocalModuleRequirement{
+			Capabilities: module.Capabilities,
+			Scopes:       module.CapabilityScopes,
+		}
 	}
 	return requirements
 }

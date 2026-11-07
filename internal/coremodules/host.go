@@ -201,32 +201,33 @@ func (h *Host) Status(name string) (agentapi.ModuleState, bool) {
 
 func (h *Host) stateLocked(item *module) agentapi.ModuleState {
 	state := agentapi.ModuleState{
-		Name:          item.manifest.Name,
-		Version:       item.manifest.Version,
-		APIVersion:    item.manifest.APIVersion,
-		Builtin:       item.builtin,
-		Mandatory:     item.manifest.Mandatory,
-		Installed:     item.installed,
-		Enabled:       item.enabled && item.installed,
-		Active:        item.enabled && item.installed,
-		SHA256:        strings.ToLower(item.manifest.SHA256),
-		Entry:         item.manifest.Entry,
-		Kind:          item.manifest.Kind,
-		Runtime:       item.manifest.Runtime,
-		Routes:        item.manifest.Routes,
-		LegacyRoutes:  item.manifest.LegacyRoutes,
-		Menu:          item.manifest.Menu,
-		Settings:      item.manifest.Settings,
-		Migrations:    item.manifest.Migrations,
-		Permissions:   item.manifest.Permissions,
-		Features:      item.manifest.Features,
-		Dependencies:  item.manifest.Dependencies,
-		Provides:      item.manifest.Provides,
-		Capabilities:  item.manifest.Capabilities,
-		Pages:         item.manifest.Pages,
-		Env:           item.manifest.Env,
-		LastError:     item.lastError,
-		LastCollected: item.lastCollected,
+		Name:             item.manifest.Name,
+		Version:          item.manifest.Version,
+		APIVersion:       item.manifest.APIVersion,
+		Builtin:          item.builtin,
+		Mandatory:        item.manifest.Mandatory,
+		Installed:        item.installed,
+		Enabled:          item.enabled && item.installed,
+		Active:           item.enabled && item.installed,
+		SHA256:           strings.ToLower(item.manifest.SHA256),
+		Entry:            item.manifest.Entry,
+		Kind:             item.manifest.Kind,
+		Runtime:          item.manifest.Runtime,
+		Routes:           item.manifest.Routes,
+		LegacyRoutes:     item.manifest.LegacyRoutes,
+		Menu:             item.manifest.Menu,
+		Settings:         item.manifest.Settings,
+		Migrations:       item.manifest.Migrations,
+		Permissions:      item.manifest.Permissions,
+		Features:         item.manifest.Features,
+		Dependencies:     item.manifest.Dependencies,
+		Provides:         item.manifest.Provides,
+		Capabilities:     item.manifest.Capabilities,
+		CapabilityScopes: item.manifest.CapabilityScopes,
+		Pages:            item.manifest.Pages,
+		Env:              item.manifest.Env,
+		LastError:        item.lastError,
+		LastCollected:    item.lastCollected,
 	}
 	if !item.installedAt.IsZero() {
 		installed := item.installedAt
@@ -1166,6 +1167,14 @@ func validateManifest(manifest agentapi.ModuleManifest) error {
 		}
 		if page != "/" && strings.HasSuffix(page, "/") {
 			return fmt.Errorf("module page %q must not end with /", page)
+		}
+	}
+	for capability, scope := range manifest.CapabilityScopes {
+		if scope != "local" && scope != "node" {
+			return fmt.Errorf("capability %q has invalid scope %q (want local or node)", capability, scope)
+		}
+		if !slices.Contains(manifest.Capabilities, capability) {
+			return fmt.Errorf("capability scope refers to undeclared capability %q", capability)
 		}
 	}
 	seenCapabilities := make(map[string]bool, len(manifest.Provides)+len(manifest.Capabilities))

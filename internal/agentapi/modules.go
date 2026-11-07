@@ -85,6 +85,10 @@ type ModuleManifest struct {
 	// Dependencies, a missing capability disables a feature instead of
 	// blocking installation.
 	Capabilities []string `json:"capabilities,omitempty"`
+	// CapabilityScopes narrows where a capability dependency must be
+	// satisfied: "local" on this core, "node" on the selected node. A missing
+	// entry means either side satisfies it.
+	CapabilityScopes map[string]string `json:"capability_scopes,omitempty"`
 	// Pages lists the frontend route prefixes this module owns. The frontend
 	// gates those pages on the module's installed and enabled state instead of
 	// keeping its own feature-to-route map.
@@ -94,34 +98,35 @@ type ModuleManifest struct {
 
 // ModuleState is the public lifecycle state of the installed module.
 type ModuleState struct {
-	Name          string              `json:"name"`
-	Version       string              `json:"version,omitempty"`
-	APIVersion    string              `json:"api_version,omitempty"`
-	Installed     bool                `json:"installed"`
-	Enabled       bool                `json:"enabled"`
-	Active        bool                `json:"active"`
-	SHA256        string              `json:"sha256,omitempty"`
-	Entry         string              `json:"entry,omitempty"`
-	InstalledAt   *time.Time          `json:"installed_at,omitempty"`
-	LastCollected *time.Time          `json:"last_collected_at,omitempty"`
-	LastError     string              `json:"last_error,omitempty"`
-	Kind          string              `json:"kind,omitempty"`
-	Runtime       string              `json:"runtime,omitempty"`
-	Builtin       bool                `json:"builtin,omitempty"`
-	Mandatory     bool                `json:"mandatory,omitempty"`
-	Routes        []ModuleRoute       `json:"routes,omitempty"`
-	LegacyRoutes  []ModuleLegacyRoute `json:"legacy_routes,omitempty"`
-	Menu          []ModuleMenu        `json:"menu,omitempty"`
-	Settings      []ModuleSetting     `json:"settings,omitempty"`
-	Migrations    []string            `json:"migrations,omitempty"`
-	Permissions   []string            `json:"permissions,omitempty"`
-	Features      []string            `json:"features,omitempty"`
-	Dependencies  []string            `json:"dependencies,omitempty"`
-	Provides      []string            `json:"provides,omitempty"`
-	Capabilities  []string            `json:"capabilities,omitempty"`
-	Pages         []string            `json:"pages,omitempty"`
-	Health        string              `json:"health,omitempty"`
-	Env           map[string]string   `json:"env,omitempty"`
+	Name             string              `json:"name"`
+	Version          string              `json:"version,omitempty"`
+	APIVersion       string              `json:"api_version,omitempty"`
+	Installed        bool                `json:"installed"`
+	Enabled          bool                `json:"enabled"`
+	Active           bool                `json:"active"`
+	SHA256           string              `json:"sha256,omitempty"`
+	Entry            string              `json:"entry,omitempty"`
+	InstalledAt      *time.Time          `json:"installed_at,omitempty"`
+	LastCollected    *time.Time          `json:"last_collected_at,omitempty"`
+	LastError        string              `json:"last_error,omitempty"`
+	Kind             string              `json:"kind,omitempty"`
+	Runtime          string              `json:"runtime,omitempty"`
+	Builtin          bool                `json:"builtin,omitempty"`
+	Mandatory        bool                `json:"mandatory,omitempty"`
+	Routes           []ModuleRoute       `json:"routes,omitempty"`
+	LegacyRoutes     []ModuleLegacyRoute `json:"legacy_routes,omitempty"`
+	Menu             []ModuleMenu        `json:"menu,omitempty"`
+	Settings         []ModuleSetting     `json:"settings,omitempty"`
+	Migrations       []string            `json:"migrations,omitempty"`
+	Permissions      []string            `json:"permissions,omitempty"`
+	Features         []string            `json:"features,omitempty"`
+	Dependencies     []string            `json:"dependencies,omitempty"`
+	Provides         []string            `json:"provides,omitempty"`
+	Capabilities     []string            `json:"capabilities,omitempty"`
+	CapabilityScopes map[string]string   `json:"capability_scopes,omitempty"`
+	Pages            []string            `json:"pages,omitempty"`
+	Health           string              `json:"health,omitempty"`
+	Env              map[string]string   `json:"env,omitempty"`
 }
 
 // ModuleSettingsPayload is the settings schema and the effective values.
@@ -200,5 +205,6 @@ func SameContract(state ModuleState, manifest ModuleManifest) bool {
 		reflect.DeepEqual(state.Dependencies, manifest.Dependencies) &&
 		reflect.DeepEqual(state.Provides, manifest.Provides) &&
 		reflect.DeepEqual(state.Capabilities, manifest.Capabilities) &&
+		reflect.DeepEqual(state.CapabilityScopes, manifest.CapabilityScopes) &&
 		reflect.DeepEqual(state.Pages, manifest.Pages)
 }

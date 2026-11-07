@@ -35,7 +35,8 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		// The display needs a metrics provider at run time, local or remote.
 		// It is not a hard dependency: without a provider the page reports the
 		// capability as disabled.
-		Capabilities: []string{"metrics"},
+		Capabilities:     []string{"metrics"},
+		CapabilityScopes: map[string]string{"metrics": "node"},
 	}
 }
 

@@ -22,16 +22,17 @@ func New() *Module {
 // Manifest describes the dns module to the host.
 func (Module) Manifest() agentapi.ModuleManifest {
 	return agentapi.ModuleManifest{
-		Name:         Name,
-		Pages:        []string{"/dns"},
-		Version:      "1.0.0",
-		APIVersion:   "builtin.v1",
-		Runtime:      "builtin",
-		Builtin:      true,
-		Permissions:  []string{"http", "ui", "secrets"},
-		Features:     []string{"dns"},
-		Provides:     []string{"dns"},
-		Capabilities: []string{"settings"},
+		Name:             Name,
+		Pages:            []string{"/dns"},
+		Version:          "1.0.0",
+		APIVersion:       "builtin.v1",
+		Runtime:          "builtin",
+		Builtin:          true,
+		Permissions:      []string{"http", "ui", "secrets"},
+		Features:         []string{"dns"},
+		Provides:         []string{"dns"},
+		Capabilities:     []string{"settings"},
+		CapabilityScopes: map[string]string{"settings": "local"},
 	}
 }
 

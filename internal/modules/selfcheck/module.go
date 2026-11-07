@@ -23,16 +23,17 @@ func New() *Module {
 // Manifest describes the selfcheck module to the host.
 func (Module) Manifest() agentapi.ModuleManifest {
 	return agentapi.ModuleManifest{
-		Name:         Name,
-		Pages:        []string{"/system/self_check"},
-		Version:      "1.0.0",
-		APIVersion:   "builtin.v1",
-		Runtime:      "builtin",
-		Builtin:      true,
-		Permissions:  []string{"http", "websocket", "ui"},
-		Features:     []string{"selfcheck"},
-		Provides:     []string{"selfcheck"},
-		Capabilities: []string{"settings"},
+		Name:             Name,
+		Pages:            []string{"/system/self_check"},
+		Version:          "1.0.0",
+		APIVersion:       "builtin.v1",
+		Runtime:          "builtin",
+		Builtin:          true,
+		Permissions:      []string{"http", "websocket", "ui"},
+		Features:         []string{"selfcheck"},
+		Provides:         []string{"selfcheck"},
+		Capabilities:     []string{"settings"},
+		CapabilityScopes: map[string]string{"settings": "local"},
 	}
 }
 

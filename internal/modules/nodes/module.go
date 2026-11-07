@@ -22,15 +22,16 @@ func New() *Module {
 // Manifest describes the nodes module to the host.
 func (Module) Manifest() agentapi.ModuleManifest {
 	return agentapi.ModuleManifest{
-		Name:         Name,
-		Pages:        []string{"/nodes", "/namespaces"},
-		Version:      "1.0.0",
-		APIVersion:   "builtin.v1",
-		Runtime:      "builtin",
-		Builtin:      true,
-		Permissions:  []string{"http", "websocket", "secrets"},
-		Provides:     []string{"nodes"},
-		Capabilities: []string{"files", "certificates"},
+		Name:             Name,
+		Pages:            []string{"/nodes", "/namespaces"},
+		Version:          "1.0.0",
+		APIVersion:       "builtin.v1",
+		Runtime:          "builtin",
+		Builtin:          true,
+		Permissions:      []string{"http", "websocket", "secrets"},
+		Provides:         []string{"nodes"},
+		Capabilities:     []string{"files", "certificates"},
+		CapabilityScopes: map[string]string{"files": "local", "certificates": "local"},
 	}
 }
 
