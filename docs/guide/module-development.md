@@ -78,6 +78,13 @@ type BuiltinActioner interface {
     Builtin
     Handle(ctx context.Context, action string, params map[string]any) ([]byte, error)
 }
+
+type BuiltinLifecycle interface {
+    Builtin
+    // Start and Stop are idempotent and own a background service.
+    Start(ctx context.Context) error
+    Stop(ctx context.Context) error
+}
 ```
 
 Rules:
@@ -98,6 +105,12 @@ Rules:
   caller exposes.
 - Uninstalling an optional builtin marks it uninstalled and stops its routes;
   installing it again turns it back on. The code stays in the binary.
+- A builtin that owns a background service implements `BuiltinLifecycle`. The
+  host starts it when the module is installed and enabled, stops it when the
+  module is disabled or uninstalled and starts it again on re-enable. Boot-time
+  work outside the host (a kernel job or a cron job) reads
+  `coremodules.BuiltinEnabled` so a module disabled in the previous run does
+  not start before the host exists.
 - Add the module to `internal/builtinmodules`. A headless core does not link
   that package, so its binary stays small.
 

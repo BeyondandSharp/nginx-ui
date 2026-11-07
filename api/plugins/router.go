@@ -63,10 +63,7 @@ func resetHostForTest() {
 
 func getHost() (*coremodules.Host, error) {
 	hostOnce.Do(func() {
-		root := os.Getenv("NGINX_UI_PLUGINS_DIR")
-		if root == "" {
-			root = "/etc/nginx-ui/plugins"
-		}
+		root := coremodules.DefaultRoot()
 		dataRoot := os.Getenv("NGINX_UI_MODULE_DATA_ROOT")
 		if dataRoot == "" {
 			dataRoot = "/etc/nginx-ui/module-data"

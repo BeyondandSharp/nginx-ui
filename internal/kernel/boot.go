@@ -16,6 +16,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/cache"
 	"github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/internal/cluster"
+	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/cron"
 	"github.com/0xJacky/Nginx-UI/internal/demo"
 	"github.com/0xJacky/Nginx-UI/internal/docker"
@@ -23,6 +24,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/ingress"
 	"github.com/0xJacky/Nginx-UI/internal/mcp"
+	logstore "github.com/0xJacky/Nginx-UI/internal/modules/logstore"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/internal/passkey"
@@ -111,7 +113,13 @@ func InitAfterDatabase(ctx context.Context) {
 		analytic.RetrieveNodesStatus,
 		passkey.Init,
 		mcp.Init,
-		nginx_log.InitializeServices,
+		func(ctx context.Context) {
+			if !coremodules.BuiltinEnabled(coremodules.DefaultRoot(), logstore.Name) {
+				logger.Info("log-store module is disabled; skipping log service initialization")
+				return
+			}
+			nginx_log.InitializeServices(ctx)
+		},
 		user.InitTokenCache,
 		ingress.Start,
 	}

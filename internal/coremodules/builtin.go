@@ -34,6 +34,14 @@ type Builtin interface {
 	Manifest() agentapi.ModuleManifest
 }
 
+// BuiltinLifecycle is implemented by builtins that own a background service.
+// The host starts it when the module is installed and enabled and stops it when
+// the module is disabled or uninstalled. Both calls must be idempotent.
+type BuiltinLifecycle interface {
+	Start(ctx context.Context) error
+	Stop(ctx context.Context) error
+}
+
 // MountPoints are the router groups a builtin module may attach to. They mirror
 // the three authorization levels of the core API, so a capability moves into a
 // module without changing its public paths or its guards.

@@ -246,7 +246,7 @@ migration order for one capability is:
 | Log management | `log-management` (builtin) | module | not available |
 | DNS records and challenges | `dns` (builtin) + `dns-node` | module, fallback | `dns-node` |
 | ACME accounts, issuance and key rotation | `acme` (builtin) | module, core pipeline | `acme-node` |
-| Log store | `log-store` (builtin) | module (indexer started by the kernel) | not available |
+| Log store | `log-store` (builtin) | module (lifecycle) | not available |
 | Log collection | `log-collect` (builtin) | module (cron runs it) | not available |
 | Log indexing, search, analytics | `log-store` + `log-management` (builtin) | module (kernel-started indexer) | not available |
 | Sites, streams, snippets, config | `nginx-management` (builtin) | module | not available |
@@ -279,7 +279,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 0 contract | done | Signed manifest with routes, legacy routes, menu, settings, permissions, dependencies; ADR |
 | 1 core merge | done | One module host (`coremodules`), one dispatcher (`nodemodule`), one neutral module view for local and remote nodes |
 | 2 local parity | done | Every bundled module installs and runs on a full core; lifecycle, settings and pages match a headless node |
-| 3 feature modules | partial | Module-backed: dashboard metrics, terminal, self-check, file I/O, raw log page, DNS records and challenges. Core-owned: nginx basic control. Still core: local ACME issuance, log indexing/analytics, database-backed records |
+| 3 feature modules | partial | Module-backed: dashboard metrics, terminal, self-check, file I/O, raw log page, log store lifecycle and log collection, DNS records and challenges. Core-owned: nginx basic control. Still core: local ACME issuance, log analytics, database-backed records |
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, page ownership and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
@@ -302,10 +302,11 @@ branch. The phases landed incrementally, each one building and testing clean.
   asks that node for the certificate validity window and dispatches `acme.issue`
   there. The node-side renewal spec, node ARI, replica sync for node-origin
   certificates and the handover flow remain pending.
-- The log indexer now lives in `internal/modules/logstore/nginxlog`, but the
-  kernel still starts it, so a headless node cannot index logs. `log-collect`
-  owns the incremental indexing job, yet the cron scheduler still runs it
-  regardless of the module's enabled state.
+- The log indexer lives in `internal/modules/logstore/nginxlog` and its
+  lifecycle is owned by `log-store` (the host starts and stops it, and boot-time
+  start is gated by the persisted module state). A headless node still cannot
+  index logs, and `log-collect` only checks the module state at the start of a
+  cron run, so toggling it takes effect on the next run.
 - Modules installed in the pre-branch per-module directories are not migrated;
   the core reinstalls them on demand.
 

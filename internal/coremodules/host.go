@@ -159,6 +159,7 @@ func New(cfg Config) (*Host, error) {
 	if err := host.registerBuiltins(cfg.Builtins); err != nil {
 		return nil, err
 	}
+	host.startBuiltinLifecycles()
 	return host, nil
 }
 
@@ -483,8 +484,12 @@ func (h *Host) Disable(name string) error {
 // returned names are the removed modules, dependents first.
 func (h *Host) Uninstall(name string, cascade bool) ([]string, error) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.uninstallLocked(name, cascade, make(map[string]bool))
+	removed, err := h.uninstallLocked(name, cascade, make(map[string]bool))
+	h.mu.Unlock()
+	for _, removedName := range removed {
+		h.applyBuiltinLifecycle(removedName, false)
+	}
+	return removed, err
 }
 
 // uninstallLocked implements Uninstall. The caller holds h.mu.
@@ -531,27 +536,81 @@ func (h *Host) uninstallLocked(name string, cascade bool, visited map[string]boo
 // its routes.
 func (h *Host) SetEnabled(name string, enabled bool) error {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	item, ok := h.modules[name]
 	if !ok {
+		h.mu.Unlock()
 		return fmt.Errorf("unknown module %q", name)
 	}
 	if !enabled && item.manifest.Mandatory {
+		h.mu.Unlock()
 		return fmt.Errorf("%w: %s cannot be disabled", ErrMandatory, name)
 	}
 	if enabled {
 		if err := h.checkDependenciesLocked(item.manifest); err != nil {
+			h.mu.Unlock()
 			return err
 		}
 		item.installed = true
 	} else if dependents := h.enabledDependentsLocked(name); len(dependents) > 0 {
+		h.mu.Unlock()
 		return dependencyError(name, dependents)
 	}
 	item.enabled = enabled
 	if !enabled {
 		h.stopWorkerLocked(name)
 	}
-	return h.persistLocked()
+	err := h.persistLocked()
+	h.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	h.applyBuiltinLifecycle(name, enabled)
+	return nil
+}
+
+// startBuiltinLifecycles starts the services of every installed and enabled
+// builtin. It is called once at construction, after the persisted state and the
+// builtin registrations are known.
+func (h *Host) startBuiltinLifecycles() {
+	h.mu.Lock()
+	names := make([]string, 0, len(h.builtins))
+	for name, item := range h.modules {
+		if !item.builtin || !item.installed || !item.enabled {
+			continue
+		}
+		if _, ok := h.builtins[name].(BuiltinLifecycle); ok {
+			names = append(names, name)
+		}
+	}
+	h.mu.Unlock()
+	for _, name := range names {
+		h.applyBuiltinLifecycle(name, true)
+	}
+}
+
+// applyBuiltinLifecycle starts or stops the background service of a builtin
+// according to the module's current state. Modules without a lifecycle are
+// ignored, and service errors do not change the module state.
+func (h *Host) applyBuiltinLifecycle(name string, enabled bool) {
+	h.mu.Lock()
+	builtin, ok := h.builtins[name]
+	active := enabled
+	if module, exists := h.modules[name]; !exists || !module.installed || !module.enabled {
+		active = false
+	}
+	h.mu.Unlock()
+	if !ok {
+		return
+	}
+	lifecycle, ok := builtin.(BuiltinLifecycle)
+	if !ok {
+		return
+	}
+	if active {
+		_ = lifecycle.Start(context.Background())
+		return
+	}
+	_ = lifecycle.Stop(context.Background())
 }
 
 // RestartWorker stops the worker pool of a module; the next action starts a

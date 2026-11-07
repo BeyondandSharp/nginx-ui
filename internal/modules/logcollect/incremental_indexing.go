@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog/indexer"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -47,6 +48,10 @@ func SetupIncrementalIndexingJob(s gocron.Scheduler) (gocron.Job, error) {
 
 // performIncrementalIndexing performs the actual incremental indexing check
 func performIncrementalIndexing() {
+	if !coremodules.BuiltinEnabled(coremodules.DefaultRoot(), Name) {
+		logger.Debug("log-collect module is disabled; skipping incremental log indexing")
+		return
+	}
 	if !shouldRunIncrementalIndexing() {
 		logger.Debug("Advanced log indexing is disabled; skipping incremental log indexing scan")
 		return
