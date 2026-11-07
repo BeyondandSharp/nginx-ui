@@ -5,8 +5,13 @@
 package usersbase
 
 import (
+	"context"
+
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	usersbasestore "github.com/0xJacky/Nginx-UI/internal/modules/usersbase/store"
+	"github.com/0xJacky/Nginx-UI/internal/storage"
+	"github.com/0xJacky/Nginx-UI/model"
 )
 
 // Name is the stable module name used by the host and the registry.
@@ -33,6 +38,20 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Permissions: []string{"http"},
 		Provides:    []string{"auth"},
 	}
+}
+
+// Start registers the local user storage provider.
+func (Module) Start(context.Context) error {
+	if model.UseDB() == nil {
+		return nil
+	}
+	return usersbasestore.Initialize(model.UseDB(), storage.DefaultBroker())
+}
+
+// Stop unregisters the local user storage provider.
+func (Module) Stop(context.Context) error {
+	usersbasestore.Disable()
+	return nil
 }
 
 // Mount registers the user routes on the three authorization levels: sign-in
