@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay"
@@ -27,6 +28,7 @@ var modules = []coremodules.Builtin{
 	metricsdisplay.New(),
 	logmanagement.New(),
 	certstore.New(),
+	acme.New(),
 }
 
 // All returns every module compiled into the core.

@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	"github.com/0xJacky/Nginx-UI/api/backup"
-	"github.com/0xJacky/Nginx-UI/api/certificate"
 	"github.com/0xJacky/Nginx-UI/api/cluster"
 	"github.com/0xJacky/Nginx-UI/api/crypto"
 	dnsapi "github.com/0xJacky/Nginx-UI/api/dns"
@@ -100,8 +99,6 @@ func InitRouter() {
 			debug.InitRouter(g)
 			nginx.InitRouter(g)
 			nginx.InitPerformanceModuleRouter(g)
-			certificate.InitDNSCredentialRouter(g)
-			certificate.InitAcmeUserRouter(g)
 			dnsapi.InitRouter(g)
 			dnsapi.InitChallengeRouter(g)
 			system.InitPrivateRouter(g)
@@ -124,7 +121,6 @@ func InitRouter() {
 		// Authorization required and websocket request (no cookie fallback to prevent CSWSH)
 		w := root.Group("/", middleware.AuthRequiredWS(), middleware.ProxyWs())
 		{
-			certificate.InitIssuanceWebSocketRouter(w)
 			event.InitRouter(w)
 			system.InitWebSocketRouter(w)
 			nginx.InitWebSocketRouter(w)

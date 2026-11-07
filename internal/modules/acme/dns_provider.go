@@ -1,4 +1,4 @@
-package certificate
+package acme
 
 import (
 	"github.com/0xJacky/Nginx-UI/internal/cert/dns"

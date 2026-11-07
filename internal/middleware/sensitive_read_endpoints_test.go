@@ -21,13 +21,13 @@ import (
 	"time"
 
 	backupapi "github.com/0xJacky/Nginx-UI/api/backup"
-	certificateapi "github.com/0xJacky/Nginx-UI/api/certificate"
 	dnsapi "github.com/0xJacky/Nginx-UI/api/dns"
 	externalnotifyapi "github.com/0xJacky/Nginx-UI/api/external_notify"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
 	"github.com/0xJacky/Nginx-UI/internal/cert/dns"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	certstore "github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	configapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/config"
 	sitesapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/sites"
@@ -143,8 +143,7 @@ func setupSensitiveReadEndpoints(t *testing.T) sensitiveReadTestState {
 
 	router := gin.New()
 	group := router.Group("/api", middleware.AuthRequired())
-	certificateapi.InitDNSCredentialRouter(group)
-	certificateapi.InitAcmeUserRouter(group)
+	acme.InitRouter(group)
 	backupapi.InitAutoBackupRouter(group)
 
 	t.Cleanup(func() {

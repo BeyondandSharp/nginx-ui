@@ -82,7 +82,7 @@ modules; features fall back to their in-process implementation there.
 - Log indexing and analytics remain in the core and stay unavailable on a
   headless node.
 - Local certificate issuance still runs in the core; issuance on a node uses
-  the `nginx-acme` module.
+  the `acme-node` module.
 
 ## Verification
 

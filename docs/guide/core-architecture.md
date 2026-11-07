@@ -157,8 +157,11 @@ migration order for one capability is:
   full node. `settings` and `users-base` are mandatory builtins; `users-ext`
   is optional and declares a hard dependency on `users-base`.
 - `internal/modules/certstore` owns the certificate store, basic management
-  and revocation; ACME accounts and issuance remain in `api/certificate` for
-  now. The certificate page feature belongs to the store module.
+  and revocation; `internal/modules/acme` owns ACME accounts, DNS credentials
+  and providers, issuance and the issuance WebSocket. The certificate page
+  feature belongs to the store module.
+- The external ACME executor is named `acme-node` (formerly `nginx-acme`); the
+  old registration is retired on upgrade.
 - `internal/modules/nginxmanagement` owns the management API: sites, streams,
   snippets, access control, configuration, templates, upstreams and ingress.
   The record stores and maintenance mode stay in the core, and nginx basic
@@ -232,7 +235,7 @@ migration order for one capability is:
 | Raw log page | `log-display` | module, fallback | module |
 | Log management | `log-management` (builtin) | module | not available |
 | DNS records and challenges | `nginx-dns` | module, fallback | module |
-| ACME issuance | `nginx-acme` | core pipeline | module |
+| ACME accounts and issuance | `acme` (builtin) | module, core pipeline | `acme-node` |
 | Log indexing, search, analytics | none | core indexer | not available |
 | Sites, streams, snippets, config | `nginx-management` (builtin) | module | not available |
 | Certificate store and deployment | `cert-store` (builtin) | module | not available |
@@ -259,7 +262,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, pages and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
-| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management` and `cert-store` are builtins |
+| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store` and `acme` are builtins |
 
 ### Verification
 
@@ -298,6 +301,7 @@ The implementation is concentrated in a few packages:
 | `internal/modules/metricsdisplay` | Built-in dashboard display module: feature, analytics API and analytics WebSocket |
 | `internal/modules/logmanagement` | Built-in log management module: raw page, search, analytics, geo maps, index administration |
 | `internal/modules/certstore` | Built-in certificate store module: import, export, archive, revoke, self-signed, deployment |
+| `internal/modules/acme` | Built-in ACME module: accounts, DNS credentials and providers, issuance WebSocket |
 | `internal/moduleio` | Local files module seam for in-core modules |
 | `internal/modules/usersbase`, `internal/modules/usersext` | Built-in user modules: local sign-in and account management, external identity providers |
 | `internal/authredirect` | Shared SPA login redirects for callbacks and MFA pre-auth |

@@ -1,9 +1,16 @@
-package certificate
+package acme
 
 import (
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/gin-gonic/gin"
 )
+
+// InitRouter registers the ACME account, DNS credential and DNS provider
+// routes. Issuance is a WebSocket endpoint and mounts separately.
+func InitRouter(r *gin.RouterGroup) {
+	InitDNSCredentialRouter(r)
+	InitAcmeUserRouter(r)
+}
 
 func InitDNSCredentialRouter(r *gin.RouterGroup) {
 	r.GET("certificate/dns_providers", GetDNSProvidersList)

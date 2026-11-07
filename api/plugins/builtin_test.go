@@ -36,6 +36,9 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/nginx_logs"], "log-management did not mount the log list")
 	require.True(t, mounted["POST /api/nginx_log"], "log-management did not keep the legacy log page route")
 	require.True(t, mounted["GET /api/certs"], "cert-store did not mount the certificate list")
+	require.True(t, mounted["GET /api/acme_users"], "acme did not mount the account list")
+	require.True(t, mounted["GET /api/dns_credentials"], "acme did not mount the DNS credential list")
+	require.True(t, mounted["GET /api/certificate/dns_providers"], "acme did not mount the DNS provider list")
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -86,6 +89,14 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.Equal(t, []string{"certificates"}, certs.Provides)
 	require.Equal(t, []string{"files"}, certs.Capabilities)
 	require.True(t, host.CapabilityAvailable("certificates"))
+
+	acmeModule, ok := host.Status("acme")
+	require.True(t, ok)
+	require.True(t, acmeModule.Builtin)
+	require.Equal(t, []string{"acme"}, acmeModule.Provides)
+	require.Equal(t, []string{"certificates", "dns", "settings"}, acmeModule.Capabilities)
+	require.True(t, host.CapabilityAvailable("acme"))
+	require.False(t, host.CapabilityAvailable("dns"), "the dns artifact installs on demand")
 
 	display, ok := host.Status("metrics-display")
 	require.True(t, ok)

@@ -57,8 +57,8 @@ var logSpec = moduleSpec{
 }
 
 var acmeSpec = moduleSpec{
-	Runtime: "worker", Name: "nginx-acme", Version: "1.0.1", APIVersion: "action.v1",
-	Entry: "acme", Artifact: "nginx-acme-module", Provides: []string{"certificates"},
+	Runtime: "worker", Name: "acme-node", Version: "1.0.1", APIVersion: "action.v1",
+	Entry: "acme", Artifact: "nginx-acme-module", Provides: []string{"acme"},
 }
 
 var filesSpec = moduleSpec{

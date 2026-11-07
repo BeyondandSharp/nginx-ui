@@ -1,4 +1,4 @@
-package certificate
+package acme
 
 import (
 	"context"
@@ -32,7 +32,7 @@ func issueRuntimeCertificate(ctx context.Context, c *gin.Context, name string, p
 	payload.CertID = certModel.ID
 	payload.UseExistingCertificatePaths(certModel.SSLCertificatePath, certModel.SSLCertificateKeyPath)
 	log.SetCertModel(certModel)
-	if err := nodemodule.Ensure(ctx, node, client, "nginx-acme"); err != nil {
+	if err := nodemodule.Ensure(ctx, node, client, "acme-node"); err != nil {
 		cert.MarkCertFailure(certModel.ID, cert.ShortError(err))
 		return certModel, err
 	}
@@ -78,7 +78,7 @@ func issueRuntimeCertificate(ctx context.Context, c *gin.Context, name string, p
 		params["dns_env"] = env
 	}
 	log.Info(translation.C("[Nginx UI] Issuing certificate through the runtime ACME module"))
-	raw, err := nodemodule.RunWith(ctx, node, client, "nginx-acme", "acme.issue", params, nodemodule.Options{Sensitive: true})
+	raw, err := nodemodule.RunWith(ctx, node, client, "acme-node", "acme.issue", params, nodemodule.Options{Sensitive: true})
 	if err != nil {
 		cert.MarkCertFailure(certModel.ID, cert.ShortError(err))
 		return certModel, err

@@ -107,7 +107,7 @@ func New(cfg *config.Config, core Core, store *Store, version string, logger *sl
 		}
 		// The files module replaced these two artifacts; removing their
 		// left-over state keeps the registry free of dead entries.
-		for _, legacy := range []string{"nginx-files", "nginx-apply", "nginx-performance", "nginx-log"} {
+		for _, legacy := range []string{"nginx-files", "nginx-apply", "nginx-performance", "nginx-log", "nginx-acme"} {
 			_ = moduleHost.Disable(legacy)
 		}
 		server.modules = moduleHost

@@ -1,4 +1,4 @@
-package certificate
+package acme
 
 import (
 	"crypto/ecdsa"
@@ -172,10 +172,10 @@ func registerRuntimeAcmeUser(c *gin.Context, user *model.AcmeUser) error {
 	if err != nil {
 		return err
 	}
-	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-acme"); err != nil {
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "acme-node"); err != nil {
 		return err
 	}
-	raw, err := nodemodule.RunWith(c.Request.Context(), node, client, "nginx-acme", "acme.register", map[string]any{
+	raw, err := nodemodule.RunWith(c.Request.Context(), node, client, "acme-node", "acme.register", map[string]any{
 		"email": user.Email, "ca_dir": user.CADir, "proxy": user.Proxy,
 		"eab_key_id": user.EABKeyID, "eab_hmac_key": user.EABHMACKey,
 	}, nodemodule.Options{Sensitive: true})

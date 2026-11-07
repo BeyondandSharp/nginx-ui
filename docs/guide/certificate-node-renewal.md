@@ -6,7 +6,7 @@
 
 Certificate renewal follows the same capability rule as every other feature:
 
-1. If the node has a healthy `nginx-acme` module, the node renews its own
+1. If the node has a healthy `acme-node` module, the node renews its own
    certificates.
 2. If the node does not have the capability, the controller uses its own
    certificate capability to renew and syncs the result to the node.
@@ -179,7 +179,7 @@ place.
   ┌─────────────────────────────────┼────────────┐
   │ node (headless core)            ▼            │
   │  module host                                 │
-  │   └─ nginx-acme worker                       │
+  │   └─ acme-node worker                       │
   │        ├─ spec store (encrypted)             │
   │        ├─ scheduler tick (manifest schedule) │
   │        ├─ lego obtain (http01 / dns01)       │
@@ -260,7 +260,7 @@ stored one and reports the mismatch in the result file.
 A controller job (default every five minutes, plus on demand after issuance)
 runs per node that executes certificates:
 
-1. Resolve the capability. If the node's `nginx-acme` module is absent,
+1. Resolve the capability. If the node's `acme-node` module is absent,
    disabled or unhealthy, hand every certificate that originated on the node
    back to the controller (see "Handover") and remove its spec.
 2. `acme.status` for the certificates executed by the node.
@@ -400,7 +400,7 @@ another node or to the controller. Replicas never renew.
 ### Node
 
 - Module manifest: `schedule` capability; host scheduler in `coremodules`.
-- `nginx-acme`: spec store with encryption, result store, `acme.spec.*`,
+- `acme-node`: spec store with encryption, result store, `acme.spec.*`,
   `acme.renew_tick`, `acme.renew_now`, `acme.status`, `acme.export`, atomic
   writes, lease handling.
 - `NGINX_UI_NODE_ID` in the module environment.
@@ -448,7 +448,7 @@ another node or to the controller. Replicas never renew.
    controller stops renewing them locally.
 4. Backfill existing node-issued certificates with a spec when the node is
    reachable; until then the controller path remains the fallback.
-5. Move controller issuance from the in-process path to the same `nginx-acme`
+5. Move controller issuance from the in-process path to the same `acme-node`
    module, so both sides resolve the same capability.
 6. Remove the flag once the fleet is migrated.
 
@@ -465,7 +465,7 @@ node-origin certificates; node specs remain on disk but the schedule is inert.
 | DNS credentials | Per-credential opt-in (`DnsCredential.AllowNodeRenewal`), default off; unauthorized certificates are executed by the controller with the credential passed per request. Restrict tokens to the zones they need |
 | ACME account rotation | Mandatory: the spec carries `account_fingerprint`; an email or CA change re-registers the account and must re-push every node-executed certificate for it before the next renewal |
 | Handover policy | Automatic node → controller when the capability disappears; controller → node only on explicit handover (or an operator-enabled setting) |
-| Controller capability source | The controller currently issues locally in-process. The uniform model wants the controller to run the same `nginx-acme` module; until then, "controller capability" means the in-process path plus the module for node dispatch |
+| Controller capability source | The controller currently issues locally in-process. The uniform model wants the controller to run the same `acme-node` module; until then, "controller capability" means the in-process path plus the module for node dispatch |
 
 Remaining questions:
 
