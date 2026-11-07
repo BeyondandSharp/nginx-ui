@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
+	"github.com/0xJacky/Nginx-UI/internal/moduleio"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/query"
@@ -39,7 +39,7 @@ func GetConfig(c *gin.Context) {
 
 	var content []byte
 	if !nodecontext.IsRuntime(c) {
-		if raw, moduleErr := plugins.RunLocalFiles(c.Request.Context(), "files.read", map[string]any{"path": absPath}); moduleErr == nil {
+		if raw, moduleErr := moduleio.ReadFile(c.Request.Context(), "files.read", map[string]any{"path": absPath}); moduleErr == nil {
 			var result struct {
 				OK      bool   `json:"ok"`
 				Content string `json:"content"`

@@ -19,6 +19,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
+	"github.com/0xJacky/Nginx-UI/internal/moduleio"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/internal/performance"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -92,6 +93,9 @@ func InitRouter(r *gin.RouterGroup) {
 	// in-process implementation when the artifact is unavailable.
 	performance.SetSnapshotProvider(RunLocalCollector)
 	nodemodule.SetLocal(localRunner{})
+	// Core packages that move into a module reach the files module through
+	// this seam instead of importing the plugin host.
+	moduleio.SetRunners(RunLocalFiles, RunLocalApply)
 	g := r.Group("plugins")
 	g.GET("", List)
 	g.GET("config", Config)
@@ -138,9 +142,10 @@ func MountBuiltinModules(points MountPoints) {
 			})
 		}
 		router.Mount(MountPoints{
-			Public: gate(points.Public),
-			Local:  gate(points.Local),
-			Proxy:  gate(points.Proxy),
+			Public:    gate(points.Public),
+			Local:     gate(points.Local),
+			Proxy:     gate(points.Proxy),
+			WebSocket: gate(points.WebSocket),
 		})
 	}
 }

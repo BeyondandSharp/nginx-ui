@@ -1,6 +1,8 @@
 package plugins
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
@@ -28,6 +30,9 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/user"], "users-base did not mount the local account route")
 	require.True(t, mounted["GET /api/users"], "users-base did not mount user management")
 	require.True(t, mounted["GET /api/oidc_uri"], "users-ext did not mount the identity route")
+	require.True(t, mounted["GET /api/sites"], "nginx-management did not mount sites")
+	require.True(t, mounted["GET /api/streams"], "nginx-management did not mount streams")
+	require.True(t, mounted["GET /api/config"], "nginx-management did not mount the config API")
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -51,4 +56,17 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, ext.Builtin)
 	require.False(t, ext.Mandatory)
 	require.Equal(t, []string{"users-base"}, ext.Dependencies)
+
+	management, ok := host.Status("nginx-management")
+	require.True(t, ok)
+	require.True(t, management.Builtin)
+	require.False(t, management.Mandatory)
+
+	// Uninstalling the management module gates its routes without touching
+	// the core or the other modules.
+	require.NoError(t, host.Disable("nginx-management"))
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/streams", nil))
+	require.Equal(t, http.StatusNotFound, recorder.Code)
+	require.True(t, host.BuiltinAvailable("settings"))
 }

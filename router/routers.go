@@ -3,19 +3,16 @@ package router
 import (
 	"net/http"
 
-	accesslist "github.com/0xJacky/Nginx-UI/api/access_list"
 	"github.com/0xJacky/Nginx-UI/api/analytic"
 	"github.com/0xJacky/Nginx-UI/api/backup"
 	"github.com/0xJacky/Nginx-UI/api/certificate"
 	"github.com/0xJacky/Nginx-UI/api/cluster"
-	"github.com/0xJacky/Nginx-UI/api/config"
 	"github.com/0xJacky/Nginx-UI/api/crypto"
 	dnsapi "github.com/0xJacky/Nginx-UI/api/dns"
 	"github.com/0xJacky/Nginx-UI/api/event"
 	"github.com/0xJacky/Nginx-UI/api/external_notify"
 	"github.com/0xJacky/Nginx-UI/api/geolite"
 	"github.com/0xJacky/Nginx-UI/api/host"
-	"github.com/0xJacky/Nginx-UI/api/ingress"
 	"github.com/0xJacky/Nginx-UI/api/license"
 	"github.com/0xJacky/Nginx-UI/api/llm"
 	modules "github.com/0xJacky/Nginx-UI/api/modules"
@@ -25,13 +22,8 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/pages"
 	plugins "github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/api/public"
-	"github.com/0xJacky/Nginx-UI/api/sites"
-	snippetapi "github.com/0xJacky/Nginx-UI/api/snippet"
-	"github.com/0xJacky/Nginx-UI/api/streams"
 	"github.com/0xJacky/Nginx-UI/api/system"
-	"github.com/0xJacky/Nginx-UI/api/template"
 	"github.com/0xJacky/Nginx-UI/api/terminal"
-	"github.com/0xJacky/Nginx-UI/api/upstream"
 	"github.com/0xJacky/Nginx-UI/internal/audit"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/mcp"
@@ -112,12 +104,6 @@ func InitRouter() {
 			analytic.InitRouter(g)
 			nginx.InitRouter(g)
 			nginx.InitPerformanceModuleRouter(g)
-			sites.InitRouter(g)
-			accesslist.InitRouter(g)
-			snippetapi.InitRouter(g)
-			streams.InitRouter(g)
-			config.InitRouter(g)
-			template.InitRouter(g)
 			certificate.InitCertificateRouter(g)
 			certificate.InitDNSCredentialRouter(g)
 			certificate.InitAcmeUserRouter(g)
@@ -135,12 +121,6 @@ func InitRouter() {
 			nginxLog.InitRouter(g)
 			modules.InitRouter(g)
 			plugins.InitRouter(g)
-			// Modules compiled into the core keep their public paths: their
-			// routes are mounted on the same authenticated group the built-in
-			// handlers used before the capability moved into the module.
-			plugins.MountBuiltinModules(plugins.MountPoints{Public: root, Local: local, Proxy: g})
-			upstream.InitHTTPRouter(g)
-			ingress.InitRouter(g)
 			g.GET("/geolite/status", geolite.GetStatus)
 		}
 
@@ -154,12 +134,15 @@ func InitRouter() {
 			certificate.InitCertificateWebSocketRouter(w)
 			event.InitRouter(w)
 			nginxLog.InitWebSocketRouter(w)
-			sites.InitWebSocketRouter(w)
-			upstream.InitWebSocketRouter(w)
 			system.InitWebSocketRouter(w)
 			nginx.InitWebSocketRouter(w)
 			cluster.InitWebSocketRouter(w)
 			w.GET("/geolite/download", geolite.DownloadGeoLiteDB)
 		}
+
+		// Modules compiled into the core keep their public paths: their routes
+		// are mounted on the same groups the built-in handlers used before the
+		// capability moved into the module.
+		plugins.MountBuiltinModules(plugins.MountPoints{Public: root, Local: local, Proxy: g, WebSocket: w})
 	}
 }

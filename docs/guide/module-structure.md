@@ -247,7 +247,7 @@ Examples:
 | Target module | Current state |
 | --- | --- |
 | Core nginx basic | Done. The core runs `test`, `reload` and `restart` locally and exposes them on the node API; the `nginx-control` module is gone |
-| `nginx-management` | Sites, streams, snippets, access control, config, templates, upstreams and ingress are still core: the largest gap |
+| `nginx-management` | Partial. Built-in module owns the API of sites, streams, snippets, access control, config, templates, upstreams and ingress. The record stores, file orchestration and maintenance mode remain in the core |
 | `metrics-collect` | `nginx-performance` provides collection and the remote interface |
 | `metrics-display` | Display still lives in the frontend SPA |
 | `log-store`, `log-collect`, `log-management` | Indexer, search and analytics are core; `nginx-log` only serves the raw page |
@@ -268,6 +268,7 @@ Examples:
 | `users-base` | Done. Built-in mandatory module in `internal/modules/usersbase`: local accounts, sign-in, sessions, 2FA, passkeys, recovery codes, API tokens, sign-in protection and user management |
 | `users-ext` | Done. Built-in optional module in `internal/modules/usersext`: OIDC and CASdoor sign-in, with a hard dependency on `users-base` |
 | `files` | Done. One external module named `files` owns allowlisted reads and transactional writes on both node kinds; `nginx-files` and `nginx-apply` are gone, and their left-over registrations are retired on upgrade |
+| `nginx-management` | Partial. Built-in module in `internal/modules/nginxmanagement` owns the management API (sites, streams, snippets, access control, config, templates, upstreams, ingress) and mounts the WebSocket routes of sites and upstreams. The stores and maintenance mode are still core |
 | Capability resolution | Pending: display and management modules still call their provider directly; there is no local-or-remote resolution yet |
 | Rest of the migration order | Pending, see below |
 

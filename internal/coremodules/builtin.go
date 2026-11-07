@@ -47,6 +47,9 @@ type MountPoints struct {
 	// Proxy is authenticated and proxy-aware. This is where a capability page
 	// mounts, because it may target the selected node.
 	Proxy *gin.RouterGroup
+	// WebSocket is the authenticated WebSocket group. Use it for a duplex or
+	// server-push endpoint a capability owns.
+	WebSocket *gin.RouterGroup
 }
 
 // BuiltinRouter is a builtin module that owns HTTP routes. Mount runs once at
@@ -157,9 +160,10 @@ func (h *Host) MountBuiltins(points MountPoints) {
 			continue
 		}
 		router.Mount(MountPoints{
-			Public: h.gate(points.Public, name),
-			Local:  h.gate(points.Local, name),
-			Proxy:  h.gate(points.Proxy, name),
+			Public:    h.gate(points.Public, name),
+			Local:     h.gate(points.Local, name),
+			Proxy:     h.gate(points.Proxy, name),
+			WebSocket: h.gate(points.WebSocket, name),
 		})
 	}
 }

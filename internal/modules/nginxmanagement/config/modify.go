@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/api"
-	"github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/config"
+	"github.com/0xJacky/Nginx-UI/internal/moduleio"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/nodeexec"
@@ -131,7 +131,7 @@ func EditConfig(c *gin.Context) {
 			return
 		}
 		wrote := false
-		if raw, applyErr := plugins.RunLocalApply(c.Request.Context(), agentapi.ApplyRequest{Ops: []agentapi.FileOp{{Type: agentapi.OpWrite, Path: absPath, Content: content, Mode: "0644"}}}); applyErr == nil {
+		if raw, applyErr := moduleio.Apply(c.Request.Context(), agentapi.ApplyRequest{Ops: []agentapi.FileOp{{Type: agentapi.OpWrite, Path: absPath, Content: content, Mode: "0644"}}}); applyErr == nil {
 			var moduleResult struct {
 				OK bool `json:"ok"`
 			}

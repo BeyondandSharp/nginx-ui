@@ -156,6 +156,12 @@ migration order for one capability is:
 - `internal/builtinmodules` is the canonical list of modules compiled into a
   full node. `settings` and `users-base` are mandatory builtins; `users-ext`
   is optional and declares a hard dependency on `users-base`.
+- `internal/modules/nginxmanagement` owns the management API: sites, streams,
+  snippets, access control, configuration, templates, upstreams and ingress.
+  The record stores and maintenance mode stay in the core, and nginx basic
+  control is not part of it.
+- `internal/moduleio` is the seam a module uses to reach the local files module
+  without importing the plugin host, keeping the module package acyclic.
 - `internal/modules/settings` owns the settings center API.
   `internal/modules/usersbase` owns local sign-in, account state and user
   management; `internal/modules/usersext` owns OIDC and CASdoor. The account
@@ -210,7 +216,7 @@ migration order for one capability is:
 | DNS records and challenges | `nginx-dns` | module, fallback | module |
 | ACME issuance | `nginx-acme` | core pipeline | module |
 | Log indexing, search, analytics | none | core indexer | not available |
-| Sites, streams, snippets, config | none | core orchestration + module I/O | core orchestration |
+| Sites, streams, snippets, config | `nginx-management` (builtin) | module | not available |
 | Certificate store and deployment | none | core | core |
 | Settings center | `settings` (builtin) | module | not available |
 | Users and auth | `users-base`, `users-ext` (builtin) | module | not available |
@@ -235,7 +241,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, pages and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
-| 7 built-in modules | in progress | Builtin module kind, mandatory modules and hard dependency rules are in place; `settings`, `users-base` and `users-ext` are builtins |
+| 7 built-in modules | in progress | Builtin module kind, mandatory modules and hard dependency rules are in place; `settings`, `users-base`, `users-ext` and `nginx-management` are builtins |
 
 ### Verification
 
@@ -270,6 +276,8 @@ The implementation is concentrated in a few packages:
 | `api/plugins` | bundled module table, builtin registration and mounting, local runner, file/read hooks, third-party plugin host |
 | `internal/builtinmodules` | Modules compiled into a full node |
 | `internal/modules/settings` | Built-in settings module and its routes |
+| `internal/modules/nginxmanagement` | Built-in management module: sites, streams, snippets, access control, config, templates, upstreams, ingress |
+| `internal/moduleio` | Local files module seam for in-core modules |
 | `internal/modules/usersbase`, `internal/modules/usersext` | Built-in user modules: local sign-in and account management, external identity providers |
 | `internal/authredirect` | Shared SPA login redirects for callbacks and MFA pre-auth |
 | `app/src/lib/node/navigation.ts` | Frontend navigation, feature flags and page gating |

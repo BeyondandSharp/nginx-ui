@@ -9,11 +9,11 @@ import (
 	"testing"
 
 	nginxlogapi "github.com/0xJacky/Nginx-UI/api/nginx_log"
-	"github.com/0xJacky/Nginx-UI/api/sites"
 	"github.com/0xJacky/Nginx-UI/api/system"
-	"github.com/0xJacky/Nginx-UI/api/upstream"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/sites"
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/upstream"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
 	internaluser "github.com/0xJacky/Nginx-UI/internal/user"
 	"github.com/0xJacky/Nginx-UI/model"
