@@ -87,6 +87,18 @@ func Destroy(c *gin.Context) {
 }
 
 func DestroyAll(c *gin.Context) {
+	if err := notifystore.DeleteAll(c.Request.Context()); err == nil {
+		// Keep the historical auto-increment reset; only the record deletion
+		// goes through the provider.
+		if db := model.UseDB(); db != nil {
+			_ = db.Exec("UPDATE sqlite_sequence SET seq = 0 WHERE name = 'notifications';").Error
+		}
+		c.JSON(http.StatusOK, gin.H{"message": "ok"})
+		return
+	} else if !errors.Is(err, notifystore.ErrUnavailable) && !errors.Is(err, notifystore.ErrDisabled) {
+		cosy.ErrHandler(c, err)
+		return
+	}
 	db := model.UseDB()
 	// remove all records
 	err := db.Exec("DELETE FROM notifications").Error

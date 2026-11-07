@@ -484,3 +484,27 @@ func List(ctx context.Context, page, pageSize int, notificationType *int) ([]mod
 	}
 	return notifications, total, nil
 }
+
+// DeleteAll removes every notification through the contract. It walks the list
+// pages because deletion shifts the cursor window; the batch size is capped by
+// the page limit.
+func DeleteAll(ctx context.Context) error {
+	client, err := writerClient()
+	if err != nil {
+		return err
+	}
+	for {
+		page, err := client.List(ctx, storageapi.Query{Collection: Collection, Limit: storageapi.MaxLimit})
+		if err != nil {
+			return err
+		}
+		if len(page.Records) == 0 {
+			return nil
+		}
+		for _, record := range page.Records {
+			if err := client.Delete(ctx, Collection, record.ID, nil); err != nil {
+				return err
+			}
+		}
+	}
+}

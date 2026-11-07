@@ -184,3 +184,18 @@ func TestNotificationCountAndListHelper(t *testing.T) {
 	require.Equal(t, int64(1), total)
 	require.Len(t, notifications, 1)
 }
+
+func TestNotificationDeleteAll(t *testing.T) {
+	_, client, _ := newStore(t)
+	ctx := context.Background()
+	for i := 0; i < 3; i++ {
+		require.NoError(t, notifystore.Create(ctx, &model.Notification{Title: "clear"}))
+	}
+	require.NoError(t, notifystore.DeleteAll(ctx))
+	count, err := client.Count(ctx, storageapi.Query{Collection: notifystore.Collection})
+	require.NoError(t, err)
+	require.Zero(t, count)
+	page, err := client.List(ctx, storageapi.Query{Collection: notifystore.Collection})
+	require.NoError(t, err)
+	require.Empty(t, page.Records)
+}
