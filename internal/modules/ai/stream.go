@@ -1,4 +1,4 @@
-package llm
+package aimodule
 
 import (
 	"encoding/json"

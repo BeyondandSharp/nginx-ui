@@ -1,4 +1,4 @@
-package llm
+package aimodule
 
 import (
 	"testing"

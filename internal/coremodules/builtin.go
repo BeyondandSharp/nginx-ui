@@ -53,6 +53,9 @@ type MountPoints struct {
 	// Setup is the first-run setup group. Use it only for routes that must be
 	// reachable before the instance is configured.
 	Setup *gin.RouterGroup
+	// LocalWebSocket is authenticated but never proxied to a remote node. Use
+	// it for controller-local streams.
+	LocalWebSocket *gin.RouterGroup
 }
 
 // BuiltinRouter is a builtin module that owns HTTP routes. Mount runs once at
@@ -163,11 +166,12 @@ func (h *Host) MountBuiltins(points MountPoints) {
 			continue
 		}
 		router.Mount(MountPoints{
-			Public:    h.gate(points.Public, name),
-			Local:     h.gate(points.Local, name),
-			Proxy:     h.gate(points.Proxy, name),
-			WebSocket: h.gate(points.WebSocket, name),
-			Setup:     h.gate(points.Setup, name),
+			Public:         h.gate(points.Public, name),
+			Local:          h.gate(points.Local, name),
+			Proxy:          h.gate(points.Proxy, name),
+			WebSocket:      h.gate(points.WebSocket, name),
+			Setup:          h.gate(points.Setup, name),
+			LocalWebSocket: h.gate(points.LocalWebSocket, name),
 		})
 	}
 }

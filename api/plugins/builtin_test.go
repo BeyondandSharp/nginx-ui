@@ -20,7 +20,7 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	engine := gin.New()
 	api := engine.Group("/api")
 	setup := engine.Group("/api/setup")
-	MountBuiltinModules(MountPoints{Public: api, Local: api, Proxy: api, WebSocket: api, Setup: setup})
+	MountBuiltinModules(MountPoints{Public: api, Local: api, Proxy: api, WebSocket: api, Setup: setup, LocalWebSocket: api})
 
 	mounted := make(map[string]bool)
 	for _, route := range engine.Routes() {
@@ -47,6 +47,9 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/auto_backup"], "backup did not mount the auto-backup list")
 	require.True(t, mounted["GET /api/backup"], "backup did not mount the backup route")
 	require.True(t, mounted["POST /api/setup/restore"], "backup did not mount the setup restore route")
+	require.True(t, mounted["GET /api/llm_sessions"], "ai did not mount the session list")
+	require.True(t, mounted["POST /api/llm"], "ai did not mount the local completion route")
+	require.True(t, mounted["GET /api/code_completion"], "ai did not mount the code completion stream")
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -112,6 +115,13 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.False(t, notifyModule.Mandatory)
 	require.Equal(t, []string{"notify"}, notifyModule.Provides)
 	require.True(t, host.CapabilityAvailable("notify"))
+
+	aiModule, ok := host.Status("ai")
+	require.True(t, ok)
+	require.True(t, aiModule.Builtin)
+	require.Equal(t, []string{"ai"}, aiModule.Provides)
+	require.Equal(t, []string{"settings"}, aiModule.Capabilities)
+	require.Contains(t, aiModule.Permissions, "secrets")
 
 	backupModule, ok := host.Status("backup")
 	require.True(t, ok)

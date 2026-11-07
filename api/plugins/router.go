@@ -143,11 +143,12 @@ func MountBuiltinModules(points MountPoints) {
 			})
 		}
 		router.Mount(MountPoints{
-			Public:    gate(points.Public),
-			Local:     gate(points.Local),
-			Proxy:     gate(points.Proxy),
-			WebSocket: gate(points.WebSocket),
-			Setup:     gate(points.Setup),
+			Public:         gate(points.Public),
+			Local:          gate(points.Local),
+			Proxy:          gate(points.Proxy),
+			WebSocket:      gate(points.WebSocket),
+			Setup:          gate(points.Setup),
+			LocalWebSocket: gate(points.LocalWebSocket),
 		})
 	}
 }

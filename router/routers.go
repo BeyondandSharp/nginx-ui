@@ -8,7 +8,6 @@ import (
 	dnsapi "github.com/0xJacky/Nginx-UI/api/dns"
 	"github.com/0xJacky/Nginx-UI/api/event"
 	"github.com/0xJacky/Nginx-UI/api/host"
-	"github.com/0xJacky/Nginx-UI/api/llm"
 	modules "github.com/0xJacky/Nginx-UI/api/modules"
 	"github.com/0xJacky/Nginx-UI/api/nginx"
 	"github.com/0xJacky/Nginx-UI/api/pages"
@@ -70,7 +69,6 @@ func InitRouter() {
 		// browser, even while the UI is managing a selected remote node.
 		local := root.Group("/", middleware.AuthRequired())
 		{
-			llm.InitLocalRouter(local)
 		}
 
 		// Local-only WebSocket routes (no proxy). WebSocket handshakes cannot
@@ -78,7 +76,6 @@ func InitRouter() {
 		// also accepts the token from the query string.
 		localWs := root.Group("/", middleware.AuthRequiredWS())
 		{
-			llm.InitLocalWebSocketRouter(localWs)
 		}
 
 		// Authorization required and not websocket request
@@ -94,7 +91,6 @@ func InitRouter() {
 			dnsapi.InitRouter(g)
 			dnsapi.InitChallengeRouter(g)
 			system.InitPrivateRouter(g)
-			llm.InitRouter(g)
 			mcp.InitManagementRouter(g)
 			cluster.InitRouter(g)
 			cluster.InitRebootRouter(g)
@@ -118,6 +114,6 @@ func InitRouter() {
 		// Modules compiled into the core keep their public paths: their routes
 		// are mounted on the same groups the built-in handlers used before the
 		// capability moved into the module.
-		plugins.MountBuiltinModules(plugins.MountPoints{Public: root, Local: local, Proxy: g, WebSocket: w, Setup: setup})
+		plugins.MountBuiltinModules(plugins.MountPoints{Public: root, Local: local, Proxy: g, WebSocket: w, Setup: setup, LocalWebSocket: localWs})
 	}
 }

@@ -1,4 +1,4 @@
-package llm
+package aimodule
 
 import (
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
