@@ -245,12 +245,25 @@ func ModifyAutoBackup(c *gin.Context) {
 //
 // Response: Success confirmation
 func DestroyAutoBackup(c *gin.Context) {
-	cosy.Core[model.AutoBackup](c).BeforeExecuteHook(func(ctx *cosy.Ctx[model.AutoBackup]) {
-		// Remove cron job before deleting the backup task
-		if err := cron.RemoveAutoBackupJob(ctx.Model.ID); err != nil {
-			logger.Errorf("Failed to remove auto backup job %d: %v", ctx.Model.ID, err)
-		}
-	}).Destroy()
+	id := cast.ToUint64(c.Param("id"))
+	// Remove cron job before deleting the backup task, as the legacy path did.
+	if err := cron.RemoveAutoBackupJob(id); err != nil {
+		logger.Errorf("Failed to remove auto backup job %d: %v", id, err)
+	}
+	err := backupstore.DeleteAutoBackup(c.Request.Context(), id)
+	if errors.Is(err, backupstore.ErrUnavailable) || errors.Is(err, backupstore.ErrDisabled) {
+		cosy.Core[model.AutoBackup](c).BeforeExecuteHook(func(ctx *cosy.Ctx[model.AutoBackup]) {
+			if err := cron.RemoveAutoBackupJob(ctx.Model.ID); err != nil {
+				logger.Errorf("Failed to remove auto backup job %d: %v", ctx.Model.ID, err)
+			}
+		}).Destroy()
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 // TestS3Connection tests the S3 connection for auto backup configuration.

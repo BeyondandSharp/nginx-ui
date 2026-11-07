@@ -49,9 +49,11 @@ func (p *Provider) Collections() []storageapi.Collection {
 	return []storageapi.Collection{Collection}
 }
 
-// Operations implements storageapi.Provider.
+// Operations implements storageapi.Provider. The cron runner and validation
+// hooks still live in the module; the provider supports versioned writes for
+// the delete path and future API migration.
 func (p *Provider) Operations() []string {
-	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount}
+	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount, storageapi.OpPut, storageapi.OpDelete}
 }
 
 type entry struct {
@@ -118,6 +120,7 @@ func decode(record storageapi.Record, caller storageapi.Caller) (*model.AutoBack
 		return nil, err
 	}
 	job.ID = id
+	job.Version = record.Version
 	if caller.Secrets && len(record.Secrets) > 0 {
 		var config secrets
 		if err := json.Unmarshal(record.Secrets, &config); err != nil {
@@ -138,6 +141,10 @@ func (p *Provider) Serve(_ context.Context, caller storageapi.Caller, req storag
 		return p.list(caller, req)
 	case storageapi.OpCount:
 		return p.count(req)
+	case storageapi.OpPut:
+		return p.put(caller, req)
+	case storageapi.OpDelete:
+		return p.delete(req)
 	default:
 		return fail(storageapi.CodeUnsupported, "operation "+req.Op+" is not supported"), nil
 	}
@@ -160,7 +167,7 @@ func (p *Provider) get(caller storageapi.Caller, req storageapi.Request) (storag
 		return fail(storageapi.CodeUnavailable, err.Error()), nil
 	}
 	return storageapi.Response{Record: &storageapi.Record{
-		ID: strconv.FormatUint(job.ID, 10), Collection: Collection, Version: 1,
+		ID: strconv.FormatUint(job.ID, 10), Collection: Collection, Version: job.Version,
 		Data: data, Secrets: secretData,
 	}}, nil
 }
@@ -201,7 +208,7 @@ func (p *Provider) list(caller storageapi.Caller, req storageapi.Request) (stora
 			return fail(storageapi.CodeUnavailable, err.Error()), nil
 		}
 		records = append(records, storageapi.Record{
-			ID: strconv.FormatUint(row.ID, 10), Collection: Collection, Version: 1,
+			ID: strconv.FormatUint(row.ID, 10), Collection: Collection, Version: row.Version,
 			Data: data, Secrets: secretData,
 		})
 	}
@@ -248,6 +255,130 @@ func (p *Provider) filteredQuery(where json.RawMessage) (*gorm.DB, error) {
 		query = query.Where("last_backup_status = ?", filter.LastBackupStatus)
 	}
 	return query, nil
+}
+
+func (p *Provider) put(caller storageapi.Caller, req storageapi.Request) (storageapi.Response, error) {
+	if len(req.Mutations) != 1 || req.Mutations[0].Record == nil {
+		return fail(storageapi.CodeUnsupported, "put requires exactly one record"), nil
+	}
+	mutation := req.Mutations[0]
+	if len(mutation.Record.Secrets) > 0 && !caller.Secrets {
+		return fail(storageapi.CodeDenied, "S3 credentials require the secrets permission"), nil
+	}
+	var item entry
+	if err := json.Unmarshal(mutation.Record.Data, &item); err != nil {
+		return fail(storageapi.CodeUnsupported, "invalid auto-backup payload"), nil
+	}
+	var s3Secrets secrets
+	if len(mutation.Record.Secrets) > 0 {
+		if err := json.Unmarshal(mutation.Record.Secrets, &s3Secrets); err != nil {
+			return fail(storageapi.CodeUnsupported, "invalid auto-backup secrets"), nil
+		}
+	}
+
+	if mutation.Record.ID == "" {
+		if mutation.IfVersion != nil {
+			return fail(storageapi.CodeUnsupported, "create does not take a version"), nil
+		}
+		job := &model.AutoBackup{
+			Name: item.Name, BackupType: item.BackupType, StorageType: item.StorageType,
+			BackupPath: item.BackupPath, StoragePath: item.StoragePath, CronExpression: item.CronExpression,
+			Enabled: item.Enabled, RetentionCount: item.RetentionCount,
+			LastBackupStatus: item.LastBackupStatus, LastBackupError: item.LastBackupError,
+			S3Endpoint: item.S3Endpoint, S3Bucket: item.S3Bucket, S3Region: item.S3Region,
+			S3AccessKeyID: s3Secrets.AccessKeyID, S3SecretAccessKey: s3Secrets.SecretAccessKey,
+			Version: 1,
+		}
+		if err := p.db.Create(job).Error; err != nil {
+			return fail(storageapi.CodeUnavailable, err.Error()), nil
+		}
+		data, secretData, err := encode(job, false)
+		if err != nil {
+			return fail(storageapi.CodeUnavailable, err.Error()), nil
+		}
+		return storageapi.Response{Record: &storageapi.Record{
+			ID: strconv.FormatUint(job.ID, 10), Collection: Collection, Version: job.Version,
+			Data: data, Secrets: secretData,
+		}}, nil
+	}
+
+	id, err := strconv.ParseUint(mutation.Record.ID, 10, 64)
+	if err != nil {
+		return fail(storageapi.CodeNotFound, "record not found"), nil
+	}
+	var job model.AutoBackup
+	if err := p.db.First(&job, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fail(storageapi.CodeNotFound, "record not found"), nil
+		}
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	if mutation.IfVersion == nil || job.Version != *mutation.IfVersion {
+		return fail(storageapi.CodeConflict, "stale version"), nil
+	}
+	version := job.Version + 1
+	update := &model.AutoBackup{
+		Name: item.Name, BackupType: item.BackupType, StorageType: item.StorageType,
+		BackupPath: item.BackupPath, StoragePath: item.StoragePath, CronExpression: item.CronExpression,
+		Enabled: item.Enabled, RetentionCount: item.RetentionCount,
+		LastBackupStatus: item.LastBackupStatus, LastBackupError: item.LastBackupError,
+		S3Endpoint: item.S3Endpoint, S3Bucket: item.S3Bucket, S3Region: item.S3Region,
+		Version: version,
+	}
+	fields := []string{"name", "backup_type", "storage_type", "backup_path", "storage_path",
+		"cron_expression", "enabled", "retention_count", "last_backup_status", "last_backup_error",
+		"s3_endpoint", "s3_bucket", "s3_region", "version"}
+	if len(mutation.Record.Secrets) > 0 {
+		update.S3AccessKeyID = s3Secrets.AccessKeyID
+		update.S3SecretAccessKey = s3Secrets.SecretAccessKey
+		fields = append(fields, "s3_access_key_id", "s3_secret_access_key")
+	}
+	if err := p.db.Model(&model.AutoBackup{}).Where("id = ?", job.ID).
+		Select(fields).Updates(update).Error; err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	data, secretData, err := encode(update, false)
+	if err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	return storageapi.Response{Record: &storageapi.Record{
+		ID: strconv.FormatUint(job.ID, 10), Collection: Collection, Version: version,
+		Data: data, Secrets: secretData,
+	}}, nil
+}
+
+func (p *Provider) delete(req storageapi.Request) (storageapi.Response, error) {
+	if len(req.Mutations) != 1 {
+		return fail(storageapi.CodeUnsupported, "delete requires exactly one mutation"), nil
+	}
+	mutation := req.Mutations[0]
+	id, err := strconv.ParseUint(mutation.ID, 10, 64)
+	if err != nil {
+		return fail(storageapi.CodeNotFound, "record not found"), nil
+	}
+	var job model.AutoBackup
+	if err := p.db.First(&job, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fail(storageapi.CodeNotFound, "record not found"), nil
+		}
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	if mutation.IfVersion != nil && job.Version != *mutation.IfVersion {
+		return fail(storageapi.CodeConflict, "stale version"), nil
+	}
+	if err := p.db.Delete(&job).Error; err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	return storageapi.Response{}, nil
+}
+
+// DeleteAutoBackup removes one auto-backup configuration through the provider.
+func DeleteAutoBackup(ctx context.Context, id uint64) error {
+	read, err := readClient()
+	if err != nil {
+		return err
+	}
+	return read.Delete(ctx, Collection, strconv.FormatUint(id, 10), nil)
 }
 
 // Filters mirrors the module API query parameters.

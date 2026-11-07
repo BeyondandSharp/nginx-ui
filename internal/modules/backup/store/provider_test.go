@@ -2,12 +2,14 @@ package backupstore_test
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strconv"
 	"testing"
 
 	backupstore "github.com/0xJacky/Nginx-UI/internal/modules/backup/store"
 	"github.com/0xJacky/Nginx-UI/internal/storage"
+	"github.com/0xJacky/Nginx-UI/internal/storageapi"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/settings"
@@ -72,4 +74,46 @@ func TestAutoBackupDisable(t *testing.T) {
 	backupstore.Disable()
 	_, _, err := backupstore.List(context.Background(), 1, 10, backupstore.Filters{})
 	require.ErrorIs(t, err, backupstore.ErrDisabled)
+}
+
+func TestAutoBackupVersionedWrites(t *testing.T) {
+	broker, _ := newStore(t)
+	broker.Grant("writer", backupstore.Collection)
+	broker.GrantSecrets("writer")
+	writer, err := broker.Client("writer", nil)
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	created, err := writer.Put(ctx, storageapi.Record{
+		Collection: backupstore.Collection,
+		Data:       json.RawMessage(`{"name":"daily","backup_type":"nginx_and_nginx_ui","storage_type":"s3","storage_path":"/backup","cron_expression":"0 0 * * *","enabled":true}`),
+		Secrets:    json.RawMessage(`{"access_key_id":"access","secret_access_key":"secret"}`),
+	})
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), created.Version)
+	require.NotEmpty(t, created.ID)
+
+	got, err := writer.Get(ctx, backupstore.Collection, created.ID)
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), got.Version)
+	require.JSONEq(t, `{"access_key_id":"access","secret_access_key":"secret"}`, string(got.Secrets))
+
+	got.Data = json.RawMessage(`{"name":"daily-updated","backup_type":"nginx_and_nginx_ui","storage_type":"s3","storage_path":"/backup","cron_expression":"0 0 * * *","enabled":false}`)
+	updated, err := writer.Put(ctx, got)
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), updated.Version)
+	jobs, _, err := backupstore.List(ctx, 1, 10, backupstore.Filters{NameLike: "updated"})
+	require.NoError(t, err)
+	require.Len(t, jobs, 1)
+	require.False(t, jobs[0].Enabled)
+
+	got.Version = 1
+	_, err = writer.Put(ctx, got)
+	require.Error(t, err)
+
+	stale := uint64(1)
+	require.Error(t, writer.Delete(ctx, backupstore.Collection, created.ID, &stale))
+	require.NoError(t, writer.Delete(ctx, backupstore.Collection, created.ID, nil))
+	_, err = writer.Get(ctx, backupstore.Collection, created.ID)
+	require.Error(t, err)
 }
