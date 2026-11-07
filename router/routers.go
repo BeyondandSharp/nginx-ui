@@ -3,11 +3,9 @@ package router
 import (
 	"net/http"
 
-	"github.com/0xJacky/Nginx-UI/api/cluster"
 	"github.com/0xJacky/Nginx-UI/api/crypto"
 	dnsapi "github.com/0xJacky/Nginx-UI/api/dns"
 	"github.com/0xJacky/Nginx-UI/api/event"
-	"github.com/0xJacky/Nginx-UI/api/host"
 	modules "github.com/0xJacky/Nginx-UI/api/modules"
 	"github.com/0xJacky/Nginx-UI/api/nginx"
 	"github.com/0xJacky/Nginx-UI/api/pages"
@@ -92,9 +90,6 @@ func InitRouter() {
 			dnsapi.InitChallengeRouter(g)
 			system.InitPrivateRouter(g)
 			mcp.InitManagementRouter(g)
-			cluster.InitRouter(g)
-			cluster.InitRebootRouter(g)
-			host.InitRouter(g)
 			modules.InitRouter(g)
 			plugins.InitRouter(g)
 		}
@@ -108,7 +103,6 @@ func InitRouter() {
 			event.InitRouter(w)
 			system.InitWebSocketRouter(w)
 			nginx.InitWebSocketRouter(w)
-			cluster.InitWebSocketRouter(w)
 		}
 
 		// Modules compiled into the core keep their public paths: their routes

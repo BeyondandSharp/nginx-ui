@@ -1,4 +1,4 @@
-package cluster
+package nodesmodule
 
 import (
 	"github.com/0xJacky/Nginx-UI/internal/middleware"

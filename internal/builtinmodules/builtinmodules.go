@@ -13,10 +13,12 @@ import (
 	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	geoip "github.com/0xJacky/Nginx-UI/internal/modules/geoip"
+	hostmode "github.com/0xJacky/Nginx-UI/internal/modules/hostmode"
 	licensemodule "github.com/0xJacky/Nginx-UI/internal/modules/license"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement"
+	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
 	"github.com/0xJacky/Nginx-UI/internal/modules/notify"
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
 	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
@@ -41,6 +43,8 @@ var modules = []coremodules.Builtin{
 	upgrademodule.New(),
 	backupmodule.New(),
 	aimodule.New(),
+	hostmode.New(),
+	nodesmodule.New(),
 }
 
 // All returns every module compiled into the core.

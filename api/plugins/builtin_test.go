@@ -50,6 +50,8 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/llm_sessions"], "ai did not mount the session list")
 	require.True(t, mounted["POST /api/llm"], "ai did not mount the local completion route")
 	require.True(t, mounted["GET /api/code_completion"], "ai did not mount the code completion stream")
+	require.True(t, mounted["GET /api/host/setup/publickey"], "host-mode did not mount the setup wizard")
+	require.True(t, mounted["GET /api/nodes"], "nodes did not mount the node list")
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -115,6 +117,18 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.False(t, notifyModule.Mandatory)
 	require.Equal(t, []string{"notify"}, notifyModule.Provides)
 	require.True(t, host.CapabilityAvailable("notify"))
+
+	nodesModule, ok := host.Status("nodes")
+	require.True(t, ok)
+	require.True(t, nodesModule.Builtin)
+	require.Equal(t, []string{"nodes"}, nodesModule.Provides)
+	require.Equal(t, []string{"files", "certificates"}, nodesModule.Capabilities)
+
+	hostMode, ok := host.Status("host-mode")
+	require.True(t, ok)
+	require.True(t, hostMode.Builtin)
+	require.Equal(t, []string{"host-mode"}, hostMode.Provides)
+	require.Equal(t, []string{"files"}, hostMode.Capabilities)
 
 	aiModule, ok := host.Status("ai")
 	require.True(t, ok)

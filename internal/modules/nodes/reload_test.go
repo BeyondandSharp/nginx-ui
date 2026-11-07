@@ -1,4 +1,4 @@
-package cluster
+package nodesmodule
 
 import (
 	"bytes"

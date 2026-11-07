@@ -256,7 +256,7 @@ Examples:
 | `cert-store` | Partial. The built-in module in `internal/modules/certstore` owns the certificate store and basic management (import, export, archive, revoke, self-signed, deployment). ACME account storage and issuance remain in `api/certificate` until the acme side is split |
 | `acme` | Partial. The built-in `acme` module owns ACME accounts, DNS credentials/providers and the issuance API; the node-side executor is now `acme-node` (formerly `nginx-acme`). Renewal, account rotation and ARI are still missing |
 | `users-base`, `users-ext` | API split into built-in modules. The account store and session service stay in the core so the authentication middleware and mandatory modules keep direct access |
-| `nodes`, `audit`, `host-mode` | All in the core; not modularized |
+| `audit` | Still in the core; the audit trail is middleware and has no API surface of its own yet |
 
 ## Implementation status
 
@@ -278,6 +278,8 @@ Examples:
 | `upgrade` | Partial. Built-in module in `internal/modules/upgrade` owns release discovery, the upgrade channel and the upgrade WebSocket; the upgrader service stays in the core |
 | `backup` | Partial. Built-in module in `internal/modules/backup` owns backup, restore (including the setup-time restore), and auto backup; the archive service stays in the core |
 | `ai` | Partial. Built-in module in `internal/modules/ai` owns LLM sessions, chat completions, model listing, title generation and the code completion WebSocket. MCP management is still core |
+| `host-mode` | Partial. Built-in module in `internal/modules/hostmode` owns the host setup wizard (SSH key management, discovery, connection test, host key trust); the SSH transport stays in the core |
+| `nodes` | Partial. Built-in module in `internal/modules/nodes` owns node and cluster management (pairing, credentials, reload/restart, namespace sync, reboot, enabled-node WebSocket); node transport stays in the core |
 | `metrics-display` | Partial. Built-in module owns the dashboard feature, the analytics API and the analytics WebSocket. It declares the `metrics` capability dependency and renders without a local collector while reporting the capability disabled |
 | `log-management` | Partial. Built-in module in `internal/modules/logmanagement` owns the log API: raw page, search, analytics, geo maps and index administration, plus the log WebSocket. The indexer and collection pipeline remain core, and `log-store`/`log-collect` are still pending |
 | `log-display` | Partial. The external raw-log reader (formerly `nginx-log`) provides the `logs` capability. The page feature is owned by `log-management` until the display/management split is complete |

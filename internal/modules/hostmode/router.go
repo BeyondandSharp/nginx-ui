@@ -1,4 +1,4 @@
-package host
+package hostmode
 
 import (
 	"github.com/0xJacky/Nginx-UI/internal/middleware"

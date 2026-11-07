@@ -249,6 +249,8 @@ migration order for one capability is:
 | Upgrade and release channel | `upgrade` (builtin) | module | not available |
 | Backup, restore and auto backup | `backup` (builtin) | module | not available |
 | LLM sessions and completions | `ai` (builtin) | module | not available |
+| Host setup over SSH | `host-mode` (builtin) | module | not available |
+| Nodes and clustering | `nodes` (builtin) | module | not available |
 | MCP | none | core services | not available |
 
 The remaining core capabilities are either central services (authentication,
@@ -270,7 +272,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, pages and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
-| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup` and `ai` are builtins |
+| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode` and `nodes` are builtins |
 
 ### Verification
 
@@ -316,6 +318,8 @@ The implementation is concentrated in a few packages:
 | `internal/modules/upgrade` | Built-in upgrade module: release discovery, channel, upgrade WebSocket |
 | `internal/modules/backup` | Built-in backup module: backup, restore (setup included), auto backup |
 | `internal/modules/ai` | Built-in AI module: LLM sessions, completions, models, code completion WebSocket |
+| `internal/modules/hostmode` | Built-in host-mode module: SSH setup wizard and host key trust |
+| `internal/modules/nodes` | Built-in nodes module: pairing, credentials, cluster sync, namespaces, reboot |
 | `internal/moduleio` | Local files module seam for in-core modules |
 | `internal/modules/usersbase`, `internal/modules/usersext` | Built-in user modules: local sign-in and account management, external identity providers |
 | `internal/authredirect` | Shared SPA login redirects for callbacks and MFA pre-auth |
