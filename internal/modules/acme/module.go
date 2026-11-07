@@ -7,6 +7,7 @@ package acme
 import (
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 )
 
 // Name is the stable module name used by the host and the registry.
@@ -30,6 +31,9 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Builtin:     true,
 		Permissions: []string{"http"},
 		Provides:    []string{"acme"},
+		// The account and issuance records live in the certificate store, so
+		// removing it without also removing acme would leave a broken module.
+		Dependencies: []string{certstore.Name},
 		// Issuance needs the certificate record interface, a DNS provider for
 		// DNS-01 and the settings interface at run time.
 		Capabilities: []string{"certificates", "dns", "settings"},

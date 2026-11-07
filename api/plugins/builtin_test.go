@@ -240,3 +240,24 @@ func TestLocalPagesExposeBuiltinRoutes(t *testing.T) {
 	require.False(t, byPath["/dashboard"].Enabled, "a disabled display module must disable its page")
 	require.True(t, byPath["/preference"].Enabled, "other module pages stay enabled")
 }
+
+func TestCertStoreCannotBeUninstalledWhileAcmeInstalled(t *testing.T) {
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+
+	host, err := getHost()
+	require.NoError(t, err)
+
+	require.ErrorIs(t, host.Disable("cert-store"), coremodules.ErrDependents)
+
+	removed, err := host.Uninstall("cert-store", true)
+	require.NoError(t, err)
+	require.Equal(t, []string{"acme", "cert-store"}, removed)
+
+	for _, name := range []string{"acme", "cert-store"} {
+		state, ok := host.Status(name)
+		require.True(t, ok)
+		require.False(t, state.Installed, "%s survived the cascade", name)
+	}
+}
