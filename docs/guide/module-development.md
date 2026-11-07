@@ -146,11 +146,13 @@ gateway in its environment:
 | Variable | Meaning |
 | --- | --- |
 | `NGINX_UI_STORAGE_ENDPOINT` | Loopback or Unix-socket endpoint of the storage gateway |
-| `NGINX_UI_STORAGE_TOKEN` | Short-lived token scoped to the module, collections, node and secret access |
+| `NGINX_UI_STORAGE_TOKEN` | Short-lived access token scoped to the module, collections, node and secret access |
+| `NGINX_UI_STORAGE_REFRESH_TOKEN` | Longer-lived token used by `modulekit.Storage` to renew the access token on a 401 |
 | `NGINX_UI_STORAGE_COLLECTIONS` | Comma-separated granted collections |
 
-`modulekit.StorageFromEnv()` returns a `storageapi.Store` over that gateway;
-`modulekit.StorageCollections()` lists the grants. A module that provides a
+`modulekit.StorageFromEnv()` returns a `storageapi.Store` over that gateway and
+refreshes the access token once if it expires; `modulekit.StorageCollections()`
+lists the grants. A module that provides a
 collection declares `provides: store:<owner>/<name>`; the full core or the
 headless agent registers a file provider for it, rooted at the module data
 directory, when the module is installed and enabled. Collections are opaque typed

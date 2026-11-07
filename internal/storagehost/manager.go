@@ -18,8 +18,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/storageapi"
 )
 
-const tokenTTL = 24 * time.Hour
-
 // Option customizes a Manager.
 type Option func(*Manager)
 
@@ -84,6 +82,7 @@ func (m *Manager) start() error {
 		}
 		mux := http.NewServeMux()
 		mux.Handle(storage.GatewayPath, gateway)
+		mux.Handle(storage.RefreshPath, http.HandlerFunc(gateway.ServeRefreshHTTP))
 		server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 		go func() { _ = server.Serve(listener) }()
 		m.gateway = gateway
@@ -107,7 +106,8 @@ func (m *Manager) EnvFor(manifest agentapi.ModuleManifest) (map[string]string, e
 		Module:      manifest.Name,
 		Collections: collections,
 		Secrets:     storage.GrantsSecrets(manifest),
-		ExpiresAt:   time.Now().Add(tokenTTL).Unix(),
+		Kind:        "access",
+		ExpiresAt:   time.Now().Add(storage.AccessTokenTTL).Unix(),
 	})
 }
 

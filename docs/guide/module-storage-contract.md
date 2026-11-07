@@ -525,10 +525,11 @@ environment:
 | Variable | Meaning |
 | --- | --- |
 | `NGINX_UI_STORAGE_ENDPOINT` | Loopback or Unix-socket endpoint of the gateway |
-| `NGINX_UI_STORAGE_TOKEN` | Short-lived, scoped token bound to the module and its grants |
+| `NGINX_UI_STORAGE_TOKEN` | Short-lived access token bound to the module and its grants |
+| `NGINX_UI_STORAGE_REFRESH_TOKEN` | Longer-lived token used only at `/refresh` to renew the access token |
 | `NGINX_UI_STORAGE_COLLECTIONS` | Comma-separated granted collections |
 
-A module without `database` in its manifest does not receive these variables.
+A module without `database` in its manifest does not receive these variables. A long-lived worker exchanges the refresh token at `/refresh` for a new access token; `modulekit.Storage` does this automatically once on a 401.
 
 ### Failure and degradation
 
@@ -735,7 +736,7 @@ Phase 0 (contract foundation):
 | Default broker registry | Done. `storage.DefaultBroker`/`RegisterProvider` is the process-wide broker used by the gateway; providers can be registered by the host or a module |
 | File provider | Done. `internal/storage/fileprovider` keeps `<root>/<owner>/<name>/<id>.json`, seals secret fields with AES-256-GCM under a 0600 `.storage-key`, implements versions, opaque-cursor pagination, rollback batches and persisted idempotency under `.idempotency`. The headless agent registers it for provider modules |
 | Database provider | Done. `internal/storage/dbprovider` stores opaque documents in the `storage_records` table (`model.StorageRecord`, auto-migrated), encrypts the secrets column with `json[aes]`, uses conditional updates for versions, cursor pagination and rollback transactions for batches. It is generic for now; per-domain tables still need their own adapters before a store pilot. Idempotency keys persist in the `storage_idempotency` table |
-| Token lifetime | Open. Tokens live 24 hours; a long-lived worker needs a refresh mechanism (see Open questions) |
+| Token lifetime | Done. Access tokens live 24 hours; a 30-day refresh token is issued in the same environment, `/refresh` mints a new access token, and `modulekit.Storage` retries once after a 401 |
 | Events | Done. After a committed write the broker publishes `<owner>/<name>.changed` with `{collection, id, operation}` on the host event bus; a failed operation publishes nothing |
 | Encryption at rest | DB provider uses the `json[aes]` serializer; the file provider uses AES-256-GCM; the in-memory provider is test-only and stores plaintext |
 | Secret-read audit | Done. A secret read by a caller with the `secrets` grant appends `store.secrets <collection>` to `moduleaudit`; parameters and secrets are never logged |
@@ -779,10 +780,9 @@ Next step: Phase 1 (notify, backup, license) as described above; the per-domain 
 12. Does `settings` need the contract for the module settings it persists, or
     does it stay a configuration-file store outside the database contract?
 
-13. How should a long-lived artifact worker refresh its storage token? The
-    current gateway issues a 24-hour token in the process environment, which a
-    worker can outlive; a per-action reissue or a signed refresh endpoint is
-    needed.
+13. Resolved: a long-lived worker uses the 30-day refresh token delivered in
+    its environment; `/refresh` mints a new 24-hour access token and the client
+    retries once on a 401.
 
 ## References
 

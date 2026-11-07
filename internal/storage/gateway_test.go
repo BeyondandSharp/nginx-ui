@@ -28,13 +28,10 @@ func gatewayFixture(t *testing.T) (*Gateway, []byte) {
 
 func gatewayServer(t *testing.T, gateway *Gateway) *httptest.Server {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != GatewayPath {
-			http.NotFound(w, r)
-			return
-		}
-		gateway.ServeHTTP(w, r)
-	}))
+	mux := http.NewServeMux()
+	mux.Handle(GatewayPath, gateway)
+	mux.Handle(RefreshPath, http.HandlerFunc(gateway.ServeRefreshHTTP))
+	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	return server
 }
@@ -110,7 +107,7 @@ func TestGatewayRejectsExpiredAndTamperedTokens(t *testing.T) {
 	require.NoError(t, err)
 	_, err = client.List(ctx, storageapi.Query{Collection: "demo/items"})
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "Unauthorized")
+	require.Contains(t, err.Error(), "expired")
 
 	valid, err := IssueToken(key, Scope{
 		Module: "artifact", Collections: []storageapi.Collection{"demo/items"},
@@ -122,7 +119,7 @@ func TestGatewayRejectsExpiredAndTamperedTokens(t *testing.T) {
 	require.NoError(t, err)
 	_, err = client.List(ctx, storageapi.Query{Collection: "demo/items"})
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "Unauthorized")
+	require.Contains(t, err.Error(), "signature")
 }
 
 func TestGatewayEnvCarriesScope(t *testing.T) {
@@ -162,4 +159,63 @@ func TestModulekitStorageFromEnv(t *testing.T) {
 	collections := modulekit.StorageCollections()
 	require.Len(t, collections, 1)
 	require.True(t, strings.HasPrefix(string(collections[0]), "demo/"))
+}
+
+func TestGatewayRefreshTokenIssuesAccess(t *testing.T) {
+	gateway, key := gatewayFixture(t)
+	server := gatewayServer(t, gateway)
+	refreshToken, err := IssueToken(key, Scope{
+		Module: "artifact", Collections: []storageapi.Collection{"demo/items"},
+		Kind: "refresh", ExpiresAt: time.Now().Add(time.Minute).Unix(),
+	})
+	require.NoError(t, err)
+
+	httpRequest, err := http.NewRequest(http.MethodPost, server.URL+RefreshPath, nil)
+	require.NoError(t, err)
+	httpRequest.Header.Set("Authorization", "Bearer "+refreshToken)
+	response, err := http.DefaultClient.Do(httpRequest)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	var payload struct {
+		Token     string `json:"token"`
+		ExpiresAt int64  `json:"expires_at"`
+	}
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&payload))
+	require.NotEmpty(t, payload.Token)
+	verified, err := VerifyToken(key, payload.Token, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, "access", verified.Kind)
+	require.Equal(t, "artifact", verified.Module)
+
+	// An access token cannot refresh itself.
+	httpRequest, _ = http.NewRequest(http.MethodPost, server.URL+RefreshPath, nil)
+	httpRequest.Header.Set("Authorization", "Bearer "+payload.Token)
+	response, err = http.DefaultClient.Do(httpRequest)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusUnauthorized, response.StatusCode)
+}
+
+func TestModulekitAutoRefreshesExpiredAccess(t *testing.T) {
+	gateway, key := gatewayFixture(t)
+	server := gatewayServer(t, gateway)
+	expiredAccess, err := IssueToken(key, Scope{
+		Module: "artifact", Collections: []storageapi.Collection{"demo/items"},
+		Kind: "access", ExpiresAt: time.Now().Add(-time.Minute).Unix(),
+	})
+	require.NoError(t, err)
+	refreshToken, err := IssueToken(key, Scope{
+		Module: "artifact", Collections: []storageapi.Collection{"demo/items"},
+		Kind: "refresh", ExpiresAt: time.Now().Add(time.Minute).Unix(),
+	})
+	require.NoError(t, err)
+
+	client, err := modulekit.StorageWithRefresh(server.URL+GatewayPath, expiredAccess, refreshToken)
+	require.NoError(t, err)
+	created, err := client.Put(context.Background(), storageapi.Record{
+		Collection: "demo/items", Data: json.RawMessage(`{"n":1}`),
+	})
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), created.Version)
 }
