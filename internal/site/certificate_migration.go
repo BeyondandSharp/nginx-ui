@@ -1,8 +1,10 @@
 package site
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
+	certstorestore "github.com/0xJacky/Nginx-UI/internal/modules/certstore/store"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/notification"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -548,10 +551,16 @@ func persistCertificateDeploymentIssue(certModel *model.Cert, hash string) {
 	now := time.Now()
 	certModel.LastDeploymentIssueHash = hash
 	certModel.LastDeploymentIssueNotifyAt = &now
-	if err := model.UseDB().Model(&model.Cert{}).Where("id = ?", certModel.ID).Updates(map[string]any{
-		"last_deployment_issue_hash":      hash,
-		"last_deployment_issue_notify_at": now,
-	}).Error; err != nil {
+	err := updateCertificateDeploymentState(certModel.ID, func(stored *model.Cert) {
+		stored.LastDeploymentIssueHash = hash
+		stored.LastDeploymentIssueNotifyAt = &now
+	}, func() error {
+		return model.UseDB().Model(&model.Cert{}).Where("id = ?", certModel.ID).Updates(map[string]any{
+			"last_deployment_issue_hash":      hash,
+			"last_deployment_issue_notify_at": now,
+		}).Error
+	})
+	if err != nil {
 		logger.Errorf("Persist certificate deployment issue state: %v", err)
 	}
 }
@@ -565,12 +574,31 @@ func clearCertificateDeploymentIssue(certModel *model.Cert) {
 	if certModel.ID == 0 || model.UseDB() == nil {
 		return
 	}
-	if err := model.UseDB().Model(&model.Cert{}).Where("id = ?", certModel.ID).Updates(map[string]any{
-		"last_deployment_issue_hash":      "",
-		"last_deployment_issue_notify_at": nil,
-	}).Error; err != nil {
+	err := updateCertificateDeploymentState(certModel.ID, func(stored *model.Cert) {
+		stored.LastDeploymentIssueHash = ""
+		stored.LastDeploymentIssueNotifyAt = nil
+	}, func() error {
+		return model.UseDB().Model(&model.Cert{}).Where("id = ?", certModel.ID).Updates(map[string]any{
+			"last_deployment_issue_hash":      "",
+			"last_deployment_issue_notify_at": nil,
+		}).Error
+	})
+	if err != nil {
 		logger.Errorf("Clear certificate deployment issue state: %v", err)
 	}
+}
+
+// updateCertificateDeploymentState prefers the certificate provider and falls
+// back to the direct column update before the store is registered.
+func updateCertificateDeploymentState(id uint64, mutate func(*model.Cert), fallback func() error) error {
+	if id != 0 {
+		if _, err := certstorestore.UpdateCertificate(context.Background(), id, mutate); err == nil {
+			return nil
+		} else if !errors.Is(err, certstorestore.ErrUnavailable) && !errors.Is(err, certstorestore.ErrDisabled) {
+			return err
+		}
+	}
+	return fallback()
 }
 
 func deploymentIssueHash(values ...any) string {
