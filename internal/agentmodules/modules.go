@@ -59,14 +59,9 @@ var acmeSpec = moduleSpec{
 	Entry: "acme", Artifact: "nginx-acme-module",
 }
 
-var applySpec = moduleSpec{
-	Runtime: "worker", Name: "nginx-apply", Version: "1.0.1", APIVersion: "action.v1",
-	Entry: "apply", Artifact: "nginx-apply-module",
-}
-
 var filesSpec = moduleSpec{
 	Runtime: "worker",
-	Name:    "nginx-files", Version: "1.0.1", APIVersion: "action.v1",
+	Name:    "files", Version: "1.1.0", APIVersion: "action.v1",
 	Entry: "files", Artifact: "nginx-files-module",
 }
 
@@ -188,14 +183,14 @@ func EnsureByName(ctx context.Context, node *model.Node, client *agentclient.Cli
 	return ensureSpec(ctx, node, client, spec)
 }
 
-// EnsureApply installs the transactional apply module.
+// EnsureApply installs the files module, which also owns transactional writes.
 func EnsureApply(ctx context.Context, node *model.Node, client *agentclient.Client) (*agentapi.ModuleState, error) {
-	return ensureSpec(ctx, node, client, applySpec)
+	return ensureSpec(ctx, node, client, filesSpec)
 }
 
-// RunApplyAction executes one transactional apply through the module.
+// RunApplyAction executes one transactional apply through the files module.
 func RunApplyAction(ctx context.Context, client *agentclient.Client, request agentapi.ApplyRequest) (json.RawMessage, error) {
-	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "nginx-apply", Action: "apply", Params: map[string]any{"ops": request.Ops, "nginx": request.Nginx}})
+	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "files", Action: "apply", Params: map[string]any{"ops": request.Ops, "nginx": request.Nginx}})
 }
 
 // EnsureFiles installs the runtime file access module.
@@ -205,7 +200,7 @@ func EnsureFiles(ctx context.Context, node *model.Node, client *agentclient.Clie
 
 // RunFilesAction executes a file read/stat/list action.
 func RunFilesAction(ctx context.Context, client *agentclient.Client, action string, params map[string]any) (json.RawMessage, error) {
-	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "nginx-files", Action: action, Params: params})
+	return client.RunModuleAction(ctx, agentapi.ModuleActionRequest{Module: "files", Action: action, Params: params})
 }
 
 func specByName(name string) (moduleSpec, bool) {

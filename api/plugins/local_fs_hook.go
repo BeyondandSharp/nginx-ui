@@ -14,7 +14,7 @@ import (
 var localFSHookOnce sync.Once
 
 // EnableLocalWriteHook routes controller-local nginx writes through the
-// nginx-apply module. Module failures fall back to the original local write so
+// files module. Module failures fall back to the original local write so
 // a missing plugin cannot make the controller unusable.
 func EnableLocalWriteHook() {
 	invalidateReadCache()

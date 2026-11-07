@@ -72,6 +72,13 @@ func getHost() (*coremodules.Host, error) {
 		host, hostErr = coremodules.New(coremodules.Config{
 			Root: root, DataRoot: dataRoot, Builtins: builtinmodules.All(),
 		})
+		if hostErr == nil {
+			// The files module replaced these two artifacts; removing their
+			// left-over state keeps the registry free of dead entries.
+			for _, legacy := range []string{"nginx-files", "nginx-apply"} {
+				_ = host.Disable(legacy)
+			}
+		}
 	})
 	return host, hostErr
 }

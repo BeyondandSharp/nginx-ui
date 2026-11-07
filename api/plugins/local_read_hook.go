@@ -61,7 +61,7 @@ func (d moduleDirEntry) Info() (os.FileInfo, error) { return d.info, nil }
 
 // EnableLocalReadHooks is opt-in because a one-shot module process per read is
 // significantly more expensive than a local syscall. Set
-// NGINX_UI_LOCAL_MODULE_READS=true to route reads through nginx-files.
+// NGINX_UI_LOCAL_MODULE_READS=true to route reads through the files module.
 func EnableLocalReadHooks() {
 	nginx.SetLocalReadHooks(
 		func(path string) ([]byte, error) {

@@ -266,7 +266,7 @@ Examples:
 | `settings` | Done. Built-in mandatory module; the settings center API lives in `internal/modules/settings` and mounts on the authenticated API group |
 | `users-base` | Done. Built-in mandatory module in `internal/modules/usersbase`: local accounts, sign-in, sessions, 2FA, passkeys, recovery codes, API tokens, sign-in protection and user management |
 | `users-ext` | Done. Built-in optional module in `internal/modules/usersext`: OIDC and CASdoor sign-in, with a hard dependency on `users-base` |
-| `files` | Pending: `nginx-files` and `nginx-apply` are still external artifacts |
+| `files` | Done. One external module named `files` owns allowlisted reads and transactional writes on both node kinds; `nginx-files` and `nginx-apply` are gone, and their left-over registrations are retired on upgrade |
 | Capability resolution | Pending: display and management modules still call their provider directly; there is no local-or-remote resolution yet |
 | Rest of the migration order | Pending, see below |
 

@@ -180,6 +180,9 @@ migration order for one capability is:
   with an in-process fallback for a local core without the artifact.
 - The local shell runs through the `nginx-terminal` duplex module, the same
   contract a headless node uses. The in-process PTY remains the fallback.
+- The `files` module owns allowlisted file reads and transactional writes on
+  both node kinds; it replaced the separate `nginx-files` and `nginx-apply`
+  artifacts, and the core retires the old registrations on upgrade.
 - Raw log pages are served by the `nginx-log` module on both node kinds with
   the same byte paging; the in-process reader remains the fallback.
 - DNS record management and ACME challenge handling go through the `nginx-dns`
@@ -198,8 +201,7 @@ migration order for one capability is:
 | Web terminal | `nginx-terminal` (duplex) | module, fallback | module |
 | nginx test/reload/restart | `nginx-control` | module, fallback | module |
 | Self check | `nginx-selfcheck` | module, fallback | module |
-| Allowlisted file I/O | `nginx-files` | module hooks | module |
-| Transactional writes | `nginx-apply` | module hooks | module |
+| File reads and transactional writes | `files` | module hooks | module |
 | Raw log page | `nginx-log` | module, fallback | module |
 | DNS records and challenges | `nginx-dns` | module, fallback | module |
 | ACME issuance | `nginx-acme` | core pipeline | module |

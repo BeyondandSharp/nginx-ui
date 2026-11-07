@@ -44,7 +44,7 @@ func TestRegistryListsBundledModules(t *testing.T) {
 		if module.Scope != "local" {
 			t.Fatalf("unexpected scope %q", module.Scope)
 		}
-		if module.Name == "nginx-apply" {
+		if module.Name == "files" {
 			found = true
 			if module.Installed {
 				t.Fatal("module is installed in an empty host")
@@ -52,6 +52,6 @@ func TestRegistryListsBundledModules(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("bundled module nginx-apply is missing")
+		t.Fatal("bundled module files is missing")
 	}
 }

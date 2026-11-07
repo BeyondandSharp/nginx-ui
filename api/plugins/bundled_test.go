@@ -16,7 +16,7 @@ func TestBundledModulesReportsAvailability(t *testing.T) {
 	if err := os.MkdirAll(artifactDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(artifactDir, "nginx-apply-module"), []byte("artifact"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(artifactDir, "nginx-files-module"), []byte("artifact"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("NGINX_UI_MODULES_DIR", modulesRoot)
@@ -30,7 +30,7 @@ func TestBundledModulesReportsAvailability(t *testing.T) {
 	for _, module := range modules {
 		byName[module.Name] = module
 	}
-	apply := byName["nginx-apply"]
+	apply := byName["files"]
 	if !apply.Available || apply.Installed || apply.Size == 0 {
 		t.Fatalf("unexpected apply module state %+v", apply)
 	}

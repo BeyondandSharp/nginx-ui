@@ -50,7 +50,7 @@ type targetFilesystem interface {
 type localTargetFilesystem struct{}
 
 // localWriteFileHook is installed by the plugin host so controller-local
-// writes can be executed by the nginx-apply module. It is a seam, not a new
+// writes can be executed by the files module. It is a seam, not a new
 // filesystem: callers keep using internal/nginx unchanged.
 var localWriteFileHook func(path string, data []byte, mode os.FileMode) error
 

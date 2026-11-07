@@ -13,7 +13,6 @@ goarch="${GOARCH:-$(go env GOARCH)}"
 
 modules=(
   nginx-acme-module
-  nginx-apply-module
   nginx-control-module
   nginx-dns-module
   nginx-files-module

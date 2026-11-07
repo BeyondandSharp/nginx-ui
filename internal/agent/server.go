@@ -105,6 +105,11 @@ func New(cfg *config.Config, core Core, store *Store, version string, logger *sl
 		if err != nil {
 			return nil, err
 		}
+		// The files module replaced these two artifacts; removing their
+		// left-over state keeps the registry free of dead entries.
+		for _, legacy := range []string{"nginx-files", "nginx-apply"} {
+			_ = moduleHost.Disable(legacy)
+		}
 		server.modules = moduleHost
 	}
 
@@ -159,7 +164,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET "+agentapi.PathInfo, s.paired(http.HandlerFunc(s.handleInfo)))
 	mux.Handle("GET "+agentapi.PathStatus, s.paired(http.HandlerFunc(s.handleStatus)))
 	if !s.cfg.Agent.Modules {
-		// Module-enabled agents use nginx-apply instead. Keep the legacy
+		// Module-enabled agents use the files module instead. Keep the legacy
 		// endpoint only for compatibility/test hosts that have no module host.
 		mux.Handle("POST "+agentapi.PathApply, s.paired(http.HandlerFunc(s.handleApply)))
 	}
