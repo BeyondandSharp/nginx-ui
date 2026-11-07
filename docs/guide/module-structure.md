@@ -258,7 +258,7 @@ Examples:
 | `cert-store` | Partial. The built-in module in `internal/modules/certstore` owns the certificate store and basic management (import, export, archive, revoke, self-signed, deployment). The certificate store service stays in the core |
 | `acme` | Partial. The built-in `acme` module owns ACME accounts, DNS credentials/providers, issuance and account key rotation; the node-side executor is `acme-node` (formerly `nginx-acme`). Automatic renewal and ARI are implemented in the core cert service; a node-issued certificate's renewal is dispatched to its origin node and synced to explicit `SyncNodeIds` replicas. Discovering referencing nodes, the node renewal spec and handover remain pending |
 | `users-base`, `users-ext` | API split into built-in modules. The account store and session service stay in the core so the authentication middleware and mandatory modules keep direct access |
-| `audit` | Partial. The built-in module owns a local JSONL trail of mutating requests (`GET /api/audit/events`, rotated at 8 MB, no bodies or headers), the sensitive module-action read API (`GET /api/audit/module-actions`) and the module-manager view of recent entries. The trail records only while the module is enabled; retention policy and export are not implemented |
+| `audit` | Partial. The built-in module owns a local JSONL trail of mutating requests (`GET /api/audit/events` with method/user/path/since filters, rotated at 8 MB, no bodies or headers), the sensitive module-action read API (`GET /api/audit/module-actions`) and the module-manager view of recent entries. The trail records only while the module is enabled; retention policy and export are not implemented |
 
 ## Implementation status
 

@@ -72,15 +72,23 @@ func Record(entry Entry) {
 	_ = file.Close()
 }
 
-// List returns the newest entries first, up to limit. A non-positive limit
+// Filter narrows an audit search. Zero fields match everything.
+type Filter struct {
+	Method string
+	UserID string
+	Path   string
+	Since  time.Time
+}
+
+// List returns the newest matching entries, up to limit. A non-positive limit
 // returns an empty list.
-func List(limit int) []Entry {
+func List(limit int, filter Filter) []Entry {
 	if limit <= 0 {
 		return []Entry{}
 	}
 	storeMu.Lock()
 	defer storeMu.Unlock()
-	entries := make([]Entry, 0, limit)
+	entries := make([]Entry, 0)
 	for _, path := range []string{storePath() + ".1", storePath()} {
 		file, err := os.Open(path)
 		if err != nil {
@@ -97,11 +105,27 @@ func List(limit int) []Entry {
 		}
 		_ = file.Close()
 	}
-	if len(entries) > limit {
-		entries = entries[len(entries)-limit:]
+	matched := make([]Entry, 0, limit)
+	for i := len(entries) - 1; i >= 0 && len(matched) < limit; i-- {
+		if filter.matches(entries[i]) {
+			matched = append(matched, entries[i])
+		}
 	}
-	for left, right := 0, len(entries)-1; left < right; left, right = left+1, right-1 {
-		entries[left], entries[right] = entries[right], entries[left]
+	return matched
+}
+
+func (f Filter) matches(entry Entry) bool {
+	if f.Method != "" && !strings.EqualFold(entry.Method, f.Method) {
+		return false
 	}
-	return entries
+	if f.UserID != "" && entry.UserID != f.UserID {
+		return false
+	}
+	if f.Path != "" && !strings.Contains(entry.Path, f.Path) {
+		return false
+	}
+	if !f.Since.IsZero() && entry.Time.Before(f.Since) {
+		return false
+	}
+	return true
 }
