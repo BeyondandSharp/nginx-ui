@@ -6,6 +6,7 @@ package aimodule
 import (
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
 )
 
 // Name is the stable module name used by the host and the registry.
@@ -38,11 +39,15 @@ func (Module) Manifest() agentapi.ModuleManifest {
 func (Module) Mount(points coremodules.MountPoints) {
 	if points.Proxy != nil {
 		InitRouter(points.Proxy)
+		aimcp.InitManagementRouter(points.Proxy)
 	}
 	if points.Local != nil {
 		InitLocalRouter(points.Local)
 	}
 	if points.LocalWebSocket != nil {
 		InitLocalWebSocketRouter(points.LocalWebSocket)
+	}
+	if points.Root != nil {
+		aimcp.InitRouter(points.Root)
 	}
 }

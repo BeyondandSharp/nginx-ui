@@ -277,7 +277,7 @@ Examples:
 | `geoip` | Partial. Built-in module in `internal/modules/geoip` owns the database status and download endpoints; the database reader stays in the core for log analytics |
 | `upgrade` | Partial. Built-in module in `internal/modules/upgrade` owns release discovery, the upgrade channel and the upgrade WebSocket; the upgrader service stays in the core |
 | `backup` | Partial. Built-in module in `internal/modules/backup` owns backup, restore (including the setup-time restore), and auto backup; the archive service stays in the core |
-| `ai` | Partial. Built-in module in `internal/modules/ai` owns LLM sessions, chat completions, model listing, title generation and the code completion WebSocket. MCP management is still core |
+| `ai` | Partial. Built-in module in `internal/modules/ai` owns LLM sessions, chat completions, model listing, title generation, the code completion WebSocket and the MCP server and token management. The provider and MCP services stay in the core |
 | `host-mode` | Partial. Built-in module in `internal/modules/hostmode` owns the host setup wizard (SSH key management, discovery, connection test, host key trust); the SSH transport stays in the core |
 | `nodes` | Partial. Built-in module in `internal/modules/nodes` owns node and cluster management (pairing, credentials, reload/restart, namespace sync, reboot, enabled-node WebSocket); node transport stays in the core |
 | `dns` | Partial. Built-in module in `internal/modules/dns` owns domains, records, DDNS and ACME challenge endpoints; providers stay in the core and the node executor is `dns-node` (formerly `nginx-dns`) |

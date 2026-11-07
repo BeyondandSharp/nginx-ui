@@ -46,7 +46,7 @@ type mcpToolCallProbe struct {
 	} `json:"params"`
 }
 
-func InitRouter(r *gin.Engine) {
+func InitRouter(r gin.IRouter) {
 	r.Any("/mcp", middleware.IPWhiteList(), mcpAuthRequired(), authorizeMCPToolRequest(),
 		func(c *gin.Context) {
 			internalmcp.ServeHTTP(c)

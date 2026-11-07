@@ -12,7 +12,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/system"
 	"github.com/0xJacky/Nginx-UI/internal/audit"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
-	"github.com/0xJacky/Nginx-UI/mcp"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/debug"
@@ -42,8 +41,6 @@ func InitRouter() {
 			"message": "not found",
 		})
 	})
-
-	mcp.InitRouter(r)
 
 	root := r.Group("/api", middleware.IPWhiteList())
 	{
@@ -82,7 +79,6 @@ func InitRouter() {
 			nginx.InitRouter(g)
 			nginx.InitPerformanceModuleRouter(g)
 			system.InitPrivateRouter(g)
-			mcp.InitManagementRouter(g)
 			modules.InitRouter(g)
 			plugins.InitRouter(g)
 		}

@@ -14,6 +14,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	aimodule "github.com/0xJacky/Nginx-UI/internal/modules/ai"
+	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
 	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	certstore "github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
@@ -35,7 +36,6 @@ import (
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
 	userapi "github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
-	"github.com/0xJacky/Nginx-UI/mcp"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/gin-gonic/gin"
@@ -87,7 +87,7 @@ func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
 			certstore.InitRouter(group)
 			acme.InitRouter(group)
 			analytic.InitRouter(group)
-			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimodule.InitRouter, mcp.InitManagementRouter, nodesmodule.InitRouter, hostmode.InitRouter, notification.InitRouter, external_notify.InitRouter, backupmodule.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
+			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimodule.InitRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, hostmode.InitRouter, notification.InitRouter, external_notify.InitRouter, backupmodule.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
 				register(group)
 			}
 		}

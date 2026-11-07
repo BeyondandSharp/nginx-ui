@@ -18,9 +18,9 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/crypto"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
 	userapi "github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
 	internaluser "github.com/0xJacky/Nginx-UI/internal/user"
-	"github.com/0xJacky/Nginx-UI/mcp"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/0xJacky/Nginx-UI/settings"
@@ -99,7 +99,7 @@ func setupBackupExport(t *testing.T, withOTP bool) backupExportFixture {
 	InitRouter(rootGroup)
 	interactive := rootGroup.Group("", middleware.AuthRequired())
 	userapi.InitUserRouter(interactive)
-	mcp.InitManagementRouter(interactive)
+	aimcp.InitManagementRouter(interactive)
 	return backupExportFixture{router: router, admin: admin, database: database, jwt: payload.Token, shortToken: session.ShortToken, writeToken: writeToken, readToken: readToken}
 }
 

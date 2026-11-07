@@ -253,7 +253,7 @@ migration order for one capability is:
 | LLM sessions and completions | `ai` (builtin) | module | not available |
 | Host setup over SSH | `host-mode` (builtin) | module | not available |
 | Nodes and clustering | `nodes` (builtin) | module | not available |
-| MCP | none | core services | not available |
+| MCP server and tokens | `ai` (builtin) | module | not available |
 
 The remaining core capabilities are either central services (authentication,
 settings, database-backed records) or features whose data model is the core's
@@ -319,7 +319,7 @@ The implementation is concentrated in a few packages:
 | `internal/modules/geoip` | Built-in GeoIP database status and download module |
 | `internal/modules/upgrade` | Built-in upgrade module: release discovery, channel, upgrade WebSocket |
 | `internal/modules/backup` | Built-in backup module: backup, restore (setup included), auto backup |
-| `internal/modules/ai` | Built-in AI module: LLM sessions, completions, models, code completion WebSocket |
+| `internal/modules/ai` | Built-in AI module: LLM sessions, completions, models, code completion WebSocket, MCP server and tokens |
 | `internal/modules/hostmode` | Built-in host-mode module: SSH setup wizard and host key trust |
 | `internal/modules/nodes` | Built-in nodes module: pairing, credentials, cluster sync, namespaces, reboot |
 | `internal/modules/dns` | Built-in DNS module: domains, records, DDNS, ACME challenges |

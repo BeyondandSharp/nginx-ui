@@ -56,6 +56,8 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/pty"], "terminal did not mount the PTY endpoint")
 	require.True(t, mounted["GET /api/self_check"], "selfcheck did not mount the check route")
 	require.True(t, mounted["GET /pages/maintenance"], "nginx-management did not mount the maintenance page")
+	require.True(t, mounted["GET /mcp"], "ai did not mount the MCP endpoint")
+	require.True(t, mounted["GET /api/service_tokens"], "ai did not mount the MCP token management")
 
 	host, err := getHost()
 	require.NoError(t, err)
