@@ -61,11 +61,12 @@ func (m *Manager) Broker() *storage.Broker {
 
 func (m *Manager) start() error {
 	m.once.Do(func() {
-		m.broker.SetPublisher(func(collection storageapi.Collection, recordID string, operation string) {
+		m.broker.SetPublisher(func(collection storageapi.Collection, recordID string, operation string, version uint64) {
 			event.Publish(event.Event{
 				Type: event.Type(string(collection) + ".changed"),
 				Data: map[string]any{
-					"collection": string(collection), "id": recordID, "operation": operation,
+					"schema": storageapi.EventSchema, "collection": string(collection),
+					"id": recordID, "operation": operation, "version": version,
 				},
 			})
 		})

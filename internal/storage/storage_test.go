@@ -217,10 +217,11 @@ func TestBrokerPublishesCommittedWrites(t *testing.T) {
 		collection string
 		id         string
 		operation  string
+		version    uint64
 	}
 	var events []published
-	broker.SetPublisher(func(collection storageapi.Collection, id string, operation string) {
-		events = append(events, published{string(collection), id, operation})
+	broker.SetPublisher(func(collection storageapi.Collection, id string, operation string, version uint64) {
+		events = append(events, published{string(collection), id, operation, version})
 	})
 
 	record, err := client.Put(ctx, storageapi.Record{Collection: "demo/items", Data: json.RawMessage(`{}`)})
@@ -228,6 +229,7 @@ func TestBrokerPublishesCommittedWrites(t *testing.T) {
 	require.Len(t, events, 1)
 	require.Equal(t, record.ID, events[0].id)
 	require.Equal(t, storageapi.OpPut, events[0].operation)
+	require.Equal(t, record.Version, events[0].version)
 
 	// A failed get does not publish.
 	_, _ = client.Get(ctx, "demo/items", "missing")

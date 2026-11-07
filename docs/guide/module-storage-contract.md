@@ -449,7 +449,7 @@ and `notify` a `notify` capability without the consumer ever opening a table.
 | Encryption at rest | The database provider uses the existing `json[aes]` serializer semantics; the file provider encrypts the same fields before writing the document. Neither writes plaintext |
 | Idempotency | `Batch` and a repeated `Put` carry an idempotency key. The provider records the last keys per consumer and returns the original result on replay |
 | Audit | Every write and every secret read appends a `moduleaudit` entry with the caller module, operation, collection and record ID. Parameters and secrets are never logged |
-| Events | A provider publishes `<owner>/<name>.changed` on the event bus after a committed write. Consumers may refresh a view; they must not use an event as a transaction |
+| Events | After a committed write the broker publishes `<owner>/<name>.changed` with `{schema, collection, id, operation, version}`. `schema` is `store.v1`; `version` is the committed record version (0 for deletes and multi-record batches). Consumers ignore unknown fields and must not use an event as a transaction; a breaking payload change bumps the schema |
 | Errors | `not_found`, `conflict`, `denied`, `unsupported`, `unavailable`. `denied` and `unavailable` degrade the capability; `conflict` is a retryable user-visible error |
 | Version negotiation | The storage contract is versioned `store.v1`, separately from the manifest `api_version`. Fields are additive and unknown fields are ignored. A provider advertises supported operations; a consumer must degrade on `unsupported` |
 | Node scoping | `Caller.NodeID` is the selected node. A request for a non-local node is routed by `nodemodule`; a provider rejects a mismatch instead of serving local data |
@@ -741,7 +741,7 @@ Phase 0 (contract foundation):
 | File provider | Done. `internal/storage/fileprovider` keeps `<root>/<owner>/<name>/<id>.json`, seals secret fields with AES-256-GCM under a 0600 `.storage-key`, implements versions, opaque-cursor pagination, rollback batches and persisted idempotency under `.idempotency`. The headless agent registers it for provider modules |
 | Database provider | Done. `internal/storage/dbprovider` stores opaque documents in the `storage_records` table (`model.StorageRecord`, auto-migrated), encrypts the secrets column with `json[aes]`, uses conditional updates for versions, cursor pagination and rollback transactions for batches. It is generic for now; per-domain tables still need their own adapters before a store pilot. Idempotency keys persist in the `storage_idempotency` table |
 | Token lifetime | Done. Access tokens live 24 hours; a 30-day refresh token is issued in the same environment, `/refresh` mints a new access token, and `modulekit.Storage` retries once after a 401 |
-| Events | Done. After a committed write the broker publishes `<owner>/<name>.changed` with `{collection, id, operation}` on the host event bus; a failed operation publishes nothing |
+| Events | Done. After a committed write the broker publishes `<owner>/<name>.changed` with `{schema: "store.v1", collection, id, operation, version}` on the host event bus; a failed operation publishes nothing |
 | Encryption at rest | DB provider uses the `json[aes]` serializer; the file provider uses AES-256-GCM; the in-memory provider is test-only and stores plaintext |
 | Secret-read audit | Done. A secret read by a caller with the `secrets` grant appends `store.secrets <collection>` to `moduleaudit`; parameters and secrets are never logged |
 | Idempotency persistence | Done. The DB provider records batch keys in `storage_idempotency`; the file provider writes one key file under `.idempotency`. A replay after a restart returns success without applying the mutations again |
@@ -755,7 +755,17 @@ Phase 0 (contract foundation):
 | Pilot: auto backup | Partial. `internal/modules/backup/store` exposes `backup/auto_backup` read-only (get/list/count with name/type/enabled/storage/status filters); S3 credentials are Secrets gated by the secrets grant. The module lifecycle registers it, the list/get API reads through it with the cosy page shape, and the provider supports versioned put/delete (the `version` column was added) with the delete API migrated. Create/modify and the cron runner stay on GORM for now |
 | Pilot: notifications | Partial. `internal/modules/notify/store` exposes `notify/notifications` over the existing `notifications` table (get/list/put/delete, newest-first cursor, type filter, immutable records). The kernel bootstrap registers the provider, core notification writes go through the contract, and the notify module lifecycle registers on enable and unregisters on disable; writes report `disabled` while it is off. The API get/delete/list/destroy-all paths use the contract (list uses the optional `count` operation; the auto-increment reset stays a local detail). External notification channels (`notify/channels`) now have a read-only provider: list/get/count, configuration exposed through Secrets and only readable with the secrets grant; the API read paths and the delivery loop use the provider (falling back only before bootstrap). `ExternalNotify` gained a `version` column, the provider supports versioned put/delete, and the API delete path uses it; create/modify still use cosy CRUD |
 
-Next step: Phase 1 (notify, backup, license) as described above; the per-domain adapters are still missing before a real store can move.
+### Adapter-only modules
+
+`nginx-management` is config-file driven: sites, streams, upstreams, snippets,
+templates and access lists are parsed from NGINX files, not stored as module
+records. Its Phase 3 step stays an **adapter**: the module consumes the core
+capabilities and the file tree; it does not register a storage provider or a
+collection. A store whose source of truth is a file tree keeps its parser and
+does not move behind the contract; the contract is for module-owned records.
+
+Next step: Phase 1 (notify, backup, license) as described above; the per-domain
+adapters are still missing before a real store can move.
 
 ## Open questions
 

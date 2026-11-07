@@ -20,7 +20,7 @@ var ErrNoGrant = errors.New("module has no storage grant")
 
 // Publisher receives committed write notifications. The host wires it to the
 // event bus; a provider never publishes an event before its write commits.
-type Publisher func(collection storageapi.Collection, recordID string, operation string)
+type Publisher func(collection storageapi.Collection, recordID string, operation string, version uint64)
 
 // Broker implements storageapi.Broker. Providers register the collections they
 // own; the host grants collections to module names.
@@ -268,7 +268,11 @@ func (b *Broker) publishRequest(req storageapi.Request, resp storageapi.Response
 		if recordID == "" {
 			continue
 		}
-		publisher(mutation.Collection, recordID, mutation.Op)
+		var version uint64
+		if len(req.Mutations) == 1 && resp.Record != nil {
+			version = resp.Record.Version
+		}
+		publisher(mutation.Collection, recordID, mutation.Op, version)
 	}
 }
 

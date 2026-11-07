@@ -12,6 +12,9 @@ import (
 // module manifest api_version.
 const Version = "store.v1"
 
+// EventSchema identifies the committed-write event payload contract.
+const EventSchema = "store.v1"
+
 const (
 	// DefaultLimit is the page size a provider uses when the query omits one.
 	DefaultLimit = 100

@@ -13,7 +13,7 @@ func TestBrokerSnapshot(t *testing.T) {
 	require.NoError(t, broker.Register(NewMemoryProvider("demo/other")))
 	broker.Grant("consumer", "demo/items", "demo/missing")
 	broker.GrantSecrets("consumer")
-	broker.SetPublisher(func(storageapi.Collection, string, string) {})
+	broker.SetPublisher(func(storageapi.Collection, string, string, uint64) {})
 
 	snapshot := broker.Snapshot()
 	require.Len(t, snapshot.Collections, 2)
