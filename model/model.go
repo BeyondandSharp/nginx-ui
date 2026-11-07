@@ -62,6 +62,7 @@ func GenerateAllModel() []any {
 		UpstreamConfig{},
 		AccessList{},
 		Ingress{},
+		StorageRecord{},
 	}
 }
 

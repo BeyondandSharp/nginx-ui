@@ -734,7 +734,7 @@ Phase 0 (contract foundation):
 | Manifest grant parsing | Partial. `GrantsFromManifest` parses `store:<owner>/<name>` from `capabilities`/`provides` and requires the `database` permission; `secrets` maps to `GrantsSecrets`. The event bus is not implemented |
 | Default broker registry | Done. `storage.DefaultBroker`/`RegisterProvider` is the process-wide broker used by the gateway; providers can be registered by the host or a module |
 | File provider | Done. `internal/storage/fileprovider` keeps `<root>/<owner>/<name>/<id>.json`, seals secret fields with AES-256-GCM under a 0600 `.storage-key`, implements versions, opaque-cursor pagination, rollback batches and in-memory idempotency. The headless agent registers it for provider modules; idempotency does not survive a restart |
-| Database provider | Not implemented; the existing tables still live in the core |
+| Database provider | Done. `internal/storage/dbprovider` stores opaque documents in the `storage_records` table (`model.StorageRecord`, auto-migrated), encrypts the secrets column with `json[aes]`, uses conditional updates for versions, cursor pagination and rollback transactions for batches. It is generic for now; per-domain tables still need their own adapters before a store pilot. Idempotency is in memory |
 | Token lifetime | Open. Tokens live 24 hours; a long-lived worker needs a refresh mechanism (see Open questions) |
 | Encryption at rest and secret-read audit | Not implemented in the in-memory provider; providers add them before a store moves |
 
