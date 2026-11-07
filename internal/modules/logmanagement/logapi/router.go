@@ -9,6 +9,8 @@ import (
 func InitRouter(r *gin.RouterGroup) {
 
 	r.GET("nginx_logs", GetLogList)
+	// Legacy alias kept for clients that still post to the bare path.
+	r.POST("nginx_log", GetNginxLogPage)
 	r.POST("nginx_log/page", GetNginxLogPage)
 	r.POST("nginx_log/analytics", runtimeLogPageOnly, GetLogAnalytics)
 	r.GET("nginx_log/entries", GetLogEntries)

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	nginxlogapi "github.com/0xJacky/Nginx-UI/api/nginx_log"
 	"github.com/0xJacky/Nginx-UI/api/system"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	nginxlogapi "github.com/0xJacky/Nginx-UI/internal/modules/logmanagement/logapi"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/sites"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/upstream"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"

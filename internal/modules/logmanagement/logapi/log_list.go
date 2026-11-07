@@ -120,11 +120,11 @@ func runtimeLogList(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-log"); err != nil {
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "log-display"); err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	raw, err := nodemodule.Run(c.Request.Context(), node, client, "nginx-log", "logs.list", nil)
+	raw, err := nodemodule.Run(c.Request.Context(), node, client, "log-display", "logs.list", nil)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return

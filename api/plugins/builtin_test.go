@@ -33,6 +33,8 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/sites"], "nginx-management did not mount sites")
 	require.True(t, mounted["GET /api/streams"], "nginx-management did not mount streams")
 	require.True(t, mounted["GET /api/config"], "nginx-management did not mount the config API")
+	require.True(t, mounted["GET /api/nginx_logs"], "log-management did not mount the log list")
+	require.True(t, mounted["POST /api/nginx_log"], "log-management did not keep the legacy log page route")
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -68,6 +70,13 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, host.CapabilityAvailable("auth"))
 	// The files artifact installs on demand, so it is not a local provider yet.
 	require.False(t, host.CapabilityAvailable("files"))
+
+	logs, ok := host.Status("log-management")
+	require.True(t, ok)
+	require.True(t, logs.Builtin)
+	require.False(t, logs.Mandatory)
+	require.Equal(t, []string{"nginx_log"}, logs.Features)
+	require.Equal(t, []string{"logs"}, logs.Capabilities)
 
 	display, ok := host.Status("metrics-display")
 	require.True(t, ok)

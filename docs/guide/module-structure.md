@@ -250,8 +250,8 @@ Examples:
 | `nginx-management` | Partial. Built-in module owns the API of sites, streams, snippets, access control, config, templates, upstreams and ingress. The record stores, file orchestration and maintenance mode remain in the core |
 | `metrics-collect` | Done. The collector module is named `metrics-collect` and provides the `metrics` capability; the external interface is unchanged |
 | `metrics-display` | Partial. A builtin display module owns the dashboard feature and the analytics API/WebSocket. The page itself is still an SPA route, and the module needs the `metrics` capability at run time |
-| `log-store`, `log-collect`, `log-management` | Indexer, search and analytics are core; `nginx-log` only serves the raw page |
-| `log-display` | Log page still in the frontend SPA |
+| `log-store`, `log-collect`, `log-management` | The log API (raw page, search, analytics, geo, index administration) is a built-in `log-management` module. The indexer and collection pipeline are still core; `log-store` and `log-collect` do not exist yet |
+| `log-display` | Partial. The external raw-log reader is named `log-display` and provides the `logs` capability. The page itself is still an SPA route gated by `log-management` |
 | `terminal`, `dns`, `selfcheck`, `reboot`, `files` | Existing modules, mostly aligned |
 | `cert-store` | Certificate store and deployment still in the core |
 | `acme` | Module exists for issuance; renewal, account rotation and ARI are missing |
@@ -271,6 +271,8 @@ Examples:
 | `nginx-management` | Partial. Built-in module in `internal/modules/nginxmanagement` owns the management API (sites, streams, snippets, access control, config, templates, upstreams, ingress) and mounts the WebSocket routes of sites and upstreams. The record stores and the maintenance page remain core, and the management interface is not exposed remotely yet |
 | `metrics-collect` | Done. External collector module (formerly `nginx-performance`) provides the `metrics` capability and the remote interface |
 | `metrics-display` | Partial. Built-in module owns the dashboard feature, the analytics API and the analytics WebSocket. It declares the `metrics` capability dependency and renders without a local collector while reporting the capability disabled |
+| `log-management` | Partial. Built-in module in `internal/modules/logmanagement` owns the log API: raw page, search, analytics, geo maps and index administration, plus the log WebSocket. The indexer and collection pipeline remain core, and `log-store`/`log-collect` are still pending |
+| `log-display` | Partial. The external raw-log reader (formerly `nginx-log`) provides the `logs` capability. The page feature is owned by `log-management` until the display/management split is complete |
 | Capability resolution | Partial. Modules declare `provides` and `capabilities`; the host resolves a capability to enabled, healthy local providers and the registry exposes both lists. Remote provider resolution and the frontend capability gate are pending |
 | Dependency rules | Partial. Hard dependencies, mandatory modules and cascade uninstall (dependents first) are enforced in the host; the node API and the module manager support the cascade confirmation. Remote cascade reports only the target state |
 | Rest of the migration order | Pending, see below |

@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	nginxlogapi "github.com/0xJacky/Nginx-UI/api/nginx_log"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
+	nginxlogapi "github.com/0xJacky/Nginx-UI/internal/modules/logmanagement/logapi"
 	nginxlog "github.com/0xJacky/Nginx-UI/internal/nginx_log"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"

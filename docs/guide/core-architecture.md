@@ -204,8 +204,10 @@ migration order for one capability is:
   The agent exposes them under `/agent/v1/nginx/*`; the controller keeps the
   caller's restart operation id and translates the agent snapshot on status
   polls, so the frontend poller is unchanged.
-- Raw log pages are served by the `nginx-log` module on both node kinds with
-  the same byte paging; the in-process reader remains the fallback.
+- Raw log reads on a node come from the `log-display` module (formerly
+  `nginx-log`) with the same byte paging; the in-process reader remains the
+  fallback. The log page, search, analytics, geo maps and index administration
+  are served by the built-in `log-management` module.
 - DNS record management and ACME challenge handling go through the `nginx-dns`
   module on both node kinds; provider credentials travel with the action.
 - `internal/localmodules` is gone; the controller's local modules use the same
@@ -224,7 +226,8 @@ migration order for one capability is:
 | nginx test/reload/restart | Core | core | core |
 | Self check | `nginx-selfcheck` | module, fallback | module |
 | File reads and transactional writes | `files` | module hooks | module |
-| Raw log page | `nginx-log` | module, fallback | module |
+| Raw log page | `log-display` | module, fallback | module |
+| Log management | `log-management` (builtin) | module | not available |
 | DNS records and challenges | `nginx-dns` | module, fallback | module |
 | ACME issuance | `nginx-acme` | core pipeline | module |
 | Log indexing, search, analytics | none | core indexer | not available |
@@ -253,7 +256,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, pages and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
-| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management` and `metrics-display` are builtins |
+| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display` and `log-management` are builtins |
 
 ### Verification
 
@@ -290,6 +293,7 @@ The implementation is concentrated in a few packages:
 | `internal/modules/settings` | Built-in settings module and its routes |
 | `internal/modules/nginxmanagement` | Built-in management module: sites, streams, snippets, access control, config, templates, upstreams, ingress |
 | `internal/modules/metricsdisplay` | Built-in dashboard display module: feature, analytics API and analytics WebSocket |
+| `internal/modules/logmanagement` | Built-in log management module: raw page, search, analytics, geo maps, index administration |
 | `internal/moduleio` | Local files module seam for in-core modules |
 | `internal/modules/usersbase`, `internal/modules/usersext` | Built-in user modules: local sign-in and account management, external identity providers |
 | `internal/authredirect` | Shared SPA login redirects for callbacks and MFA pre-auth |

@@ -40,7 +40,7 @@ type localModuleSpec struct {
 // localModuleSpecs is the canonical list of bundled modules.
 var localModuleSpecs = []localModuleSpec{
 	{Name: "metrics-collect", Entry: "collector", Artifact: "nginx-performance-collector", APIVersion: "collect.v1", Runtime: "worker", Provides: []string{"metrics"}, Env: localCollectorEnv},
-	{Name: "nginx-log", Entry: "log", Artifact: "nginx-log-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"nginx_log"}, Env: localNginxLogEnv},
+	{Name: "log-display", Entry: "log", Artifact: "nginx-log-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"logs"}, Env: localNginxLogEnv},
 	{Name: "nginx-terminal", Entry: "terminal", Artifact: "nginx-terminal-module", APIVersion: "duplex.v1", Runtime: "duplex", Features: []string{"terminal"}, Env: localTerminalEnv},
 	{Name: "nginx-dns", Entry: "dns", Artifact: "nginx-dns-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"dns"}, Settings: localDNSSettings, Env: localNginxEnv},
 	{Name: "nginx-acme", Entry: "acme", Artifact: "nginx-acme-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"certificates"}, Env: localNginxEnv},

@@ -52,8 +52,8 @@ var collectorSpec = moduleSpec{
 }
 
 var logSpec = moduleSpec{
-	Features: []string{"nginx_log"}, Runtime: "worker", Name: "nginx-log", Version: "1.0.1", APIVersion: "action.v1",
-	Entry: "log", Artifact: "nginx-log-module",
+	Runtime: "worker", Name: "log-display", Version: "1.0.1", APIVersion: "action.v1",
+	Entry: "log", Artifact: "nginx-log-module", Provides: []string{"logs"},
 }
 
 var acmeSpec = moduleSpec{

@@ -429,7 +429,7 @@ func tailRuntimeNginxLog(done <-chan struct{}, writer *helper.SafeWebSocketWrite
 		reportLogError(errChan, fmt.Errorf("runtime node context is missing"))
 		return
 	}
-	if err := nodemodule.Ensure(ctx, node, client, "nginx-log"); err != nil {
+	if err := nodemodule.Ensure(ctx, node, client, "log-display"); err != nil {
 		reportLogError(errChan, err)
 		return
 	}
@@ -452,7 +452,7 @@ func tailRuntimeNginxLog(done <-chan struct{}, writer *helper.SafeWebSocketWrite
 	}
 	seen := 0
 	for {
-		raw, err := nodemodule.Run(ctx, node, client, "nginx-log", "logs.read", map[string]any{"path": path, "limit": 5000})
+		raw, err := nodemodule.Run(ctx, node, client, "log-display", "logs.read", map[string]any{"path": path, "limit": 5000})
 		if err != nil {
 			reportLogError(errChan, err)
 			return

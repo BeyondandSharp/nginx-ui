@@ -1,7 +1,6 @@
 package nginx
 
 import (
-	"github.com/0xJacky/Nginx-UI/api/nginx_log"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/gin-gonic/gin"
 )
@@ -17,7 +16,6 @@ func InitRouter(r *gin.RouterGroup) {
 	r.GET("nginx/detail_status", GetDetailStatus)
 	// Get stub_status module status
 	r.GET("nginx/stub_status", CheckStubStatus)
-	r.POST("nginx_log", nginx_log.GetNginxLogPage)
 	r.GET("nginx/directives", GetDirectives)
 
 	// Performance optimization endpoints

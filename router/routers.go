@@ -16,7 +16,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/llm"
 	modules "github.com/0xJacky/Nginx-UI/api/modules"
 	"github.com/0xJacky/Nginx-UI/api/nginx"
-	nginxLog "github.com/0xJacky/Nginx-UI/api/nginx_log"
 	"github.com/0xJacky/Nginx-UI/api/notification"
 	"github.com/0xJacky/Nginx-UI/api/pages"
 	plugins "github.com/0xJacky/Nginx-UI/api/plugins"
@@ -64,7 +63,6 @@ func InitRouter() {
 	{
 		public.InitRouter(root)
 		crypto.InitPublicRouter(root)
-		nginxLog.InitPublicRouter(root)
 
 		system.InitPublicRouter(root)
 		backup.InitRouter(root)
@@ -116,7 +114,6 @@ func InitRouter() {
 			notification.InitRouter(g)
 			external_notify.InitRouter(g)
 			backup.InitAutoBackupRouter(g)
-			nginxLog.InitRouter(g)
 			modules.InitRouter(g)
 			plugins.InitRouter(g)
 			g.GET("/geolite/status", geolite.GetStatus)
@@ -130,7 +127,6 @@ func InitRouter() {
 		{
 			certificate.InitCertificateWebSocketRouter(w)
 			event.InitRouter(w)
-			nginxLog.InitWebSocketRouter(w)
 			system.InitWebSocketRouter(w)
 			nginx.InitWebSocketRouter(w)
 			cluster.InitWebSocketRouter(w)

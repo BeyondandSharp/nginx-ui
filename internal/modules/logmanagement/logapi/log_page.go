@@ -53,7 +53,7 @@ func GetNginxLogPage(c *gin.Context) {
 // only when a local core can fall back to the in-process reader.
 func moduleLogPage(c *gin.Context, node *model.Node, client *agentclient.Client, control controlStruct, page int64) (nginxLogPageResp, int, bool) {
 	ctx := c.Request.Context()
-	if err := nodemodule.Ensure(ctx, node, client, "nginx-log"); err != nil {
+	if err := nodemodule.Ensure(ctx, node, client, "log-display"); err != nil {
 		if nodemodule.IsRemote(node) {
 			return nginxLogPageResp{Error: translation.C(err.Error())}, http.StatusBadGateway, true
 		}
@@ -66,7 +66,7 @@ func moduleLogPage(c *gin.Context, node *model.Node, client *agentclient.Client,
 			AccessLogPath string `json:"access_log_path"`
 			ErrorLogPath  string `json:"error_log_path"`
 		}
-		if err := nodemodule.RunInto(ctx, node, client, "nginx-log", "logs.info", nil, &info); err != nil {
+		if err := nodemodule.RunInto(ctx, node, client, "log-display", "logs.info", nil, &info); err != nil {
 			if nodemodule.IsRemote(node) {
 				return nginxLogPageResp{Error: translation.C(err.Error())}, http.StatusBadGateway, true
 			}
@@ -80,7 +80,7 @@ func moduleLogPage(c *gin.Context, node *model.Node, client *agentclient.Client,
 	}
 
 	var result logPageResult
-	err := nodemodule.RunInto(ctx, node, client, "nginx-log", "logs.page",
+	err := nodemodule.RunInto(ctx, node, client, "log-display", "logs.page",
 		map[string]any{"path": path, "page": page, "page_size": PageSize}, &result)
 	if err != nil {
 		if nodemodule.IsRemote(node) {
