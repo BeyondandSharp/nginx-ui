@@ -7,4 +7,5 @@ type ExternalNotify struct {
 	Language    string            `json:"language" cosy:"add:required;update:omitempty" gorm:"index"`
 	Config      map[string]string `json:"config" cosy:"add:required;update:omitempty" gorm:"serializer:json[aes]"`
 	Enabled     bool              `json:"enabled" cosy:"add:omitempty;update:omitempty" gorm:"default:1"`
+	Version     uint64            `json:"version,omitempty" gorm:"not null;default:1"`
 }

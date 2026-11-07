@@ -45,7 +45,7 @@ func (p *ChannelProvider) Collections() []storageapi.Collection {
 // Operations implements storageapi.Provider. Mutations stay in the cosy CRUD
 // for now; delivery still reads the table directly.
 func (p *ChannelProvider) Operations() []string {
-	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount}
+	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount, storageapi.OpPut, storageapi.OpDelete}
 }
 
 type channelEntry struct {
@@ -107,6 +107,10 @@ func (p *ChannelProvider) Serve(_ context.Context, caller storageapi.Caller, req
 		return p.list(caller, req)
 	case storageapi.OpCount:
 		return p.count(req)
+	case storageapi.OpPut:
+		return p.put(caller, req)
+	case storageapi.OpDelete:
+		return p.delete(req)
 	default:
 		return fail(storageapi.CodeUnsupported, "operation "+req.Op+" is not supported"), nil
 	}
@@ -129,7 +133,8 @@ func (p *ChannelProvider) get(caller storageapi.Caller, req storageapi.Request) 
 		return fail(storageapi.CodeUnavailable, err.Error()), nil
 	}
 	return storageapi.Response{Record: &storageapi.Record{
-		ID: strconv.FormatUint(row.ID, 10), Version: 1, Data: data, Secrets: secrets,
+		ID: strconv.FormatUint(row.ID, 10), Collection: ChannelCollection,
+		Version: row.Version, Data: data, Secrets: secrets,
 	}}, nil
 }
 
@@ -169,7 +174,8 @@ func (p *ChannelProvider) list(caller storageapi.Caller, req storageapi.Request)
 			return fail(storageapi.CodeUnavailable, err.Error()), nil
 		}
 		records = append(records, storageapi.Record{
-			ID: strconv.FormatUint(row.ID, 10), Version: 1, Data: data, Secrets: secrets,
+			ID: strconv.FormatUint(row.ID, 10), Collection: ChannelCollection,
+			Version: row.Version, Data: data, Secrets: secrets,
 		})
 	}
 	return storageapi.Response{Records: records, Next: next}, nil
@@ -213,6 +219,121 @@ func (p *ChannelProvider) filteredQuery(where json.RawMessage) (*gorm.DB, error)
 		query = query.Where("enabled = ?", *filter.Enabled)
 	}
 	return query, nil
+}
+
+func (p *ChannelProvider) put(caller storageapi.Caller, req storageapi.Request) (storageapi.Response, error) {
+	if len(req.Mutations) != 1 || req.Mutations[0].Record == nil {
+		return fail(storageapi.CodeUnsupported, "put requires exactly one record"), nil
+	}
+	mutation := req.Mutations[0]
+	if len(mutation.Record.Secrets) > 0 && !caller.Secrets {
+		return fail(storageapi.CodeDenied, "channel configuration requires the secrets permission"), nil
+	}
+	var item channelEntry
+	if err := json.Unmarshal(mutation.Record.Data, &item); err != nil {
+		return fail(storageapi.CodeUnsupported, "invalid channel payload"), nil
+	}
+	var config map[string]string
+	if len(mutation.Record.Secrets) > 0 {
+		config = map[string]string{}
+		if err := json.Unmarshal(mutation.Record.Secrets, &config); err != nil {
+			return fail(storageapi.CodeUnsupported, "invalid channel configuration"), nil
+		}
+	}
+
+	if mutation.Record.ID == "" {
+		if mutation.IfVersion != nil {
+			return fail(storageapi.CodeUnsupported, "create does not take a version"), nil
+		}
+		channel := &model.ExternalNotify{
+			Type: item.Type, Description: item.Description, Language: item.Language,
+			Enabled: item.Enabled, Config: config, Version: 1,
+		}
+		if err := p.db.Create(channel).Error; err != nil {
+			return fail(storageapi.CodeUnavailable, err.Error()), nil
+		}
+		data, _, err := encodeChannel(channel, false)
+		if err != nil {
+			return fail(storageapi.CodeUnavailable, err.Error()), nil
+		}
+		return storageapi.Response{Record: &storageapi.Record{
+			ID: strconv.FormatUint(channel.ID, 10), Collection: ChannelCollection,
+			Version: channel.Version, Data: data,
+		}}, nil
+	}
+
+	id, err := strconv.ParseUint(mutation.Record.ID, 10, 64)
+	if err != nil {
+		return fail(storageapi.CodeNotFound, "record not found"), nil
+	}
+	var row model.ExternalNotify
+	if err := p.db.First(&row, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fail(storageapi.CodeNotFound, "record not found"), nil
+		}
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	if mutation.IfVersion == nil || row.Version != *mutation.IfVersion {
+		return fail(storageapi.CodeConflict, "stale version"), nil
+	}
+	version := row.Version + 1
+	update := &model.ExternalNotify{
+		Type: item.Type, Description: item.Description, Language: item.Language,
+		Enabled: item.Enabled, Version: version,
+	}
+	if config != nil {
+		update.Config = config
+	}
+	fields := []string{"type", "description", "language", "enabled", "version"}
+	if config != nil {
+		fields = append(fields, "config")
+	}
+	if err := p.db.Model(&model.ExternalNotify{}).Where("id = ?", row.ID).
+		Select(fields).Updates(update).Error; err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	data, _, err := encodeChannel(update, false)
+	if err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	return storageapi.Response{Record: &storageapi.Record{
+		ID: strconv.FormatUint(row.ID, 10), Collection: ChannelCollection,
+		Version: version, Data: data,
+	}}, nil
+}
+
+func (p *ChannelProvider) delete(req storageapi.Request) (storageapi.Response, error) {
+	if len(req.Mutations) != 1 {
+		return fail(storageapi.CodeUnsupported, "delete requires exactly one mutation"), nil
+	}
+	mutation := req.Mutations[0]
+	id, err := strconv.ParseUint(mutation.ID, 10, 64)
+	if err != nil {
+		return fail(storageapi.CodeNotFound, "record not found"), nil
+	}
+	var row model.ExternalNotify
+	if err := p.db.First(&row, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fail(storageapi.CodeNotFound, "record not found"), nil
+		}
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	if mutation.IfVersion != nil && row.Version != *mutation.IfVersion {
+		return fail(storageapi.CodeConflict, "stale version"), nil
+	}
+	if err := p.db.Delete(&row).Error; err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	return storageapi.Response{}, nil
+}
+
+// DeleteChannel removes one channel through the provider.
+func DeleteChannel(ctx context.Context, id uint64) error {
+	client, err := channelClient()
+	if err != nil {
+		return err
+	}
+	return client.Delete(ctx, ChannelCollection, strconv.FormatUint(id, 10), nil)
 }
 
 // ChannelFilters narrows a channel list.

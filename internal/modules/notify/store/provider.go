@@ -119,7 +119,9 @@ func (p *Provider) get(req storageapi.Request) (storageapi.Response, error) {
 	if err != nil {
 		return fail(storageapi.CodeUnavailable, err.Error()), nil
 	}
-	return storageapi.Response{Record: &storageapi.Record{ID: strconv.FormatUint(row.ID, 10), Version: 1, Data: raw}}, nil
+	return storageapi.Response{Record: &storageapi.Record{
+		ID: strconv.FormatUint(row.ID, 10), Collection: Collection, Version: 1, Data: raw,
+	}}, nil
 }
 
 func (p *Provider) list(req storageapi.Request) (storageapi.Response, error) {
@@ -165,7 +167,9 @@ func (p *Provider) list(req storageapi.Request) (storageapi.Response, error) {
 		if err != nil {
 			return fail(storageapi.CodeUnavailable, err.Error()), nil
 		}
-		records = append(records, storageapi.Record{ID: strconv.FormatUint(row.ID, 10), Version: 1, Data: raw})
+		records = append(records, storageapi.Record{
+			ID: strconv.FormatUint(row.ID, 10), Collection: Collection, Version: 1, Data: raw,
+		})
 	}
 	return storageapi.Response{Records: records, Next: next}, nil
 }
@@ -213,7 +217,8 @@ func (p *Provider) put(req storageapi.Request) (storageapi.Response, error) {
 		return fail(storageapi.CodeUnavailable, err.Error()), nil
 	}
 	return storageapi.Response{Record: &storageapi.Record{
-		ID: strconv.FormatUint(notification.ID, 10), Version: 1, Data: raw,
+		ID: strconv.FormatUint(notification.ID, 10), Collection: Collection,
+		Version: 1, Data: raw,
 	}}, nil
 }
 

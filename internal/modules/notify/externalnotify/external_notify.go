@@ -35,13 +35,20 @@ func InitRouter(r *gin.RouterGroup) {
 		BeforeModify(mutationMiddleware...).
 		BeforeDestroy(mutationMiddleware...).
 		BeforeRecover(mutationMiddleware...)
-	c.WithoutGet().WithoutGetList()
+	c.WithoutGet().WithoutGetList().WithoutDestroy()
 	c.InitRouter(r)
 
 	// Reads come from the storage provider; mutations keep the cosy CRUD for
 	// now because channels are updated with the current API shape.
 	r.GET("external_notifies", listChannels)
 	r.GET("external_notifies/:id", getChannel)
+	r.DELETE(
+		"external_notifies/:id",
+		middleware.RequireInteractiveUser(),
+		middleware.RequireSecureSession(),
+		middleware.RejectInDemo(),
+		destroyChannel,
+	)
 
 	// Sending a test message posts to whatever endpoint the caller supplies.
 	r.POST(
@@ -191,4 +198,29 @@ func redactChannelConfigs(c *gin.Context, channels []model.ExternalNotify) {
 	for index := range channels {
 		channels[index].Config = internalmcp.RedactValues(channels[index].Config)
 	}
+}
+
+// destroyChannel removes a channel through the storage provider. The legacy
+// soft delete stays only for a core that never bootstrapped the store.
+func destroyChannel(c *gin.Context) {
+	id := cast.ToUint64(c.Param("id"))
+	err := notifystore.DeleteChannel(c.Request.Context(), id)
+	if errors.Is(err, notifystore.ErrUnavailable) || errors.Is(err, notifystore.ErrDisabled) {
+		db := model.UseDB()
+		if db == nil {
+			cosy.ErrHandler(c, errors.New("database is not initialized"))
+			return
+		}
+		if err := db.Delete(&model.ExternalNotify{}, id).Error; err != nil {
+			cosy.ErrHandler(c, err)
+			return
+		}
+		c.Status(http.StatusNoContent)
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }

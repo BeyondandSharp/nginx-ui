@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	notifystore "github.com/0xJacky/Nginx-UI/internal/modules/notify/store"
@@ -269,4 +270,71 @@ func TestEnabledChannelsForDelivery(t *testing.T) {
 	notifystore.Disable()
 	_, err = notifystore.EnabledChannels(context.Background(), nil)
 	require.ErrorIs(t, err, notifystore.ErrDisabled)
+}
+
+func TestChannelProviderVersionedWrites(t *testing.T) {
+	previousSecret := settings.CryptoSettings.Secret
+	settings.CryptoSettings.Secret = "channel-write-key"
+	t.Cleanup(func() { settings.CryptoSettings.Secret = previousSecret })
+
+	broker, _, _ := newStore(t)
+	broker.Grant("writer", notifystore.ChannelCollection)
+	broker.GrantSecrets("writer")
+	writer, err := broker.Client("writer", nil)
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	created, err := writer.Put(ctx, storageapi.Record{
+		Collection: notifystore.ChannelCollection,
+		Data:       json.RawMessage(`{"type":"email","language":"en","enabled":true,"description":"mail"}`),
+		Secrets:    json.RawMessage(`{"smtp_password":"secret"}`),
+	})
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), created.Version)
+	require.NotEmpty(t, created.ID)
+
+	got, err := writer.Get(ctx, notifystore.ChannelCollection, created.ID)
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), got.Version)
+	require.JSONEq(t, `{"smtp_password":"secret"}`, string(got.Secrets))
+
+	got.Data = json.RawMessage(`{"type":"email","language":"en","enabled":false,"description":"updated"}`)
+	got.Secrets = json.RawMessage(`{"smtp_password":"new-secret"}`)
+	updated, err := writer.Put(ctx, got)
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), updated.Version)
+	channel, err := notifystore.GetChannel(ctx, mustUint64(t, created.ID))
+	require.NoError(t, err)
+	require.Equal(t, "updated", channel.Description)
+	require.False(t, channel.Enabled)
+
+	// A stale update is rejected.
+	got.Version = 1
+	_, err = writer.Put(ctx, got)
+	require.Error(t, err)
+
+	// Configuration writes require the secrets grant.
+	broker.Grant("plain-writer", notifystore.ChannelCollection)
+	plain, err := broker.Client("plain-writer", nil)
+	require.NoError(t, err)
+	_, err = plain.Put(ctx, storageapi.Record{
+		Collection: notifystore.ChannelCollection,
+		Data:       json.RawMessage(`{"type":"teams","language":"en"}`),
+		Secrets:    json.RawMessage(`{"token":"x"}`),
+	})
+	require.Error(t, err)
+
+	// Delete supports a version guard.
+	stale := uint64(1)
+	require.Error(t, writer.Delete(ctx, notifystore.ChannelCollection, created.ID, &stale))
+	require.NoError(t, writer.Delete(ctx, notifystore.ChannelCollection, created.ID, nil))
+	_, err = notifystore.GetChannel(ctx, mustUint64(t, created.ID))
+	require.Error(t, err)
+}
+
+func mustUint64(t *testing.T, value string) uint64 {
+	t.Helper()
+	parsed, err := strconv.ParseUint(value, 10, 64)
+	require.NoError(t, err)
+	return parsed
 }
