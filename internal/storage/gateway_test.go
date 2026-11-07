@@ -117,11 +117,12 @@ func TestGatewayRejectsExpiredAndTamperedTokens(t *testing.T) {
 		ExpiresAt: time.Now().Add(time.Minute).Unix(),
 	})
 	require.NoError(t, err)
+	index := len(valid) / 2
 	replacement := "A"
-	if valid[len(valid)-1:] == "A" {
+	if valid[index:index+1] == "A" {
 		replacement = "B"
 	}
-	tampered := valid[:len(valid)-1] + replacement
+	tampered := valid[:index] + replacement + valid[index+1:]
 	client, err = modulekit.Storage(server.URL+GatewayPath, tampered)
 	require.NoError(t, err)
 	_, err = client.List(ctx, storageapi.Query{Collection: "demo/items"})

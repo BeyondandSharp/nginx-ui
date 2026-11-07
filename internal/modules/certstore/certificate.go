@@ -10,6 +10,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
+	certstorestore "github.com/0xJacky/Nginx-UI/internal/modules/certstore/store"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodescope"
 	"github.com/0xJacky/Nginx-UI/internal/notification"
@@ -22,6 +23,8 @@ import (
 	"github.com/spf13/cast"
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/logger"
+	cosyModel "github.com/uozi-tech/cosy/model"
+	cosySettings "github.com/uozi-tech/cosy/settings"
 	"gorm.io/gorm"
 )
 
@@ -72,6 +75,65 @@ func GetCertList(c *gin.Context) {
 	s := logger.NewSessionLogger(c)
 	s.Info("GetCertList")
 	usageIndex := site.BuildCertificateUsageIndex()
+	core := cosy.Core[model.Cert](c).SetFussy("name", "domain")
+	if nodeID, runtime := nodescope.RuntimeNodeID(c); runtime {
+		allowed := runtimeCertificateIDs(nodeID, usageIndex)
+		core = core.GormScope(func(tx *gorm.DB) *gorm.DB {
+			if len(allowed) == 0 {
+				return tx.Where("1 = 0")
+			}
+			return tx.Where("id IN ?", allowed)
+		})
+	}
+	page := cast.ToInt(c.Query("page"))
+	if page < 1 {
+		page = 1
+	}
+	pageSize := cosySettings.AppSettings.PageSize
+	if raw := c.Query("page_size"); raw != "" {
+		if parsed := cast.ToInt(raw); parsed > 0 {
+			pageSize = parsed
+		}
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	filters := certstorestore.Filters{NameLike: c.Query("name"), DomainLike: c.Query("domain")}
+	if nodeID, runtime := nodescope.RuntimeNodeID(c); runtime {
+		filters.IDs = runtimeCertificateIDs(nodeID, usageIndex)
+	}
+	certModels, total, err := certstorestore.List(c.Request.Context(), page, pageSize, filters)
+	if errors.Is(err, certstorestore.ErrUnavailable) || errors.Is(err, certstorestore.ErrDisabled) {
+		legacyCertList(c, usageIndex)
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	data := make([]APICertificate, 0, len(certModels))
+	for index := range certModels {
+		certModel := &certModels[index]
+		info, _ := cert.GetCertInfo(certModel.SSLCertificatePath)
+		data = append(data, APICertificate{
+			Cert:             certModel,
+			CertificateInfo:  info,
+			DeploymentStatus: site.InspectCertificateDeployment(certModel),
+			UsedBy:           usageIndex.Lookup(certModel.SSLCertificatePath),
+		})
+	}
+	c.JSON(http.StatusOK, cosyModel.DataList{
+		Data: data,
+		Pagination: cosyModel.Pagination{
+			Total: total, PerPage: pageSize, CurrentPage: page,
+			TotalPages: cosyModel.TotalPage(total, pageSize),
+		},
+	})
+}
+
+// legacyCertList reads the table directly when the provider is unavailable
+// (for example before the module host bootstrapped storage).
+func legacyCertList(c *gin.Context, usageIndex *site.CertificateUsageIndex) {
 	core := cosy.Core[model.Cert](c).SetFussy("name", "domain")
 	if nodeID, runtime := nodescope.RuntimeNodeID(c); runtime {
 		allowed := runtimeCertificateIDs(nodeID, usageIndex)
@@ -143,15 +205,16 @@ func runtimeCertificateIDs(nodeID uint64, usageIndex *site.CertificateUsageIndex
 }
 
 func GetCert(c *gin.Context) {
-	q := query.Cert
-
 	id := cast.ToUint64(c.Param("id"))
 	if contextId, ok := c.Get("id"); ok {
 		id = cast.ToUint64(contextId)
 	}
 
-	certModel, err := q.FirstByID(id)
-
+	certModel, err := certstorestore.Get(c.Request.Context(), id)
+	if errors.Is(err, certstorestore.ErrUnavailable) || errors.Is(err, certstorestore.ErrDisabled) {
+		q := query.Cert
+		certModel, err = q.FirstByID(id)
+	}
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
