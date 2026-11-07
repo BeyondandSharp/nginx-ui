@@ -1,17 +1,21 @@
 package backupmodule
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/backup"
 	"github.com/0xJacky/Nginx-UI/internal/cron"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
+	backupstore "github.com/0xJacky/Nginx-UI/internal/modules/backup/store"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cast"
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/logger"
+	cosyModel "github.com/uozi-tech/cosy/model"
+	cosySettings "github.com/uozi-tech/cosy/settings"
 )
 
 type redactedAutoBackup struct {
@@ -64,6 +68,56 @@ func redactAutoBackup(autoBackup *model.AutoBackup) redactedAutoBackup {
 //
 // Response: Paginated list of auto backup configurations
 func GetAutoBackupList(c *gin.Context) {
+	page := cast.ToInt(c.Query("page"))
+	if page < 1 {
+		page = 1
+	}
+	pageSize := cosySettings.AppSettings.PageSize
+	if raw := c.Query("page_size"); raw != "" {
+		if parsed := cast.ToInt(raw); parsed > 0 {
+			pageSize = parsed
+		}
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	filters := backupstore.Filters{
+		NameLike:         c.Query("name"),
+		BackupType:       c.Query("backup_type"),
+		StorageType:      c.Query("storage_type"),
+		LastBackupStatus: c.Query("last_backup_status"),
+	}
+	if raw := c.Query("enabled"); raw != "" {
+		enabled := cast.ToBool(raw)
+		filters.Enabled = &enabled
+	}
+	jobs, total, err := backupstore.List(c.Request.Context(), page, pageSize, filters)
+	if errors.Is(err, backupstore.ErrUnavailable) || errors.Is(err, backupstore.ErrDisabled) {
+		legacyAutoBackupList(c)
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	var data any = jobs
+	if internalmcp.IsServiceTokenRequest(c) {
+		redacted := make([]redactedAutoBackup, 0, len(jobs))
+		for index := range jobs {
+			redacted = append(redacted, redactAutoBackup(&jobs[index]))
+		}
+		data = redacted
+	}
+	c.JSON(http.StatusOK, cosyModel.DataList{
+		Data: data,
+		Pagination: cosyModel.Pagination{
+			Total: total, PerPage: pageSize, CurrentPage: page,
+			TotalPages: cosyModel.TotalPage(total, pageSize),
+		},
+	})
+}
+
+func legacyAutoBackupList(c *gin.Context) {
 	core := cosy.Core[model.AutoBackup](c).
 		SetFussy("name").
 		SetEqual("backup_type", "enabled", "storage_type", "last_backup_status")
@@ -117,11 +171,25 @@ func CreateAutoBackup(c *gin.Context) {
 //
 // Response: Auto backup configuration details
 func GetAutoBackup(c *gin.Context) {
-	core := cosy.Core[model.AutoBackup](c)
-	if internalmcp.IsServiceTokenRequest(c) {
-		core.SetTransformer(redactAutoBackup)
+	id := cast.ToUint64(c.Param("id"))
+	job, err := backupstore.Get(c.Request.Context(), id)
+	if errors.Is(err, backupstore.ErrUnavailable) || errors.Is(err, backupstore.ErrDisabled) {
+		core := cosy.Core[model.AutoBackup](c)
+		if internalmcp.IsServiceTokenRequest(c) {
+			core.SetTransformer(redactAutoBackup)
+		}
+		core.Get()
+		return
 	}
-	core.Get()
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if internalmcp.IsServiceTokenRequest(c) {
+		c.JSON(http.StatusOK, redactAutoBackup(job))
+		return
+	}
+	c.JSON(http.StatusOK, job)
 }
 
 // ModifyAutoBackup updates an existing auto backup configuration with validation.

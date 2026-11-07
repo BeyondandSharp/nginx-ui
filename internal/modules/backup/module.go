@@ -4,8 +4,13 @@
 package backupmodule
 
 import (
+	"context"
+
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	"github.com/0xJacky/Nginx-UI/internal/modules/backup/store"
+	"github.com/0xJacky/Nginx-UI/internal/storage"
+	"github.com/0xJacky/Nginx-UI/model"
 )
 
 // Name is the stable module name used by the host and the registry.
@@ -28,11 +33,25 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		APIVersion:       "builtin.v1",
 		Runtime:          "builtin",
 		Builtin:          true,
-		Permissions:      []string{"http"},
+		Permissions:      []string{"http", "secrets"},
 		Provides:         []string{"backup"},
 		Capabilities:     []string{"files"},
 		CapabilityScopes: map[string]string{"files": "local"},
 	}
+}
+
+// Start registers the auto-backup storage provider while the module is enabled.
+func (Module) Start(context.Context) error {
+	if model.UseDB() == nil {
+		return nil
+	}
+	return backupstore.Initialize(model.UseDB(), storage.DefaultBroker())
+}
+
+// Stop unregisters the auto-backup storage provider.
+func (Module) Stop(context.Context) error {
+	backupstore.Disable()
+	return nil
 }
 
 // Mount registers the backup, restore and auto-backup routes. Restore also has

@@ -348,6 +348,7 @@ The implementation is concentrated in a few packages:
 | `internal/modules/geoip` | Built-in GeoIP database status and download module |
 | `internal/modules/upgrade` | Built-in upgrade module: release discovery, channel, upgrade WebSocket |
 | `internal/modules/backup` | Built-in backup module: backup, restore (setup included), auto backup |
+| `internal/modules/backup/store` | Auto-backup per-domain storage provider (`backup/auto_backup`) |
 | `internal/modules/ai` | Built-in AI module: LLM sessions, completions, models, code completion WebSocket, MCP server and tokens |
 | `internal/modules/hostmode` | Built-in host-mode module: SSH setup wizard and host key trust |
 | `internal/modules/nodes` | Built-in nodes module: pairing, credentials, cluster sync, namespaces, reboot |
