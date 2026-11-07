@@ -13,6 +13,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/storageapi"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
 	"github.com/0xJacky/Nginx-UI/model"
+	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -198,4 +199,39 @@ func TestNotificationDeleteAll(t *testing.T) {
 	page, err := client.List(ctx, storageapi.Query{Collection: notifystore.Collection})
 	require.NoError(t, err)
 	require.Empty(t, page.Records)
+}
+
+func TestChannelProviderReadsConfigWithSecretsGrant(t *testing.T) {
+	previousSecret := settings.CryptoSettings.Secret
+	settings.CryptoSettings.Secret = "channel-test-key"
+	t.Cleanup(func() { settings.CryptoSettings.Secret = previousSecret })
+
+	broker, _, db := newStore(t)
+	email := &model.ExternalNotify{
+		Type: "email", Language: "en", Description: "mail", Enabled: true,
+		Config: map[string]string{"smtp_password": "secret"},
+	}
+	require.NoError(t, db.Create(email).Error)
+	require.NoError(t, db.Create(&model.ExternalNotify{
+		Type: "teams", Language: "en", Enabled: false, Config: map[string]string{},
+	}).Error)
+
+	channels, total, err := notifystore.ListChannels(context.Background(), 1, 10, notifystore.ChannelFilters{Type: "email"})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), total)
+	require.Len(t, channels, 1)
+	require.Equal(t, "secret", channels[0].Config["smtp_password"])
+
+	channel, err := notifystore.GetChannel(context.Background(), email.ID)
+	require.NoError(t, err)
+	require.Equal(t, "mail", channel.Description)
+	require.Equal(t, "secret", channel.Config["smtp_password"])
+
+	// A consumer without the secrets grant does not see the configuration.
+	broker.Grant("plain", notifystore.ChannelCollection)
+	plain, err := broker.Client("plain", nil)
+	require.NoError(t, err)
+	record, err := plain.Get(context.Background(), notifystore.ChannelCollection, itoa(email.ID))
+	require.NoError(t, err)
+	require.Nil(t, record.Secrets)
 }

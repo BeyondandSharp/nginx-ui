@@ -35,7 +35,7 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		APIVersion:  "builtin.v1",
 		Runtime:     "builtin",
 		Builtin:     true,
-		Permissions: []string{"http"},
+		Permissions: []string{"http", "secrets"},
 		Provides:    []string{"notify"},
 	}
 }

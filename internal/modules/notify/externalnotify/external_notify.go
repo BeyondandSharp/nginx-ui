@@ -2,15 +2,20 @@ package external_notify
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	notifystore "github.com/0xJacky/Nginx-UI/internal/modules/notify/store"
 	"github.com/0xJacky/Nginx-UI/internal/notification"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
+	"github.com/spf13/cast"
 	"github.com/uozi-tech/cosy"
+	cosyModel "github.com/uozi-tech/cosy/model"
+	cosySettings "github.com/uozi-tech/cosy/settings"
 )
 
 const externalNotifyTestTimeout = 10 * time.Second
@@ -30,9 +35,13 @@ func InitRouter(r *gin.RouterGroup) {
 		BeforeModify(mutationMiddleware...).
 		BeforeDestroy(mutationMiddleware...).
 		BeforeRecover(mutationMiddleware...)
-	c.GetHook(redactConfigForReadOnlyTokens)
-	c.GetListHook(redactConfigForReadOnlyTokens)
+	c.WithoutGet().WithoutGetList()
 	c.InitRouter(r)
+
+	// Reads come from the storage provider; mutations keep the cosy CRUD for
+	// now because channels are updated with the current API shape.
+	r.GET("external_notifies", listChannels)
+	r.GET("external_notifies/:id", getChannel)
 
 	// Sending a test message posts to whatever endpoint the caller supplies.
 	r.POST(
@@ -83,4 +92,103 @@ func testMessage(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"message": "ok",
 	})
+}
+
+// listChannels reads external notification channels through the storage
+// provider and keeps the cosy page-number response. It falls back to the table
+// only before the storage bootstrap or while the module is disabled.
+func listChannels(c *gin.Context) {
+	page := cast.ToInt(c.Query("page"))
+	if page < 1 {
+		page = 1
+	}
+	pageSize := cosySettings.AppSettings.PageSize
+	if raw := c.Query("page_size"); raw != "" {
+		if parsed := cast.ToInt(raw); parsed > 0 {
+			pageSize = parsed
+		}
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	filters := notifystore.ChannelFilters{Type: c.Query("type"), Language: c.Query("language")}
+	if raw := c.Query("enabled"); raw != "" {
+		enabled := cast.ToBool(raw)
+		filters.Enabled = &enabled
+	}
+
+	channels, total, err := notifystore.ListChannels(c.Request.Context(), page, pageSize, filters)
+	if errors.Is(err, notifystore.ErrUnavailable) || errors.Is(err, notifystore.ErrDisabled) {
+		channels, total = listChannelsDirect(c, page, pageSize, filters)
+	} else if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	redactChannelConfigs(c, channels)
+	c.JSON(http.StatusOK, cosyModel.DataList{
+		Data: channels,
+		Pagination: cosyModel.Pagination{
+			Total: total, PerPage: pageSize, CurrentPage: page,
+			TotalPages: cosyModel.TotalPage(total, pageSize),
+		},
+	})
+}
+
+func getChannel(c *gin.Context) {
+	id := cast.ToUint64(c.Param("id"))
+	channel, err := notifystore.GetChannel(c.Request.Context(), id)
+	if errors.Is(err, notifystore.ErrUnavailable) || errors.Is(err, notifystore.ErrDisabled) {
+		var found model.ExternalNotify
+		db := model.UseDB()
+		if db != nil {
+			err = db.First(&found, id).Error
+			channel = &found
+		}
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if internalmcp.IsReadOnlyServiceTokenRequest(c) {
+		channel.Config = internalmcp.RedactValues(channel.Config)
+	}
+	c.JSON(http.StatusOK, channel)
+}
+
+func listChannelsDirect(c *gin.Context, page, pageSize int, filters notifystore.ChannelFilters) ([]model.ExternalNotify, int64) {
+	db := model.UseDB()
+	if db == nil {
+		cosy.ErrHandler(c, errors.New("database is not initialized"))
+		return nil, 0
+	}
+	q := db.Model(&model.ExternalNotify{})
+	if filters.Type != "" {
+		q = q.Where("type = ?", filters.Type)
+	}
+	if filters.Language != "" {
+		q = q.Where("language = ?", filters.Language)
+	}
+	if filters.Enabled != nil {
+		q = q.Where("enabled = ?", *filters.Enabled)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		cosy.ErrHandler(c, err)
+		return nil, 0
+	}
+	var channels []model.ExternalNotify
+	if err := q.Order("id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&channels).Error; err != nil {
+		cosy.ErrHandler(c, err)
+		return nil, 0
+	}
+	return channels, total
+}
+
+func redactChannelConfigs(c *gin.Context, channels []model.ExternalNotify) {
+	if !internalmcp.IsReadOnlyServiceTokenRequest(c) {
+		return
+	}
+	for index := range channels {
+		channels[index].Config = internalmcp.RedactValues(channels[index].Config)
+	}
 }

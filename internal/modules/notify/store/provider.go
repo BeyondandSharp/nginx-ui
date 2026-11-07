@@ -247,12 +247,14 @@ func fail(code, message string) storageapi.Response {
 }
 
 var (
-	stateMu        sync.Mutex
-	activeClient   storageapi.Store
-	activeProvider *Provider
-	activeBroker   *storage.Broker
-	bootstrapped   bool
-	disabled       bool
+	stateMu               sync.Mutex
+	activeClient          storageapi.Store
+	activeChannel         storageapi.Store
+	activeProvider        *Provider
+	activeChannelProvider *ChannelProvider
+	activeBroker          *storage.Broker
+	bootstrapped          bool
+	disabled              bool
 )
 
 // Initialize registers the provider on broker and installs the core writer
@@ -281,7 +283,14 @@ func enableLocked(db *gorm.DB, broker *storage.Broker) error {
 	if err != nil {
 		return err
 	}
+	channelProvider, err := NewChannelProvider(db)
+	if err != nil {
+		return err
+	}
 	if err := broker.Register(provider); err != nil {
+		return err
+	}
+	if err := broker.Register(channelProvider); err != nil {
 		return err
 	}
 	broker.Grant(consumerName, Collection)
@@ -289,9 +298,17 @@ func enableLocked(db *gorm.DB, broker *storage.Broker) error {
 	if err != nil {
 		return err
 	}
+	broker.Grant(channelConsumerName, ChannelCollection)
+	broker.GrantSecrets(channelConsumerName)
+	channelClient, err := broker.Client(channelConsumerName, nil)
+	if err != nil {
+		return err
+	}
 	activeProvider = provider
+	activeChannelProvider = channelProvider
 	activeBroker = broker
 	activeClient = client
+	activeChannel = channelClient
 	return nil
 }
 
@@ -331,9 +348,14 @@ func Disable() {
 	if activeProvider != nil && activeBroker != nil {
 		activeBroker.Unregister(activeProvider)
 	}
+	if activeChannelProvider != nil && activeBroker != nil {
+		activeBroker.Unregister(activeChannelProvider)
+	}
 	activeProvider = nil
+	activeChannelProvider = nil
 	activeBroker = nil
 	activeClient = nil
+	activeChannel = nil
 	disabled = true
 }
 
