@@ -4,9 +4,10 @@
 > automatic renewal asks the origin node for the leaf certificate and dispatches
 > `acme.issue` through its `acme-node` module. Short-lived node certificates use
 > the same ARI schedule as local ones; longer-lived ones use the renewal
-> threshold. The renewal-spec store in the module data directory, replica
-> synchronization for node-origin certificates and the handover flow are still
-> design.
+> threshold. After renewal the material is copied from the origin node to the
+> explicit `SyncNodeIds` replicas through a transactional apply. Discovering
+> referencing nodes, the renewal-spec store in the module data directory and the
+> handover flow are still design.
 
 ## Goal
 
@@ -84,7 +85,8 @@ unhealthy module is treated as absent.
 `SyncNodeIds` keeps its current meaning: extra deployment targets. The origin
 node is not automatically a replica; the replica set is computed as today
 (`SyncNodeIds` plus referencing nodes), then the executor is removed when the
-executor is the node.
+executor is the node. The current implementation copies renewed node material
+to the explicit `SyncNodeIds` only; discovering referencing nodes is pending.
 
 A certificate never changes its origin as a side effect of a sync. Moving the
 executor to a node requires an explicit handover (re-issue on that node).

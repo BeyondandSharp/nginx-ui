@@ -82,6 +82,12 @@ func handle(req request) map[string]any {
 			return map[string]any{"ok": false, "error": err.Error()}
 		}
 		return out
+	case "acme.export_material":
+		out, err := exportMaterial(req.Params)
+		if err != nil {
+			return map[string]any{"ok": false, "error": err.Error()}
+		}
+		return out
 	case "acme.issue":
 		out, err := issue(req.Params)
 		if err != nil {
@@ -167,6 +173,31 @@ func certInfo(params map[string]any) (map[string]any, error) {
 		// The controller needs the leaf certificate to run ARI scheduling for
 		// short-lived certificates. The key never leaves the node.
 		"cert_pem": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Raw})),
+	}, nil
+}
+
+// exportMaterial returns the certificate and key for a replica node. The
+// controller only calls it after a renewal on the origin node, uses the
+// sensitive action path so parameters are not audited, and writes the material
+// to the replicas' own paths.
+func exportMaterial(params map[string]any) (map[string]any, error) {
+	certPath := stringParam(params, "cert_path")
+	keyPath := stringParam(params, "key_path")
+	if certPath == "" || keyPath == "" {
+		return nil, fmt.Errorf("cert_path and key_path are required")
+	}
+	certPEM, err := os.ReadFile(certPath)
+	if err != nil {
+		return nil, fmt.Errorf("read certificate: %w", err)
+	}
+	keyPEM, err := os.ReadFile(keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("read key: %w", err)
+	}
+	return map[string]any{
+		"ok":       true,
+		"cert_pem": string(certPEM),
+		"key_pem":  string(keyPEM),
 	}, nil
 }
 

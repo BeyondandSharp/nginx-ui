@@ -226,8 +226,6 @@ func renewNodeCertificate(certModel *model.Cert, log *Logger) (bool, error) {
 	if _, err := nodeRenewalDependencies.issue(ctx, node, client, certModel.Filename, payload, log); err != nil {
 		return false, err
 	}
-	// Replica synchronization is not run here: the material stayed on the
-	// origin node, and the replica set for node-origin certificates is part of
-	// the remaining renewal-spec design.
+	syncRenewedNodeCertificate(ctx, certModel, node)
 	return true, nil
 }

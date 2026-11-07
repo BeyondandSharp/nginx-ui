@@ -303,8 +303,9 @@ branch. The phases landed incrementally, each one building and testing clean.
   issued through a node's ACME module records its `IssueNodeID`; auto-renew
   asks that node for the leaf certificate and dispatches `acme.issue` there.
   Short-lived node certificates use the ARI schedule, longer-lived ones the
-  renewal threshold. The node-side renewal spec, replica sync for node-origin
-  certificates and the handover flow remain pending.
+  renewal threshold. The renewed material is copied to explicit `SyncNodeIds`
+  replicas; discovering referencing nodes, the node-side renewal spec and the
+  handover flow remain pending.
 - The log indexer lives in `internal/modules/logstore/nginxlog` and its
   lifecycle is owned by `log-store` (the host starts and stops it, and boot-time
   start is gated by the persisted module state). A headless node still cannot
