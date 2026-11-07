@@ -150,6 +150,7 @@ func MountBuiltinModules(points MountPoints) {
 			WebSocket:      gate(points.WebSocket),
 			Setup:          gate(points.Setup),
 			LocalWebSocket: gate(points.LocalWebSocket),
+			Root:           gate(points.Root),
 		})
 	}
 }

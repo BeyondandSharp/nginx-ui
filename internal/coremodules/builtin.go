@@ -56,6 +56,9 @@ type MountPoints struct {
 	// LocalWebSocket is authenticated but never proxied to a remote node. Use
 	// it for controller-local streams.
 	LocalWebSocket *gin.RouterGroup
+	// Root is the engine root, for public routes that do not live under /api,
+	// such as the maintenance page served to site visitors.
+	Root *gin.RouterGroup
 }
 
 // BuiltinRouter is a builtin module that owns HTTP routes. Mount runs once at
@@ -172,6 +175,7 @@ func (h *Host) MountBuiltins(points MountPoints) {
 			WebSocket:      h.gate(points.WebSocket, name),
 			Setup:          h.gate(points.Setup, name),
 			LocalWebSocket: h.gate(points.LocalWebSocket, name),
+			Root:           h.gate(points.Root, name),
 		})
 	}
 }

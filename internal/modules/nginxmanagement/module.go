@@ -11,6 +11,7 @@ import (
 	accesslist "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/access_list"
 	configapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/config"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/ingress"
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/pages"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/sites"
 	snippetapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/snippet"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/streams"
@@ -58,5 +59,8 @@ func (Module) Mount(points coremodules.MountPoints) {
 	if points.WebSocket != nil {
 		sites.InitWebSocketRouter(points.WebSocket)
 		upstream.InitWebSocketRouter(points.WebSocket)
+	}
+	if points.Root != nil {
+		pages.InitRouter(points.Root)
 	}
 }

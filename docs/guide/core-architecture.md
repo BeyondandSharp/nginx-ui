@@ -165,9 +165,9 @@ migration order for one capability is:
 - The external ACME executor is named `acme-node` (formerly `nginx-acme`); the
   old registration is retired on upgrade.
 - `internal/modules/nginxmanagement` owns the management API: sites, streams,
-  snippets, access control, configuration, templates, upstreams and ingress.
-  The record stores and maintenance mode stay in the core, and nginx basic
-  control is not part of it.
+  snippets, access control, configuration, templates, upstreams and ingress,
+  and the public maintenance page. The record stores stay in the core, and
+  nginx basic control is not part of it.
 - `internal/moduleio` is the seam a module uses to reach the local files module
   without importing the plugin host, keeping the module package acyclic.
 - Modules declare provided and required capabilities. The host resolves a

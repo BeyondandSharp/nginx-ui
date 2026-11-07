@@ -7,7 +7,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/event"
 	modules "github.com/0xJacky/Nginx-UI/api/modules"
 	"github.com/0xJacky/Nginx-UI/api/nginx"
-	"github.com/0xJacky/Nginx-UI/api/pages"
 	plugins "github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/api/public"
 	"github.com/0xJacky/Nginx-UI/api/system"
@@ -37,8 +36,6 @@ func InitRouter() {
 	r.Use(middleware.CORS())
 
 	initEmbedRoute(r)
-
-	pages.InitRouter(r)
 
 	r.NoRoute(func(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{
@@ -102,6 +99,6 @@ func InitRouter() {
 		// Modules compiled into the core keep their public paths: their routes
 		// are mounted on the same groups the built-in handlers used before the
 		// capability moved into the module.
-		plugins.MountBuiltinModules(plugins.MountPoints{Public: root, Local: local, Proxy: g, WebSocket: w, Setup: setup, LocalWebSocket: localWs})
+		plugins.MountBuiltinModules(plugins.MountPoints{Public: root, Local: local, Proxy: g, WebSocket: w, Setup: setup, LocalWebSocket: localWs, Root: r.Group("")})
 	}
 }

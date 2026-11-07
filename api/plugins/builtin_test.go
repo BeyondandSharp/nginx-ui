@@ -20,7 +20,7 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	engine := gin.New()
 	api := engine.Group("/api")
 	setup := engine.Group("/api/setup")
-	MountBuiltinModules(MountPoints{Public: api, Local: api, Proxy: api, WebSocket: api, Setup: setup, LocalWebSocket: api})
+	MountBuiltinModules(MountPoints{Public: api, Local: api, Proxy: api, WebSocket: api, Setup: setup, LocalWebSocket: api, Root: engine.Group("")})
 
 	mounted := make(map[string]bool)
 	for _, route := range engine.Routes() {
@@ -55,6 +55,7 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/dns/domains"], "dns did not mount the domain list")
 	require.True(t, mounted["GET /api/pty"], "terminal did not mount the PTY endpoint")
 	require.True(t, mounted["GET /api/self_check"], "selfcheck did not mount the check route")
+	require.True(t, mounted["GET /pages/maintenance"], "nginx-management did not mount the maintenance page")
 
 	host, err := getHost()
 	require.NoError(t, err)

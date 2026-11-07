@@ -247,7 +247,7 @@ Examples:
 | Target module | Current state |
 | --- | --- |
 | Core nginx basic | Done. The core runs `test`, `reload` and `restart` locally and exposes them on the node API; the `nginx-control` module is gone |
-| `nginx-management` | Partial. Built-in module owns the API of sites, streams, snippets, access control, config, templates, upstreams and ingress. The record stores, file orchestration and maintenance mode remain in the core |
+| `nginx-management` | Partial. Built-in module owns the API of sites, streams, snippets, access control, config, templates, upstreams and ingress plus the public maintenance page. The record stores and file orchestration remain in the core |
 | `metrics-collect` | Done. The collector module is named `metrics-collect` and provides the `metrics` capability; the external interface is unchanged |
 | `metrics-display` | Partial. A builtin display module owns the dashboard feature and the analytics API/WebSocket. The page itself is still an SPA route, and the module needs the `metrics` capability at run time |
 | `log-store`, `log-collect`, `log-management` | The log API (raw page, search, analytics, geo, index administration) is a built-in `log-management` module. The indexer and collection pipeline are still core; `log-store` and `log-collect` do not exist yet |
@@ -268,7 +268,7 @@ Examples:
 | `users-base` | Done. Built-in mandatory module in `internal/modules/usersbase`: local accounts, sign-in, sessions, 2FA, passkeys, recovery codes, API tokens, sign-in protection and user management |
 | `users-ext` | Done. Built-in optional module in `internal/modules/usersext`: OIDC and CASdoor sign-in, with a hard dependency on `users-base` |
 | `files` | Done. One external module named `files` owns allowlisted reads and transactional writes on both node kinds; `nginx-files` and `nginx-apply` are gone, and their left-over registrations are retired on upgrade |
-| `nginx-management` | Partial. Built-in module in `internal/modules/nginxmanagement` owns the management API (sites, streams, snippets, access control, config, templates, upstreams, ingress) and mounts the WebSocket routes of sites and upstreams. The record stores and the maintenance page remain core, and the management interface is not exposed remotely yet |
+| `nginx-management` | Partial. Built-in module in `internal/modules/nginxmanagement` owns the management API (sites, streams, snippets, access control, config, templates, upstreams, ingress), the WebSocket routes of sites and upstreams and the public maintenance page. The record stores remain core, and the management interface is not exposed remotely yet |
 | `metrics-collect` | Done. External collector module (formerly `nginx-performance`) provides the `metrics` capability and the remote interface |
 | `cert-store` | Partial. Built-in module owns the certificate store, basic management and revocation WebSocket, provides the `certificates` capability and gates the certificate page. ACME accounts and issuance are still core |
 | `acme` | Partial. Built-in module in `internal/modules/acme` owns the ACME account API, DNS credentials/providers, issuance and the issuance WebSocket. The external node executor is `acme-node`. Renewal, account rotation and ARI remain pending |
