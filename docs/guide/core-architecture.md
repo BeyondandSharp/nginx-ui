@@ -354,6 +354,8 @@ The implementation is concentrated in a few packages:
 | `internal/modules/terminal` | Built-in terminal module: PTY endpoint and page feature |
 | `internal/modules/selfcheck` | Built-in self-check module: API, probe WebSocket and page feature |
 | `internal/moduleio` | Local files module seam for in-core modules |
+| `internal/storageapi` | Standard-library-only storage contract types and interfaces (Phase 0) |
+| `internal/storage` | Host-side storage broker with grants, routing, audit and an in-memory provider (Phase 0) |
 | `internal/modules/usersbase`, `internal/modules/usersext` | Built-in user modules: local sign-in and account management, external identity providers |
 | `internal/authredirect` | Shared SPA login redirects for callbacks and MFA pre-auth |
 | `app/src/lib/node/navigation.ts` | Frontend navigation, feature flags and page gating |

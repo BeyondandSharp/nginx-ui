@@ -282,8 +282,9 @@ type Collection string
 // holds fields the provider encrypted at rest and redacted unless the caller
 // is allowed to read them.
 type Record struct {
-	ID      string          `json:"id"`
-	Version uint64          `json:"version"`
+	ID         string          `json:"id"`
+	Collection Collection      `json:"collection,omitempty"`
+	Version    uint64          `json:"version"`
 	Data    json.RawMessage `json:"data,omitempty"`
 	Secrets json.RawMessage `json:"secrets,omitempty"`
 }
@@ -316,7 +317,8 @@ type Mutation struct {
 }
 
 type Request struct {
-	Op          string     `json:"op"` // get, list, batch
+	Op          string     `json:"op"` // get, list, put, delete, batch
+	ID          string     `json:"id,omitempty"` // get
 	Query       *Query     `json:"query,omitempty"`
 	Mutations   []Mutation `json:"mutations,omitempty"`
 	Idempotency string     `json:"idempotency_key,omitempty"`
@@ -436,7 +438,7 @@ and `notify` a `notify` capability without the consumer ever opening a table.
 | Rule | Contract |
 | --- | --- |
 | Identity | IDs are opaque strings assigned by the provider. Numeric IDs, UUIDs and natural keys are all valid; a consumer must not parse them |
-| Versioning | `Record.Version` increases on every write. `Put` without `IfVersion` creates; with `IfVersion` it updates and returns `conflict` on a stale version. `Delete` accepts the same guard |
+| Versioning | `Record.Version` increases on every write. `Put` uses the record's version as the optimistic guard: zero creates, non-zero updates and returns `conflict` on a stale version. `Delete` accepts the same guard |
 | Pagination | `Next` is an opaque cursor with a stable order. The default limit is 100 and the maximum is 500; a provider must return at most the requested limit |
 | Transactions | `Batch` is all-or-nothing inside one provider. There is no cross-provider transaction. A remote or file provider may answer `unsupported`, and the consumer then retries item by item with an idempotency key |
 | Secrets | The provider encrypts the sensitive fields it declares with the core's `settings.CryptoSettings` key. `Data` and `Secrets` are redacted on read unless the caller has the `secrets` permission and the collection grant allows secret reads. The key never leaves the core |
@@ -715,6 +717,23 @@ A module without `database` in its manifest does not receive these variables.
 | An artifact forges another module's identity | The gateway token is scoped to the module name and the grants, and the host verifies it |
 | A backup restores an older schema | The restore runs the provider migrations for the stored schema version before serving |
 | The uninstall of a provider destroys data | Uninstall keeps the records unless the operator explicitly removes them |
+
+## Implementation status
+
+Phase 0 (contract foundation):
+
+| Area | Status |
+| --- | --- |
+| `internal/storageapi` | Done. Version `store.v1`, wire types, error codes, `Store`/`Provider`/`Broker` interfaces, page-limit normalization; standard library only |
+| `internal/storage` broker | Done. Provider registry by collection, module grants, secrets grant, request routing, operation support checks and `moduleaudit` entries for writes |
+| In-memory provider | Done. Versions and optimistic guards, opaque-cursor pagination, secret redaction, atomic batches, idempotent replay and multi-provider batch rejection; used by the conformance tests |
+| Conformance tests | Done. `internal/storage/storage_test.go` covers CRUD/versioning, denial, unknown collections, pagination, redaction, batch atomicity, idempotency and cross-provider batches |
+| Signed gateway and artifact client | Not implemented. `modulekit.Storage`, the loopback gateway and remote routing come with Phase 1 |
+| Database and file providers | Not implemented |
+| Manifest grant parsing and event bus | Not implemented; the broker takes explicit grants for now |
+| Encryption at rest and secret-read audit | Not implemented in the in-memory provider; providers add them before a store moves |
+
+Next step: Phase 1 (notify, backup, license) as described above.
 
 ## Open questions
 
