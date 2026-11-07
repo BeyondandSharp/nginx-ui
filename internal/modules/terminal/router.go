@@ -1,4 +1,4 @@
-package terminal
+package terminalmodule
 
 import (
 	"github.com/0xJacky/Nginx-UI/internal/middleware"

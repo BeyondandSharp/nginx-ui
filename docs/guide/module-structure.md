@@ -252,7 +252,7 @@ Examples:
 | `metrics-display` | Partial. A builtin display module owns the dashboard feature and the analytics API/WebSocket. The page itself is still an SPA route, and the module needs the `metrics` capability at run time |
 | `log-store`, `log-collect`, `log-management` | The log API (raw page, search, analytics, geo, index administration) is a built-in `log-management` module. The indexer and collection pipeline are still core; `log-store` and `log-collect` do not exist yet |
 | `log-display` | Partial. The external raw-log reader is named `log-display` and provides the `logs` capability. The page itself is still an SPA route gated by `log-management` |
-| `terminal`, `selfcheck`, `reboot`, `files` | Existing modules, mostly aligned |
+| `selfcheck`, `reboot`, `files` | Existing modules, mostly aligned |
 | `cert-store` | Partial. The built-in module in `internal/modules/certstore` owns the certificate store and basic management (import, export, archive, revoke, self-signed, deployment). The certificate store service stays in the core |
 | `acme` | Partial. The built-in `acme` module owns ACME accounts, DNS credentials/providers and the issuance API; the node-side executor is now `acme-node` (formerly `nginx-acme`). Renewal, account rotation and ARI are still missing |
 | `users-base`, `users-ext` | API split into built-in modules. The account store and session service stay in the core so the authentication middleware and mandatory modules keep direct access |
@@ -281,6 +281,7 @@ Examples:
 | `host-mode` | Partial. Built-in module in `internal/modules/hostmode` owns the host setup wizard (SSH key management, discovery, connection test, host key trust); the SSH transport stays in the core |
 | `nodes` | Partial. Built-in module in `internal/modules/nodes` owns node and cluster management (pairing, credentials, reload/restart, namespace sync, reboot, enabled-node WebSocket); node transport stays in the core |
 | `dns` | Partial. Built-in module in `internal/modules/dns` owns domains, records, DDNS and ACME challenge endpoints; providers stay in the core and the node executor is `dns-node` (formerly `nginx-dns`) |
+| `terminal` | Partial. Built-in module in `internal/modules/terminal` owns the PTY endpoint and terminal page feature; the node executes the `terminal-node` duplex module, and the in-process PTY remains a fallback |
 | `metrics-display` | Partial. Built-in module owns the dashboard feature, the analytics API and the analytics WebSocket. It declares the `metrics` capability dependency and renders without a local collector while reporting the capability disabled |
 | `log-management` | Partial. Built-in module in `internal/modules/logmanagement` owns the log API: raw page, search, analytics, geo maps and index administration, plus the log WebSocket. The indexer and collection pipeline remain core, and `log-store`/`log-collect` are still pending |
 | `log-display` | Partial. The external raw-log reader (formerly `nginx-log`) provides the `logs` capability. The page feature is owned by `log-management` until the display/management split is complete |

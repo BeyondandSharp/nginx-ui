@@ -77,7 +77,7 @@ func getHost() (*coremodules.Host, error) {
 		if hostErr == nil {
 			// The files module replaced these two artifacts; removing their
 			// left-over state keeps the registry free of dead entries.
-			for _, legacy := range []string{"nginx-files", "nginx-apply", "nginx-performance", "nginx-log", "nginx-acme", "nginx-dns"} {
+			for _, legacy := range []string{"nginx-files", "nginx-apply", "nginx-performance", "nginx-log", "nginx-acme", "nginx-dns", "nginx-terminal"} {
 				_ = host.Disable(legacy)
 			}
 		}
@@ -97,6 +97,7 @@ func InitRouter(r *gin.RouterGroup) {
 	// Core packages that move into a module reach the files module through
 	// this seam instead of importing the plugin host.
 	moduleio.SetRunners(RunLocalFiles, RunLocalApply)
+	moduleio.SetTerminalRunners(EnsureLocalTerminal, RunLocalTerminal)
 	g := r.Group("plugins")
 	g.GET("", List)
 	g.GET("config", Config)

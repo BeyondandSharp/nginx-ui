@@ -203,8 +203,9 @@ migration order for one capability is:
 - The dashboard features of a local display module stay authoritative when a
   remote node is selected: a module with the `ui` permission contributes its
   feature flags to the frontend on either node kind.
-- The local shell runs through the `nginx-terminal` duplex module, the same
-  contract a headless node uses. The in-process PTY remains the fallback.
+- The terminal page is served by the built-in `terminal` module; a node runs
+  the `terminal-node` duplex executor (formerly `nginx-terminal`) with the same
+  contract. The in-process PTY remains the fallback.
 - The `files` module owns allowlisted file reads and transactional writes on
   both node kinds; it replaced the separate `nginx-files` and `nginx-apply`
   artifacts, and the core retires the old registrations on upgrade.
@@ -231,7 +232,7 @@ migration order for one capability is:
 | Dashboard metrics | `metrics-collect` (worker) | module, in-process fallback | module |
 | Dashboard display | `metrics-display` (builtin) | module | not available |
 | Server dashboard | `metrics-display` + `metrics-collect` | module, fallback | module |
-| Web terminal | `nginx-terminal` (duplex) | module, fallback | module |
+| Web terminal | `terminal` (builtin) + `terminal-node` | module, fallback | `terminal-node` |
 | nginx test/reload/restart | Core | core | core |
 | Self check | `nginx-selfcheck` | module, fallback | module |
 | File reads and transactional writes | `files` | module hooks | module |
@@ -273,7 +274,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, pages and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
-| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode`, `nodes` and `dns` are builtins |
+| 7 built-in modules | in progress | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode`, `nodes`, `dns` and `terminal` are builtins |
 
 ### Verification
 
@@ -322,6 +323,7 @@ The implementation is concentrated in a few packages:
 | `internal/modules/hostmode` | Built-in host-mode module: SSH setup wizard and host key trust |
 | `internal/modules/nodes` | Built-in nodes module: pairing, credentials, cluster sync, namespaces, reboot |
 | `internal/modules/dns` | Built-in DNS module: domains, records, DDNS, ACME challenges |
+| `internal/modules/terminal` | Built-in terminal module: PTY endpoint and page feature |
 | `internal/moduleio` | Local files module seam for in-core modules |
 | `internal/modules/usersbase`, `internal/modules/usersext` | Built-in user modules: local sign-in and account management, external identity providers |
 | `internal/authredirect` | Shared SPA login redirects for callbacks and MFA pre-auth |

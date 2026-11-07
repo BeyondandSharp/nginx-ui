@@ -53,6 +53,7 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/host/setup/publickey"], "host-mode did not mount the setup wizard")
 	require.True(t, mounted["GET /api/nodes"], "nodes did not mount the node list")
 	require.True(t, mounted["GET /api/dns/domains"], "dns did not mount the domain list")
+	require.True(t, mounted["GET /api/pty"], "terminal did not mount the PTY endpoint")
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -118,6 +119,14 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.False(t, notifyModule.Mandatory)
 	require.Equal(t, []string{"notify"}, notifyModule.Provides)
 	require.True(t, host.CapabilityAvailable("notify"))
+
+	terminalModule, ok := host.Status("terminal")
+	require.True(t, ok)
+	require.True(t, terminalModule.Builtin)
+	require.Equal(t, []string{"terminal"}, terminalModule.Provides)
+	require.Equal(t, []string{"auth"}, terminalModule.Capabilities)
+	require.Equal(t, []string{"terminal"}, terminalModule.Features)
+	require.True(t, host.CapabilityAvailable("terminal"))
 
 	dnsModule, ok := host.Status("dns")
 	require.True(t, ok)

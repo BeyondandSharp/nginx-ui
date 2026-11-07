@@ -219,10 +219,23 @@ func validateBuiltinManifest(manifest agentapi.ModuleManifest) error {
 	if !manifest.Builtin {
 		return errors.New("builtin module manifest must declare builtin")
 	}
+	if len(manifest.Features) > 0 && !declaresUIPermission(manifest.Permissions) {
+		return errors.New("a builtin module with feature flags must declare the ui permission")
+	}
 	normalized := manifest
 	normalized.Entry = "builtin"
 	normalized.SHA256 = strings.Repeat("0", 64)
 	return validateManifest(normalized)
+}
+
+// declaresUIPermission reports whether the permission list grants ui access.
+func declaresUIPermission(permissions []string) bool {
+	for _, permission := range permissions {
+		if permission == "ui" || permission == "*" {
+			return true
+		}
+	}
+	return false
 }
 
 // checkDependenciesLocked verifies that every hard dependency of a manifest is

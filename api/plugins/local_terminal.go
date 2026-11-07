@@ -8,7 +8,7 @@ import (
 // EnsureLocalTerminal installs the terminal module when the distribution
 // bundles it.
 func EnsureLocalTerminal(ctx context.Context) error {
-	return ensureLocalModule(ctx, "nginx-terminal")
+	return ensureLocalModule(ctx, "terminal-node")
 }
 
 // RunLocalTerminal runs the terminal module as a duplex process. The caller
@@ -21,5 +21,5 @@ func RunLocalTerminal(ctx context.Context, stdin io.Reader, stdout io.Writer) er
 	if err := EnsureLocalTerminal(ctx); err != nil {
 		return err
 	}
-	return h.RunDuplex(ctx, "nginx-terminal", stdin, stdout)
+	return h.RunDuplex(ctx, "terminal-node", stdin, stdout)
 }

@@ -11,7 +11,6 @@ import (
 	plugins "github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/api/public"
 	"github.com/0xJacky/Nginx-UI/api/system"
-	"github.com/0xJacky/Nginx-UI/api/terminal"
 	"github.com/0xJacky/Nginx-UI/internal/audit"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/mcp"
@@ -92,7 +91,6 @@ func InitRouter() {
 		}
 
 		// The terminal applies its own gates before proxying to a child node.
-		terminal.InitRouter(root.Group("/", middleware.AuthRequiredWS()))
 
 		// Authorization required and websocket request (no cookie fallback to prevent CSWSH)
 		w := root.Group("/", middleware.AuthRequiredWS(), middleware.ProxyWs())

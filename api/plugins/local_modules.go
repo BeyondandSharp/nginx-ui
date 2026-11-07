@@ -41,7 +41,7 @@ type localModuleSpec struct {
 var localModuleSpecs = []localModuleSpec{
 	{Name: "metrics-collect", Entry: "collector", Artifact: "nginx-performance-collector", APIVersion: "collect.v1", Runtime: "worker", Provides: []string{"metrics"}, Env: localCollectorEnv},
 	{Name: "log-display", Entry: "log", Artifact: "nginx-log-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"logs"}, Env: localNginxLogEnv},
-	{Name: "nginx-terminal", Entry: "terminal", Artifact: "nginx-terminal-module", APIVersion: "duplex.v1", Runtime: "duplex", Features: []string{"terminal"}, Env: localTerminalEnv},
+	{Name: "terminal-node", Entry: "terminal", Artifact: "nginx-terminal-module", APIVersion: "duplex.v1", Runtime: "duplex", Provides: []string{"terminal"}, Env: localTerminalEnv},
 	{Name: "dns-node", Entry: "dns", Artifact: "nginx-dns-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"dns"}, Settings: localDNSSettings, Env: localNginxEnv},
 	{Name: "acme-node", Entry: "acme", Artifact: "nginx-acme-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"acme"}, Env: localNginxEnv},
 	{Name: "nginx-reboot", Entry: "reboot", Artifact: "nginx-reboot-module", APIVersion: "action.v1", Env: localNginxEnv},

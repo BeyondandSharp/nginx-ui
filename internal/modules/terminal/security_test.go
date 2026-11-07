@@ -1,4 +1,4 @@
-package terminal
+package terminalmodule
 
 import (
 	"net/http"

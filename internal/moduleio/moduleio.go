@@ -7,6 +7,7 @@ package moduleio
 import (
 	"context"
 	"errors"
+	"io"
 	"sync"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
@@ -22,10 +23,18 @@ type FilesRunner func(ctx context.Context, action string, params map[string]any)
 // ApplyRunner executes one transactional apply request.
 type ApplyRunner func(ctx context.Context, request agentapi.ApplyRequest) ([]byte, error)
 
+// TerminalEnsure installs the local terminal module when it is bundled.
+type TerminalEnsure func(ctx context.Context) error
+
+// TerminalRun runs the local terminal module as a duplex process.
+type TerminalRun func(ctx context.Context, stdin io.Reader, stdout io.Writer) error
+
 var (
-	mu    sync.RWMutex
-	files FilesRunner
-	apply ApplyRunner
+	mu             sync.RWMutex
+	files          FilesRunner
+	apply          ApplyRunner
+	terminalEnsure TerminalEnsure
+	terminalRun    TerminalRun
 )
 
 // SetRunners installs the local module runners. The plugin host calls it once
@@ -35,6 +44,37 @@ func SetRunners(filesRunner FilesRunner, applyRunner ApplyRunner) {
 	files = filesRunner
 	apply = applyRunner
 	mu.Unlock()
+}
+
+// SetTerminalRunners installs the local terminal module runners. The plugin
+// host calls it once at startup.
+func SetTerminalRunners(ensure TerminalEnsure, run TerminalRun) {
+	mu.Lock()
+	terminalEnsure = ensure
+	terminalRun = run
+	mu.Unlock()
+}
+
+// EnsureTerminal installs the local terminal module when it is available.
+func EnsureTerminal(ctx context.Context) error {
+	mu.RLock()
+	ensure := terminalEnsure
+	mu.RUnlock()
+	if ensure == nil {
+		return ErrUnavailable
+	}
+	return ensure(ctx)
+}
+
+// RunTerminal runs the local terminal module as a duplex process.
+func RunTerminal(ctx context.Context, stdin io.Reader, stdout io.Writer) error {
+	mu.RLock()
+	run := terminalRun
+	mu.RUnlock()
+	if run == nil {
+		return ErrUnavailable
+	}
+	return run(ctx, stdin, stdout)
 }
 
 // ReadFile asks the files module to read an allowlisted path.

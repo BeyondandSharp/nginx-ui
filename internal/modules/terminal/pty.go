@@ -1,4 +1,4 @@
-package terminal
+package terminalmodule
 
 import (
 	"context"
@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/moduleio"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
@@ -38,7 +38,7 @@ func Pty(c *gin.Context) {
 
 	// A core that bundles the terminal module runs the shell through it. The
 	// in-process PTY stays as the fallback for a source build without modules.
-	if plugins.EnsureLocalTerminal(c.Request.Context()) == nil && serveLocalModulePty(c) {
+	if moduleio.EnsureTerminal(c.Request.Context()) == nil && serveLocalModulePty(c) {
 		return
 	}
 
@@ -111,7 +111,7 @@ func serveLocalModulePty(c *gin.Context) bool {
 		}
 	}()
 
-	runErr := plugins.RunLocalTerminal(ctx, stdin, moduleSocketWriter{ws: ws})
+	runErr := moduleio.RunTerminal(ctx, stdin, moduleSocketWriter{ws: ws})
 	cancel()
 	_ = stdin.Close()
 	_ = stdinWriter.Close()
@@ -143,7 +143,7 @@ func proxyRuntimePty(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	if err := nodemodule.Ensure(c.Request.Context(), node, client, "nginx-terminal"); err != nil {
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "terminal-node"); err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
@@ -153,7 +153,7 @@ func proxyRuntimePty(c *gin.Context) {
 		return
 	}
 	base.Path = strings.TrimRight(base.Path, "/") + "/agent/v1/modules/ws"
-	base.RawQuery = url.Values{"module": {"nginx-terminal"}}.Encode()
+	base.RawQuery = url.Values{"module": {"terminal-node"}}.Encode()
 	if base.Scheme == "https" {
 		base.Scheme = "wss"
 	} else {
@@ -164,7 +164,7 @@ func proxyRuntimePty(c *gin.Context) {
 		query := r.URL.Query()
 		query.Del("x_node_id")
 		query.Del("token")
-		query.Set("module", "nginx-terminal")
+		query.Set("module", "terminal-node")
 		r.URL.RawQuery = query.Encode()
 		return nodeauth.SignWebSocketHeaders(node, r.URL.String(), r.Header)
 	})

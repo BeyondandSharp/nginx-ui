@@ -267,6 +267,13 @@ func TestValidateCapabilities(t *testing.T) {
 	valid.Provides = []string{"files"}
 	valid.Capabilities = []string{"settings"}
 	require.NoError(t, validateBuiltinManifest(valid))
+
+	// A builtin that gates a page must declare the ui permission.
+	featured := base
+	featured.Features = []string{"dashboard"}
+	require.Error(t, validateBuiltinManifest(featured))
+	featured.Permissions = []string{"ui"}
+	require.NoError(t, validateBuiltinManifest(featured))
 }
 
 // installTestModule installs a small artifact-only module with dependencies.

@@ -83,6 +83,9 @@ Rules:
 
 - Set `builtin: true` in the manifest. Only a builtin may set
   `mandatory: true`, and the host refuses to uninstall or disable it.
+- A builtin that declares `features` must also declare the `ui` permission,
+  so the frontend keeps gating its page on this core even when a remote node is
+  selected.
 - A builtin has no `entry` or `sha256`; the host validates the rest of the
   manifest (name, version, permissions, routes, dependencies, settings) with
   the same rules as an artifact.

@@ -88,8 +88,8 @@ var dnsSpec = moduleSpec{
 }
 
 var terminalSpec = moduleSpec{
-	Features: []string{"terminal"}, Name: "nginx-terminal", Version: TerminalModuleVersion, APIVersion: "duplex.v1",
-	Entry: "terminal", Artifact: "nginx-terminal-module",
+	Name: "terminal-node", Version: TerminalModuleVersion, APIVersion: "duplex.v1",
+	Entry: "terminal", Artifact: "nginx-terminal-module", Provides: []string{"terminal"},
 }
 
 // ArtifactPath returns the controller-side artifact for one agent platform.

@@ -62,7 +62,7 @@ func useShortKeepalive(t *testing.T) helper.WebSocketKeepaliveConfig {
 	return cfg
 }
 
-// startTerminalSession serves one pipeline the way api/terminal.Pty does and
+// startTerminalSession serves one pipeline the way internal/modules/terminal.Pty does and
 // closes finished once both pumps have reported.
 func startTerminalSession(t *testing.T, terminal *idleTerminal) (string, <-chan struct{}) {
 	t.Helper()
