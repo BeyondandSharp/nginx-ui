@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Dayjs } from 'dayjs'
-import type { AuditEvent, AuditEventFilter, CapabilityState, ModuleSetting, RegistryModule } from '@/api/modules'
+import type { AuditEvent, AuditEventFilter, CapabilityState, ModuleSetting, RegistryModule, StorageSnapshot } from '@/api/modules'
 import { message } from 'antdv-next'
 import modulesApi from '@/api/modules'
 import { bytesToSize } from '@/lib/helper'
@@ -8,6 +8,7 @@ import { refreshNavigation } from '@/lib/node/navigation'
 
 const modules = ref<RegistryModule[]>([])
 const capabilities = ref<Record<string, CapabilityState>>({})
+const storageSnapshot = ref<StorageSnapshot | null>(null)
 const auditEvents = ref<AuditEvent[]>([])
 const auditMethod = ref('')
 const auditPath = ref('')
@@ -36,18 +37,20 @@ function moduleKey(module: RegistryModule): string {
 async function load() {
   loading.value = true
   try {
-    const [response, auditResponse, eventResponse, capabilityResponse] = await Promise.all([
+    const [response, auditResponse, eventResponse, capabilityResponse, storageResponse] = await Promise.all([
       modulesApi.registry(),
       // The audit and capability endpoints belong to optional modules; a
       // disabled module must not break the module manager itself.
       modulesApi.audits(20).catch(() => ({ audits: [] })),
       modulesApi.auditEvents(20).catch(() => ({ events: [] })),
       modulesApi.capabilities().catch(() => ({ capabilities: {} })),
+      modulesApi.storage().catch(() => ({ storage: null })),
     ])
     modules.value = response.modules ?? []
     audits.value = auditResponse.audits ?? []
     auditEvents.value = eventResponse.events ?? []
     capabilities.value = capabilityResponse.capabilities ?? {}
+    storageSnapshot.value = storageResponse.storage ?? null
   }
   catch {
     // The HTTP interceptor already reported the failure.
@@ -384,6 +387,53 @@ onMounted(load)
             </ATag>
           </div>
         </div>
+      </ACard>
+      <ACard
+        v-if="storageSnapshot"
+        class="mt-4"
+        :title="$gettext('Module Storage')"
+        size="small"
+        variant="outlined"
+      >
+        <div v-if="storageSnapshot.collections.length" class="flex flex-col gap-2">
+          <div
+            v-for="collection in storageSnapshot.collections"
+            :key="collection.collection"
+            class="flex flex-wrap items-center gap-2 text-sm"
+          >
+            <ATag color="cyan">
+              {{ collection.collection }}
+            </ATag>
+            <ATag v-for="operation in collection.operations" :key="operation">
+              {{ operation }}
+            </ATag>
+          </div>
+        </div>
+        <div v-else class="text-sm op-60">
+          {{ $gettext('No storage collections registered') }}
+        </div>
+        <div v-if="storageSnapshot.grants.length" class="mt-3 flex flex-col gap-2">
+          <div
+            v-for="grant in storageSnapshot.grants"
+            :key="grant.module"
+            class="flex flex-wrap items-center gap-2 text-sm"
+          >
+            <span class="font-medium">{{ grant.module }}</span>
+            <ATag v-for="collection in grant.collections" :key="collection" color="blue">
+              {{ collection }}
+            </ATag>
+            <ATag v-if="grant.secrets" color="orange">
+              {{ $gettext('Secrets') }}
+            </ATag>
+          </div>
+        </div>
+        <AAlert
+          v-if="storageSnapshot.missing_grants?.length"
+          class="mt-3"
+          type="warning"
+          show-icon
+          :message="$gettext('Grants without a provider: %{grants}', { grants: storageSnapshot.missing_grants.join(', ') })"
+        />
       </ACard>
       <ACard v-if="auditEvents.length || auditMethod || auditPath || auditSince" class="mt-4" :title="$gettext('Request Audit')" size="small" variant="outlined">
         <div class="mb-3 flex flex-wrap items-center gap-2">

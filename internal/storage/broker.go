@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 
@@ -80,6 +81,67 @@ func (b *Broker) Unregister(provider storageapi.Provider) {
 			delete(b.providers, collection)
 		}
 	}
+}
+
+// CollectionState is one registered collection and the operations its
+// provider supports.
+type CollectionState struct {
+	Collection storageapi.Collection `json:"collection"`
+	Operations []string              `json:"operations"`
+}
+
+// GrantState is one module's storage grant.
+type GrantState struct {
+	Module      string                  `json:"module"`
+	Collections []storageapi.Collection `json:"collections"`
+	Secrets     bool                    `json:"secrets"`
+}
+
+// Snapshot is the observable state of the storage broker.
+type Snapshot struct {
+	Collections   []CollectionState `json:"collections"`
+	Grants        []GrantState      `json:"grants"`
+	MissingGrants []string          `json:"missing_grants,omitempty"`
+	Publisher     bool              `json:"publisher"`
+}
+
+// Snapshot returns the registered collections, grants and grants that point at
+// no registered provider. It is used by the module host storage view.
+func (b *Broker) Snapshot() Snapshot {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	snapshot := Snapshot{
+		Publisher:     b.publisher != nil,
+		Collections:   make([]CollectionState, 0),
+		Grants:        make([]GrantState, 0),
+		MissingGrants: make([]string, 0),
+	}
+	for collection, provider := range b.providers {
+		snapshot.Collections = append(snapshot.Collections, CollectionState{
+			Collection: collection, Operations: provider.Operations(),
+		})
+	}
+	sort.Slice(snapshot.Collections, func(i, j int) bool {
+		return snapshot.Collections[i].Collection < snapshot.Collections[j].Collection
+	})
+	for module, collections := range b.grants {
+		state := GrantState{Module: module, Secrets: b.secrets[module]}
+		for collection := range collections {
+			state.Collections = append(state.Collections, collection)
+		}
+		sort.Slice(state.Collections, func(i, j int) bool { return state.Collections[i] < state.Collections[j] })
+		snapshot.Grants = append(snapshot.Grants, state)
+	}
+	sort.Slice(snapshot.Grants, func(i, j int) bool { return snapshot.Grants[i].Module < snapshot.Grants[j].Module })
+	for module, collections := range b.grants {
+		for collection := range collections {
+			if _, ok := b.providers[collection]; !ok {
+				snapshot.MissingGrants = append(snapshot.MissingGrants, module+":"+string(collection))
+			}
+		}
+	}
+	sort.Strings(snapshot.MissingGrants)
+	return snapshot
 }
 
 // SetPublisher installs the committed-write publisher.

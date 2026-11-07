@@ -34,6 +34,24 @@ export interface ModuleRegistry {
   modules: RegistryModule[]
 }
 
+export interface StorageCollection {
+  collection: string
+  operations: string[]
+}
+
+export interface StorageGrant {
+  module: string
+  collections: string[]
+  secrets: boolean
+}
+
+export interface StorageSnapshot {
+  collections: StorageCollection[]
+  grants: StorageGrant[]
+  missing_grants?: string[]
+  publisher: boolean
+}
+
 export interface AuditEventFilter {
   method?: string
   user_id?: string
@@ -130,6 +148,9 @@ const modulesApi = {
   },
   capabilities(): Promise<CapabilityList> {
     return http.get('/modules/capabilities') as Promise<CapabilityList>
+  },
+  storage(): Promise<{ storage: StorageSnapshot }> {
+    return http.get('/modules/storage') as Promise<{ storage: StorageSnapshot }>
   },
   registry(): Promise<ModuleRegistry> {
     return http.get('/modules/registry') as Promise<ModuleRegistry>

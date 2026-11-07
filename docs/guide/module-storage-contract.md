@@ -741,6 +741,7 @@ Phase 0 (contract foundation):
 | Encryption at rest | DB provider uses the `json[aes]` serializer; the file provider uses AES-256-GCM; the in-memory provider is test-only and stores plaintext |
 | Secret-read audit | Done. A secret read by a caller with the `secrets` grant appends `store.secrets <collection>` to `moduleaudit`; parameters and secrets are never logged |
 | Idempotency persistence | Done. The DB provider records batch keys in `storage_idempotency`; the file provider writes one key file under `.idempotency`. A replay after a restart returns success without applying the mutations again |
+| Observability | Done. `GET /api/modules/storage` returns the broker snapshot: registered collections and operations, grants (with the secrets flag), grants without a provider and whether the change publisher is installed. The module manager shows it in a Module Storage card |
 
 Next step: Phase 1 (notify, backup, license) as described above; the per-domain adapters are still missing before a real store can move.
 
