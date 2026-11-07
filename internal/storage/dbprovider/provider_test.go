@@ -198,3 +198,26 @@ func rawTable(t *testing.T, db *gorm.DB) string {
 	require.NoError(t, err)
 	return string(encoded)
 }
+
+func TestDBProviderIdempotencyPersistsAcrossReopen(t *testing.T) {
+	_, db, clientFor := newProvider(t)
+	client := clientFor("consumer")
+	ctx := context.Background()
+	mutations := []storageapi.Mutation{{
+		Collection: "demo/items", Op: storageapi.OpPut,
+		Record: &storageapi.Record{ID: "once", Data: json.RawMessage(`{}`)},
+	}}
+	require.NoError(t, client.Batch(ctx, "persisted-key", mutations))
+
+	provider, err := dbprovider.New(db, "demo/items")
+	require.NoError(t, err)
+	broker := storage.NewBroker()
+	require.NoError(t, broker.Register(provider))
+	broker.Grant("consumer", "demo/items")
+	reopened, err := broker.Client("consumer", nil)
+	require.NoError(t, err)
+	require.NoError(t, reopened.Batch(ctx, "persisted-key", mutations))
+	page, err := reopened.List(ctx, storageapi.Query{Collection: "demo/items"})
+	require.NoError(t, err)
+	require.Len(t, page.Records, 1)
+}

@@ -22,7 +22,6 @@ type Provider struct {
 	db          *gorm.DB
 	collections []storageapi.Collection
 	mu          sync.Mutex
-	completed   map[string]bool
 }
 
 // New opens the provider and ensures its table exists. In a running core the
@@ -40,13 +39,12 @@ func New(db *gorm.DB, collections ...storageapi.Collection) (*Provider, error) {
 			return nil, errors.New("invalid collection " + string(collection))
 		}
 	}
-	if err := db.AutoMigrate(&model.StorageRecord{}); err != nil {
+	if err := db.AutoMigrate(&model.StorageRecord{}, &model.StorageIdempotency{}); err != nil {
 		return nil, err
 	}
 	return &Provider{
 		db:          db,
 		collections: append([]storageapi.Collection(nil), collections...),
-		completed:   make(map[string]bool),
 	}, nil
 }
 
@@ -148,9 +146,15 @@ func (p *Provider) batch(caller storageapi.Caller, req storageapi.Request) (stor
 func (p *Provider) commit(caller storageapi.Caller, mutations []storageapi.Mutation, idempotency string) (*storageapi.Record, *storageapi.Error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	key := caller.Module + "/" + idempotency
-	if idempotency != "" && p.completed[key] {
-		return nil, nil
+	if idempotency != "" {
+		var count int64
+		if err := p.db.Model(&model.StorageIdempotency{}).
+			Where("module = ? AND key = ?", caller.Module, idempotency).Count(&count).Error; err != nil {
+			return nil, &storageapi.Error{Code: storageapi.CodeUnavailable, Message: err.Error()}
+		}
+		if count > 0 {
+			return nil, nil
+		}
 	}
 	var lastPut *storageapi.Record
 	err := p.db.Transaction(func(tx *gorm.DB) error {
@@ -163,6 +167,9 @@ func (p *Provider) commit(caller storageapi.Caller, mutations []storageapi.Mutat
 				lastPut = record
 			}
 		}
+		if idempotency != "" {
+			return tx.Create(&model.StorageIdempotency{Module: caller.Module, Key: idempotency}).Error
+		}
 		return nil
 	})
 	if err != nil {
@@ -171,9 +178,6 @@ func (p *Provider) commit(caller storageapi.Caller, mutations []storageapi.Mutat
 			return nil, storageErr
 		}
 		return nil, &storageapi.Error{Code: storageapi.CodeUnavailable, Message: err.Error()}
-	}
-	if idempotency != "" {
-		p.completed[key] = true
 	}
 	return lastPut, nil
 }

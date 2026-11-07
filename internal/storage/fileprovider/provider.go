@@ -9,6 +9,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -37,7 +38,6 @@ type Provider struct {
 	collections []storageapi.Collection
 	dirs        map[storageapi.Collection]string
 	mu          sync.Mutex
-	completed   map[string]bool
 }
 
 type storedRecord struct {
@@ -59,6 +59,9 @@ func New(root string, collections ...storageapi.Collection) (*Provider, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, err
 	}
+	if err := os.MkdirAll(filepath.Join(root, ".idempotency"), 0o700); err != nil {
+		return nil, err
+	}
 	key, err := loadOrCreateKey(root)
 	if err != nil {
 		return nil, err
@@ -68,7 +71,6 @@ func New(root string, collections ...storageapi.Collection) (*Provider, error) {
 		key:         key,
 		collections: append([]storageapi.Collection(nil), collections...),
 		dirs:        make(map[storageapi.Collection]string, len(collections)),
-		completed:   make(map[string]bool),
 	}
 	for _, collection := range collections {
 		dir, err := collectionDir(root, collection)
@@ -219,9 +221,12 @@ func (p *Provider) batch(caller storageapi.Caller, req storageapi.Request) (stor
 func (p *Provider) commit(caller storageapi.Caller, mutations []storageapi.Mutation, idempotency string) (*storageapi.Record, *storageapi.Error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	key := caller.Module + "/" + idempotency
-	if idempotency != "" && p.completed[key] {
-		return nil, nil
+	var idempotencyFile string
+	if idempotency != "" {
+		idempotencyFile = p.idempotencyPath(caller.Module, idempotency)
+		if _, err := os.Stat(idempotencyFile); err == nil {
+			return nil, nil
+		}
 	}
 	type change struct {
 		collection storageapi.Collection
@@ -305,8 +310,8 @@ func (p *Provider) commit(caller storageapi.Caller, mutations []storageapi.Mutat
 			return nil, &storageapi.Error{Code: storageapi.CodeUnavailable, Message: err.Error()}
 		}
 	}
-	if idempotency != "" {
-		p.completed[key] = true
+	if idempotencyFile != "" {
+		_ = os.WriteFile(idempotencyFile, []byte("1"), 0o600)
 	}
 	return lastPut, nil
 }
@@ -461,6 +466,11 @@ func rollback(undoLog []undoEntry) {
 		}
 		_ = os.Remove(item.path)
 	}
+}
+
+func (p *Provider) idempotencyPath(module, key string) string {
+	sum := sha256.Sum256([]byte(module + "\x00" + key))
+	return filepath.Join(p.root, ".idempotency", hex.EncodeToString(sum[:]))
 }
 
 func loadOrCreateKey(root string) ([]byte, error) {

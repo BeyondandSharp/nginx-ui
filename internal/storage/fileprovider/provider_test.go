@@ -142,3 +142,20 @@ func TestFileProviderRejectsUnsafeCollections(t *testing.T) {
 	_, err = fileprovider.New("", "demo/items")
 	require.Error(t, err)
 }
+
+func TestFileProviderIdempotencyPersistsAcrossReopen(t *testing.T) {
+	dir := t.TempDir()
+	client, _ := newBroker(t, dir, "consumer")
+	ctx := context.Background()
+	mutations := []storageapi.Mutation{{
+		Collection: "demo/items", Op: storageapi.OpPut,
+		Record: &storageapi.Record{ID: "once", Data: json.RawMessage(`{}`)},
+	}}
+	require.NoError(t, client.Batch(ctx, "persisted-key", mutations))
+
+	reopened, _ := newBroker(t, dir, "consumer")
+	require.NoError(t, reopened.Batch(ctx, "persisted-key", mutations))
+	page, err := reopened.List(ctx, storageapi.Query{Collection: "demo/items"})
+	require.NoError(t, err)
+	require.Len(t, page.Records, 1)
+}

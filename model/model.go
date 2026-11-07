@@ -63,6 +63,7 @@ func GenerateAllModel() []any {
 		AccessList{},
 		Ingress{},
 		StorageRecord{},
+		StorageIdempotency{},
 	}
 }
 
