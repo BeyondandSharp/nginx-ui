@@ -235,3 +235,38 @@ func TestChannelProviderReadsConfigWithSecretsGrant(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, record.Secrets)
 }
+
+func TestEnabledChannelsForDelivery(t *testing.T) {
+	previousSecret := settings.CryptoSettings.Secret
+	settings.CryptoSettings.Secret = "delivery-test-key"
+	t.Cleanup(func() { settings.CryptoSettings.Secret = previousSecret })
+
+	_, _, db := newStore(t)
+	email := &model.ExternalNotify{
+		Type: "email", Language: "en", Enabled: true,
+		Config: map[string]string{"smtp_password": "secret"},
+	}
+	disabled := &model.ExternalNotify{Type: "teams", Language: "en", Enabled: false}
+	require.NoError(t, db.Create(email).Error)
+	require.NoError(t, db.Create(disabled).Error)
+	// GORM's default:1 tag turns the zero value into true on create.
+	require.NoError(t, db.Model(disabled).Update("enabled", false).Error)
+
+	channels, err := notifystore.EnabledChannels(context.Background(), nil)
+	require.NoError(t, err)
+	require.Len(t, channels, 1)
+	require.Equal(t, email.ID, channels[0].ID)
+	require.Equal(t, "secret", channels[0].Config["smtp_password"])
+
+	selected, err := notifystore.EnabledChannels(context.Background(), []uint64{email.ID})
+	require.NoError(t, err)
+	require.Len(t, selected, 1)
+
+	none, err := notifystore.EnabledChannels(context.Background(), []uint64{disabled.ID})
+	require.NoError(t, err)
+	require.Empty(t, none)
+
+	notifystore.Disable()
+	_, err = notifystore.EnabledChannels(context.Background(), nil)
+	require.ErrorIs(t, err, notifystore.ErrDisabled)
+}

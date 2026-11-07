@@ -230,9 +230,9 @@ func ListChannels(ctx context.Context, page, pageSize int, filters ChannelFilter
 	if pageSize <= 0 {
 		pageSize = 20
 	}
-	client := activeChannelClient()
-	if client == nil {
-		return nil, 0, ErrUnavailable
+	client, err := channelClient()
+	if err != nil {
+		return nil, 0, err
 	}
 	query := storageapi.Query{Collection: ChannelCollection}
 	if filters.Type != "" || filters.Language != "" || filters.Enabled != nil {
@@ -283,9 +283,9 @@ func ListChannels(ctx context.Context, page, pageSize int, filters ChannelFilter
 
 // GetChannel returns one channel including its configuration.
 func GetChannel(ctx context.Context, id uint64) (*model.ExternalNotify, error) {
-	client := activeChannelClient()
-	if client == nil {
-		return nil, ErrUnavailable
+	client, err := channelClient()
+	if err != nil {
+		return nil, err
 	}
 	record, err := client.Get(ctx, ChannelCollection, strconv.FormatUint(id, 10))
 	if err != nil {
@@ -294,8 +294,61 @@ func GetChannel(ctx context.Context, id uint64) (*model.ExternalNotify, error) {
 	return decodeChannel(record, storageapi.Caller{Secrets: true})
 }
 
-func activeChannelClient() storageapi.Store {
+func channelClient() (storageapi.Store, error) {
 	stateMu.Lock()
 	defer stateMu.Unlock()
-	return activeChannel
+	if activeChannel != nil {
+		return activeChannel, nil
+	}
+	if disabled {
+		return nil, ErrDisabled
+	}
+	return nil, ErrUnavailable
+}
+
+// EnabledChannels returns the enabled channels, optionally limited to ids, with
+// their configuration. Callers fall back to the table only when the store was
+// never bootstrapped; a disabled module intentionally delivers nothing.
+func EnabledChannels(ctx context.Context, ids []uint64) ([]*model.ExternalNotify, error) {
+	client, err := channelClient()
+	if err != nil {
+		return nil, err
+	}
+	enabled := true
+	query := storageapi.Query{Collection: ChannelCollection}
+	where, err := json.Marshal(map[string]any{"enabled": &enabled})
+	if err != nil {
+		return nil, err
+	}
+	query.Where = where
+	selected := make(map[uint64]bool, len(ids))
+	for _, id := range ids {
+		selected[id] = true
+	}
+	var channels []*model.ExternalNotify
+	cursor := ""
+	for {
+		pageQuery := query
+		pageQuery.Cursor = cursor
+		pageQuery.Limit = storageapi.MaxLimit
+		result, err := client.List(ctx, pageQuery)
+		if err != nil {
+			return nil, err
+		}
+		for _, record := range result.Records {
+			channel, decodeErr := decodeChannel(record, storageapi.Caller{Secrets: true})
+			if decodeErr != nil {
+				return nil, decodeErr
+			}
+			if ids != nil && !selected[channel.ID] {
+				continue
+			}
+			channels = append(channels, channel)
+		}
+		if result.Next == "" {
+			break
+		}
+		cursor = result.Next
+	}
+	return channels, nil
 }

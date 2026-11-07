@@ -2,9 +2,11 @@ package notification
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 
+	notifystore "github.com/0xJacky/Nginx-UI/internal/modules/notify/store"
 	"github.com/0xJacky/Nginx-UI/internal/translation"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
@@ -79,10 +81,17 @@ func notificationTypeI18nKey(value model.NotificationType) string {
 }
 
 func (n *ExternalMessage) Send() {
-	en := query.ExternalNotify
-	externalNotifies, err := en.Where(en.Enabled.Is(true)).Find()
+	externalNotifies, err := notifystore.EnabledChannels(context.Background(), nil)
+	if errors.Is(err, notifystore.ErrUnavailable) {
+		// The kernel bootstrap installs the channel client; before that keep
+		// the historical direct read.
+		en := query.ExternalNotify
+		externalNotifies, err = en.Where(en.Enabled.Is(true)).Find()
+	}
 	if err != nil {
-		logger.Error(err)
+		if !errors.Is(err, notifystore.ErrDisabled) {
+			logger.Error(err)
+		}
 		return
 	}
 	n.send(externalNotifies)
@@ -94,10 +103,15 @@ func (n *ExternalMessage) SendTo(ids []uint64) {
 	if len(ids) == 0 {
 		return
 	}
-	en := query.ExternalNotify
-	externalNotifies, err := en.Where(en.Enabled.Is(true), en.ID.In(ids...)).Find()
+	externalNotifies, err := notifystore.EnabledChannels(context.Background(), ids)
+	if errors.Is(err, notifystore.ErrUnavailable) {
+		en := query.ExternalNotify
+		externalNotifies, err = en.Where(en.Enabled.Is(true), en.ID.In(ids...)).Find()
+	}
 	if err != nil {
-		logger.Error(err)
+		if !errors.Is(err, notifystore.ErrDisabled) {
+			logger.Error(err)
+		}
 		return
 	}
 	n.send(externalNotifies)
