@@ -41,7 +41,7 @@ func buildProxyRouteAuthorizations() map[string]proxyAuthorization {
 		"sites/:name/advance", "auto_cert/:name", "site_navigation/order", "site_navigation/health_check/:id",
 		"sites/batch/enable", "sites/batch/disable", "sites/batch/maintenance", "sites/:name/rename", "sites/:name/enable", "sites/:name/disable", "sites/:name", "sites/:name/duplicate", "sites/:name/maintenance", "sites/:name/https/check",
 		"dns_credentials", "dns_credentials/:id", "certs", "certs/:id", "cert_import", "cert_discover_new", "cert_parse_archive", "self_signed_cert", "self_signed_cert/:id",
-		"acme_users", "acme_users/:id", "acme_users/:id/register",
+		"acme_users", "acme_users/:id", "acme_users/:id/register", "acme_users/:id/rotate",
 		"dns/domains", "dns/domains/:id", "dns/domains/:id/records",
 		"settings", "settings/:section",
 		"nodes/reload_nginx", "nodes/restart_nginx", "nodes/sync", "namespace/sync", "namespaces/:id/sync", "namespaces", "namespaces/:id", "namespaces/:id/recover", "namespaces/order",

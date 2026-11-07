@@ -151,6 +151,14 @@ function register(id: number, data: AcmeUser) {
     message.error(e?.message ?? $gettext('Register failed'))
   })
 }
+
+function rotate(id: number) {
+  acme_user.rotate(id).then(() => {
+    message.success($gettext('Account key rotated'))
+  }).catch(e => {
+    message.error(e?.message ?? $gettext('Key rotation failed'))
+  })
+}
 </script>
 
 <template>
@@ -182,6 +190,15 @@ function register(id: number, data: AcmeUser) {
         >
           {{ $gettext('Register') }}
         </AButton>
+        <APopconfirm
+          v-if="data?.registration?.body?.status === 'valid'"
+          :title="$gettext('Rotate the ACME account key? The old key stops working immediately.')"
+          @confirm="rotate(data.id)"
+        >
+          <AButton type="link" danger>
+            {{ $gettext('Rotate Key') }}
+          </AButton>
+        </APopconfirm>
       </template>
     </template>
   </StdCurd>

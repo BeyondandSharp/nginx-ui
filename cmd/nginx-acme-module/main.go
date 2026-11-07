@@ -70,6 +70,12 @@ func handle(req request) map[string]any {
 			return map[string]any{"ok": false, "error": err.Error()}
 		}
 		return out
+	case "acme.rotate_key":
+		out, err := rotateKey(req.Params)
+		if err != nil {
+			return map[string]any{"ok": false, "error": err.Error()}
+		}
+		return out
 	case "acme.issue":
 		out, err := issue(req.Params)
 		if err != nil {
@@ -121,6 +127,61 @@ func register(params map[string]any) (map[string]any, error) {
 		return nil, err
 	}
 	registrationJSON, _ := json.Marshal(reg)
+	return map[string]any{
+		"ok":           true,
+		"key_pem":      string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})),
+		"registration": string(registrationJSON),
+	}, nil
+}
+
+// rotateKey changes the account key with the CA. The controller sends the
+// current key and registration, and receives the new key with an unchanged
+// registration.
+func rotateKey(params map[string]any) (map[string]any, error) {
+	keyPEM := stringParam(params, "account_key_pem")
+	signer, err := certcrypto.ParsePEMPrivateKey([]byte(keyPEM))
+	if err != nil {
+		return nil, fmt.Errorf("parse account key: %w", err)
+	}
+	user := &acmeAccount{Email: stringParam(params, "email"), Key: signer}
+	if raw := stringParam(params, "registration"); raw != "" {
+		user.Registration = &acme.ExtendedAccount{}
+		if err := json.Unmarshal([]byte(raw), user.Registration); err != nil {
+			return nil, fmt.Errorf("parse registration: %w", err)
+		}
+	}
+	if user.Registration == nil || user.Registration.Location == "" {
+		return nil, fmt.Errorf("ACME account is not registered")
+	}
+	config := lego.NewConfig(user)
+	if ca := stringParam(params, "ca_dir"); ca != "" {
+		config.CADirURL = ca
+	}
+	if proxy := stringParam(params, "proxy"); proxy != "" && config.HTTPClient != nil {
+		proxyURL, err := url.Parse(proxy)
+		if err != nil {
+			return nil, err
+		}
+		config.HTTPClient.Transport = &http.Transport{Proxy: http.ProxyURL(proxyURL)}
+	}
+	client, err := lego.NewClient(config)
+	if err != nil {
+		return nil, err
+	}
+	newKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := client.Registration.KeyRollover(ctx, newKey); err != nil {
+		return nil, err
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(newKey)
+	if err != nil {
+		return nil, err
+	}
+	registrationJSON, _ := json.Marshal(user.Registration)
 	return map[string]any{
 		"ok":           true,
 		"key_pem":      string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})),

@@ -2,7 +2,9 @@ package acme
 
 import (
 	"crypto/ecdsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"net/http"
 
@@ -39,6 +41,92 @@ func redactAcmeUser(user *model.AcmeUser) redactedAcmeUser {
 		Proxy:             user.Proxy,
 		RegisterOnStartup: user.RegisterOnStartup,
 	}
+}
+
+// rotateAccountKey is a seam so the handler can be tested without a CA.
+var rotateAccountKey = func(user *model.AcmeUser) error {
+	return user.RotateKey()
+}
+
+// RotateAcmeUser changes the ACME account key with the upstream CA. Rotation
+// keeps the account and its registration; only the key pair changes.
+func RotateAcmeUser(c *gin.Context) {
+	id := cast.ToUint64(c.Param("id"))
+	u := query.AcmeUser
+	user, err := u.FirstByID(id)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if nodecontext.IsRuntime(c) {
+		if err := rotateRuntimeAcmeUser(c, user); err != nil {
+			cosy.ErrHandler(c, err)
+			return
+		}
+	} else if err := rotateAccountKey(user); err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if _, err := u.Where(u.ID.Eq(id)).Updates(user); err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, user)
+}
+
+func rotateRuntimeAcmeUser(c *gin.Context, user *model.AcmeUser) error {
+	if user.Registration.URI == "" {
+		return errors.New("ACME account is not registered")
+	}
+	node, ok := nodecontext.Node(c)
+	if !ok {
+		return errors.New("runtime node context is missing")
+	}
+	client, err := nodecontext.Agent(c)
+	if err != nil {
+		return err
+	}
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "acme-node"); err != nil {
+		return err
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(user.GetPrivateKey())
+	if err != nil {
+		return err
+	}
+	accountKey := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+	regBody, _ := json.Marshal(user.Registration.Body)
+	var reg map[string]any
+	_ = json.Unmarshal(regBody, &reg)
+	reg["accountURL"] = user.Registration.URI
+	registration, _ := json.Marshal(reg)
+	raw, err := nodemodule.RunWith(c.Request.Context(), node, client, "acme-node", "acme.rotate_key", map[string]any{
+		"email": user.Email, "ca_dir": user.CADir, "proxy": user.Proxy,
+		"account_key_pem": string(accountKey), "registration": string(registration),
+	}, nodemodule.Options{Sensitive: true})
+	if err != nil {
+		return err
+	}
+	var result struct {
+		OK     bool   `json:"ok"`
+		Error  string `json:"error"`
+		KeyPEM string `json:"key_pem"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return err
+	}
+	if !result.OK {
+		return errors.New(result.Error)
+	}
+	signer, err := certcrypto.ParsePEMPrivateKey([]byte(result.KeyPEM))
+	if err != nil {
+		return err
+	}
+	privateKey, ok := signer.(*ecdsa.PrivateKey)
+	if !ok {
+		return errors.New("ACME module returned an unsupported account key")
+	}
+	user.Key = model.PrivateKey{X: privateKey.PublicKey.X, Y: privateKey.PublicKey.Y, D: privateKey.D}
+	return nil
 }
 
 func GetAcmeUser(c *gin.Context) {

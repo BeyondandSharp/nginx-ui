@@ -254,7 +254,7 @@ Examples:
 | `log-display` | Partial. The external raw-log reader is named `log-display` and provides the `logs` capability. The page itself is still an SPA route gated by `log-management` |
 | `reboot`, `files` | Existing modules, mostly aligned |
 | `cert-store` | Partial. The built-in module in `internal/modules/certstore` owns the certificate store and basic management (import, export, archive, revoke, self-signed, deployment). The certificate store service stays in the core |
-| `acme` | Partial. The built-in `acme` module owns ACME accounts, DNS credentials/providers and the issuance API; the node-side executor is now `acme-node` (formerly `nginx-acme`). Renewal, account rotation and ARI are still missing |
+| `acme` | Partial. The built-in `acme` module owns ACME accounts, DNS credentials/providers, issuance and account key rotation; the node-side executor is `acme-node` (formerly `nginx-acme`). Automatic renewal and ARI are implemented in the core cert service; node-owned renewal affinity remains pending |
 | `users-base`, `users-ext` | API split into built-in modules. The account store and session service stay in the core so the authentication middleware and mandatory modules keep direct access |
 | `audit` | Still in the core; the audit trail is middleware and has no API surface of its own yet |
 
@@ -271,7 +271,7 @@ Examples:
 | `nginx-management` | Partial. Built-in module in `internal/modules/nginxmanagement` owns the management API (sites, streams, snippets, access control, config, templates, upstreams, ingress), the WebSocket routes of sites and upstreams and the public maintenance page. The record stores remain core, and the management interface is not exposed remotely yet |
 | `metrics-collect` | Done. External collector module (formerly `nginx-performance`) provides the `metrics` capability and the remote interface |
 | `cert-store` | Partial. Built-in module owns the certificate store, basic management and revocation WebSocket, provides the `certificates` capability and gates the certificate page. ACME accounts and issuance are still core |
-| `acme` | Partial. Built-in module in `internal/modules/acme` owns the ACME account API, DNS credentials/providers, issuance and the issuance WebSocket. The external node executor is `acme-node`. Renewal, account rotation and ARI remain pending |
+| `acme` | Partial. Built-in module in `internal/modules/acme` owns the ACME account API, DNS credentials/providers, issuance, account key rotation and the issuance WebSocket. The external node executor is `acme-node`. Automatic renewal and ARI scheduling run in the core cert service; node-owned renewal affinity is still pending |
 | `notify` | Partial. Built-in module in `internal/modules/notify` owns the notification and external-notification APIs and provides the `notify` capability. Delivery services and their stores stay in the core |
 | `license` | Partial. Built-in module in `internal/modules/license` owns the component license inventory API; the inventory service stays in the core |
 | `geoip` | Partial. Built-in module in `internal/modules/geoip` owns the database status and download endpoints; the database reader stays in the core for log analytics |

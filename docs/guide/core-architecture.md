@@ -163,8 +163,8 @@ migration order for one capability is:
   APIs; delivery services stay in the core.
 - `internal/modules/certstore` owns the certificate store, basic management
   and revocation; `internal/modules/acme` owns ACME accounts, DNS credentials
-  and providers, issuance and the issuance WebSocket. The certificate page
-  feature belongs to the store module.
+  and providers, issuance, account key rotation and the issuance WebSocket.
+  The certificate page feature belongs to the store module.
 - The external ACME executor is named `acme-node` (formerly `nginx-acme`); the
   old registration is retired on upgrade.
 - `internal/modules/nginxmanagement` owns the management API: sites, streams,
@@ -243,7 +243,7 @@ migration order for one capability is:
 | Raw log page | `log-display` | module, fallback | module |
 | Log management | `log-management` (builtin) | module | not available |
 | DNS records and challenges | `dns` (builtin) + `dns-node` | module, fallback | `dns-node` |
-| ACME accounts and issuance | `acme` (builtin) | module, core pipeline | `acme-node` |
+| ACME accounts, issuance and key rotation | `acme` (builtin) | module, core pipeline | `acme-node` |
 | Log indexing, search, analytics | none | core indexer | not available |
 | Sites, streams, snippets, config | `nginx-management` (builtin) | module | not available |
 | Certificate store and deployment | `cert-store` (builtin) | module | not available |

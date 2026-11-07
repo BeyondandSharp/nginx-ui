@@ -39,8 +39,10 @@ func InitAcmeUserRouter(r *gin.RouterGroup) {
 	{
 		o.POST("acme_users", CreateAcmeUser)
 		o.POST("acme_users/:id", ModifyAcmeUser)
-		// Registration creates an account on the upstream CA.
+		// Registration creates an account on the upstream CA and rotation
+		// changes its key there.
 		o.POST("acme_users/:id/register", middleware.RejectInDemo(), RegisterAcmeUser)
+		o.POST("acme_users/:id/rotate", middleware.RejectInDemo(), RotateAcmeUser)
 		o.DELETE("acme_users/:id", DestroyAcmeUser)
 		o.PATCH("acme_users/:id", RecoverAcmeUser)
 	}

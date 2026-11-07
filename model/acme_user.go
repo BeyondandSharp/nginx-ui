@@ -6,7 +6,9 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"errors"
 	"math/big"
+	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/transport"
 	"github.com/go-acme/lego/v5/acme"
@@ -115,5 +117,42 @@ func (u *AcmeUser) Register() error {
 		URI:  reg.Location,
 	}
 
+	return nil
+}
+
+// RotateKey changes the ACME account key with the certificate authority and
+// stores the new key. The account must be registered first; the registration
+// URI does not change.
+func (u *AcmeUser) RotateKey() error {
+	if u.Registration.URI == "" {
+		return errors.New("ACME account is not registered")
+	}
+	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return err
+	}
+	config := lego.NewConfig(u)
+	config.CADirURL = u.CADir
+	if config.HTTPClient != nil {
+		t, err := transport.NewTransport(transport.WithProxy(u.Proxy))
+		if err != nil {
+			return err
+		}
+		config.HTTPClient.Transport = t
+	}
+	client, err := lego.NewClient(config)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := client.Registration.KeyRollover(ctx, privateKey); err != nil {
+		return err
+	}
+	u.Key = PrivateKey{
+		X: privateKey.PublicKey.X,
+		Y: privateKey.PublicKey.Y,
+		D: privateKey.D,
+	}
 	return nil
 }

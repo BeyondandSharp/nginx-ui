@@ -14,6 +14,7 @@ const baseUrl = '/acme_users'
 
 const acme_user = extendCurdApi(useCurdApi<AcmeUser>(baseUrl), {
   register: (id: number) => http.post(`${baseUrl}/${id}/register`),
+  rotate: (id: number) => http.post(`${baseUrl}/${id}/rotate`),
 })
 
 export default acme_user
