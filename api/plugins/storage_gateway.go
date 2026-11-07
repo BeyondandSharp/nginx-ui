@@ -27,7 +27,7 @@ var storageHost struct {
 // broker and request URL.
 func storageEndpoint() (*storage.Broker, *storage.Gateway, string, error) {
 	storageHost.once.Do(func() {
-		broker := storage.NewBroker()
+		broker := storage.DefaultBroker()
 		key, err := storage.NewKey()
 		if err != nil {
 			storageHost.err = err
