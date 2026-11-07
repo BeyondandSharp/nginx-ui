@@ -5,9 +5,14 @@
 package acme
 
 import (
+	"context"
+
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	acmestore "github.com/0xJacky/Nginx-UI/internal/modules/acme/store"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
+	"github.com/0xJacky/Nginx-UI/internal/storage"
+	"github.com/0xJacky/Nginx-UI/model"
 )
 
 // Name is the stable module name used by the host and the registry.
@@ -29,7 +34,7 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		APIVersion:  "builtin.v1",
 		Runtime:     "builtin",
 		Builtin:     true,
-		Permissions: []string{"http"},
+		Permissions: []string{"http", "secrets"},
 		Provides:    []string{"acme"},
 		// The account and issuance records live in the certificate store, so
 		// removing it without also removing acme would leave a broken module.
@@ -39,6 +44,20 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Capabilities:     []string{"certificates", "dns", "settings"},
 		CapabilityScopes: map[string]string{"certificates": "local", "dns": "local", "settings": "local"},
 	}
+}
+
+// Start registers the ACME account storage provider.
+func (Module) Start(context.Context) error {
+	if model.UseDB() == nil {
+		return nil
+	}
+	return acmestore.Initialize(model.UseDB(), storage.DefaultBroker())
+}
+
+// Stop unregisters the ACME account storage provider.
+func (Module) Stop(context.Context) error {
+	acmestore.Disable()
+	return nil
 }
 
 // Mount registers the ACME API and issuance WebSocket.

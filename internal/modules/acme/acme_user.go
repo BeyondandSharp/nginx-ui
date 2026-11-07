@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
+	acmestore "github.com/0xJacky/Nginx-UI/internal/modules/acme/store"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -19,6 +20,8 @@ import (
 	"github.com/go-acme/lego/v5/certcrypto"
 	"github.com/spf13/cast"
 	"github.com/uozi-tech/cosy"
+	cosyModel "github.com/uozi-tech/cosy/model"
+	cosySettings "github.com/uozi-tech/cosy/settings"
 )
 
 type redactedAcmeUser struct {
@@ -130,9 +133,12 @@ func rotateRuntimeAcmeUser(c *gin.Context, user *model.AcmeUser) error {
 }
 
 func GetAcmeUser(c *gin.Context) {
-	u := query.AcmeUser
 	id := cast.ToUint64(c.Param("id"))
-	user, err := u.FirstByID(id)
+	user, err := acmestore.Get(c.Request.Context(), id)
+	if isStorageUnavailable(err) {
+		u := query.AcmeUser
+		user, err = u.FirstByID(id)
+	}
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -203,11 +209,53 @@ func ModifyAcmeUser(c *gin.Context) {
 }
 
 func GetAcmeUserList(c *gin.Context) {
-	core := cosy.Core[model.AcmeUser](c).SetFussy("name", "email")
-	if internalmcp.IsServiceTokenRequest(c) {
-		core.SetTransformer(redactAcmeUser)
+	page := cast.ToInt(c.Query("page"))
+	if page < 1 {
+		page = 1
 	}
-	core.PagingList()
+	pageSize := cosySettings.AppSettings.PageSize
+	if raw := c.Query("page_size"); raw != "" {
+		if parsed := cast.ToInt(raw); parsed > 0 {
+			pageSize = parsed
+		}
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	users, total, err := acmestore.List(c.Request.Context(), page, pageSize, acmestore.Filters{
+		NameLike: c.Query("name"), EmailLike: c.Query("email"),
+	})
+	if isStorageUnavailable(err) {
+		core := cosy.Core[model.AcmeUser](c).SetFussy("name", "email")
+		if internalmcp.IsServiceTokenRequest(c) {
+			core.SetTransformer(redactAcmeUser)
+		}
+		core.PagingList()
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	var data any = users
+	if internalmcp.IsServiceTokenRequest(c) {
+		redacted := make([]redactedAcmeUser, 0, len(users))
+		for index := range users {
+			redacted = append(redacted, redactAcmeUser(&users[index]))
+		}
+		data = redacted
+	}
+	c.JSON(http.StatusOK, cosyModel.DataList{
+		Data: data,
+		Pagination: cosyModel.Pagination{
+			Total: total, PerPage: pageSize, CurrentPage: page,
+			TotalPages: cosyModel.TotalPage(total, pageSize),
+		},
+	})
+}
+
+func isStorageUnavailable(err error) bool {
+	return errors.Is(err, acmestore.ErrUnavailable) || errors.Is(err, acmestore.ErrDisabled)
 }
 
 func DestroyAcmeUser(c *gin.Context) {
