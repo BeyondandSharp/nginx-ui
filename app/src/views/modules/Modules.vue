@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { AuditEvent, CapabilityState, ModuleSetting, RegistryModule } from '@/api/modules'
+import type { Dayjs } from 'dayjs'
+import type { AuditEvent, AuditEventFilter, CapabilityState, ModuleSetting, RegistryModule } from '@/api/modules'
 import { message } from 'antdv-next'
 import modulesApi from '@/api/modules'
 import { bytesToSize } from '@/lib/helper'
@@ -10,8 +11,14 @@ const capabilities = ref<Record<string, CapabilityState>>({})
 const auditEvents = ref<AuditEvent[]>([])
 const auditMethod = ref('')
 const auditPath = ref('')
+const auditSince = ref<Dayjs | null>(null)
+const auditFormat = ref<'jsonl' | 'csv'>('jsonl')
 const auditLoading = ref(false)
 const auditMethodOptions = ['POST', 'PUT', 'PATCH', 'DELETE'].map(method => ({ label: method, value: method }))
+const auditFormatOptions: Array<{ label: string, value: 'jsonl' | 'csv' }> = [
+  { label: 'JSONL', value: 'jsonl' },
+  { label: 'CSV', value: 'csv' },
+]
 const audits = ref<Array<{ time: string, module: string, action: string }>>([])
 const loading = ref(true)
 const toggling = ref<Record<string, boolean>>({})
@@ -177,12 +184,17 @@ async function uninstall(module: RegistryModule) {
   }
 }
 
-function auditFilter(): { method?: string, path?: string } {
-  const filter: { method?: string, path?: string } = {}
+function auditFilter(): AuditEventFilter {
+  const filter: AuditEventFilter = {}
   if (auditMethod.value)
     filter.method = auditMethod.value
   if (auditPath.value)
     filter.path = auditPath.value
+  if (auditSince.value) {
+    // The backend parses `since` as RFC 3339; send the start of the selected
+    // local day with its UTC offset.
+    filter.since = auditSince.value.startOf('day').format('YYYY-MM-DDTHH:mm:ssZ')
+  }
   return filter
 }
 
@@ -202,11 +214,12 @@ async function refreshAuditEvents() {
 
 async function exportAuditEvents() {
   try {
-    const blob = await modulesApi.exportAuditEvents(auditFilter())
+    const format = auditFormat.value
+    const blob = await modulesApi.exportAuditEvents(auditFilter(), format)
     const url = window.URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `audit-${new Date().toISOString().slice(0, 10)}.jsonl`
+    link.download = `audit-${new Date().toISOString().slice(0, 10)}.${format}`
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
@@ -372,7 +385,7 @@ onMounted(load)
           </div>
         </div>
       </ACard>
-      <ACard v-if="auditEvents.length || auditMethod || auditPath" class="mt-4" :title="$gettext('Request Audit')" size="small" variant="outlined">
+      <ACard v-if="auditEvents.length || auditMethod || auditPath || auditSince" class="mt-4" :title="$gettext('Request Audit')" size="small" variant="outlined">
         <div class="mb-3 flex flex-wrap items-center gap-2">
           <ASelect
             v-model:value="auditMethod"
@@ -389,9 +402,25 @@ onMounted(load)
             :placeholder="$gettext('Path contains')"
             style="width: 200px"
           />
+          <ADatePicker
+            v-model:value="auditSince"
+            size="small"
+            format="YYYY-MM-DD"
+            allow-clear
+            :placeholder="$gettext('Since date')"
+            :aria-label="$gettext('Since date')"
+            style="width: 150px"
+          />
           <AButton size="small" :loading="auditLoading" @click="refreshAuditEvents">
             {{ $gettext('Filter') }}
           </AButton>
+          <ASelect
+            v-model:value="auditFormat"
+            size="small"
+            :options="auditFormatOptions"
+            :aria-label="$gettext('Export format')"
+            style="width: 100px"
+          />
           <AButton size="small" @click="exportAuditEvents">
             {{ $gettext('Export') }}
           </AButton>
