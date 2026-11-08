@@ -1,7 +1,7 @@
 <script setup lang="tsx">
 import type { MaintenancePayload, NodeSiteInventoryEntry, Site } from '@/api/site'
 import { StdCurd } from '@uozi-admin/curd'
-import { message, Modal } from 'antdv-next'
+import { message, Modal, Tag } from 'antdv-next'
 import nginxLog from '@/api/nginx_log'
 import site from '@/api/site'
 import { BatchAccessModal } from '@/components/AccessControl'
@@ -18,8 +18,59 @@ import SiteDuplicate from '@/views/site/site_list/SiteDuplicate.vue'
 const route = useRoute()
 const router = useRouter()
 const settingsStore = useSettingsStore()
+const nodeSiteState = ref<Record<string, 'managed' | 'drifted' | 'unmanaged'>>({})
+
+async function refreshNodeInventoryState() {
+  if (!settingsStore.is_runtime_node)
+    return
+  try {
+    const response = await site.getNodeInventory()
+    const states: Record<string, 'managed' | 'drifted' | 'unmanaged'> = {}
+    for (const entry of response.entries ?? []) {
+      states[entry.name] = entry.drifted
+        ? 'drifted'
+        : entry.managed ? 'managed' : 'unmanaged'
+    }
+    nodeSiteState.value = states
+  }
+  catch {
+    // The HTTP interceptor reports the error.
+  }
+}
+
+watch(() => settingsStore.is_runtime_node, refreshNodeInventoryState, { immediate: true })
+
+const runtimeNodeColumns = computed(() => {
+  const base = columns.filter(column => column.dataIndex !== 'namespace_id')
+  return [
+    ...base,
+    {
+      title: $gettext('Node state'),
+      dataIndex: 'name',
+      key: 'node_state',
+      width: 110,
+      customRender: ({ record }: { record: Site }) => {
+        const state = nodeSiteState.value[record.name]
+        if (!state)
+          return '-'
+        const color = state === 'drifted'
+          ? 'orange'
+          : state === 'managed'
+            ? 'green'
+            : 'default'
+        const label = state === 'drifted'
+          ? $gettext('Drifted')
+          : state === 'managed'
+            ? $gettext('Managed')
+            : $gettext('Unmanaged')
+        return <Tag color={color}>{label}</Tag>
+      },
+    },
+  ]
+})
+
 const tableColumns = computed(() => settingsStore.is_runtime_node
-  ? columns.filter(column => column.dataIndex !== 'namespace_id')
+  ? runtimeNodeColumns.value
   : columns)
 
 const curd = ref()
@@ -71,6 +122,7 @@ async function importSelectedNodeSite() {
     })
     nodeImportOpen.value = false
     curd.value?.refresh()
+    void refreshNodeInventoryState()
     message.success($gettext('Site imported'))
   }
   catch {
