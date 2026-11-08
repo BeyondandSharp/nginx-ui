@@ -196,7 +196,8 @@ async function importNodeSite(entry: NodeSiteInventoryEntry) {
 
 async function importNodeStream(entry: NodeSiteInventoryEntry) {
   try {
-    await site.importStreamFromNode(entry.path)
+    const response = await site.importStreamFromNode(entry.path)
+    showImportWarnings(response.warnings)
     message.success($gettext('Stream imported'))
     void refreshNodeInventoryState()
   }

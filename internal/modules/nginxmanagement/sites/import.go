@@ -532,7 +532,10 @@ func ImportStream(c *gin.Context) {
 		return
 	}
 	moduleaudit.Record("nginx-management", "stream.import")
-	c.JSON(http.StatusOK, record)
+	c.JSON(http.StatusOK, gin.H{
+		"stream":   record,
+		"warnings": siteImportWarnings(payload.Content),
+	})
 }
 
 type importCertificateRequest struct {
