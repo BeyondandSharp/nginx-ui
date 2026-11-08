@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/access_list"
+	"github.com/0xJacky/Nginx-UI/internal/moduleaudit"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -125,6 +126,7 @@ func ImportSnippet(c *gin.Context) {
 		cosy.ErrHandler(c, err)
 		return
 	}
+	moduleaudit.Record("nginx-management", "snippet.import")
 	c.JSON(http.StatusOK, gin.H{"name": name})
 }
 
@@ -237,6 +239,7 @@ func ImportSite(c *gin.Context) {
 		cosy.ErrHandler(c, err)
 		return
 	}
+	moduleaudit.Record("nginx-management", "site.import")
 	c.JSON(http.StatusOK, record)
 }
 
@@ -321,6 +324,7 @@ func ImportAccessList(c *gin.Context) {
 		cosy.ErrHandler(c, err)
 		return
 	}
+	moduleaudit.Record("nginx-management", "access_list.import")
 	c.JSON(http.StatusOK, result.List)
 }
 
@@ -475,5 +479,6 @@ func ImportStream(c *gin.Context) {
 		cosy.ErrHandler(c, err)
 		return
 	}
+	moduleaudit.Record("nginx-management", "stream.import")
 	c.JSON(http.StatusOK, record)
 }
