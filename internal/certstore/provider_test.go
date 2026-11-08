@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"testing"
 
-	certstorestore "github.com/0xJacky/Nginx-UI/internal/modules/certstore/store"
+	certstorestore "github.com/0xJacky/Nginx-UI/internal/certstore"
 	"github.com/0xJacky/Nginx-UI/internal/storage"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
 	"github.com/0xJacky/Nginx-UI/model"

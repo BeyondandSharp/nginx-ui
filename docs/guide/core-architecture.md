@@ -170,9 +170,9 @@ migration order for one capability is:
 - `internal/modules/certstore` owns the certificate store, basic management
   and revocation; `internal/modules/acme` owns ACME accounts, DNS credentials
   and providers, issuance, account key rotation and the issuance WebSocket.
-  `acme` declares a hard dependency on `cert-store`, so the store is removed
-  only together with it. The certificate page feature belongs to the store
-  module.
+  The certificate record service itself is core-owned (`internal/certstore`),
+  so `acme` no longer depends on the `cert-store` management module. The
+  certificate page feature belongs to the store module.
 - The external ACME executor is named `acme-node` (formerly `nginx-acme`); the
   old registration is retired on upgrade.
 - `internal/modules/nginxmanagement` owns the management API: sites, streams,

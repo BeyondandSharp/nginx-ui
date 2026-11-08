@@ -507,6 +507,17 @@ var (
 	disabled bool
 )
 
+// Bootstrap registers the certificate provider on the process broker during
+// core startup. The certificate record service is core-owned, so acme issuance
+// keeps working when the cert-store management module is disabled or removed.
+func Bootstrap() error {
+	db := model.UseDB()
+	if db == nil {
+		return ErrUnavailable
+	}
+	return Initialize(db, storage.DefaultBroker())
+}
+
 // Initialize registers the provider and installs the read client.
 func Initialize(db *gorm.DB, target *storage.Broker) error {
 	stateMu.Lock()

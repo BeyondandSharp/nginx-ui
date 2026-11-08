@@ -140,7 +140,7 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, ok)
 	require.True(t, acmeModule.Builtin)
 	require.Equal(t, []string{"acme"}, acmeModule.Provides)
-	require.Equal(t, []string{"certificates", "dns", "settings"}, acmeModule.Capabilities)
+	require.Equal(t, []string{"dns", "settings"}, acmeModule.Capabilities)
 	require.True(t, host.CapabilityAvailable("acme"))
 	require.True(t, host.CapabilityAvailable("dns"), "the built-in dns module provides the dns capability")
 
@@ -310,7 +310,7 @@ func TestLocalPagesExposeModuleRoutes(t *testing.T) {
 	require.True(t, byPath["/preference"].Enabled, "other module pages stay enabled")
 }
 
-func TestCertStoreCannotBeUninstalledWhileAcmeInstalled(t *testing.T) {
+func TestAcmeIsDecoupledFromCertStore(t *testing.T) {
 	resetHostForTest()
 	t.Cleanup(resetHostForTest)
 	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
@@ -318,15 +318,24 @@ func TestCertStoreCannotBeUninstalledWhileAcmeInstalled(t *testing.T) {
 	host, err := getHost()
 	require.NoError(t, err)
 
-	require.ErrorIs(t, host.Disable("cert-store"), coremodules.ErrDependents)
+	acmeModule, ok := host.Status("acme")
+	require.True(t, ok)
+	require.Empty(t, acmeModule.Dependencies, "acme still depends on a module")
+	require.Equal(t, []string{"dns", "settings"}, acmeModule.Capabilities)
 
-	removed, err := host.Uninstall("cert-store", true)
-	require.NoError(t, err)
-	require.Equal(t, []string{"acme", "cert-store"}, removed)
+	// The certificate record service lives in the core, so removing the
+	// cert-store management module no longer cascades into acme.
+	require.NoError(t, host.Disable("cert-store"))
+	certState, ok := host.Status("cert-store")
+	require.True(t, ok)
+	require.False(t, certState.Installed)
 
-	for _, name := range []string{"acme", "cert-store"} {
-		state, ok := host.Status(name)
-		require.True(t, ok)
-		require.False(t, state.Installed, "%s survived the cascade", name)
-	}
+	acmeModule, ok = host.Status("acme")
+	require.True(t, ok)
+	require.True(t, acmeModule.Installed, "acme was uninstalled with cert-store")
+	require.True(t, acmeModule.Enabled, "acme was disabled with cert-store")
+
+	require.NoError(t, host.SetEnabled("cert-store", true))
+	certState, _ = host.Status("cert-store")
+	require.True(t, certState.Installed)
 }

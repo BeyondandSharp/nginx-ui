@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	certstorestore "github.com/0xJacky/Nginx-UI/internal/modules/certstore/store"
+	certstorestore "github.com/0xJacky/Nginx-UI/internal/certstore"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/uozi-tech/cosy/logger"
 	"gorm.io/gorm"

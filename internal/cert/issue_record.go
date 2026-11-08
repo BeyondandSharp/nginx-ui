@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/helper"
-	certstorestore "github.com/0xJacky/Nginx-UI/internal/modules/certstore/store"
+	certstorestore "github.com/0xJacky/Nginx-UI/internal/certstore"
 	"github.com/0xJacky/Nginx-UI/internal/translation"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/uozi-tech/cosy/logger"

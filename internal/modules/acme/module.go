@@ -10,7 +10,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	acmestore "github.com/0xJacky/Nginx-UI/internal/modules/acme/store"
-	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	"github.com/0xJacky/Nginx-UI/internal/storage"
 	"github.com/0xJacky/Nginx-UI/model"
 )
@@ -36,13 +35,11 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Builtin:     true,
 		Permissions: []string{"http", "secrets"},
 		Provides:    []string{"acme"},
-		// The account and issuance records live in the certificate store, so
-		// removing it without also removing acme would leave a broken module.
-		Dependencies: []string{certstore.Name},
-		// Issuance needs the certificate record interface, a DNS provider for
-		// DNS-01 and the settings interface at run time.
-		Capabilities:     []string{"certificates", "dns", "settings"},
-		CapabilityScopes: map[string]string{"certificates": "local", "dns": "local", "settings": "local"},
+		// The certificate record service is provided by the core, so acme does
+		// not depend on the cert-store management module. Issuance still needs
+		// a DNS provider for DNS-01 and the settings interface at run time.
+		Capabilities:     []string{"dns", "settings"},
+		CapabilityScopes: map[string]string{"dns": "local", "settings": "local"},
 	}
 }
 

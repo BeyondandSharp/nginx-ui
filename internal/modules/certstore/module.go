@@ -5,13 +5,8 @@
 package certstore
 
 import (
-	"context"
-
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
-	certstorestore "github.com/0xJacky/Nginx-UI/internal/modules/certstore/store"
-	"github.com/0xJacky/Nginx-UI/internal/storage"
-	"github.com/0xJacky/Nginx-UI/model"
 )
 
 // Name is the stable module name used by the host and the registry.
@@ -42,20 +37,6 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Capabilities:     []string{"files"},
 		CapabilityScopes: map[string]string{"files": "local"},
 	}
-}
-
-// Start registers the certificate storage provider.
-func (Module) Start(context.Context) error {
-	if model.UseDB() == nil {
-		return nil
-	}
-	return certstorestore.Initialize(model.UseDB(), storage.DefaultBroker())
-}
-
-// Stop unregisters the certificate storage provider.
-func (Module) Stop(context.Context) error {
-	certstorestore.Disable()
-	return nil
 }
 
 // Mount registers the certificate routes and revocation WebSocket.

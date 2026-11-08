@@ -17,7 +17,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/internal/dns"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
-	certstorestore "github.com/0xJacky/Nginx-UI/internal/modules/certstore/store"
+	certstorestore "github.com/0xJacky/Nginx-UI/internal/certstore"
 	"github.com/0xJacky/Nginx-UI/internal/site"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/settings"

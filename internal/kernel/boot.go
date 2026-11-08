@@ -15,6 +15,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
 	"github.com/0xJacky/Nginx-UI/internal/cert"
+	certstore "github.com/0xJacky/Nginx-UI/internal/certstore"
 	"github.com/0xJacky/Nginx-UI/internal/cluster"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/cron"
@@ -108,6 +109,13 @@ func InitAfterDatabase(ctx context.Context) {
 		func(context.Context) {
 			if err := notifystore.Bootstrap(); err != nil {
 				logger.Warnf("Notification storage bootstrap: %v", err)
+			}
+		},
+		// Certificate records are a core service: acme issuance writes through
+		// it even when the cert-store management module is disabled or removed.
+		func(context.Context) {
+			if err := certstore.Bootstrap(); err != nil {
+				logger.Warnf("Certificate storage bootstrap: %v", err)
 			}
 		},
 		// Audit recording and its read-only storage provider are core-owned:

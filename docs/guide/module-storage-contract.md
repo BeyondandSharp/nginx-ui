@@ -698,9 +698,11 @@ its storage card when a provider writes.
 - Steps: add the providers in `internal/modules/acme` and `internal/modules/dns`;
   move the records after the capability is stable; make the core issuance
   pipeline consume `acme` and `dns`; keep the encryption key in the core.
-- `acme` already declares a hard dependency on `cert-store`; that stays, because
-  it shares the certificate rows. DNS credentials are reachable remotely, so
-  `dns` access is a capability dependency.
+- The certificate record provider is now core-owned (`internal/certstore`) and
+  registered during core bootstrap, so `acme` no longer declares a hard
+  dependency on `cert-store`; the store module can be removed alone. DNS
+  credentials are reachable remotely, so `dns` access is a capability
+  dependency.
 - Risks: account key rotation, EAB registration, startup registration,
   credentials crossing a node boundary (the `secrets` permission and
   `moduleaudit` cover it), and the DDNS state stored inside `DnsDomain`.
