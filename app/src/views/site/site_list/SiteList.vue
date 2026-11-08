@@ -220,7 +220,8 @@ async function importNodeCertificate(entry: NodeSiteInventoryEntry) {
 
 async function importNodeSnippet(entry: NodeSiteInventoryEntry) {
   try {
-    await site.importSnippetFromNode(entry.path)
+    const response = await site.importSnippetFromNode(entry.path)
+    showImportWarnings(response.warnings)
     message.success($gettext('Snippet imported'))
     void refreshNodeInventoryState()
   }

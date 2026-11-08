@@ -132,7 +132,10 @@ func ImportSnippet(c *gin.Context) {
 		return
 	}
 	moduleaudit.Record("nginx-management", "snippet.import")
-	c.JSON(http.StatusOK, gin.H{"name": name})
+	c.JSON(http.StatusOK, gin.H{
+		"name":     name,
+		"warnings": siteImportWarnings(payload.Content),
+	})
 }
 
 type nodeSiteEntry struct {
