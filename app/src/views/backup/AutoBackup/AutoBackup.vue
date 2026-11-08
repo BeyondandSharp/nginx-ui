@@ -4,11 +4,17 @@ import type { AutoBackup } from '@/api/backup'
 import { datetimeRender, StdCurd } from '@uozi-admin/curd'
 import { FormItem, Input, Tag } from 'antdv-next'
 import { autoBackup, runAutoBackup } from '@/api/backup'
+import { useStorageEvents } from '@/composables/useStorageEvents'
 import { CronEditor, StorageConfigEditor } from './components'
 
 const { message } = useGlobalApp()
 const curd = useTemplateRef('curd')
 const runningStates = ref<Record<number, boolean>>({})
+
+useStorageEvents(event => {
+  if (event.collection === 'backup/auto_backup')
+    curd.value?.refresh()
+}, event => event.schema === 'store.v1')
 
 function getErrorMessage(error: unknown) {
   if (typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string')

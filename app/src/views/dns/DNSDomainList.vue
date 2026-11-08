@@ -6,15 +6,22 @@ import type { DNSDomain } from '@/api/dns'
 import { HeartOutlined, MailOutlined, StarOutlined } from '@antdv-next/icons'
 import { datetimeRender, StdCurd } from '@uozi-admin/curd'
 import { Alert, FormItem, Select } from 'antdv-next'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import auto_cert from '@/api/auto_cert'
 import { dnsApi } from '@/api/dns'
 import dns_credential from '@/api/dns_credential'
+import { useStorageEvents } from '@/composables/useStorageEvents'
 import { filterAllowedDnsProviders } from '@/constants/dns_providers'
 import { isIdnDomain, toUnicodeDomain } from '@/utils/idnDomain'
 
 const router = useRouter()
+const curd = useTemplateRef('curd')
+
+useStorageEvents(event => {
+  if (event.collection === 'dns/domains')
+    curd.value?.refresh()
+}, event => event.schema === 'store.v1')
 
 type SelectOptionList = NonNullable<SelectProps['options']>
 
@@ -285,6 +292,7 @@ function goToRecords(record: DNSDomain) {
 
 <template>
   <StdCurd
+    ref="curd"
     :title="$gettext('DNS Domains')"
     :api="dnsApi"
     :columns
