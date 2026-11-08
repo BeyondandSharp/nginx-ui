@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -222,9 +223,13 @@ func (h *Host) stopDaemonOpLocked(name string) error {
 func (h *Host) daemonSocketPath(manifest agentapi.ModuleManifest) string {
 	name := sanitizeSocketName(manifest.Name)
 	version := sanitizeSocketName(manifest.Version)
-	base := name + "-" + version + ".sock"
+	// The PID keeps a restart handover safe: the old core can stop its daemon
+	// and unlink its socket without touching the socket the new core just
+	// bound, and two supervisors never share one path.
+	instance := strconv.Itoa(os.Getpid())
+	base := name + "-" + version + "-" + instance + ".sock"
 	if len(base) > daemonSocketBaseLimit {
-		sum := sha256.Sum256([]byte(name + "@" + version))
+		sum := sha256.Sum256([]byte(name + "@" + version + "@" + instance))
 		base = truncateSocketName(name, 40) + "-" + hex.EncodeToString(sum[:6]) + ".sock"
 	}
 	path := filepath.Join(h.cfg.DataRoot, base)

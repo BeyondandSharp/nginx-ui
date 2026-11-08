@@ -270,6 +270,9 @@ storage-gateway grants and settings, plus:
 
 The daemon must listen on `NGINX_UI_MODULE_SOCKET` and serve HTTP over the unix
 socket; it must not write protocol frames to stdout, which the core discards.
+The socket path is keyed by module name, version and supervisor PID, so a
+graceful restart handover can stop the old daemon without unlinking the socket
+the new core just bound.
 `log-store` is the reference daemon artifact: it serves the log-management HTTP
 API and owns the incremental indexing scheduler, while the core keeps the page,
 the public geo boundary route and the log streaming WebSocket.

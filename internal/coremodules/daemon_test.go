@@ -199,7 +199,6 @@ func TestDaemonInstallStartsAndServesActions(t *testing.T) {
 			return map[string]string{"NGINX_UI_MODULE_STORAGE_TOKEN": "token"}, nil
 		},
 	})
-	root := host.Root()
 	manifest := daemonManifestForTest("demo", "1.0.0", artifact)
 	manifest.Settings = []agentapi.ModuleSetting{
 		{Key: "mode", Title: "Mode", Type: "string", Default: "safe"},
@@ -209,7 +208,8 @@ func TestDaemonInstallStartsAndServesActions(t *testing.T) {
 	require.Equal(t, "healthy", state.Health, "install starts an enabled daemon")
 
 	item := runningDaemon(t, host, "demo")
-	require.Equal(t, filepath.Join(root, "data", "demo-1.0.0.sock"), item.socket)
+	require.Contains(t, item.socket, string(filepath.Separator)+"demo-1.0.0-")
+	require.True(t, strings.HasSuffix(item.socket, ".sock"))
 	info, err := os.Stat(item.socket)
 	require.NoError(t, err)
 	require.NotZero(t, info.Mode()&os.ModeSocket, "daemon socket is a unix socket")

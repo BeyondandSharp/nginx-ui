@@ -517,7 +517,7 @@ The router packages build each artifact once per test package and install it
 through the same path production uses, so a broken bundle or manifest fails the
 suite.
 
-## Phase 11: log-store — resident daemon artifact
+## Phase 11: log-store — done (resident daemon artifact)
 
 `log-store` is not a request/response API module: its deliverable is the
 long-lived nginx log indexer, searcher and analytics service. It is the first
@@ -525,8 +525,10 @@ artifact on the supervised `daemon` runtime
 (`cmd/plugins/log-store` -> `nginx-log-store-module`): the host starts one
 resident process when the module is installed and enabled, waits for its unix
 socket, and stops it on disable, uninstall and `Host.Close` with `SIGTERM`, then
-`SIGKILL`. A crashed daemon is not restarted automatically in this revision;
-health turns false and the next enable or reinstall starts it.
+`SIGKILL`. `main` now defers `plugins.CloseHost`, so a normal exit and the
+risefront restart handover stop the daemon before the next instance starts. A
+crashed daemon is not restarted automatically in this revision; health turns
+false and the next enable or reinstall starts it.
 
 The daemon owns the whole service and its schedule:
 

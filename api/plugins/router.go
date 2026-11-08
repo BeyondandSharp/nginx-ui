@@ -463,3 +463,12 @@ func Proxy(c *gin.Context) {
 	}
 	modulehttp.Write(c, result)
 }
+
+// CloseHost stops every resident module process (daemons and worker pools)
+// and drops the process-wide host. It is called on program shutdown so a
+// daemon cannot outlive the core and collide with the next instance's socket.
+func CloseHost() {
+	if host != nil {
+		_ = host.Close()
+	}
+}

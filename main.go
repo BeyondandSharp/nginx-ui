@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"syscall"
 
+	plugins "github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/internal/cmd"
 	"github.com/0xJacky/Nginx-UI/internal/process"
@@ -146,6 +147,9 @@ func Program(ctx context.Context, confPath string) func(l []net.Listener) error 
 
 //go:generate go generate ./cmd/...
 func main() {
+	// Stop resident module processes (the log-store daemon) when the core
+	// exits, including a graceful restart handover.
+	defer plugins.CloseHost()
 	appCmd := cmd.NewAppCmd()
 
 	confPath := appCmd.String("config")
@@ -214,6 +218,7 @@ func main() {
 		},
 		Shutdown: func() {
 			// This is called by risefront.Restart() to shut down the old program.
+			plugins.CloseHost()
 			if programCancel != nil {
 				programCancel()
 			}
