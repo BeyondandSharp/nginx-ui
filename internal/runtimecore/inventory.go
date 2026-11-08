@@ -26,6 +26,36 @@ func (c *Core) ScanInventory(ctx context.Context) (agentapi.Inventory, error) {
 		}
 	}
 	entries := make([]agentapi.InventoryEntry, 0)
+	scanFlat := func(dir, kind string) {
+		if dir == "" {
+			return
+		}
+		files, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, file := range files {
+			if file.IsDir() || len(entries) >= 2000 {
+				continue
+			}
+			path := filepath.Join(dir, file.Name())
+			info, err := os.Lstat(path)
+			if err != nil || info.IsDir() {
+				continue
+			}
+			entry := agentapi.InventoryEntry{
+				Name: file.Name(), Path: path, Kind: kind, Enabled: true,
+				Size: info.Size(), Mode: fileMode(info), ModTime: info.ModTime().UTC(),
+				SHA256: inventoryFileSHA256(path),
+			}
+			if state, ok := applied[path]; ok {
+				entry.Managed = true
+				entry.AppliedSHA256 = state.SHA256
+				entry.Drifted = state.SHA256 != "" && entry.SHA256 != "" && state.SHA256 != entry.SHA256
+			}
+			entries = append(entries, entry)
+		}
+	}
 	scan := func(availableDir, enabledDir, kind string) {
 		if availableDir == "" {
 			return
@@ -68,6 +98,15 @@ func (c *Core) ScanInventory(ctx context.Context) (agentapi.Inventory, error) {
 	}
 	scan(layout.SitesAvailableDir, layout.SitesEnabledDir, "site")
 	scan(layout.StreamsAvailableDir, layout.StreamsEnabledDir, "stream")
+	scanFlat(filepath.Join(layout.ConfigDir, "snippets"), "snippet")
+	scanFlat(filepath.Join(layout.ConfigDir, "nginx-ui", "access"), "access_list")
+	certDirs := layout.CertDirs
+	if len(c.certDirs) > 0 {
+		certDirs = c.certDirs
+	}
+	for _, dir := range certDirs {
+		scanFlat(dir, "certificate")
+	}
 	sort.Slice(entries, func(i, j int) bool {
 		if entries[i].Kind != entries[j].Kind {
 			return entries[i].Kind < entries[j].Kind
