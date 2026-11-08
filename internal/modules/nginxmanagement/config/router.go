@@ -1,26 +1,38 @@
 package config
 
 import (
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"net/http"
+
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/routereg"
 	"github.com/gin-gonic/gin"
 )
 
+// httpRoutes is the configuration browser and editor HTTP surface.
+var httpRoutes = []routereg.Route{
+	{Method: http.MethodGet, Path: "/config_base_path", Handler: GetBasePath},
+	{Method: http.MethodGet, Path: "/configs", Handler: GetConfigs},
+	{Method: http.MethodGet, Path: "/config", Handler: GetConfig},
+	{Method: http.MethodPost, Path: "/configs", Handler: AddConfig, Secure: true},
+	{Method: http.MethodPost, Path: "/config", Handler: EditConfig, Secure: true},
+	{Method: http.MethodPost, Path: "/config_mkdir", Handler: Mkdir, Secure: true},
+	{Method: http.MethodPost, Path: "/config_rename", Handler: Rename, Secure: true},
+	{Method: http.MethodPost, Path: "/config_delete", Handler: DeleteConfig, Secure: true},
+	{Method: http.MethodPost, Path: "/config_sync_batch", Handler: SyncConfigBatch, Secure: true},
+	{Method: http.MethodPost, Path: "/config_sync_directory", Handler: SyncConfigDirectory, Secure: true},
+	{Method: http.MethodGet, Path: "/config_histories", Handler: GetConfigHistory},
+}
+
+// InitRouter registers the configuration routes with the builtin gates.
 func InitRouter(r *gin.RouterGroup) {
-	r.GET("config_base_path", GetBasePath)
+	routereg.RegisterCore(r, httpRoutes, nil)
+}
 
-	r.GET("configs", GetConfigs)
-	r.GET("config", GetConfig)
+// RegisterCoreHTTP registers the configuration routes for the core router.
+func RegisterCoreHTTP(r *gin.RouterGroup, wrap func(gin.HandlerFunc) gin.HandlerFunc) {
+	routereg.RegisterCore(r, httpRoutes, wrap)
+}
 
-	o := r.Group("", middleware.RequireSecureSession())
-	{
-		o.POST("configs", AddConfig)
-		o.POST("config", EditConfig)
-		o.POST("config_mkdir", Mkdir)
-		o.POST("config_rename", Rename)
-		o.POST("config_delete", DeleteConfig)
-		o.POST("config_sync_batch", SyncConfigBatch)
-		o.POST("config_sync_directory", SyncConfigDirectory)
-	}
-
-	r.GET("config_histories", GetConfigHistory)
+// RegisterArtifactHTTP registers the routes the controller artifact serves.
+func RegisterArtifactHTTP(r *gin.RouterGroup) {
+	routereg.RegisterArtifact(r, httpRoutes)
 }

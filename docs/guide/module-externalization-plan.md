@@ -18,6 +18,7 @@ exposes it through least-privilege storage grants.
 | `upgrade` | `nginx-upgrade-module` | upgrade execution (`internal/upgrader` -> risefront restart) | 7 |
 | `cert-store` | `nginx-cert-store-module` | certificate record provider, runtime-node fallback, revocation WebSocket | 8 |
 | `acme` | `nginx-acme-controller-module` | account/DNS credential storage providers, runtime-node fallback, issuance WebSocket | 9 |
+| `nginx-management` | `nginx-nginx-management-module` | site-navigation reads, upstream availability/socket snapshots, site/upstream WebSockets, ingress apply queue, public maintenance pages, runtime-node fallback | 10 |
 
 ## Common pattern
 
@@ -392,6 +393,92 @@ inside the linked handlers are dead code in the artifact process: the core
 wrapper intercepts runtime nodes before dispatch, and the artifact process has
 no selected-node context.
 
+## Phase 10: nginx-management — done
+
+Why last: its HTTP surface is the largest in the codebase and it mixes plain
+file/DB management with WebSocket feeds and state held by the running core.
+Splitting it needed the artifact infrastructure the previous phases built.
+
+Delivered:
+
+- `cmd/plugins/nginx-management` (`nginx-nginx-management-module`, the
+  `nginx-<dir>-module` naming rule; there is no `cmd/nginx-management`
+  collision) and `internal/modules/nginxmanagement/moduleapi`. The artifact is
+  a transitional lift-and-shift like cert-store/acme: it links the handler
+  packages and rebuilds only the state they read.
+- Artifact initialization mirrors cert-store/acme: `settings.Init` from the
+  installer-exported `NGINX_UI_CONFIG_PATH`, the in-memory cache, the Gin
+  binding validators, then `cosy.InitDB` on the existing core database. The
+  core models are registered **after** `cosy.InitDB` returns, so its
+  auto-migration loop sees an empty model set and the artifact applies no schema
+  change. The artifact then performs one synchronous config scan
+  (`cache.GetScanner().ScanAllConfigs`) so the scanner-derived caches the
+  handlers read (site URLs and proxy targets, external upstream blocks, snippet
+  include usage) are populated. It starts no file watcher, periodic scan, cron
+  job or core service; scan-derived state refreshes when the worker restarts.
+- The cosy GORM logger is re-pointed at stderr before the database opens. Its
+  package-level writer targets the process stdout, which in a worker is the
+  protocol pipe, and its `\r\n` prefix turned the first protocol line into an
+  empty frame.
+- The caller is forwarded as action data. `api/modules/legacy.go` adds the
+  authenticated user id to the action params and the artifact restores the user
+  record before the request runs, because the management handlers resolve the
+  caller through `middleware.CurrentUser` for configuration history and sync
+  entries.
+- Route/gate strategy: each handler package owns one declarative HTTP route
+  table (`internal/modules/nginxmanagement/routereg`). The package `InitRouter`
+  (used by the route-gate audits), the core registration and the artifact
+  registration all register from that table, so a route cannot gain or lose a
+  gate in one place only. The core router registers every artifact route
+  explicitly on the authenticated proxy group, applies the builtin
+  `RequireSecureSession`/`RejectInDemo` gates in the original order, and then
+  selects the artifact dispatch or the runtime-node core handler. The artifact
+  registers the same handlers without gates because the core has already run
+  them.
+- WebSockets stay core-owned: `GET /api/site_navigation_ws`,
+  `GET /api/sites/:name/https` (with `RequireSecureSession` and
+  `RejectInDemo`) and `GET /api/upstream/availability_ws` are mounted directly
+  on the authenticated WebSocket group and are not claimed by the manifest.
+- Stateful reads stay core-owned because they expose in-memory state a module
+  process cannot own: `GET /api/site_navigation`,
+  `GET /api/site_navigation/status`, `GET /api/upstream/availability` and
+  `GET /api/upstream/sockets`. The ingress mutations also stay core-owned:
+  `ingress.Upsert`/`Delete` enqueue work for the core ingress worker, which
+  renders the files, tests and reloads nginx once and owns the ACME certificate
+  manager. Only the ingress reads move into the artifact. The public
+  maintenance pages stay core-owned because they are unauthenticated.
+- Manifest: `http`, `ui`; pages `/sites`, `/snippets`, `/streams`,
+  `/access-lists`, `/config`, `/upstream`, `/ingresses`; capabilities `files`
+  and `settings` with the builtin scopes (`files: node`, `settings: local`); the
+  config-path environment; legacy prefixes covering every HTTP path the
+  artifact serves.
+- `internal/builtinmodules` no longer contains nginx-management and its
+  `module.go` is gone; the handler packages remain for the runtime-node fallback
+  and the core-owned WebSocket routes.
+- Artifact/router initialization tests pin the no-migration contract and the
+  read routes. The router matrix covers artifact sites/streams/snippets/config/
+  upstreams/ingresses, anonymous and invalid-token rejection, the mutation
+  secure-session and demo gates, the route-gate audit, the runtime-node fallback
+  before and after removal, WebSocket and stateful-route ownership, manifest and
+  navigation attribution, disable/enable, remove, remove + purge, reinstall and
+  the post-removal 404.
+- `.github/scripts/build-modules.sh` and the router fixture build this artifact
+  with `CGO_ENABLED=1`, like cert-store/acme, because it opens the SQLite
+  database through gorm's CGO driver.
+
+Limitations: the artifact shares the core SQLite file (busy timeout only
+prevents hard lock errors; a concurrent core write can be lost), the manager
+statements still run through the generic GORM layer rather than the versioned
+storage contract, and it needs CGO. It links the core handler packages and the
+`sites`, `streams`, `snippet`, `access_list`, `config`, `template`, `upstream`
+and `ingress` code as a transitional bridge. The one-shot config scan is a
+snapshot: a site/stream edit made through the artifact is not re-indexed until
+the worker restarts, so scanner-derived fields (proxy targets, external upstream
+groups) can be briefly stale. The runtime branches inside the linked handlers
+never run in the artifact process: the core wrapper intercepts a runtime node
+before dispatch. A service token with write scope still reaches a mutation that
+calls `middleware.CurrentUser`, where it panics just as it did in the core.
+
 ## Shared infrastructure follow-ups — done
 
 - CI builds every artifact under `cmd/plugins/` and includes the directory in
@@ -471,6 +558,20 @@ suite.
   WebSocket handshake before the gateway upgrades the connection. The artifact
   closes the upgraded connection instead. Uninstalled or disabled modules are
   still rejected before the upgrade.
+- The nginx-management artifact keeps the site-navigation and upstream
+  availability reads in the core. Those pages combine artifact data with a
+  core-owned WebSocket feed, so the page must keep working while a stateful read
+  is served by the core and the list itself comes from the artifact.
+- The nginx-management artifact performs one synchronous scan at worker start.
+  A configuration change made through the artifact is visible to the direct-file
+  reads immediately, but scanner-derived fields (proxy targets, external
+  upstream groups) update only when the worker restarts. No watcher or periodic
+  scan runs in the artifact process.
+- The nginx-management artifact does not own the ingress apply queue or its
+  certificate manager, so ingress mutations stay core-owned while the reads move
+  into the artifact. An ingress write therefore still succeeds after the
+  artifact is removed, which is the transitional cost until the queue gets a
+  module bridge.
 
 ## Rollback
 

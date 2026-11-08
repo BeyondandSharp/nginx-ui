@@ -1,8 +1,6 @@
 package plugins
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,6 +29,7 @@ func writeBundledControllerArtifacts(t *testing.T) {
 		"nginx-upgrade-module",
 		"nginx-cert-store-module",
 		"nginx-acme-controller-module",
+		"nginx-nginx-management-module",
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(target, entry), []byte("#!/bin/sh\nexit 0\n"), 0o755))
 	}
@@ -58,9 +57,12 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/user"], "users-base did not mount the local account route")
 	require.True(t, mounted["GET /api/users"], "users-base did not mount user management")
 	require.True(t, mounted["GET /api/oidc_uri"], "users-ext did not mount the identity route")
-	require.True(t, mounted["GET /api/sites"], "nginx-management did not mount sites")
-	require.True(t, mounted["GET /api/streams"], "nginx-management did not mount streams")
-	require.True(t, mounted["GET /api/config"], "nginx-management did not mount the config API")
+	// The nginx management HTTP API is an artifact now. router/routers.go
+	// registers its routes explicitly, so the builtin mount no longer owns
+	// them.
+	require.False(t, mounted["GET /api/sites"], "nginx-management is still mounted as a builtin")
+	require.False(t, mounted["GET /api/streams"], "nginx-management is still mounted as a builtin")
+	require.False(t, mounted["GET /api/config"], "nginx-management is still mounted as a builtin")
 	require.True(t, mounted["GET /api/nginx_logs"], "log-management did not mount the log list")
 	require.True(t, mounted["POST /api/nginx_log"], "log-management did not keep the legacy log page route")
 	// The certificate API is an artifact now. router/routers.go registers the
@@ -85,12 +87,16 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.False(t, mounted["GET /api/self_check"], "selfcheck is still mounted as a builtin")
 
 	requirements := LocalModuleRequirements()
+	// The management artifact keeps the capability contract of the builtin it
+	// replaced.
 	require.Equal(t, "node", requirements["nginx-management"].Scopes["files"])
 	require.Equal(t, "local", requirements["nginx-management"].Scopes["settings"])
 	// The dashboard capability comes from the installed metrics-display
 	// artifact, not from a compiled module.
 	require.Equal(t, "node", requirements["metrics-display"].Scopes["metrics"])
-	require.True(t, mounted["GET /pages/maintenance"], "nginx-management did not mount the maintenance page")
+	// The public maintenance page is registered by router/routers.go, not by
+	// the builtin mount.
+	require.False(t, mounted["GET /pages/maintenance"], "the maintenance page is still mounted as a builtin")
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -117,11 +123,23 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.False(t, ext.Mandatory)
 	require.Equal(t, []string{"users-base"}, ext.Dependencies)
 
+	// The nginx management API is an artifact now. The core keeps the
+	// WebSocket routes and the stateful reads, and router/routers.go registers
+	// the HTTP routes explicitly.
 	management, ok := host.Status("nginx-management")
-	require.True(t, ok)
-	require.True(t, management.Builtin)
+	require.True(t, ok, "the nginx-management artifact was not installed")
+	require.False(t, management.Builtin, "nginx-management is still compiled into the core")
+	require.True(t, management.Installed)
+	require.True(t, management.Enabled)
 	require.False(t, management.Mandatory)
 	require.Equal(t, []string{"files", "settings"}, management.Capabilities)
+	require.Equal(t, "node", management.CapabilityScopes["files"])
+	require.Equal(t, "local", management.CapabilityScopes["settings"])
+	require.Contains(t, management.Permissions, "http")
+	require.Contains(t, management.Permissions, "ui")
+	require.NotContains(t, management.Permissions, "websocket",
+		"the site navigation, HTTPS onboarding and upstream availability WebSockets stay core-owned")
+	require.Equal(t, []string{"/sites", "/snippets", "/streams", "/access-lists", "/config", "/upstream", "/ingresses"}, management.Pages)
 	require.True(t, host.CapabilityAvailable("settings"))
 	require.True(t, host.CapabilityAvailable("auth"))
 	// The files artifact installs on demand, so it is not a local provider yet.
@@ -259,12 +277,16 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.Contains(t, display.Capabilities, "metrics")
 	require.Contains(t, display.Capabilities, "store:metrics/analytics")
 
-	// Uninstalling the management module gates its routes without touching
-	// the core or the other modules.
-	require.NoError(t, host.Disable("nginx-management"))
-	recorder := httptest.NewRecorder()
-	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/streams", nil))
-	require.Equal(t, http.StatusNotFound, recorder.Code)
+	// Disabling the management artifact leaves its files in place and only
+	// flips the registry state; the router matrix proves the routes answer 404
+	// while it is disabled.
+	require.NoError(t, host.SetEnabled("nginx-management", false))
+	management, _ = host.Status("nginx-management")
+	require.True(t, management.Installed)
+	require.False(t, management.Enabled)
+	require.NoError(t, host.SetEnabled("nginx-management", true))
+	management, _ = host.Status("nginx-management")
+	require.True(t, management.Enabled)
 	require.True(t, host.BuiltinAvailable("settings"))
 }
 
@@ -345,6 +367,28 @@ func TestAcmeInstallerExportsCoreConfigPath(t *testing.T) {
 	require.NoError(t, err)
 	state, ok := host.Status("acme")
 	require.True(t, ok, "the acme artifact was not installed")
+	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
+}
+
+// TestNginxManagementInstallerExportsCoreConfigPath pins the module
+// environment the artifact needs to load the same app.ini, nginx paths and
+// database as the core.
+func TestNginxManagementInstallerExportsCoreConfigPath(t *testing.T) {
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+	writeBundledControllerArtifacts(t)
+
+	previousConfPath := cSettings.ConfPath
+	t.Cleanup(func() { cSettings.ConfPath = previousConfPath })
+	confPath := filepath.Join(t.TempDir(), "app.ini")
+	require.NoError(t, os.WriteFile(confPath, []byte("[database]\nName = database\n"), 0o644))
+	cSettings.ConfPath = confPath
+
+	host, err := getHost()
+	require.NoError(t, err)
+	state, ok := host.Status("nginx-management")
+	require.True(t, ok, "the nginx-management artifact was not installed")
 	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
 }
 

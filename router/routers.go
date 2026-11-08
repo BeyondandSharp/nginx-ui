@@ -16,6 +16,15 @@ import (
 	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
+	nginxaccesslist "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/access_list"
+	nginxconfig "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/config"
+	nginxingress "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/ingress"
+	nginxpagess "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/pages"
+	nginxsites "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/sites"
+	nginxsnippet "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/snippet"
+	nginxstreams "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/streams"
+	nginxtemplate "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/template"
+	nginxupstream "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/upstream"
 	"github.com/0xJacky/Nginx-UI/internal/modules/notify/testmessage"
 	selfcheckmodule "github.com/0xJacky/Nginx-UI/internal/modules/selfcheck"
 	terminalmodule "github.com/0xJacky/Nginx-UI/internal/modules/terminal"
@@ -120,6 +129,43 @@ func terminalRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.Handler
 	}
 }
 
+// nginxManagementRouteHandler selects who serves an nginx-management HTTP
+// route. A runtime (minimal-agent) node cannot host a controller artifact, so
+// the controller keeps the pre-migration handler, which scopes the view to the
+// sites and streams deployed to that node. Every other request, including a
+// local full core, dispatches to the nginx-management artifact exactly as
+// before. The artifact handler stays a parameter so a test can prove the
+// runtime branch never reaches it.
+func nginxManagementRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if nodecontext.IsRuntime(c) {
+			runtimeFallback(c)
+			return
+		}
+		artifact(c)
+	}
+}
+
+// registerNginxManagementHTTPRoutes mounts the management HTTP surface on the
+// authenticated proxy group. The routes come from the handler packages' shared
+// table, so each mutation keeps the builtin secure-session gate and the routes
+// the demo refused keep their refusal; a CoreOwned route (site navigation
+// reads, upstream availability snapshots, ingress mutations) keeps its core
+// handler instead of dispatching to the artifact.
+func registerNginxManagementHTTPRoutes(r *gin.RouterGroup) {
+	wrap := func(handler gin.HandlerFunc) gin.HandlerFunc {
+		return nginxManagementRouteHandler(handler, modules.DispatchLegacy)
+	}
+	nginxsites.RegisterCoreHTTP(r, wrap)
+	nginxstreams.RegisterCoreHTTP(r, wrap)
+	nginxsnippet.RegisterCoreHTTP(r, wrap)
+	nginxaccesslist.RegisterCoreHTTP(r, wrap)
+	nginxconfig.RegisterCoreHTTP(r, wrap)
+	nginxtemplate.RegisterCoreHTTP(r, wrap)
+	nginxupstream.RegisterCoreHTTP(r, wrap)
+	nginxingress.RegisterCoreHTTP(r, wrap)
+}
+
 // notifyMutation keeps the caller gates every migrated notify mutation
 // requires. Reads stay authenticated by the group.
 func notifyMutation(handlers ...gin.HandlerFunc) []gin.HandlerFunc {
@@ -148,6 +194,12 @@ func InitRouter() {
 	r.Use(middleware.CORS())
 
 	initEmbedRoute(r)
+
+	// The public maintenance pages stay core-owned: they are unauthenticated
+	// and must render even when the nginx-management artifact is disabled or
+	// removed, so they are registered on the engine root instead of the API
+	// group.
+	nginxpagess.InitRouter(r)
 
 	r.NoRoute(func(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{
@@ -378,6 +430,19 @@ func InitRouter() {
 				middleware.RequireSecureSession(),
 				acmeRouteHandler(acme.RecoverAcmeUser, modules.DispatchLegacy))
 
+			// The nginx management HTTP API moved into the nginx-management
+			// controller artifact: sites, streams, snippets, access lists,
+			// configuration, templates, the managed upstream API and the
+			// ingress reads. The routes are registered from the handler
+			// packages' shared table, so the group middleware runs before the
+			// artifact dispatch and every mutation keeps its pre-migration
+			// secure-session and demo gates. A runtime node is served by the
+			// core handler because a minimal agent cannot host a controller
+			// artifact. The stateful site-navigation and upstream availability
+			// reads, the ingress mutations and the WebSocket routes stay
+			// core-owned.
+			registerNginxManagementHTTPRoutes(migrated)
+
 			// The upgrade discovery API moved into the upgrade artifact. The
 			// upgrade execution itself stays core-owned on the WebSocket group
 			// below, because it restarts this process. /api/upgrade is not a
@@ -447,6 +512,13 @@ func InitRouter() {
 			// path keeps the secure-session and demo guards it had as a
 			// builtin.
 			w.GET("/upgrade/perform", middleware.RequireSecureSession(), middleware.RejectInDemo(), upgrademodule.PerformCoreUpgrade)
+			// The site navigation, HTTPS onboarding and upstream availability
+			// WebSockets stay core-owned: they expose in-memory state a module
+			// process cannot own. The site router adds the secure-session and
+			// demo gates to the HTTPS onboarding route, exactly as the builtin
+			// mount did.
+			nginxsites.InitWebSocketRouter(w)
+			nginxupstream.InitWebSocketRouter(w)
 		}
 
 		// Modules compiled into the core keep their public paths: their routes
