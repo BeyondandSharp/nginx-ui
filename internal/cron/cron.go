@@ -57,6 +57,12 @@ func InitCronJobs(ctx context.Context) {
 		logger.Fatalf("CleanExpiredAuthToken Err: %v\n", err)
 	}
 
+	// Initialize the periodic node inventory drift scan.
+	_, err = setupNodeInventoryScanJob(s)
+	if err != nil {
+		logger.Fatalf("NodeInventoryScan Err: %v\n", err)
+	}
+
 	// Initialize automatic node credential upgrade and rotation.
 	nodeauth.StartRelationshipUpgradeWorker(ctx, settings.NodeSettings.InstanceID)
 	_, err = setupNodeCredentialMaintenanceJob(s)

@@ -42,10 +42,10 @@ const inventoryColumns = [
   },
 ]
 
-async function openInventorySummary() {
+async function openInventorySummary(refresh = false) {
   inventoryLoading.value = true
   try {
-    const response = await nodeApi.getInventorySummary()
+    const response = await nodeApi.getInventorySummary(refresh)
     inventorySummary.value = response.nodes ?? []
     inventoryOpen.value = true
   }
@@ -199,7 +199,7 @@ const inTrash = computed(() => {
         <AButton size="small" type="link" :loading="loadingFromSettings" @click="loadFromSettings">
           {{ $gettext('Load from settings') }}
         </AButton>
-        <AButton size="small" type="link" :loading="inventoryLoading" @click="openInventorySummary">
+        <AButton size="small" type="link" :loading="inventoryLoading" @click="openInventorySummary()">
           {{ $gettext('Inventory') }}
         </AButton>
       </template>
@@ -232,6 +232,11 @@ const inTrash = computed(() => {
       :footer="null"
       width="800px"
     >
+      <div class="mb-2 flex justify-end">
+        <AButton size="small" :loading="inventoryLoading" @click="openInventorySummary(true)">
+          {{ $gettext('Refresh') }}
+        </AButton>
+      </div>
       <ATable
         size="small"
         :columns="inventoryColumns"
