@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strconv"
 	"time"
 
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 )
@@ -31,6 +33,14 @@ func moduleWebSocketEnv(c *gin.Context, name string) []string {
 	)
 	if internalmcp.IsReadOnlyServiceTokenRequest(c) {
 		env = append(env, "NGINX_UI_PLUGIN_READ_ONLY_TOKEN=1")
+	}
+	// A module that records who caused an operation (the AI code completion
+	// request carries the user id for its per-user cancellation) cannot read
+	// the Gin context, so the authenticated user travels with the process.
+	if user, ok := c.Get("user"); ok {
+		if current, ok := user.(*model.User); ok && current != nil {
+			env = append(env, "NGINX_UI_PLUGIN_USER_ID="+strconv.FormatUint(current.ID, 10))
+		}
 	}
 	return env
 }

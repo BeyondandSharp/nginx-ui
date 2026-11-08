@@ -23,6 +23,7 @@ func EnsureBundledControllerModules() error {
 	_ = installLicenseModule(host)
 	_ = installGeoIPModule(host)
 	_ = installNotifyModule(host)
+	_ = installAIModule(host)
 	return nil
 }
 
@@ -97,6 +98,48 @@ func installNotifyModule(host *coremodules.Host) error {
 		LegacyRoutes: []agentapi.ModuleLegacyRoute{
 			{Prefix: "/api/notifications"},
 			{Prefix: "/api/external_notifies"},
+		},
+	}, artifact)
+	return err
+}
+
+// installAIModule installs the AI controller artifact. It is intentionally
+// inert while the ai builtin is still registered: a host refuses an artifact
+// whose name belongs to a builtin, so the function returns early and the
+// compiled module keeps serving. Activating the artifact needs one change that
+// also removes ai from internal/builtinmodules, registers the migrated routes
+// in router/routers.go and adds a streaming transport for POST /api/llm, which
+// the buffered http action cannot serve today.
+func installAIModule(host *coremodules.Host) error {
+	const name, entry = "ai", "nginx-ai-module"
+	if state, ok := host.Status(name); ok && state.Builtin {
+		return nil
+	}
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		slices.Contains(state.Capabilities, "store:ai/sessions") {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256:      hex.EncodeToString(sum[:]),
+		Permissions: []string{"http", "websocket", "database", "secrets"},
+		Provides:    []string{"ai"},
+		Capabilities: []string{
+			"settings", "store:ai/sessions", "store:ai/config",
+		},
+		CapabilityScopes: map[string]string{"settings": "local"},
+		LegacyRoutes: []agentapi.ModuleLegacyRoute{
+			{Prefix: "/api/llm"},
+			{Prefix: "/api/llm_sessions"},
+			{Prefix: "/api/llm_messages"},
+			{Prefix: "/api/code_completion"},
+			{Prefix: "/api/generate_title"},
 		},
 	}, artifact)
 	return err

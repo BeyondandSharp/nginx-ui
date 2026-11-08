@@ -24,6 +24,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/ingress"
 	"github.com/0xJacky/Nginx-UI/internal/mcp"
+	aistore "github.com/0xJacky/Nginx-UI/internal/modules/ai/store"
 	logstore "github.com/0xJacky/Nginx-UI/internal/modules/logstore"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog"
 	notifystore "github.com/0xJacky/Nginx-UI/internal/modules/notify/store"
@@ -105,6 +106,13 @@ func InitAfterDatabase(ctx context.Context) {
 		func(context.Context) {
 			if err := notifystore.Bootstrap(); err != nil {
 				logger.Warnf("Notification storage bootstrap: %v", err)
+			}
+		},
+		func(context.Context) {
+			// The AI artifact reads sessions and provider configuration
+			// through this provider; the core keeps both tables.
+			if err := aistore.Bootstrap(); err != nil {
+				logger.Warnf("AI storage bootstrap: %v", err)
 			}
 		},
 	}
