@@ -12,6 +12,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/system"
 	"github.com/0xJacky/Nginx-UI/internal/audit"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/modules/geoip"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/debug"
@@ -85,6 +86,7 @@ func InitRouter() {
 			// (including LegacyDispatch) runs before Gin returns 404.
 			g.Any("/licenses", modules.DispatchLegacy)
 			g.Any("/licenses/*path", modules.DispatchLegacy)
+			g.Any("/geolite/status", modules.DispatchLegacy)
 		}
 
 		// The terminal applies its own gates before proxying to a child node.
@@ -94,6 +96,7 @@ func InitRouter() {
 		{
 			event.InitRouter(w)
 			nginx.InitWebSocketRouter(w)
+			w.GET("/geolite/download", geoip.DownloadGeoLiteDB)
 		}
 
 		// Modules compiled into the core keep their public paths: their routes

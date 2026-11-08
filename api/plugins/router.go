@@ -81,6 +81,7 @@ func getHost() (*coremodules.Host, error) {
 				_ = host.Disable(legacy)
 			}
 			_ = installLicenseModule(host)
+			_ = installGeoIPModule(host)
 		}
 	})
 	return host, hostErr

@@ -19,7 +19,9 @@ func EnsureBundledControllerModules() error {
 	if err != nil || host == nil {
 		return err
 	}
-	return installLicenseModule(host)
+	_ = installLicenseModule(host)
+	_ = installGeoIPModule(host)
+	return nil
 }
 
 func installLicenseModule(host *coremodules.Host) error {
@@ -37,6 +39,25 @@ func installLicenseModule(host *coremodules.Host) error {
 		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
 		SHA256: hex.EncodeToString(sum[:]), Permissions: []string{"http"},
 		Provides: []string{"license"}, LegacyRoutes: []agentapi.ModuleLegacyRoute{{Prefix: "/api/licenses"}},
+	}, artifact)
+	return err
+}
+
+func installGeoIPModule(host *coremodules.Host) error {
+	const name, entry = "geoip", "nginx-geoip-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256: hex.EncodeToString(sum[:]), Permissions: []string{"http"},
+		Provides: []string{"geoip"}, LegacyRoutes: []agentapi.ModuleLegacyRoute{{Prefix: "/api/geolite"}},
 	}, artifact)
 	return err
 }

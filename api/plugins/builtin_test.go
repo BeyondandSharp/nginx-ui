@@ -41,7 +41,6 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/dns_credentials"], "acme did not mount the DNS credential list")
 	require.True(t, mounted["GET /api/certificate/dns_providers"], "acme did not mount the DNS provider list")
 	require.True(t, mounted["GET /api/notifications"], "notify did not mount the notification list")
-	require.True(t, mounted["GET /api/geolite/status"], "geoip did not mount the status route")
 	require.True(t, mounted["GET /api/upgrade/release"], "upgrade did not mount the release route")
 	require.True(t, mounted["GET /api/auto_backup"], "backup did not mount the auto-backup list")
 	require.True(t, mounted["GET /api/backup"], "backup did not mount the backup route")
@@ -184,11 +183,6 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, ok)
 	require.True(t, upgradeModule.Builtin)
 	require.Equal(t, []string{"upgrade"}, upgradeModule.Provides)
-
-	geoipModule, ok := host.Status("geoip")
-	require.True(t, ok)
-	require.True(t, geoipModule.Builtin)
-	require.Equal(t, []string{"geoip"}, geoipModule.Provides)
 
 	display, ok := host.Status("metrics-display")
 	require.True(t, ok)

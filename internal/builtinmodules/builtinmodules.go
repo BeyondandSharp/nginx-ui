@@ -14,7 +14,6 @@ import (
 	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
-	geoip "github.com/0xJacky/Nginx-UI/internal/modules/geoip"
 	hostmode "github.com/0xJacky/Nginx-UI/internal/modules/hostmode"
 	logcollect "github.com/0xJacky/Nginx-UI/internal/modules/logcollect"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement"
@@ -45,7 +44,6 @@ var modules = []coremodules.Builtin{
 	certstore.New(),
 	acme.New(),
 	notify.New(),
-	geoip.New(),
 	upgrademodule.New(),
 	backupmodule.New(),
 	aimodule.New(),
