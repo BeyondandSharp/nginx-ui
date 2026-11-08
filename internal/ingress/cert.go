@@ -17,6 +17,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/internal/dns"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
+	certstorestore "github.com/0xJacky/Nginx-UI/internal/modules/certstore/store"
 	"github.com/0xJacky/Nginx-UI/internal/site"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/settings"
@@ -746,6 +747,29 @@ func keepCertRenewed(certModel *model.Cert, payload *cert.ConfigPayload) error {
 		return errors.New("no certificate record")
 	}
 	db := model.UseDB()
+	if current, err := certstorestore.Get(context.Background(), certModel.ID); err == nil {
+		needsPath := strings.TrimSpace(current.SSLCertificatePath) == ""
+		needsKeyPath := strings.TrimSpace(current.SSLCertificateKeyPath) == ""
+		if current.AutoCert == model.AutoCertEnabled && !needsPath && !needsKeyPath {
+			return nil
+		}
+		if _, err := certstorestore.UpdateCertificate(context.Background(), certModel.ID, func(stored *model.Cert) {
+			stored.AutoCert = model.AutoCertEnabled
+			if strings.TrimSpace(stored.SSLCertificatePath) == "" {
+				stored.SSLCertificatePath = payload.GetCertificatePath()
+			}
+			if strings.TrimSpace(stored.SSLCertificateKeyPath) == "" {
+				stored.SSLCertificateKeyPath = payload.GetCertificateKeyPath()
+			}
+		}); err == nil {
+			return nil
+		} else if !errors.Is(err, certstorestore.ErrUnavailable) && !errors.Is(err, certstorestore.ErrDisabled) {
+			return err
+		}
+	} else if !errors.Is(err, certstorestore.ErrUnavailable) && !errors.Is(err, certstorestore.ErrDisabled) {
+		return err
+	}
+
 	var row model.Cert
 	if err := db.Where("id = ?", certModel.ID).First(&row).Error; err != nil {
 		return err
