@@ -319,8 +319,10 @@ branch. The phases landed incrementally, each one building and testing clean.
 - The log indexer lives in `internal/modules/logstore/nginxlog` and its
   lifecycle is owned by `log-store` (the host starts and stops it, and boot-time
   start is gated by the persisted module state). A headless node still cannot
-  index logs, and `log-collect` only checks the module state at the start of a
-  cron run, so toggling it takes effect on the next run.
+  index logs. `log-collect` declares a local `logs` capability instead of a hard
+  dependency and checks both module states at the start of a cron run, so the
+  store can be removed alone and toggling either module takes effect on the
+  next run.
 - The audit trail is a bounded local JSONL file with rotation, a 30-day default
   retention (configurable, 0 keeps indefinitely) and JSONL export; it records
   mutating requests only while the audit module is enabled and supports method,

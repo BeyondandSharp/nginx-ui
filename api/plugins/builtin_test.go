@@ -339,3 +339,34 @@ func TestAcmeIsDecoupledFromCertStore(t *testing.T) {
 	certState, _ = host.Status("cert-store")
 	require.True(t, certState.Installed)
 }
+
+func TestLogCollectIsDecoupledFromLogStore(t *testing.T) {
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+
+	host, err := getHost()
+	require.NoError(t, err)
+
+	collect, ok := host.Status("log-collect")
+	require.True(t, ok)
+	require.Empty(t, collect.Dependencies, "log-collect still hard-depends on log-store")
+	require.Equal(t, []string{"logs"}, collect.Capabilities)
+	require.Equal(t, "local", collect.CapabilityScopes["logs"])
+
+	// The store is a soft capability now: removing it no longer cascades into
+	// log-collect, and the indexing job skips while no local store is active.
+	require.NoError(t, host.Disable("log-store"))
+	store, ok := host.Status("log-store")
+	require.True(t, ok)
+	require.False(t, store.Installed)
+
+	collect, ok = host.Status("log-collect")
+	require.True(t, ok)
+	require.True(t, collect.Installed, "log-collect was uninstalled with log-store")
+	require.True(t, collect.Enabled, "log-collect was disabled with log-store")
+
+	require.NoError(t, host.SetEnabled("log-store", true))
+	store, _ = host.Status("log-store")
+	require.True(t, store.Installed)
+}

@@ -69,7 +69,7 @@ health.
 | Sub-item | Module | Required | Hard dependency | Capability dependency | Uninstall effect |
 | --- | --- | --- | --- | --- | --- |
 | Store | `log-store` | No | — | Settings interface | Index store disappears |
-| Collection | `log-collect` | No | `log-store` (writes the local index) | — | Collection and indexing stop |
+| Collection | `log-collect` | No | — | `logs` (local) | `log-store` removal is independent; collection stays installed and its scan skips while no local store is available |
 | Display | `log-display` | No | None | Log interface, local or remote | Log page disappears; collection is unaffected |
 | Management | `log-management` | No | — | Log interface, local or remote | Query, search, analysis and Geo disappear |
 | Remote interface | Exposed by `log-store` | — | — | — | Follows the module |
@@ -148,7 +148,7 @@ interface. User management is not exposed remotely by default.
 | `metrics-collect` | Metrics collection and remote interface | No | — |
 | `metrics-display` | Metrics display | No | None |
 | `log-store` | Log store and remote interface | No | — |
-| `log-collect` | Log collection | No | `log-store` |
+| `log-collect` | Log collection | No | — |
 | `log-display` | Log display | No | None |
 | `log-management` | Log management | No | — |
 | `terminal` | Terminal local and remote | No | — |
@@ -253,7 +253,7 @@ Examples:
 | `nginx-management` | Partial. Built-in module owns the API of sites, streams, snippets, access control, config, templates, upstreams and ingress plus the public maintenance page. The record stores and file orchestration remain in the core |
 | `metrics-collect` | Done. The collector module is named `metrics-collect` and provides the `metrics` capability; the external interface is unchanged |
 | `metrics-display` | Partial. A builtin display module owns the dashboard feature and the analytics API/WebSocket. The page itself is still an SPA route, and the module needs the `metrics` capability at run time |
-| `log-store`, `log-collect`, `log-management` | The log API (raw page, search, analytics, geo, index administration) is a built-in `log-management` module. `log-store` provides the log-store capability and owns the indexer lifecycle; `log-collect` (hard dependency on `log-store`) owns the periodic incremental indexing job and checks the module state on each run |
+| `log-store`, `log-collect`, `log-management` | The log API (raw page, search, analytics, geo, index administration) is a built-in `log-management` module. `log-store` provides the log-store capability and owns the indexer lifecycle; `log-collect` declares a local `logs` capability (soft dependency) and owns the periodic incremental indexing job, which checks both module states on each run |
 | `log-display` | Partial. The external raw-log reader is named `log-display` and provides the `logs` capability. The page itself is still an SPA route gated by `log-management` |
 | `reboot`, `files` | Existing modules, mostly aligned |
 | `cert-store` | Partial. The built-in module in `internal/modules/certstore` owns the certificate store and basic management (import, export, archive, revoke, self-signed, deployment). The certificate store service stays in the core |
@@ -287,7 +287,7 @@ Examples:
 | `terminal` | Partial. Built-in module in `internal/modules/terminal` owns the PTY endpoint and terminal page feature; the node executes the `terminal-node` duplex module, and the in-process PTY remains a fallback |
 | `selfcheck` | Partial. Built-in module in `internal/modules/selfcheck` owns the self-check API, probe WebSocket and page feature; the node executes the `selfcheck-node` task set, and the in-process checks remain a fallback |
 | `metrics-display` | Partial. Built-in module owns the dashboard feature, the analytics API and the analytics WebSocket. It declares the `metrics` capability dependency; the module manager reports the resolved provider, while a page-level disabled state is still pending |
-| `log-management` | Partial. Built-in module in `internal/modules/logmanagement` owns the log API: raw page, search, analytics, geo maps and index administration, plus the log WebSocket. `log-store` provides the log-store capability and owns the indexer lifecycle; `log-collect` owns the incremental indexing job and checks the module state on each run |
+| `log-management` | Partial. Built-in module in `internal/modules/logmanagement` owns the log API: raw page, search, analytics, geo maps and index administration, plus the log WebSocket. `log-store` provides the log-store capability and owns the indexer lifecycle; `log-collect` owns the incremental indexing job, declares a local `logs` capability and checks both module states on each run |
 | `log-display` | Partial. The external raw-log reader (formerly `nginx-log`) provides the `logs` capability. The page feature is owned by `log-management` until the display/management split is complete |
 | Capability resolution | Partial. Modules declare `provides`, `capabilities` and optional per-capability `capability_scopes` (`local` or `node`); the host resolves local providers, the dispatcher resolves the capabilities of the selected node, `GET /api/modules/capabilities` exposes them, the module manager shows availability and the SPA shows an advisory banner when a page's declared capability has no provider on the scope it allows |
 | Frontend page ownership | Done. Modules declare the route prefixes they own; the navigation endpoint reports each page with its module and enabled flag, and the SPA gates routes and sidebar entries from that data instead of a hardcoded feature-to-route map |

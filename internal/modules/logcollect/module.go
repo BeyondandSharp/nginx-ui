@@ -26,7 +26,11 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Runtime:     "builtin",
 		Builtin:     true,
 		Permissions: []string{"http"},
-		// Collection has no meaning without the store.
-		Dependencies: []string{"log-store"},
+		// Collection writes the local log index, but the store is a runtime
+		// capability rather than a hard module dependency: the two modules can
+		// be installed, enabled and removed independently, and the indexing job
+		// skips while no local store is available.
+		Capabilities:     []string{"logs"},
+		CapabilityScopes: map[string]string{"logs": "local"},
 	}
 }

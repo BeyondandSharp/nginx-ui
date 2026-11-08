@@ -17,6 +17,10 @@ import (
 	"github.com/uozi-tech/cosy/logger"
 )
 
+// logStoreModuleName is the module that provides the local log index. It stays
+// a soft capability dependency so the store can be removed alone.
+const logStoreModuleName = "log-store"
+
 // logIndexProvider provides access to stored per-file index metadata.
 type logIndexProvider interface {
 	GetLogIndex(path string) (*model.NginxLogIndex, error)
@@ -50,6 +54,12 @@ func SetupIncrementalIndexingJob(s gocron.Scheduler) (gocron.Job, error) {
 func performIncrementalIndexing() {
 	if !coremodules.BuiltinEnabled(coremodules.DefaultRoot(), Name) {
 		logger.Debug("log-collect module is disabled; skipping incremental log indexing")
+		return
+	}
+	// log-store is a soft capability: the modules can be enabled independently
+	// and a missing local store just lets the periodic scan skip.
+	if !coremodules.BuiltinEnabled(coremodules.DefaultRoot(), logStoreModuleName) {
+		logger.Debug("log-store module is disabled; skipping incremental log indexing")
 		return
 	}
 	if !shouldRunIncrementalIndexing() {
