@@ -42,6 +42,99 @@ function moduleKey(module: RegistryModule): string {
   return `${module.scope}:${module.name}`
 }
 
+interface ModuleTreeNode {
+  key: string
+  module: RegistryModule
+  children: ModuleTreeNode[]
+}
+
+interface ModuleRow {
+  key: string
+  module: RegistryModule
+  depth: number
+}
+
+// providerFor resolves the parent of a module in the dependency tree. Hard
+// dependencies win over capability requirements; a capability already served by
+// the core storage host (store:...) does not create an edge.
+function providerFor(module: RegistryModule, nodes: ModuleTreeNode[]): ModuleTreeNode | undefined {
+  const candidates = nodes.filter(node => node.module.name !== module.name || node.module.scope !== module.scope)
+  for (const dependency of module.dependencies ?? []) {
+    const sameScope = candidates.find(node => node.module.name === dependency && node.module.scope === module.scope)
+    if (sameScope)
+      return sameScope
+    const anyScope = candidates.find(node => node.module.name === dependency)
+    if (anyScope)
+      return anyScope
+  }
+  for (const capability of module.capabilities ?? []) {
+    if (capability.startsWith('store:'))
+      continue
+    const sameScope = candidates.find(node =>
+      node.module.scope === module.scope && (node.module.provides ?? []).includes(capability),
+    )
+    if (sameScope)
+      return sameScope
+    const anyScope = candidates.find(node => (node.module.provides ?? []).includes(capability))
+    if (anyScope)
+      return anyScope
+  }
+  return undefined
+}
+
+function wouldCreateCycle(key: string, parentKey: string, parentOf: Map<string, string>): boolean {
+  const seen = new Set<string>()
+  let current: string | undefined = parentKey
+  while (current && !seen.has(current)) {
+    if (current === key)
+      return true
+    seen.add(current)
+    current = parentOf.get(current)
+  }
+  return false
+}
+
+const moduleTree = computed<ModuleTreeNode[]>(() => {
+  const nodes = modules.value.map(module => ({
+    key: moduleKey(module),
+    module,
+    children: [] as ModuleTreeNode[],
+  }))
+  const parentOf = new Map<string, string>()
+  const roots: ModuleTreeNode[] = []
+  const ordered = [...nodes].sort((left, right) => left.module.name.localeCompare(right.module.name))
+  for (const node of ordered) {
+    const parent = providerFor(node.module, nodes)
+    if (parent && parent.key !== node.key && !wouldCreateCycle(node.key, parent.key, parentOf)) {
+      parent.children.push(node)
+      parentOf.set(node.key, parent.key)
+    }
+    else {
+      roots.push(node)
+    }
+  }
+  const sortNodes = (items: ModuleTreeNode[]) => {
+    items.sort((left, right) => left.module.name.localeCompare(right.module.name))
+    items.forEach(item => sortNodes(item.children))
+  }
+  sortNodes(roots)
+  return roots
+})
+
+// moduleRows flattens the tree for rendering with a depth-based indent and a
+// vertical dependency guide.
+const moduleRows = computed<ModuleRow[]>(() => {
+  const rows: ModuleRow[] = []
+  const walk = (nodes: ModuleTreeNode[], depth: number) => {
+    for (const node of nodes) {
+      rows.push({ key: node.key, module: node.module, depth })
+      walk(node.children, depth + 1)
+    }
+  }
+  walk(moduleTree.value, 0)
+  return rows
+})
+
 async function refreshStorage() {
   const response = await modulesApi.storage().catch(() => null)
   if (response)
@@ -325,116 +418,124 @@ onMounted(load)
       </div>
       <ASpin :spinning="loading">
         <AEmpty v-if="!modules.length" :description="$gettext('No modules installed')" />
-        <div v-else class="flex flex-col gap-4">
-          <ACard v-for="module in modules" :key="moduleKey(module)" size="small" variant="outlined">
-            <div class="flex flex-wrap items-center justify-between gap-4">
-              <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-base font-medium">{{ module.name }}</span>
-                  <ATag :color="module.scope === 'local' ? 'purple' : 'geekblue'">
-                    {{ module.scope === 'local' ? $gettext('Local') : $gettext('Node') }}
-                  </ATag>
-                  <ATag v-if="module.builtin" color="cyan">
-                    {{ $gettext('Built-in') }}
-                  </ATag>
-                  <ATag v-if="module.mandatory" color="gold">
-                    {{ $gettext('Required') }}
-                  </ATag>
-                  <ATag v-if="module.installed === false" color="default">
-                    {{ module.available === false ? $gettext('Unavailable') : $gettext('Not installed') }}
-                  </ATag>
-                  <ATag v-else :color="module.active ? 'green' : module.enabled ? 'orange' : 'default'">
-                    {{ module.active ? $gettext('Active') : module.enabled ? $gettext('Inactive') : $gettext('Disabled') }}
-                  </ATag>
-                  <ATag color="blue">
-                    v{{ module.version }}
-                  </ATag>
-                  <ATag v-if="module.size">
-                    {{ bytesToSize(module.size) }}
-                  </ATag>
-                  <ATag v-if="module.health" :color="module.health === 'healthy' ? 'green' : 'red'">
-                    {{ module.health }}
-                  </ATag>
-                  <ATag v-if="module.kind">
-                    {{ module.kind }}
-                  </ATag>
-                  <ATag v-if="module.runtime">
-                    {{ module.runtime }}
-                  </ATag>
-                  <ATag v-for="dependency in module.dependencies" :key="dependency" color="orange">
-                    {{ dependency }}
-                  </ATag>
-                  <ATag v-for="capability in module.provides" :key="`provides-${capability}`" color="cyan">
-                    {{ $gettext('Provides') }}: {{ capability }}
-                  </ATag>
-                  <ATag v-for="capability in module.capabilities" :key="`needs-${capability}`" color="geekblue">
-                    {{ $gettext('Needs') }}: {{ capability }}
-                  </ATag>
-                  <ATag v-for="page in module.pages" :key="`page-${page}`" color="blue">
-                    {{ $gettext('Page') }}: {{ page }}
-                  </ATag>
-                  <ATag v-for="permission in module.permissions" :key="permission" color="purple">
-                    {{ permission }}
-                  </ATag>
+        <div v-else class="module-tree">
+          <div
+            v-for="({ module, depth, key }) in moduleRows"
+            :key="key"
+            class="module-tree-row"
+            :class="{ 'module-tree-child': depth > 0 }"
+            :style="{ marginLeft: `${depth * 24}px` }"
+          >
+            <ACard size="small" variant="outlined">
+              <div class="flex flex-wrap items-center justify-between gap-4">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-base font-medium">{{ module.name }}</span>
+                    <ATag :color="module.scope === 'local' ? 'purple' : 'geekblue'">
+                      {{ module.scope === 'local' ? $gettext('Local') : $gettext('Node') }}
+                    </ATag>
+                    <ATag v-if="module.builtin" color="cyan">
+                      {{ $gettext('Built-in') }}
+                    </ATag>
+                    <ATag v-if="module.mandatory" color="gold">
+                      {{ $gettext('Required') }}
+                    </ATag>
+                    <ATag v-if="module.installed === false" color="default">
+                      {{ module.available === false ? $gettext('Unavailable') : $gettext('Not installed') }}
+                    </ATag>
+                    <ATag v-else :color="module.active ? 'green' : module.enabled ? 'orange' : 'default'">
+                      {{ module.active ? $gettext('Active') : module.enabled ? $gettext('Inactive') : $gettext('Disabled') }}
+                    </ATag>
+                    <ATag color="blue">
+                      v{{ module.version }}
+                    </ATag>
+                    <ATag v-if="module.size">
+                      {{ bytesToSize(module.size) }}
+                    </ATag>
+                    <ATag v-if="module.health" :color="module.health === 'healthy' ? 'green' : 'red'">
+                      {{ module.health }}
+                    </ATag>
+                    <ATag v-if="module.kind">
+                      {{ module.kind }}
+                    </ATag>
+                    <ATag v-if="module.runtime">
+                      {{ module.runtime }}
+                    </ATag>
+                    <ATag v-for="dependency in module.dependencies" :key="dependency" color="orange">
+                      {{ dependency }}
+                    </ATag>
+                    <ATag v-for="capability in module.provides" :key="`provides-${capability}`" color="cyan">
+                      {{ $gettext('Provides') }}: {{ capability }}
+                    </ATag>
+                    <ATag v-for="capability in module.capabilities" :key="`needs-${capability}`" color="geekblue">
+                      {{ $gettext('Needs') }}: {{ capability }}
+                    </ATag>
+                    <ATag v-for="page in module.pages" :key="`page-${page}`" color="blue">
+                      {{ $gettext('Page') }}: {{ page }}
+                    </ATag>
+                    <ATag v-for="permission in module.permissions" :key="permission" color="purple">
+                      {{ permission }}
+                    </ATag>
+                  </div>
+                  <div v-if="module.description" class="mt-1 text-sm op-60">
+                    {{ module.description }}
+                  </div>
+                  <div v-if="module.routes?.length" class="mt-1 text-xs op-60">
+                    {{ $gettext('Routes') }}:
+                    <span v-for="route in module.routes" :key="route.method + route.path" class="mr-2">
+                      {{ route.method }} {{ route.path }}
+                    </span>
+                  </div>
+                  <div v-if="module.menu?.length" class="mt-1 text-xs op-60">
+                    {{ $gettext('Menu') }}:
+                    <span v-for="item in module.menu" :key="item.path" class="mr-2">{{ item.title }} ({{ item.path }})</span>
+                  </div>
+                  <div v-if="module.error" class="mt-1 text-xs text-red-500">
+                    {{ module.error }}
+                  </div>
                 </div>
-                <div v-if="module.description" class="mt-1 text-sm op-60">
-                  {{ module.description }}
-                </div>
-                <div v-if="module.routes?.length" class="mt-1 text-xs op-60">
-                  {{ $gettext('Routes') }}:
-                  <span v-for="route in module.routes" :key="route.method + route.path" class="mr-2">
-                    {{ route.method }} {{ route.path }}
-                  </span>
-                </div>
-                <div v-if="module.menu?.length" class="mt-1 text-xs op-60">
-                  {{ $gettext('Menu') }}:
-                  <span v-for="item in module.menu" :key="item.path" class="mr-2">{{ item.title }} ({{ item.path }})</span>
-                </div>
-                <div v-if="module.error" class="mt-1 text-xs text-red-500">
-                  {{ module.error }}
-                </div>
-              </div>
-              <AButton
-                v-if="module.installed === false"
-                size="small"
-                type="primary"
-                :disabled="module.available === false"
-                :loading="installing[moduleKey(module)]"
-                @click="install(module)"
-              >
-                {{ $gettext('Install') }}
-              </AButton>
-              <AButton
-                v-if="module.installed !== false && (module.settings?.length ?? 0) > 0"
-                size="small"
-                @click="openSettings(module)"
-              >
-                {{ $gettext('Settings') }}
-              </AButton>
-              <AButton v-if="module.installed !== false && !module.builtin" size="small" @click="rollback(module)">
-                {{ $gettext('Rollback') }}
-              </AButton>
-              <APopconfirm
-                v-if="module.installed !== false && !module.mandatory"
-                :title="uninstallTitle(module)"
-                @confirm="uninstall(module)"
-              >
-                <AButton size="small" danger>
-                  {{ $gettext('Uninstall') }}
+                <AButton
+                  v-if="module.installed === false && !module.mandatory"
+                  size="small"
+                  type="primary"
+                  :disabled="module.available === false"
+                  :loading="installing[moduleKey(module)]"
+                  @click="install(module)"
+                >
+                  {{ $gettext('Install') }}
                 </AButton>
-              </APopconfirm>
-              <AButton v-if="module.installed !== false && module.runtime === 'worker'" size="small" @click="restart(module)">
-                {{ $gettext('Restart Worker') }}
-              </AButton>
-              <ASwitch
-                v-if="module.installed !== false"
-                :checked="module.enabled"
-                :disabled="module.mandatory"
-                :loading="toggling[moduleKey(module)]"
-                @change="value => toggle(module, Boolean(value))"
-              />
-            </div>
-          </ACard>
+                <AButton
+                  v-if="module.installed !== false && (module.settings?.length ?? 0) > 0"
+                  size="small"
+                  @click="openSettings(module)"
+                >
+                  {{ $gettext('Settings') }}
+                </AButton>
+                <AButton v-if="module.installed !== false && !module.builtin" size="small" @click="rollback(module)">
+                  {{ $gettext('Rollback') }}
+                </AButton>
+                <APopconfirm
+                  v-if="module.installed !== false && !module.mandatory"
+                  :title="uninstallTitle(module)"
+                  @confirm="uninstall(module)"
+                >
+                  <AButton size="small" danger>
+                    {{ $gettext('Uninstall') }}
+                  </AButton>
+                </APopconfirm>
+                <AButton v-if="module.installed !== false && module.runtime === 'worker'" size="small" @click="restart(module)">
+                  {{ $gettext('Restart Worker') }}
+                </AButton>
+                <ASwitch
+                  v-if="module.installed !== false"
+                  :checked="module.enabled"
+                  :disabled="module.mandatory"
+                  :loading="toggling[moduleKey(module)]"
+                  @change="value => toggle(module, Boolean(value))"
+                />
+              </div>
+            </ACard>
+          </div>
         </div>
       </ASpin>
       <ACard
@@ -631,3 +732,20 @@ onMounted(load)
     </AModal>
   </div>
 </template>
+
+<style scoped lang="less">
+.module-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.module-tree-row {
+  min-width: 0;
+}
+
+.module-tree-child {
+  padding-left: 12px;
+  border-left: 1px solid var(--ant-color-border, rgba(0, 0, 0, 0.06));
+}
+</style>
