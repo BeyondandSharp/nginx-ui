@@ -42,20 +42,38 @@ const inventoryColumns = [
   },
 ]
 
-async function openInventorySummary(refresh = false) {
-  inventoryLoading.value = true
+const inventoryTotals = computed(() => inventorySummary.value.reduce(
+  (totals, node) => ({
+    unmanaged: totals.unmanaged + node.unmanaged,
+    drifted: totals.drifted + node.drifted,
+  }),
+  { unmanaged: 0, drifted: 0 },
+))
+
+async function loadInventorySummary(refresh = false) {
   try {
     const response = await nodeApi.getInventorySummary(refresh)
     inventorySummary.value = response.nodes ?? []
-    inventoryOpen.value = true
   }
   catch {
     // The HTTP interceptor reports the error.
+  }
+}
+
+async function openInventorySummary(refresh = false) {
+  inventoryLoading.value = true
+  try {
+    await loadInventorySummary(refresh)
+    inventoryOpen.value = true
   }
   finally {
     inventoryLoading.value = false
   }
 }
+
+onMounted(() => {
+  void loadInventorySummary()
+})
 
 // Auto refresh logic
 const isAutoRefresh = ref(true)
@@ -175,6 +193,22 @@ const inTrash = computed(() => {
 
 <template>
   <div>
+    <AAlert
+      v-if="inventoryTotals.unmanaged || inventoryTotals.drifted"
+      type="warning"
+      show-icon
+      class="mb-3"
+    >
+      <template #message>
+        {{ $gettext('%{unmanaged} unmanaged and %{drifted} drifted files on runtime nodes', {
+          unmanaged: inventoryTotals.unmanaged,
+          drifted: inventoryTotals.drifted,
+        }) }}
+        <AButton size="small" type="link" @click="openInventorySummary()">
+          {{ $gettext('View') }}
+        </AButton>
+      </template>
+    </AAlert>
     <StdCurd
       ref="curd"
       v-model:selected-row-keys="selectedNodeIds"
