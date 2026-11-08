@@ -2,9 +2,10 @@
 
 > Status: implemented for module surfaces. Every capability in the inventory is
 > a built-in or external module with a manifest, dependency rules and capability
-> declarations; the migration order is complete. Long-lived stores stay in the
-> core and the node-renewal artifacts remain design work, as recorded in the
-> implementation status and known gaps.
+> declarations; the migration order is complete. Long-lived stores stay in core
+> tables while the [storage contract](./module-storage-contract.md) pilots move
+> their reads and writes behind per-module providers; the node-renewal artifacts
+> remain design work, as recorded in the implementation status and known gaps.
 
 ## Principles
 
@@ -292,6 +293,7 @@ Examples:
 | Frontend page ownership | Done. Modules declare the route prefixes they own; the navigation endpoint reports each page with its module and enabled flag, and the SPA gates routes and sidebar entries from that data instead of a hardcoded feature-to-route map |
 | Dependency rules | Partial. Hard dependencies, mandatory modules and cascade uninstall (dependents first) are enforced in the host; `acme` depends on `cert-store` so the store cannot be removed alone. The node API and the module manager support the cascade confirmation. Capability providers such as `files` still degrade instead of blocking, and a remote cascade reports only the target state |
 | Migration order | Done. Steps 1-6 are executed: settings/users-base/files, nginx-management, the metrics and log split, cert-store/acme with renewal, account rotation and ARI, the remaining modules, and the dependency rules. Stores that still live in the core and the node-renewal design are tracked as known gaps |
+| Storage contract | Partial. The broker, gateway, DB/file providers and per-module providers exist; notify, backup, license, cert-store, acme, dns and users-base now read or write through them, with GORM fallbacks before registration. The remaining gaps are listed in the storage contract status and the adoption guide |
 
 ## Migration order
 
