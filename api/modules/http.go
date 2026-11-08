@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
@@ -40,6 +41,10 @@ func HTTPProxy(c *gin.Context) {
 		"path":   strings.TrimPrefix(c.Param("path"), "/"),
 		"query":  c.Request.URL.RawQuery,
 		"body":   string(body),
+		// An artifact handler cannot read the Gin context. Forward the
+		// service-token rule as data so a migrated module keeps hiding stored
+		// secrets from a read-only token.
+		"read_only_token": internalmcp.IsReadOnlyServiceTokenRequest(c),
 	})
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})

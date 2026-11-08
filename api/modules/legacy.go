@@ -9,6 +9,7 @@ import (
 
 	plugins "github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
@@ -198,6 +199,11 @@ func dispatchToModule(c *gin.Context, path string, legacy bool) bool {
 			"method": c.Request.Method, "path": path,
 			"query": c.Request.URL.RawQuery, "body": string(body),
 			"legacy": legacy,
+			// An artifact handler cannot read the Gin context, so the
+			// dispatcher forwards the service-token rule as data. A read-only
+			// token must keep its secret redaction after the API moves into
+			// the module.
+			"read_only_token": internalmcp.IsReadOnlyServiceTokenRequest(c),
 		})
 		if runErr != nil {
 			c.JSON(http.StatusBadGateway, gin.H{"message": runErr.Error()})

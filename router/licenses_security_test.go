@@ -6,13 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"testing"
 
-	plugins "github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/license"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	internaluser "github.com/0xJacky/Nginx-UI/internal/user"
@@ -22,22 +17,11 @@ import (
 	cosyRouter "github.com/uozi-tech/cosy/router"
 )
 
+// installTestLicenseModule prepares the external license artifact through the
+// shared fixture: one build per test package, installed into the module host.
 func installTestLicenseModule(t *testing.T) {
 	t.Helper()
-	root := t.TempDir()
-	target := filepath.Join(root, runtime.GOOS+"-"+runtime.GOARCH)
-	if err := os.MkdirAll(target, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	artifact := filepath.Join(target, "nginx-license-module")
-	cmd := exec.Command("go", "build", "-o", artifact, "./cmd/plugins/license")
-	cmd.Dir = ".."
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build license module: %v: %s", err, out)
-	}
-	t.Setenv("NGINX_UI_MODULES_DIR", root)
-	require.NoError(t, plugins.EnsureBundledControllerModules())
+	InstallArtifactModule(t, "license")
 }
 
 func TestLicenseInventoryRequiresHTTPAuthentication(t *testing.T) {
@@ -124,4 +108,38 @@ func TestLicenseInventoryRequiresHTTPAuthentication(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestLicenseModuleRemoveAndReinstall covers the artifact lifecycle the shared
+// fixture exists for: the migrated prefix serves from the artifact, stops
+// resolving after a remove, and serves again after a reinstall.
+func TestLicenseModuleRemoveAndReinstall(t *testing.T) {
+	originalCryptoSecret := settings.CryptoSettings.Secret
+	originalInstanceID := settings.NodeSettings.InstanceID
+	t.Cleanup(func() {
+		settings.CryptoSettings.Secret = originalCryptoSecret
+		settings.NodeSettings.InstanceID = originalInstanceID
+	})
+	settings.CryptoSettings.Secret = "license-remove-test-verifier-key"
+	settings.NodeSettings.InstanceID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+	currentUser := setupRouterTestEnvironment(t)
+	installTestLicenseModule(t)
+	payload, err := internaluser.GenerateJWT(currentUser)
+	require.NoError(t, err)
+
+	licensesStatus := func() int {
+		cosyRouter.Init()
+		InitRouter()
+		request := httptest.NewRequest(http.MethodGet, "/api/licenses", nil)
+		request.Header.Set("Authorization", "Bearer "+payload.Token)
+		response := httptest.NewRecorder()
+		cosyRouter.GetEngine().ServeHTTP(response, request)
+		return response.Code
+	}
+
+	require.Equal(t, http.StatusOK, licensesStatus())
+	UninstallArtifactModule(t, "license")
+	require.Equal(t, http.StatusNotFound, licensesStatus())
+	installTestLicenseModule(t)
+	require.Equal(t, http.StatusOK, licensesStatus())
 }

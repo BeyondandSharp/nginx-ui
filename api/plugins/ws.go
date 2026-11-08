@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"time"
 
+	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -15,6 +16,23 @@ import (
 
 func WebSocket(c *gin.Context) {
 	WebSocketForModule(c, c.Param("name"))
+}
+
+// moduleWebSocketEnv builds the environment of an artifact WebSocket process.
+// A module that serves several endpoints needs to know which one the client
+// opened, so the original request path and raw query travel with the process.
+// The read-only service-token flag is exported too, because a module handler
+// cannot read the Gin context.
+func moduleWebSocketEnv(c *gin.Context, name string) []string {
+	env := append(os.Environ(),
+		"NGINX_UI_PLUGIN="+name,
+		"NGINX_UI_PLUGIN_PATH="+c.Request.URL.Path,
+		"NGINX_UI_PLUGIN_QUERY="+c.Request.URL.RawQuery,
+	)
+	if internalmcp.IsReadOnlyServiceTokenRequest(c) {
+		env = append(env, "NGINX_UI_PLUGIN_READ_ONLY_TOKEN=1")
+	}
+	return env
 }
 
 // WebSocketForModule upgrades the request and pipes it to the named module.
@@ -43,7 +61,7 @@ func WebSocketForModule(c *gin.Context, name string) {
 	ctx, cancel := context.WithCancel(c.Request.Context())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, entry)
-	cmd.Env = append(os.Environ(), "NGINX_UI_PLUGIN="+name)
+	cmd.Env = moduleWebSocketEnv(c, name)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return

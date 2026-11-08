@@ -407,6 +407,93 @@ func TestValidateManifest(t *testing.T) {
 	}
 }
 
+func TestValidateManifestStoreCapabilities(t *testing.T) {
+	base := agentapi.ModuleManifest{
+		Name: "demo", Version: "1.0.0", APIVersion: "action.v1",
+		Entry: "demo", SHA256: strings.Repeat("a", 64),
+	}
+	valid := []struct {
+		name   string
+		mutate func(*agentapi.ModuleManifest)
+	}{
+		{"consumer", func(m *agentapi.ModuleManifest) {
+			m.Permissions = []string{"http", "database"}
+			m.Capabilities = []string{"store:notify/notifications"}
+		}},
+		{"provider", func(m *agentapi.ModuleManifest) {
+			m.Permissions = []string{"http", "database"}
+			m.Provides = []string{"store:cert-store/certificates"}
+		}},
+		{"wildcard permission", func(m *agentapi.ModuleManifest) {
+			m.Permissions = []string{"*"}
+			m.Capabilities = []string{"store:notify/channels"}
+		}},
+		{"domain and store capabilities", func(m *agentapi.ModuleManifest) {
+			m.Permissions = []string{"http", "database"}
+			m.Capabilities = []string{"files", "store:metrics/analytic"}
+			m.Provides = []string{"store:metrics/collector"}
+		}},
+	}
+	for _, test := range valid {
+		t.Run("valid/"+test.name, func(t *testing.T) {
+			manifest := base
+			test.mutate(&manifest)
+			if err := validateManifest(manifest); err != nil {
+				t.Fatalf("%s rejected: %v", test.name, err)
+			}
+		})
+	}
+
+	invalid := []struct {
+		name   string
+		mutate func(*agentapi.ModuleManifest)
+		want   string
+	}{
+		{"consumer without database", func(m *agentapi.ModuleManifest) {
+			m.Permissions = []string{"http"}
+			m.Capabilities = []string{"store:notify/notifications"}
+		}, `store collection "notify/notifications" requires the database permission`},
+		{"provider without database", func(m *agentapi.ModuleManifest) {
+			m.Permissions = []string{"http"}
+			m.Provides = []string{"store:cert-store/certificates"}
+		}, `store collection "cert-store/certificates" requires the database permission`},
+		{"missing collection name", func(m *agentapi.ModuleManifest) {
+			m.Permissions = []string{"database"}
+			m.Capabilities = []string{"store:notify"}
+		}, "invalid store capability"},
+		{"missing owner", func(m *agentapi.ModuleManifest) {
+			m.Permissions = []string{"database"}
+			m.Capabilities = []string{"store:/notifications"}
+		}, "invalid store capability"},
+		{"uppercase owner", func(m *agentapi.ModuleManifest) {
+			m.Permissions = []string{"database"}
+			m.Capabilities = []string{"store:Notify/notifications"}
+		}, "invalid store capability"},
+		{"extra path segment", func(m *agentapi.ModuleManifest) {
+			m.Permissions = []string{"database"}
+			m.Capabilities = []string{"store:notify/notifications/extra"}
+		}, "invalid store capability"},
+		{"duplicate store capability", func(m *agentapi.ModuleManifest) {
+			m.Permissions = []string{"database"}
+			m.Provides = []string{"store:notify/notifications"}
+			m.Capabilities = []string{"store:notify/notifications"}
+		}, "duplicate capability"},
+	}
+	for _, test := range invalid {
+		t.Run("invalid/"+test.name, func(t *testing.T) {
+			manifest := base
+			test.mutate(&manifest)
+			err := validateManifest(manifest)
+			if err == nil {
+				t.Fatalf("%s was accepted", test.name)
+			}
+			if !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("%s returned %q, want it to contain %q", test.name, err.Error(), test.want)
+			}
+		})
+	}
+}
+
 func TestPurgeDataRemovesOnlyModuleData(t *testing.T) {
 	root := t.TempDir()
 	host, err := New(Config{Root: root})

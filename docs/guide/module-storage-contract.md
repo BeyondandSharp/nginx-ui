@@ -466,13 +466,18 @@ required.
 - `permissions` must include `database` for a provider that runs SQL
   migrations and for any module that is granted a store. This is the same
   permission `api/plugins/router.go` already requires for migrations, so the
-  install path is unchanged.
+  install path is unchanged. `internal/coremodules` now enforces it: a manifest
+  with a `store:` capability but without `database` is rejected at install or
+  builtin registration with the collection named in the error.
 - `permissions` must include `secrets` for a consumer that reads plaintext
   secrets.
 - `provides` lists `store:<owner>/<name>` for each collection a provider owns,
   plus the domain capability names.
 - `capabilities` lists the collections and domain capabilities a consumer needs
   at run time.
+- `store:<owner>/<name>` owner and name follow the module-name grammar
+  (`^[a-z0-9][a-z0-9-]{0,63}$`); any other capability name keeps the plain
+  capability rules.
 - `capability_scopes` pins a store grant to one side, exactly as it does for any
   other capability: `local` for a store that must stay on this core, `node` for
   a store that belongs to the selected node. `users-base` is local;
@@ -759,7 +764,7 @@ Phase 0 (contract foundation):
 | Signed gateway and artifact client | Done. `internal/storage.Gateway` serves `POST /request` on a loopback listener with an HMAC token scoped to module, collections, node, secrets and expiry; `modulekit.Storage`/`StorageFromEnv` implement the same `Store` semantics for artifacts, including Unix sockets. The gateway and client are covered by end-to-end tests |
 | Host environment injection | Done. `internal/storagehost.Manager` is shared by the full core and the headless agent. A module with the `database` permission and `store:` grants receives `NGINX_UI_STORAGE_ENDPOINT`, `NGINX_UI_STORAGE_TOKEN` and `NGINX_UI_STORAGE_COLLECTIONS`; the broker records the grants when the token is issued |
 | Headless provider registration | Done. The agent registers a file provider for every installed and enabled module that declares `provides: store:<owner>/<name>` with the `database` permission, rooted at its module data directory; disabling or uninstalling unregisters it and the data stays on disk |
-| Manifest grant parsing | Partial. `GrantsFromManifest` parses `store:<owner>/<name>` from `capabilities`/`provides` and requires the `database` permission; `secrets` maps to `GrantsSecrets` |
+| Manifest grant parsing and validation | Done. `validateManifest` accepts `store:<owner>/<name>` in `capabilities`/`provides` only when the manifest also declares the `database` permission, and rejects a malformed owner or collection; `GrantsFromManifest`/`ProvidedCollections` parse the grants and require the same permission, while `secrets` maps to `GrantsSecrets` |
 | Default broker registry | Done. `storage.DefaultBroker`/`RegisterProvider` is the process-wide broker used by the gateway; providers can be registered by the host or a module |
 | File provider | Done. `internal/storage/fileprovider` keeps `<root>/<owner>/<name>/<id>.json`, seals secret fields with AES-256-GCM under a 0600 `.storage-key`, implements versions, opaque-cursor pagination, rollback batches and persisted idempotency under `.idempotency`. The headless agent registers it for provider modules |
 | Database provider | Done. `internal/storage/dbprovider` stores opaque documents in the `storage_records` table (`model.StorageRecord`, auto-migrated), encrypts the secrets column with `json[aes]`, uses conditional updates for versions, cursor pagination and rollback transactions for batches. Per-domain pilots use direct providers over their existing tables; the generic adapter remains for artifacts and modules without a domain provider. Idempotency keys persist in the `storage_idempotency` table |

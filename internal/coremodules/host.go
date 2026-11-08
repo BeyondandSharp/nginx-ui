@@ -45,6 +45,15 @@ const (
 var (
 	namePattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 	versionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+	// storeCapabilityPattern accepts the collection form documented by the
+	// storage contract: store:<owner>/<name>, where both parts are a manifest
+	// name. A module declares such a capability to consume a collection and
+	// the same form in provides to own one.
+	storeCapabilityPattern = regexp.MustCompile(`^store:[a-z0-9][a-z0-9-]{0,63}/[a-z0-9][a-z0-9-]{0,63}$`)
+	// storeCapabilityPrefix is the literal prefix of a store capability. It is
+	// defined next to the pattern so a malformed entry is still diagnosed as a
+	// store entry rather than a generic capability.
+	storeCapabilityPrefix = "store:"
 )
 
 // ErrNotEnabled reports an action on a module that is not installed or not
@@ -1208,9 +1217,24 @@ func validateManifest(manifest agentapi.ModuleManifest) error {
 			return fmt.Errorf("capability scope refers to undeclared capability %q", capability)
 		}
 	}
+	// A store capability is a collection grant: a consumer lists it in
+	// capabilities, a provider lists the collection it owns in provides. The
+	// extended store:<owner>/<name> form is valid only with the database
+	// permission, because that is the permission the storage host uses when it
+	// issues a gateway token and registers a provider.
+	hasDatabasePermission := slices.Contains(manifest.Permissions, "database") ||
+		slices.Contains(manifest.Permissions, "*")
 	seenCapabilities := make(map[string]bool, len(manifest.Provides)+len(manifest.Capabilities))
 	for _, capability := range append(append([]string{}, manifest.Provides...), manifest.Capabilities...) {
-		if !namePattern.MatchString(capability) {
+		if strings.HasPrefix(capability, storeCapabilityPrefix) {
+			if !storeCapabilityPattern.MatchString(capability) {
+				return fmt.Errorf("invalid store capability %q (want store:<owner>/<name>)", capability)
+			}
+			if !hasDatabasePermission {
+				collection := strings.TrimPrefix(capability, storeCapabilityPrefix)
+				return fmt.Errorf("store collection %q requires the database permission", collection)
+			}
+		} else if !namePattern.MatchString(capability) {
 			return fmt.Errorf("invalid capability name %q", capability)
 		}
 		if seenCapabilities[capability] {

@@ -12,7 +12,17 @@ the module registry reports.
 
 The core resolves a bundled module from `NGINX_UI_MODULES_DIR` (default
 `/etc/nginx-ui/modules`). `bash .github/scripts/build-modules.sh` produces the
-layout.
+layout and ships it in the release archive and the Docker image
+(`/etc/nginx-ui/modules`).
+
+Node modules keep the name of their `cmd/<name>` package
+(`cmd/nginx-acme-module` -> `nginx-acme-module`). Controller modules live in
+`cmd/plugins/<dir>` and are always named `nginx-<dir>-module`: `license` ->
+`nginx-license-module`, `geoip` -> `nginx-geoip-module`, `metrics-display` ->
+`nginx-metrics-display-module`. The installer in
+`api/plugins/bundled_controller.go` resolves the artifact by that name, and the
+build script enumerates every `cmd/plugins/*` directory, so a new controller
+artifact only needs its directory and installer.
 
 ## Manifest
 
@@ -46,8 +56,8 @@ layout.
 | `settings` | Editable values the core persists and exports to the module |
 | `legacy_routes` | Existing `/api/...` prefixes the module takes over |
 | `migrations` | SQL executed when a plugin is installed on a full core |
-| `provides` | Capability names this module exposes to other modules |
-| `capabilities` | Capability names this module needs at run time |
+| `provides` | Capability names this module exposes to other modules; a store collection uses `store:<owner>/<name>` |
+| `capabilities` | Capability names this module needs at run time; a store collection uses `store:<owner>/<name>` |
 | `capability_scopes` | Where each capability must be provided: `local` on this core, `node` on the selected node; an absent entry allows either |
 | `pages` | Frontend route prefixes this module owns; the navigation endpoint reports them with an enabled flag |
 | `env` | Extra environment for the module process |
@@ -56,6 +66,13 @@ The core refuses an artifact whose SHA-256 does not match the manifest. It
 also rejects an invalid contract (unknown permission, bad route method,
 mistyped setting and so on), and reinstalls a module whose declared contract
 changed even when the version did not.
+
+A `store:<owner>/<name>` entry is a storage grant, not a free-form capability.
+The host accepts it in `provides` (the module owns the collection) and in
+`capabilities` (the module consumes the collection), validates the owner and
+name against the manifest-name rules, and rejects the manifest unless it also
+declares the `database` permission. The error names the collection, for example
+`store collection "notify/notifications" requires the database permission`.
 
 ## Built-in modules
 
@@ -141,7 +158,9 @@ from `pages`.
 A module never receives a database handle or SQL. A module that declares the
 `database` permission and one or more `store:<owner>/<name>` entries in
 `capabilities` (a consumer) or `provides` (a provider) receives a scoped storage
-gateway in its environment:
+gateway in its environment. The manifest validator rejects a store grant
+without the `database` permission, so a module cannot silently lose its store
+when it is installed:
 
 | Variable | Meaning |
 | --- | --- |
@@ -226,6 +245,20 @@ answer `{"ok":true,"snapshot":{...}}`.
 The core pipes stdin and stdout of the process to its transport. The terminal
 module uses this for a PTY: JSON lines in, raw terminal bytes out.
 
+### WebSocket
+
+An artifact module with the `websocket` permission is started once per upgrade.
+Because a module may serve several endpoints (`metrics-display` serves
+`/api/analytic`, `/api/analytic/intro` and `/api/analytic/nodes`; `ai` serves
+`/api/code_completion`), the core exports the original request to the process:
+
+| Variable | Meaning |
+| --- | --- |
+| `NGINX_UI_PLUGIN` | Manifest name of the module |
+| `NGINX_UI_PLUGIN_PATH` | Original request path, for example `/api/analytic/nodes` |
+| `NGINX_UI_PLUGIN_QUERY` | Raw query string without `?`, for example `node_id=7&limit=5` |
+| `NGINX_UI_PLUGIN_READ_ONLY_TOKEN` | `1` when the caller used a read-only service token; unset otherwise |
+
 ## HTTP responses
 
 An action with the `http` permission may return either a plain body (JSON and
@@ -234,6 +267,12 @@ bytes are detected) or a typed envelope:
 ```json
 { "status": 200, "content_type": "text/html", "body": "<h1>hi</h1>" }
 ```
+
+The `http` action params carry `read_only_token` (boolean) alongside `method`,
+`path`, `query` and `body`. It is true when the caller authenticated with a
+service token that lacks write scope; the module must then keep hiding stored
+secrets exactly as the in-core handler did. An artifact cannot read the core's
+Gin context, so this flag is the only service-token signal it receives.
 
 ## Environment
 

@@ -11,7 +11,9 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
+	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 )
 
@@ -77,6 +79,60 @@ func TestHTTPProxyRejectsMissingPermission(t *testing.T) {
 
 	if recorder.Code != http.StatusForbidden {
 		t.Fatalf("unexpected status %d: %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+// recordingHTTPModule captures the params HTTPProxy forwards to the module.
+type recordingHTTPModule struct {
+	fakeHTTPModule
+	params map[string]any
+}
+
+func (r *recordingHTTPModule) Run(_ context.Context, _ string, _ string, params map[string]any) ([]byte, error) {
+	r.params = params
+	return []byte(`{"ok":true}`), nil
+}
+
+// TestHTTPProxyPassesReadOnlyToken covers the context an artifact handler cannot
+// read itself: a module page served through HTTPProxy must learn whether the
+// caller is a read-only service token.
+func TestHTTPProxyPassesReadOnlyToken(t *testing.T) {
+	cases := []struct {
+		name      string
+		principal *internalmcp.ServiceTokenPrincipal
+		want      bool
+	}{
+		{name: "interactive request", want: false},
+		{
+			name:      "read-only service token",
+			principal: &internalmcp.ServiceTokenPrincipal{Scopes: []string{model.APITokenScopeRead}},
+			want:      true,
+		},
+		{
+			name:      "read-write service token",
+			principal: &internalmcp.ServiceTokenPrincipal{Scopes: []string{model.APITokenScopeWrite}},
+			want:      false,
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			runner := &recordingHTTPModule{fakeHTTPModule: fakeHTTPModule{allow: true, payload: []byte(`{}`)}}
+			nodemodule.SetLocal(runner)
+			t.Cleanup(func() { nodemodule.SetLocal(nil) })
+
+			context, recorder := newModuleContext(http.MethodGet, "/api/modules/demo/http/index.js")
+			if test.principal != nil {
+				context.Set(internalmcp.ServiceTokenPrincipalKey, test.principal)
+			}
+			HTTPProxy(context)
+
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("unexpected status %d: %s", recorder.Code, recorder.Body.String())
+			}
+			if runner.params["read_only_token"] != test.want {
+				t.Fatalf("read_only_token = %v, want %v", runner.params["read_only_token"], test.want)
+			}
+		})
 	}
 }
 

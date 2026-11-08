@@ -8,7 +8,9 @@ import (
 	"testing"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
+	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 )
@@ -54,7 +56,8 @@ func TestClaimPath(t *testing.T) {
 
 type legacyRunner struct {
 	emptyRunner
-	ran string
+	ran    string
+	params map[string]any
 }
 
 func (l *legacyRunner) Modules() []nodemodule.Module {
@@ -64,8 +67,9 @@ func (l *legacyRunner) Modules() []nodemodule.Module {
 	}}
 }
 
-func (l *legacyRunner) Run(_ context.Context, _ string, _ string, _ map[string]any) ([]byte, error) {
+func (l *legacyRunner) Run(_ context.Context, _ string, _ string, params map[string]any) ([]byte, error) {
 	l.ran = "demo"
+	l.params = params
 	return []byte(`{"ok":true}`), nil
 }
 
@@ -94,5 +98,51 @@ func TestLegacyDispatchUsesLocalModule(t *testing.T) {
 	}
 	if recorder.Code != http.StatusOK || recorder.Body.String() != `{"ok":true}` {
 		t.Fatalf("unexpected response %d %q", recorder.Code, recorder.Body.String())
+	}
+}
+
+// TestLegacyDispatchPassesReadOnlyToken covers the context an artifact handler
+// cannot read itself: the dispatcher must forward the service-token rule so a
+// migrated API keeps hiding stored secrets from a read-only token.
+func TestLegacyDispatchPassesReadOnlyToken(t *testing.T) {
+	cases := []struct {
+		name      string
+		principal *internalmcp.ServiceTokenPrincipal
+		want      bool
+	}{
+		{name: "interactive request", want: false},
+		{
+			name:      "read-only service token",
+			principal: &internalmcp.ServiceTokenPrincipal{Scopes: []string{model.APITokenScopeRead}},
+			want:      true,
+		},
+		{
+			name:      "read-write service token",
+			principal: &internalmcp.ServiceTokenPrincipal{Scopes: []string{model.APITokenScopeWrite}},
+			want:      false,
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			runner := &legacyRunner{}
+			nodemodule.SetLocal(runner)
+			t.Cleanup(func() {
+				nodemodule.SetLocal(nil)
+				ResetClaimCache(0)
+			})
+			ResetClaimCache(0)
+
+			gin.SetMode(gin.TestMode)
+			recorder := httptest.NewRecorder()
+			context, _ := gin.CreateTestContext(recorder)
+			context.Request = httptest.NewRequest(http.MethodPost, "/api/demo/run", strings.NewReader(`{}`))
+			if test.principal != nil {
+				context.Set(internalmcp.ServiceTokenPrincipalKey, test.principal)
+			}
+			if !dispatchToModule(context, "/api/demo/run", true) {
+				t.Fatal("request was not dispatched")
+			}
+			assert.Equal(t, test.want, runner.params["read_only_token"])
+		})
 	}
 }
