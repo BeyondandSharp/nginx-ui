@@ -14,7 +14,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
-	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	certstore "github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
 	hostmode "github.com/0xJacky/Nginx-UI/internal/modules/hostmode"
@@ -67,6 +66,27 @@ func registerMigratedNotifyRoutes(group *gin.RouterGroup) {
 	group.PUT("external_notifies/:id", guarded(modules.DispatchLegacy)...)
 	group.PATCH("external_notifies/:id", guarded(modules.DispatchLegacy)...)
 	group.DELETE("external_notifies/:id", guarded(modules.DispatchLegacy)...)
+}
+
+// registerMigratedBackupRoutes mirrors the explicit backup and auto-backup
+// routes in router/routers.go. The archive download keeps its secure-session
+// and demo gates ahead of the artifact dispatch, the auto-backup mutations keep
+// the step-up gate, and the routes that reach an external endpoint keep the
+// demo refusal.
+func registerMigratedBackupRoutes(group *gin.RouterGroup) {
+	group.GET("backup",
+		middleware.RequireSecureSession(), middleware.RejectInDemo(), modules.DispatchLegacy)
+	group.GET("auto_backup", modules.DispatchLegacy)
+	group.GET("auto_backup/:id", modules.DispatchLegacy)
+	group.POST("auto_backup", middleware.RequireSecureSession(), modules.DispatchLegacy)
+	group.POST("auto_backup/:id", middleware.RequireSecureSession(), modules.DispatchLegacy)
+	group.DELETE("auto_backup/:id", middleware.RequireSecureSession(), modules.DispatchLegacy)
+	group.PATCH("auto_backup/:id",
+		middleware.RequireSecureSession(), middleware.RejectInDemo(), modules.DispatchLegacy)
+	group.POST("auto_backup/:id/run",
+		middleware.RequireSecureSession(), middleware.RejectInDemo(), modules.DispatchLegacy)
+	group.POST("auto_backup/test_s3",
+		middleware.RequireSecureSession(), middleware.RejectInDemo(), modules.DispatchLegacy)
 }
 
 // registerMigratedMetricsRoutes mirrors the explicit metric routes in
@@ -195,7 +215,7 @@ func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
 			settingsmodule.InitRouter(group)
 			certstore.InitRouter(group)
 			acme.InitRouter(group)
-			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, hostmode.InitRouter, registerMigratedNotifyRoutes, registerMigratedMetricsRoutes, registerMigratedSelfCheckRoutes, registerMigratedAIRoutes, registerMigratedUpgradeRoutes, backupmodule.InitAutoBackupRouter, registerMigratedLogRoutes, upstream.InitHTTPRouter, ingress.InitRouter} {
+			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, hostmode.InitRouter, registerMigratedNotifyRoutes, registerMigratedMetricsRoutes, registerMigratedSelfCheckRoutes, registerMigratedAIRoutes, registerMigratedUpgradeRoutes, registerMigratedBackupRoutes, registerMigratedLogRoutes, upstream.InitHTTPRouter, ingress.InitRouter} {
 				register(group)
 			}
 		}

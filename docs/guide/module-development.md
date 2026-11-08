@@ -23,8 +23,8 @@ Node modules keep the name of their `cmd/<name>` package
 `nginx-selfcheck-controller-module`, `terminal-controller` ->
 `nginx-terminal-controller-module`, `upgrade` -> `nginx-upgrade-module`,
 `cert-store` -> `nginx-cert-store-module`, `acme-controller` ->
-`nginx-acme-controller-module`, `log-store` -> `nginx-log-store-module`. The
-installer in
+`nginx-acme-controller-module`, `log-store` -> `nginx-log-store-module`,
+`backup` -> `nginx-backup-module`. The installer in
 `api/plugins/bundled_controller.go` resolves the artifact by that name, and the
 build script enumerates every `cmd/plugins/*` directory, so a new controller
 artifact only needs its directory and installer.

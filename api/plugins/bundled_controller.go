@@ -15,6 +15,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	acmecontrollerapi "github.com/0xJacky/Nginx-UI/internal/modules/acme/moduleapi"
+	backupmoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/backup/moduleapi"
 	certstoremoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/certstore/moduleapi"
 	logstoremoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/logstore/moduleapi"
 	nginxmanagementapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/moduleapi"
@@ -44,6 +45,7 @@ func EnsureBundledControllerModules() error {
 	_ = installAcmeModule(host)
 	_ = installNginxManagementModule(host)
 	_ = installLogStoreModule(host)
+	_ = installBackupModule(host)
 	return nil
 }
 
@@ -581,6 +583,53 @@ func installLogStoreModule(host *coremodules.Host) error {
 			// cover it, so both are claimed.
 			{Prefix: "/api/nginx_log"},
 			{Prefix: "/api/nginx_logs"},
+		},
+	}, artifact)
+	return err
+}
+
+// installBackupModule installs the backup controller artifact. The artifact
+// serves the backup archive download and the auto-backup configuration HTTP API
+// from the same app.ini and SQLite database as the core, so the installer
+// exports the configuration path and reinstalls when it changes.
+//
+// The archive service, the restore code (POST /api/restore and
+// POST /api/setup/restore) and the auto-backup cron/runner stay core-owned. A
+// restore replaces the application database and files and restarts the process,
+// and the cron runner needs the resident scheduler, so neither is claimed here.
+// The artifact asks for the secrets permission because it reads and writes the
+// S3 credentials stored with an auto-backup configuration.
+func installBackupModule(host *coremodules.Host) error {
+	const name, entry = "backup", "nginx-backup-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	env := coreConfigPathEnv()
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		slices.Contains(state.Capabilities, "files") &&
+		state.Env[backupmoduleapi.ConfigPathEnv] == env[backupmoduleapi.ConfigPathEnv] {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256:      hex.EncodeToString(sum[:]),
+		Permissions: []string{"http", "secrets"},
+		Provides:    []string{"backup"},
+		Pages:       []string{"/backup"},
+		// The archive reads the local app.ini, the local SQLite database and
+		// the local nginx configuration; none of that can be delegated to a
+		// remote node.
+		Capabilities:     []string{"files"},
+		CapabilityScopes: map[string]string{"files": "local"},
+		Env:              env,
+		LegacyRoutes: []agentapi.ModuleLegacyRoute{
+			// Only the moved routes are claimed. /api/restore and
+			// /api/setup/restore stay core-owned.
+			{Prefix: "/api/backup"},
+			{Prefix: "/api/auto_backup"},
 		},
 	}, artifact)
 	return err

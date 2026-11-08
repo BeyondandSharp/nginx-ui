@@ -56,7 +56,7 @@ func buildProxyRouteAuthorizations() map[string]proxyAuthorization {
 	add(secure, http.MethodDelete, "ingresses/:name")
 	add(secure, http.MethodPatch, "ingresses/:name/backends/:backend/servers")
 	add(secure, http.MethodPost, "ingresses/:name/reconcile")
-	add(secure, http.MethodGet, "domain/:name/cert", "certs/:id/revoke", "sites/:name/https", "upgrade/perform", "host/setup/preview", "host/setup/publickey")
+	add(secure, http.MethodGet, "backup", "domain/:name/cert", "certs/:id/revoke", "sites/:name/https", "upgrade/perform", "host/setup/preview", "host/setup/publickey")
 	add(secure, http.MethodPost, "host/setup/preview")
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodHead, http.MethodOptions, http.MethodDelete, http.MethodConnect, http.MethodTrace} {
 		add(secure, method, "system/restart")

@@ -16,6 +16,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
+	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	logapi "github.com/0xJacky/Nginx-UI/internal/modules/logmanagement/logapi"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
@@ -140,6 +141,22 @@ func terminalRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.Handler
 // before. The artifact handler stays a parameter so a test can prove the
 // runtime branch never reaches it.
 func nginxManagementRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if nodecontext.IsRuntime(c) {
+			runtimeFallback(c)
+			return
+		}
+		artifact(c)
+	}
+}
+
+// backupRouteHandler selects who serves a backup HTTP route. A runtime
+// (minimal-agent) node cannot host a controller artifact, so the controller
+// keeps the pre-migration handler: it creates the archive (or reads the
+// auto-backup table) in this process. Every other request, including a local
+// full core, dispatches to the backup artifact. The artifact handler stays a
+// parameter so a test can prove the runtime branch never reaches it.
+func backupRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if nodecontext.IsRuntime(c) {
 			runtimeFallback(c)
@@ -287,6 +304,11 @@ func InitRouter() {
 			selfCheckSetup.POST("/:name/fix", selfcheckmodule.SelfCheckFix)
 			selfCheckSetup.GET("timeout", selfcheckmodule.TimeoutCheck)
 			setup.GET("self_check/websocket", middleware.ProxyWs(), selfcheckmodule.CheckWebSocket)
+			// Setup-time restore stays core-owned: it replaces the application
+			// database and files before the first login and must work before
+			// the module host can dispatch a controller artifact. The install
+			// secret authentication and the encrypted form gate are unchanged.
+			setup.POST("restore", middleware.EncryptedForm(), backupmodule.RestoreBackup)
 		}
 
 		// Local-only routes (no proxy) - authorization required. Account and
@@ -306,6 +328,19 @@ func InitRouter() {
 				middleware.RequireSecureSession(), middleware.RejectInDemo(), modules.DispatchLegacy)
 			local.POST("/generate_title", modules.DispatchLegacy)
 			local.GET("/code_completion/enabled", modules.DispatchLegacy)
+			// Restoring an uploaded backup replaces the application database
+			// and files, rewrites app.ini and restarts this process through
+			// risefront, so it stays core-owned even when the backup artifact
+			// is installed. It is controller-local: the selected remote node is
+			// ignored, exactly like the account routes above. The route keeps
+			// the builtin interactive-user, secure-session, demo and encrypted
+			// form gates in their original order.
+			local.POST("/restore",
+				middleware.RequireInteractiveUser(),
+				middleware.RequireSecureSession(),
+				middleware.RejectInDemo(),
+				middleware.EncryptedForm(),
+				backupmodule.RestoreBackup)
 		}
 
 		// Local-only WebSocket routes (no proxy). WebSocket handshakes cannot
@@ -376,6 +411,44 @@ func InitRouter() {
 			migrated.POST("/self_check/:name/fix",
 				middleware.RequireSecureSession(),
 				selfcheckRouteHandler(selfcheckmodule.SelfCheckFix, modules.DispatchLegacy))
+
+			// The backup archive download and the auto-backup configuration
+			// API moved into the backup controller artifact. The routes are
+			// registered explicitly so the group middleware runs before the
+			// artifact dispatch, and every mutation keeps the secure-session
+			// step-up gate; running a job, testing S3 and un-deleting a
+			// configuration keep the demo refusal they had as builtin routes.
+			// A runtime node is served by the core handler because a minimal
+			// agent cannot host a controller artifact. Restore stays
+			// core-owned on the controller-local group above, and the setup
+			// restore route stays on the setup group.
+			migrated.GET("/backup",
+				middleware.RequireSecureSession(), middleware.RejectInDemo(),
+				backupRouteHandler(backupmodule.CreateBackup, modules.DispatchLegacy))
+			migrated.GET("/auto_backup",
+				backupRouteHandler(backupmodule.GetAutoBackupList, modules.DispatchLegacy))
+			migrated.GET("/auto_backup/:id",
+				backupRouteHandler(backupmodule.GetAutoBackup, modules.DispatchLegacy))
+			migrated.POST("/auto_backup",
+				middleware.RequireSecureSession(),
+				backupRouteHandler(backupmodule.CreateAutoBackup, modules.DispatchLegacy))
+			migrated.POST("/auto_backup/:id",
+				middleware.RequireSecureSession(),
+				backupRouteHandler(backupmodule.ModifyAutoBackup, modules.DispatchLegacy))
+			migrated.DELETE("/auto_backup/:id",
+				middleware.RequireSecureSession(),
+				backupRouteHandler(backupmodule.DestroyAutoBackup, modules.DispatchLegacy))
+			// PATCH only un-deletes a soft-deleted auto-backup configuration;
+			// it does not replace application data or restart the process.
+			migrated.PATCH("/auto_backup/:id",
+				middleware.RequireSecureSession(), middleware.RejectInDemo(),
+				backupRouteHandler(backupmodule.RestoreAutoBackup, modules.DispatchLegacy))
+			migrated.POST("/auto_backup/:id/run",
+				middleware.RequireSecureSession(), middleware.RejectInDemo(),
+				backupRouteHandler(backupmodule.RunAutoBackup, modules.DispatchLegacy))
+			migrated.POST("/auto_backup/test_s3",
+				middleware.RequireSecureSession(), middleware.RejectInDemo(),
+				backupRouteHandler(backupmodule.TestS3Connection, modules.DispatchLegacy))
 
 			migrated.GET("/notifications", modules.DispatchLegacy)
 			migrated.GET("/notifications/:id", modules.DispatchLegacy)
