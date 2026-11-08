@@ -29,6 +29,7 @@ func EnsureBundledControllerModules() error {
 	_ = installAuditModule(host)
 	_ = installMetricsDisplayModule(host)
 	_ = installSelfcheckModule(host)
+	_ = installTerminalModule(host)
 	return nil
 }
 
@@ -265,6 +266,45 @@ func installAIModule(host *coremodules.Host) error {
 			{Prefix: "/api/code_completion"},
 			{Prefix: "/api/generate_title"},
 		},
+	}, artifact)
+	return err
+}
+
+// installTerminalModule installs the terminal controller artifact. The core
+// keeps authentication, the demo refusal and the runtime-agent PTY proxy; the
+// artifact owns the controller-local PTY and keeps the page gated through the
+// ui feature. It is a duplex runtime process: the module WebSocket gateway
+// pipes browser frames to stdin and raw PTY bytes from stdout.
+func installTerminalModule(host *coremodules.Host) error {
+	const name, entry = "terminal", "nginx-terminal-controller-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	// The installer exports the configured start command as SHELL, so the
+	// artifact keeps honouring settings.TerminalSettings.StartCmd. A changed
+	// value reinstalls the module instead of reusing the previous shell.
+	env := localTerminalEnv()
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		state.Runtime == "duplex" && state.Env["SHELL"] == env["SHELL"] {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "duplex.v1", Runtime: "duplex",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256: hex.EncodeToString(sum[:]),
+		// The interactive WebSocket carries terminal input, so the artifact
+		// asks for the websocket and secrets permissions; the ui permission
+		// keeps the page authoritative while a runtime node is selected.
+		Permissions:      []string{"websocket", "secrets", "ui"},
+		Pages:            []string{"/terminal"},
+		Features:         []string{"terminal"},
+		Provides:         []string{"terminal"},
+		Capabilities:     []string{"auth"},
+		CapabilityScopes: map[string]string{"auth": "local"},
+		Env:              env,
+		LegacyRoutes:     []agentapi.ModuleLegacyRoute{{Prefix: "/api/pty"}},
 	}, artifact)
 	return err
 }

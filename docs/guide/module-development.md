@@ -19,7 +19,8 @@ Node modules keep the name of their `cmd/<name>` package
 (`cmd/nginx-acme-module` -> `nginx-acme-module`). Controller modules live in
 `cmd/plugins/<dir>` and are always named `nginx-<dir>-module`: `license` ->
 `nginx-license-module`, `geoip` -> `nginx-geoip-module`, `metrics-display` ->
-`nginx-metrics-display-module`. The installer in
+`nginx-metrics-display-module`, `terminal-controller` ->
+`nginx-terminal-controller-module`. The installer in
 `api/plugins/bundled_controller.go` resolves the artifact by that name, and the
 build script enumerates every `cmd/plugins/*` directory, so a new controller
 artifact only needs its directory and installer.
@@ -243,7 +244,11 @@ answer `{"ok":true,"snapshot":{...}}`.
 ### Duplex
 
 The core pipes stdin and stdout of the process to its transport. The terminal
-module uses this for a PTY: JSON lines in, raw terminal bytes out.
+modules use this for a PTY: JSON lines in, raw terminal bytes out. A duplex
+module that is started through the WebSocket gateway (`runtime: duplex` plus
+the `websocket` permission) has stdout relayed byte for byte, because PTY
+output is not line-framed; every other WebSocket artifact keeps the JSON-lines
+transport.
 
 ### WebSocket
 
@@ -260,10 +265,12 @@ Because a module may serve several endpoints (`metrics-display` serves
 | `NGINX_UI_PLUGIN_READ_ONLY_TOKEN` | `1` when the caller used a read-only service token; unset otherwise |
 | `NGINX_UI_PLUGIN_USER_ID` | Authenticated user id of the caller, when the handshake carried a user |
 
-The gateway keeps the WebSocket alive for the module: it pings the peer every
-30 seconds, requires a pong or data message within 60 seconds and bounds every
-frame write by 10 seconds. A module process is started once per upgrade and is
-killed when the connection ends.
+The gateway also exports the module's manifest `env`, so a WebSocket artifact
+sees the same settings an HTTP action receives; the terminal uses it to start
+the configured shell. The gateway keeps the WebSocket alive for the module: it
+pings the peer every 30 seconds, requires a pong or data message within 60
+seconds and bounds every frame write by 10 seconds. A module process is started
+once per upgrade and is killed when the connection ends.
 
 A feature flag that would refuse the handshake cannot be checked through the
 gateway: the core upgrades the connection before it starts the process, so a

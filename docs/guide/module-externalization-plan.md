@@ -14,6 +14,7 @@ exposes it through least-privilege storage grants.
 | `audit` | `nginx-audit-module` | recording, JSONL file, rotation, retention, module-action entries | 3 |
 | `ai` | `nginx-ai-module` | authentication, service tokens, MCP transport, session/config providers | 4 |
 | `selfcheck` | `nginx-selfcheck-controller-module` | setup routes, runtime-node fallback | 5 |
+| `terminal` | `nginx-terminal-controller-module` | authentication, caller gates, demo refusal, runtime-agent PTY proxy | 6 |
 
 ## Common pattern
 
@@ -191,6 +192,41 @@ Delivered:
   WebSocket), the artifact registry listing and page attribution, and
   disable/enable/remove/purge/reinstall with the post-removal 404. A unit test
   of the wrapper pins the runtime-versus-artifact selection.
+
+## Phase 6: terminal — done
+
+Why last: its local PTY is a long-lived interactive duplex process, and the
+runtime agent already runs its own `nginx-terminal-module` for the node side.
+
+Delivered:
+
+- `cmd/plugins/terminal-controller` (`nginx-terminal-controller-module`) and
+  the `installTerminalModule` installer. The artifact owns the
+  controller-local PTY: JSON frames arrive on stdin (type 1 input, type 2
+  resize) and raw PTY bytes leave on stdout, the same duplex protocol the
+  runtime agent speaks.
+- The installer exports `SHELL` from `settings.TerminalSettings.StartCmd`
+  through `localTerminalEnv`, so a configured shell keeps working; the
+  artifact falls back to `/bin/sh`.
+- Manifest: `websocket`, `secrets`, `ui`; runtime `duplex`; pages `/terminal`;
+  feature `terminal`; `provides: terminal`; capability `auth` scoped `local`;
+  legacy prefix `/api/pty`.
+- The core keeps the caller gates (`RequireInteractiveUserOrProxy`,
+  `RequireSecureSession`, `ProxyWs`), the demo refusal and `proxyRuntimePty`.
+  `router/routers.go` registers `GET /api/pty` on the local WebSocket group and
+  selects the runtime-agent proxy or `modules.DispatchLegacyWS` per request; a
+  runtime node cannot host a controller artifact, so its PTY keeps the
+  pre-migration agent proxy.
+- The builtin is gone from `internal/builtinmodules`, so uninstalling the
+  artifact removes its files and the page instead of leaving a compiled
+  fallback.
+- The WebSocket gateway now exports the module manifest environment and relays
+  raw stdout for `runtime: duplex` modules: PTY output is not line-framed, so a
+  line scanner would hold an interactive prompt until the next newline.
+- Router matrix: unauthenticated and invalid tokens, an OTP user without a
+  secure session, service-token rejection, runtime-node selection (unit stub
+  and end-to-end 502 proxy probe), an end-to-end artifact PTY handshake,
+  disable/remove/reinstall and the post-removal 404.
 
 ## Shared infrastructure follow-ups — done
 

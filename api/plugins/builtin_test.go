@@ -27,6 +27,7 @@ func writeBundledControllerArtifacts(t *testing.T) {
 		"nginx-license-module", "nginx-geoip-module", "nginx-notify-module",
 		"nginx-metrics-display-module", "nginx-audit-module", "nginx-ai-module",
 		"nginx-selfcheck-controller-module",
+		"nginx-terminal-controller-module",
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(target, entry), []byte("#!/bin/sh\nexit 0\n"), 0o755))
 	}
@@ -70,7 +71,11 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/host/setup/publickey"], "host-mode did not mount the setup wizard")
 	require.True(t, mounted["GET /api/nodes"], "nodes did not mount the node list")
 	require.True(t, mounted["GET /api/dns/domains"], "dns did not mount the domain list")
-	require.True(t, mounted["GET /api/pty"], "terminal did not mount the PTY endpoint")
+	// The terminal PTY and the self-check routes are registered explicitly in
+	// router/routers.go and served by controller artifacts, not through a
+	// builtin mount.
+	require.False(t, mounted["GET /api/pty"], "terminal is still mounted as a builtin")
+	require.False(t, mounted["GET /api/self_check"], "selfcheck is still mounted as a builtin")
 
 	requirements := LocalModuleRequirements()
 	require.Equal(t, "node", requirements["nginx-management"].Scopes["files"])
@@ -153,12 +158,23 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.Equal(t, []string{"/system/self_check"}, selfcheckModule.Pages)
 	require.Contains(t, selfcheckModule.Permissions, "websocket")
 
+	// The terminal PTY is an artifact now. The core keeps the runtime-agent
+	// proxy and the caller gates in router/routers.go.
 	terminalModule, ok := host.Status("terminal")
-	require.True(t, ok)
-	require.True(t, terminalModule.Builtin)
+	require.True(t, ok, "the terminal artifact was not installed")
+	require.False(t, terminalModule.Builtin, "terminal is still compiled into the core")
+	require.True(t, terminalModule.Installed)
+	require.True(t, terminalModule.Enabled)
+	require.Equal(t, "duplex", terminalModule.Runtime)
 	require.Equal(t, []string{"terminal"}, terminalModule.Provides)
 	require.Equal(t, []string{"auth"}, terminalModule.Capabilities)
 	require.Equal(t, []string{"terminal"}, terminalModule.Features)
+	require.Equal(t, []string{"/terminal"}, terminalModule.Pages)
+	require.Contains(t, terminalModule.Permissions, "websocket")
+	require.Contains(t, terminalModule.Permissions, "secrets")
+	require.Contains(t, terminalModule.Permissions, "ui")
+	require.Len(t, terminalModule.LegacyRoutes, 1)
+	require.Equal(t, "/api/pty", terminalModule.LegacyRoutes[0].Prefix)
 	require.True(t, host.CapabilityAvailable("terminal"))
 
 	dnsModule, ok := host.Status("dns")
