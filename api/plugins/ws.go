@@ -3,9 +3,11 @@ package plugins
 import (
 	"bufio"
 	"context"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
+	"sort"
 	"strconv"
 	"time"
 
@@ -86,9 +88,10 @@ func WebSocketForModule(c *gin.Context, name string) {
 	ctx, cancel := context.WithCancel(c.Request.Context())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, entry)
-	// A WebSocket process gets the same storage grants an HTTP action receives
-	// through the host, plus the request context below.
+	// A WebSocket process gets the same environment and storage grants an HTTP
+	// action receives through the host, plus the request context below.
 	cmd.Env = append(moduleWebSocketEnv(c, name), moduleStorageEnv(name)...)
+	cmd.Env = append(cmd.Env, moduleManifestEnv(name)...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return
@@ -106,17 +109,15 @@ func WebSocketForModule(c *gin.Context, name string) {
 		_ = cmd.Wait()
 	}()
 
-	go func() {
-		scanner := bufio.NewScanner(stdout)
-		scanner.Buffer(make([]byte, 64<<10), 8<<20)
-		for scanner.Scan() {
-			_ = ws.SetWriteDeadline(time.Now().Add(helper.WebSocketWriteWait))
-			if err := ws.WriteMessage(websocket.TextMessage, scanner.Bytes()); err != nil {
-				cancel()
-				return
-			}
-		}
-	}()
+	if moduleRuntime(name) == "duplex" {
+		// A duplex module (the terminal) speaks raw bytes on stdout. Its PTY
+		// output is not line-framed, and a line scanner would hold an
+		// interactive prompt until a newline arrives, so relay every chunk as
+		// it is read.
+		go relayModuleOutputRaw(ws, stdout, cancel)
+	} else {
+		go relayModuleOutputLines(ws, stdout, cancel)
+	}
 
 	for {
 		_, message, err := keepalive.ReadMessage()
@@ -128,4 +129,74 @@ func WebSocketForModule(c *gin.Context, name string) {
 		}
 	}
 	cancel()
+}
+
+// relayModuleOutputLines pipes a JSON-lines worker to the WebSocket: every line
+// is one frame.
+func relayModuleOutputLines(ws *websocket.Conn, stdout io.Reader, cancel context.CancelFunc) {
+	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 64<<10), 8<<20)
+	for scanner.Scan() {
+		_ = ws.SetWriteDeadline(time.Now().Add(helper.WebSocketWriteWait))
+		if err := ws.WriteMessage(websocket.TextMessage, scanner.Bytes()); err != nil {
+			cancel()
+			return
+		}
+	}
+}
+
+// relayModuleOutputRaw pipes a duplex module to the WebSocket: every read is
+// one frame, byte for byte.
+func relayModuleOutputRaw(ws *websocket.Conn, stdout io.Reader, cancel context.CancelFunc) {
+	buffer := make([]byte, 32<<10)
+	for {
+		read, err := stdout.Read(buffer)
+		if read > 0 {
+			_ = ws.SetWriteDeadline(time.Now().Add(helper.WebSocketWriteWait))
+			if writeErr := ws.WriteMessage(websocket.TextMessage, buffer[:read]); writeErr != nil {
+				cancel()
+				return
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// moduleRuntime returns the runtime declared by an installed module.
+func moduleRuntime(name string) string {
+	h, err := getHost()
+	if err != nil || h == nil {
+		return ""
+	}
+	state, ok := h.Status(name)
+	if !ok {
+		return ""
+	}
+	return state.Runtime
+}
+
+// moduleManifestEnv exports the manifest environment of a module, so a
+// WebSocket process sees the same settings an HTTP action receives. The
+// terminal needs it to start the shell configured in TerminalSettings.
+func moduleManifestEnv(name string) []string {
+	h, err := getHost()
+	if err != nil || h == nil {
+		return nil
+	}
+	state, ok := h.Status(name)
+	if !ok || len(state.Env) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(state.Env))
+	for key := range state.Env {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	env := make([]string, 0, len(keys))
+	for _, key := range keys {
+		env = append(env, key+"="+state.Env[key])
+	}
+	return env
 }

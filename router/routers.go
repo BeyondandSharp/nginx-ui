@@ -15,6 +15,7 @@ import (
 	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/modules/notify/testmessage"
+	terminalmodule "github.com/0xJacky/Nginx-UI/internal/modules/terminal"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
@@ -34,6 +35,30 @@ func analyticRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.Handler
 	return func(c *gin.Context) {
 		if nodecontext.IsRuntime(c) {
 			runtimeFallback(c)
+			return
+		}
+		artifact(c)
+	}
+}
+
+// terminalRouteHandler selects who serves /api/pty. The controller-local PTY
+// moved into the terminal artifact, so every ordinary request is dispatched
+// through the local WebSocket gateway. A runtime (minimal-agent) node cannot
+// host a controller artifact, so its PTY is proxied to the agent's
+// terminal-node module by the core handler instead.
+//
+// The demo refusal stays before the upgrade: the gateway upgrades first and an
+// artifact can only close the connection, which the browser renders as an
+// opaque failure. A demo node exposes no PTY at all; its frontend renders a
+// simulated shell that never leaves the browser. The runtime branch keeps the
+// pre-migration order, where the agent proxy was selected before that refusal.
+func terminalRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if nodecontext.IsRuntime(c) {
+			runtimeFallback(c)
+			return
+		}
+		if middleware.BlockInDemo(c) {
 			return
 		}
 		artifact(c)
@@ -114,6 +139,10 @@ func InitRouter() {
 			// The code completion WebSocket is controller-local; a browser
 			// authenticates the handshake with the token query parameter.
 			localWs.GET("/code_completion", modules.DispatchLegacyWS)
+			// The terminal PTY moved into the terminal artifact. The route
+			// keeps the builtin gates on the controller, then the wrapper picks
+			// the runtime-agent proxy or the artifact gateway.
+			terminalmodule.InitRouter(localWs, terminalRouteHandler(terminalmodule.Pty, modules.DispatchLegacyWS))
 		}
 
 		// Authorization required and not websocket request
@@ -200,8 +229,6 @@ func InitRouter() {
 			// claimed by the artifact.
 			testmessage.InitRouter(migrated)
 		}
-
-		// The terminal applies its own gates before proxying to a child node.
 
 		// Authorization required and websocket request (no cookie fallback to prevent CSWSH)
 		w := root.Group("/", middleware.AuthRequiredWS(), middleware.ProxyWs())

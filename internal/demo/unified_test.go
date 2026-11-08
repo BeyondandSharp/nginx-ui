@@ -24,7 +24,6 @@ import (
 var allowedDemoReaders = map[string]string{
 	"internal/demo/demo.go":                 "the single reader the rest of the tree delegates to",
 	"internal/middleware/demo.go":           "RejectInDemo/DemoReadOnly route guards",
-	"internal/modules/terminal/pty.go":      "refuses the PTY upgrade",
 	"internal/modules/usersbase/otp.go":     "refuses TOTP enrollment",
 	"internal/modules/usersbase/user.go":    "refuses editing the initial user",
 	"internal/upgrader/binary.go":           "refuses to install a self-upgrade",
