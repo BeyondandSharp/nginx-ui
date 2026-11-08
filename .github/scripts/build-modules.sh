@@ -61,13 +61,13 @@ if ((${#controller_dirs[@]} > 0)); then
     module="nginx-${name}-module"
     cgo=0
     ldflags="-s -w"
-    # The cert-store artifact serves the core SQLite database from its own
-    # process, so gorm's CGO-backed SQLite driver must be linked. The release
-    # job installs a musl cross compiler and exports CC plus static linker
-    # flags for the core; the same toolchain links this artifact, and the static
-    # link keeps it runnable inside the Debian-based image. A developer build
-    # uses the ambient C compiler instead.
-    if [[ "$name" == "cert-store" ]]; then
+    # The cert-store and acme-controller artifacts serve the core SQLite
+    # database from their own process, so gorm's CGO-backed SQLite driver must
+    # be linked. The release job installs a musl cross compiler and exports CC
+    # plus static linker flags for the core; the same toolchain links these
+    # artifacts, and the static link keeps them runnable inside the
+    # Debian-based image. A developer build uses the ambient C compiler instead.
+    if [[ "$name" == "cert-store" || "$name" == "acme-controller" ]]; then
       cgo=1
       if [[ "${CC:-}" == *musl* ]]; then
         ldflags="-s -w -extldflags '-static'"

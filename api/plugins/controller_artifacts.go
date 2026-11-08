@@ -39,6 +39,7 @@ var controllerArtifactSpecs = []controllerArtifactSpec{
 		Pages: []string{"/system/upgrade"}},
 	{Name: "cert-store", Entry: "nginx-cert-store-module", Artifact: "nginx-cert-store-module", Version: "1.0.0",
 		Features: []string{"certificates"}, Pages: []string{"/certificates"}},
+	{Name: "acme", Entry: "nginx-acme-controller-module", Artifact: "nginx-acme-controller-module", Version: "1.0.0"},
 }
 
 // controllerArtifactMu serializes re-installs triggered by the module manager.
@@ -137,6 +138,8 @@ func installControllerArtifact(host *coremodules.Host, name string) error {
 		return installUpgradeModule(host)
 	case "cert-store":
 		return installCertStoreModule(host)
+	case "acme":
+		return installAcmeModule(host)
 	default:
 		return nil
 	}
