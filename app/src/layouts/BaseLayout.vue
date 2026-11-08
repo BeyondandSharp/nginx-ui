@@ -4,7 +4,7 @@ import { storeToRefs } from 'pinia'
 import settings from '@/api/settings'
 import Breadcrumb from '@/components/Breadcrumb'
 import { useRouteHashScroll } from '@/composables/useRouteHashScroll'
-import { missingCapabilitiesForPath } from '@/lib/node/navigation'
+import { dismissUnavailablePage, missingCapabilitiesForPath, unavailablePageNotice } from '@/lib/node/navigation'
 import { useSettingsStore, useUserStore, useWebSocketEventBusStore } from '@/pinia'
 import { useNodeAvailabilityStore } from '@/pinia/moudule/nodeAvailability'
 import { useProxyAvailabilityStore } from '@/pinia/moudule/proxyAvailability'
@@ -117,6 +117,22 @@ provide('breadList', breadList)
         <div v-if="hideLayoutSidebar" class="mobile-breadcrumb">
           <Breadcrumb show-node compact />
         </div>
+        <AAlert
+          v-if="unavailablePageNotice"
+          class="mx-4 mt-4"
+          type="warning"
+          show-icon
+          closable
+          :title="$gettext('Page unavailable: %{page}', { page: unavailablePageNotice.title })"
+          :description="$gettext('Its module %{module} is not installed or enabled. Install or enable it to open this page.', { module: unavailablePageNotice.module })"
+          @close="dismissUnavailablePage"
+        >
+          <template #action>
+            <RouterLink to="/modules">
+              {{ $gettext('Open module manager') }}
+            </RouterLink>
+          </template>
+        </AAlert>
         <AAlert
           v-if="missingCapabilities.length"
           class="mx-4 mt-4"

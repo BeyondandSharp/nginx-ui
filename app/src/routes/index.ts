@@ -1,6 +1,6 @@
 import type { RouteRecordRaw } from 'vue-router'
 import { createRouter, createWebHashHistory } from 'vue-router'
-import { isPageEnabled, isRouteSupported, loadNavigation } from '@/lib/node/navigation'
+import { isPageEnabled, isRouteSupported, loadNavigation, noteUnavailablePage } from '@/lib/node/navigation'
 import { useNProgress } from '@/lib/nprogress/nprogress'
 import { useUserStore } from '@/pinia'
 import { accessListsRoutes } from './modules/access_lists'
@@ -114,8 +114,12 @@ router.beforeEach(async to => {
   await loadNavigation()
   if (!isRouteSupported(to.path))
     return { path: '/dashboard' }
-  if (!isPageEnabled(to.path))
+  if (!isPageEnabled(to.path)) {
+    // Keep the safe redirect, but remember the blocked page so the shell can
+    // name the module that has to be installed or enabled.
+    noteUnavailablePage(to.path, to.meta.name?.())
     return { path: '/' }
+  }
 
   if (to.meta.noAuth || user.isLogin)
     return true

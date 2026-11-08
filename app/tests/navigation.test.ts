@@ -8,6 +8,7 @@ function emptyNavigation() {
     node_kind: 'full',
     features: {},
     menus: [],
+    pages: [],
     unsupported_pages: [],
   }
 }
@@ -18,7 +19,30 @@ mock.module('../src/api/modules', () => ({
 }))
 
 const { resetNodeScope } = await import('../src/lib/node/nodeScope')
-const { featureForPath, isModuleFeatureEnabled, isRouteSupported, loadNavigation, navigation, refreshNavigation } = await import('../src/lib/node/navigation')
+const {
+  blockedPageForPath,
+  dismissUnavailablePage,
+  isModuleFeatureEnabled,
+  isPageEnabled,
+  isRouteSupported,
+  loadNavigation,
+  navigation,
+  noteUnavailablePage,
+  pageForPath,
+  refreshNavigation,
+  unavailablePageNotice,
+} = await import('../src/lib/node/navigation')
+
+function page(path: string, module: string, enabled = true) {
+  return { path, module, enabled }
+}
+
+function setPages(pages: Array<ReturnType<typeof page>>) {
+  navigation.value = {
+    ...emptyNavigation(),
+    pages,
+  }
+}
 
 beforeEach(() => {
   resetNodeScope()
@@ -41,6 +65,7 @@ describe('navigation store', () => {
           title: 'Demo',
         },
       ],
+      pages: [],
       unsupported_pages: ['backup'],
     }
     navigationRequest.mockImplementation(() => Promise.resolve(payload))
@@ -92,6 +117,7 @@ describe('navigation store', () => {
       node_kind: 'runtime',
       features: { dashboard: false },
       menus: [],
+      pages: [],
       unsupported_pages: ['backup'],
     })
     await pending
@@ -99,12 +125,111 @@ describe('navigation store', () => {
   })
 })
 
-describe('featureForPath', () => {
-  test('maps pages to the feature that gates them', () => {
-    expect(featureForPath('/system/self_check')).toBe('selfcheck')
-    expect(featureForPath('/nginx_log/access')).toBe('nginx_log')
-    expect(featureForPath('/dns/domains')).toBe('dns')
-    expect(featureForPath('/certificates/list')).toBe('certificates')
-    expect(featureForPath('/sites/list')).toBe('')
+describe('pageForPath', () => {
+  test('matches the longest page prefix', () => {
+    setPages([
+      page('/sites', 'nginx-management'),
+      page('/sites/advanced', 'advanced-sites'),
+      page('/dashboard', 'metrics-display', false),
+    ])
+
+    expect(pageForPath('/sites/list')?.module).toBe('nginx-management')
+    expect(pageForPath('/sites/advanced')?.module).toBe('advanced-sites')
+    expect(pageForPath('/sites/advanced/edit')?.module).toBe('advanced-sites')
+    // A page owns its subtree but not a sibling sharing the same prefix.
+    expect(pageForPath('/sitesx')).toBeUndefined()
+    expect(pageForPath('/dashboard')?.module).toBe('metrics-display')
+    expect(pageForPath('/')).toBeUndefined()
+  })
+
+  test('ignores a trailing slash on the page path', () => {
+    setPages([
+      page('/notifications/', 'notify', false),
+    ])
+
+    expect(pageForPath('/notifications')?.module).toBe('notify')
+    expect(pageForPath('/notifications/list')?.module).toBe('notify')
+  })
+})
+
+describe('page availability', () => {
+  test('blocks only pages whose module is not installed or enabled', () => {
+    setPages([
+      page('/dashboard', 'metrics-display', false),
+      page('/notifications', 'notify', true),
+    ])
+
+    expect(isPageEnabled('/dashboard')).toBe(false)
+    expect(isPageEnabled('/notifications')).toBe(true)
+    // A route no module owns stays reachable.
+    expect(isPageEnabled('/sites/list')).toBe(true)
+
+    expect(blockedPageForPath('/dashboard')?.module).toBe('metrics-display')
+    expect(blockedPageForPath('/notifications')).toBeUndefined()
+    expect(blockedPageForPath('/sites/list')).toBeUndefined()
+  })
+})
+
+describe('unavailable page notice', () => {
+  beforeEach(() => {
+    setPages([
+      page('/dashboard', 'metrics-display', false),
+      page('/notifications', 'notify'),
+    ])
+  })
+
+  test('names the requested page and the module that restores it', () => {
+    expect(noteUnavailablePage('/dashboard', 'Dashboard')).toBe(true)
+    expect(unavailablePageNotice.value).toEqual({
+      path: '/dashboard',
+      title: 'Dashboard',
+      module: 'metrics-display',
+    })
+
+    dismissUnavailablePage()
+    expect(unavailablePageNotice.value).toBeNull()
+  })
+
+  test('falls back to the path when the router has no title', () => {
+    noteUnavailablePage('/dashboard')
+
+    expect(unavailablePageNotice.value?.title).toBe('/dashboard')
+  })
+
+  test('a reachable page clears a stale notice', () => {
+    noteUnavailablePage('/dashboard', 'Dashboard')
+
+    expect(noteUnavailablePage('/notifications', 'Notifications')).toBe(false)
+    expect(unavailablePageNotice.value).toBeNull()
+  })
+
+  test('refreshing navigation clears the notice once the module is enabled', async () => {
+    navigationRequest.mockImplementation(() => Promise.resolve({
+      ...emptyNavigation(),
+      pages: [
+        page('/dashboard', 'metrics-display', false),
+      ],
+    }))
+    await loadNavigation()
+    noteUnavailablePage('/dashboard', 'Dashboard')
+    expect(unavailablePageNotice.value?.module).toBe('metrics-display')
+
+    navigationRequest.mockImplementation(() => Promise.resolve({
+      ...emptyNavigation(),
+      pages: [
+        page('/dashboard', 'metrics-display', true),
+      ],
+    }))
+    await refreshNavigation()
+    expect(unavailablePageNotice.value).toBeNull()
+  })
+
+  test('a node switch drops the notice', () => {
+    noteUnavailablePage('/dashboard', 'Dashboard')
+    expect(unavailablePageNotice.value).not.toBeNull()
+
+    resetNodeScope()
+
+    expect(unavailablePageNotice.value).toBeNull()
   })
 })
