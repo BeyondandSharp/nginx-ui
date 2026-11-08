@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/runtimecore/nginxc"
 	"github.com/stretchr/testify/require"
 )
@@ -37,6 +39,10 @@ func TestScanInventory(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = core.Close() })
 
+	require.NoError(t, core.store.RecordApplied([]agentapi.FileState{{
+		Path: filepath.Join(sitesAvailable, "example.com"), SHA256: "different", Size: 7,
+	}}, time.Now(), "test"))
+
 	inventory, err := core.ScanInventory(context.Background())
 	require.NoError(t, err)
 	require.Len(t, inventory.Entries, 2)
@@ -47,10 +53,14 @@ func TestScanInventory(t *testing.T) {
 	require.True(t, site.Enabled)
 	require.Equal(t, "0644", site.Mode)
 	require.NotEmpty(t, site.SHA256)
+	require.True(t, site.Managed)
+	require.True(t, site.Drifted)
+	require.Equal(t, "different", site.AppliedSHA256)
 
 	stream := inventory.Entries[1]
 	require.Equal(t, "stream", stream.Kind)
 	require.False(t, stream.Enabled)
+	require.False(t, stream.Managed)
 
 	stored, err := core.store.Inventory()
 	require.NoError(t, err)

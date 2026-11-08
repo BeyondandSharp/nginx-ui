@@ -19,6 +19,12 @@ func (c *Core) ScanInventory(ctx context.Context) (agentapi.Inventory, error) {
 	layout := c.nginx.Layout()
 	c.ensureLayout(layout)
 
+	applied := make(map[string]AppliedFile)
+	if files, err := c.store.AppliedFiles(); err == nil {
+		for _, file := range files {
+			applied[file.Path] = file
+		}
+	}
 	entries := make([]agentapi.InventoryEntry, 0)
 	scan := func(availableDir, enabledDir, kind string) {
 		if availableDir == "" {
@@ -46,6 +52,11 @@ func (c *Core) ScanInventory(ctx context.Context) (agentapi.Inventory, error) {
 				Mode:    fileMode(info),
 				ModTime: info.ModTime().UTC(),
 				SHA256:  inventoryFileSHA256(path),
+			}
+			if state, ok := applied[path]; ok {
+				entry.Managed = true
+				entry.AppliedSHA256 = state.SHA256
+				entry.Drifted = state.SHA256 != "" && entry.SHA256 != "" && state.SHA256 != entry.SHA256
 			}
 			if info.Mode()&os.ModeSymlink != 0 {
 				if target, err := os.Readlink(path); err == nil {

@@ -83,6 +83,9 @@ export interface NodeSiteInventoryEntry {
   mode: string
   mod_time: string
   sha256?: string
+  managed: boolean
+  applied_sha256?: string
+  drifted: boolean
 }
 
 export interface MaintenancePayload {

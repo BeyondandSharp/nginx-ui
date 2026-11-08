@@ -202,14 +202,17 @@ type Journal struct {
 
 // FileEntry is one entry of a directory listing.
 type FileEntry struct {
-	Name       string    `json:"name"`
-	Path       string    `json:"path"`
-	IsDir      bool      `json:"is_dir"`
-	Size       int64     `json:"size"`
-	Mode       string    `json:"mode"`
-	ModTime    time.Time `json:"mod_time"`
-	LinkTarget string    `json:"link_target,omitempty"`
-	SHA256     string    `json:"sha256,omitempty"`
+	Name          string    `json:"name"`
+	Path          string    `json:"path"`
+	IsDir         bool      `json:"is_dir"`
+	Size          int64     `json:"size"`
+	Mode          string    `json:"mode"`
+	ModTime       time.Time `json:"mod_time"`
+	LinkTarget    string    `json:"link_target,omitempty"`
+	SHA256        string    `json:"sha256,omitempty"`
+	Managed       bool      `json:"managed"`
+	AppliedSHA256 string    `json:"applied_sha256,omitempty"`
+	Drifted       bool      `json:"drifted"`
 }
 
 // FilePayload is returned for a single file read.
@@ -257,15 +260,18 @@ type Health struct {
 
 // InventoryEntry describes one configuration file found on this shell.
 type InventoryEntry struct {
-	Name       string    `json:"name"`
-	Path       string    `json:"path"`
-	Kind       string    `json:"kind"`
-	Enabled    bool      `json:"enabled"`
-	Size       int64     `json:"size"`
-	Mode       string    `json:"mode"`
-	ModTime    time.Time `json:"mod_time"`
-	LinkTarget string    `json:"link_target,omitempty"`
-	SHA256     string    `json:"sha256,omitempty"`
+	Name          string    `json:"name"`
+	Path          string    `json:"path"`
+	Kind          string    `json:"kind"`
+	Enabled       bool      `json:"enabled"`
+	Size          int64     `json:"size"`
+	Mode          string    `json:"mode"`
+	ModTime       time.Time `json:"mod_time"`
+	LinkTarget    string    `json:"link_target,omitempty"`
+	SHA256        string    `json:"sha256,omitempty"`
+	Managed       bool      `json:"managed"`
+	AppliedSHA256 string    `json:"applied_sha256,omitempty"`
+	Drifted       bool      `json:"drifted"`
 }
 
 // Inventory is the local file inventory returned by the shell.
