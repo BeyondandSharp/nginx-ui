@@ -1,30 +1,63 @@
-# Headless Core Node
+# Minimal Execution Shell (Headless Node)
 
-A headless core is the same binary as a full node, built without the database
-and the web UI. It embeds the runtime core, exposes a small authenticated API,
-and runs the modules installed on it. A full core runs the same core and the
-same modules; the only difference is the build profile.
+The node binary is the same source tree as a full node, built without the
+database and the web UI. Its design target is a **minimal execution shell**: a
+small authenticated primitive API that the controller drives. A full core runs
+the same core and may run the same modules; the difference is the build profile
+and the role.
 
 ## Architecture
 
 ```text
-Browser -> full core (nginx-ui) --signed HTTPS--> headless core (nginx-ui-agent)
+Browser -> full core (nginx-ui) --signed HTTPS--> execution shell (nginx-ui-agent)
                                                           |
                                                           v
                                                 nginx + conf/cert/log files
 ```
 
-- **Full core**: owns the database, the web UI and the central services
-  (authentication, settings, log indexing, synchronization).
-- **Headless core**: verifies Ed25519-signed requests, pairs with a full core,
-  enforces limits and runs its modules.
-- **Runtime core**: a library inside a headless core. It owns local nginx
-  control primitives, allowlisted file transactions, bounded log reads and host
+- **Full core**: owns the records, the web UI and the central services
+  (authentication, settings, deployment targets, log indexing).
+- **Execution shell**: verifies Ed25519-signed requests, pairs with a full
+  core, enforces limits, and applies file/nginx primitives. It is stateless
+  with respect to site records.
+- **Runtime core**: the library behind the shell. It owns local nginx control
+  primitives, allowlisted file transactions, bounded log reads and host
   metrics. It has no database and no UI.
 
 A full core is the source of truth for the nodes it manages. It renders the
-pages and sends the resulting module calls and file/nginx operations to each
-node.
+pages and sends the resulting file/nginx operations to each node.
+
+## Design target and non-goals
+
+The target is a **thin shell around the host**, not a second controller:
+
+- controller owns site, stream, snippet, access-list, certificate, namespace and
+  deployment records;
+- the shell only exposes authenticated primitives: allowlisted file
+  read/write/rename/remove/symlink, `nginx -t`, reload, restart, status, bounded
+  log reads and host metrics;
+- the shell keeps no site database, no UI, no navigation and no authoring
+  logic;
+- there is **no bidirectional sync**. The controller pushes desired state; the
+  shell applies it. Adopting a pre-existing file on a node is an explicit
+  one-time import, not continuous synchronization;
+- modules are **optional extensions** on top of the primitives. They add
+  features that need node-side logic (metrics collector, raw log reader,
+  terminal, node-side ACME); they are not required for basic site deployment.
+  When the module host is disabled the controller uses the core apply endpoint.
+
+## How the controller edits a node
+
+1. The controller renders or edits the desired file content.
+2. It sends a plan of primitive file operations plus optional
+   `test`/`reload` flags.
+3. The shell resolves symlinks, checks the allowlisted roots, writes the files
+   transactionally, runs `nginx -t` when asked and reloads nginx when asked.
+4. The result (changed paths, test output, journal entry) goes back to the
+   controller.
+
+The shell never decides what a site is, which node a site belongs to, or what
+the list page should show. Those decisions stay in the controller database.
 
 ## Build
 
@@ -84,16 +117,17 @@ dependencies.
 
 ## What a node supports
 
-| Feature | Headless core |
+| Feature | Execution shell |
 | --- | --- |
-| Dashboard metrics and node status | Yes (collector module) |
-| Sites, streams, snippets, access lists | Yes (full core edits, node applies) |
-| Configuration files | Yes |
-| Certificate deployment and issuance | Yes (acme module on the node) |
-| nginx test / reload / restart / status / modules | Yes (control module) |
-| Raw log page | Yes (log module) |
-| Terminal | Yes (terminal module) |
-| Log search and analytics | Limited (raw reads only) |
+| Sites, streams, snippets, access lists | Yes: the controller edits, the shell applies files |
+| Configuration files | Yes (allowlisted read/write primitives) |
+| Certificate deployment | Yes: the controller pushes the pair |
+| nginx test / reload / restart / status | Yes (core primitives) |
+| Dashboard metrics and node status | Optional (collector module) |
+| Certificate issuance on the node | Optional (`acme` module) |
+| Raw log page | Optional (`log-display` module) |
+| Terminal | Optional (`terminal` module) |
+| Log search and analytics | No (controller-side only) |
 | MCP, LLM, node-local settings, backup, self-upgrade | No |
 | Runtime editor while the node is offline | No |
 
@@ -102,7 +136,8 @@ Unsupported pages are hidden by the full core and rejected with
 
 Modules are installed on demand from the full core's artifact directory, or
 from the module manager. Disabling a module keeps its artifact; uninstalling
-removes it and its data directory.
+removes it and its data directory. Basic deployment works without the module
+host; enabling modules only adds the optional features listed above.
 
 ## Security
 

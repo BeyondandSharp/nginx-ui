@@ -98,12 +98,14 @@ The core is built from one source tree with two profiles:
 | Profile | Includes | Use |
 | --- | --- | --- |
 | `full` | core + database + frontend assets | UI node, also manageable by another core |
-| `headless` | core only | minimal node on a managed host |
+| `headless` | core only | minimal execution shell on a managed host |
 
 The profiles are a compile-time choice, not a role. Both expose the same
-runtime API, the same module host and the same module registry. The headless
-profile exists because the agent size guard (25 MiB) cannot include the
-database and web framework stack.
+runtime API and the same primitive operations. The headless profile's target is
+a thin, stateless execution shell that the controller drives; its module host
+is optional and only adds node-side features such as metrics, raw logs,
+terminal or node-side ACME. The profile exists because the agent size guard
+(25 MiB) cannot include the database and web framework stack.
 
 ## Building modules
 
@@ -217,7 +219,9 @@ migration order for one capability is:
   contract. The in-process PTY remains the fallback.
 - The `files` module owns allowlisted file reads and transactional writes on
   both node kinds; it replaced the separate `nginx-files` and `nginx-apply`
-  artifacts, and the core retires the old registrations on upgrade.
+  artifacts, and the core retires the old registrations on upgrade. A shell
+  with the module host disabled still serves the core apply endpoint, which the
+  controller uses for basic site deployment.
 - Nginx basic `test`, `reload` and `restart` run in the core on both node kinds.
   The agent exposes them under `/agent/v1/nginx/*`; the controller keeps the
   caller's restart operation id and translates the agent snapshot on status
