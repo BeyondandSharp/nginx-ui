@@ -19,8 +19,8 @@ Browser -> full core (nginx-ui) --signed HTTPS--> execution shell (nginx-ui-agen
   (authentication, settings, deployment targets, log indexing).
 - **Execution shell**: verifies Ed25519-signed requests, pairs with a full
   core, enforces limits, applies file/nginx primitives and hosts the modules
-  that provide node-side features (files, control, metrics, logs, terminal,
-  ACME). It keeps a small local store for applied state and local inventory,
+  that provide node-side features (files, metrics, logs, terminal, ACME, DNS,
+  self-check, reboot). Basic nginx control stays in the core. It keeps a small local store for applied state and local inventory,
   not a copy of the controller's records.
 - **Runtime core**: the library behind the shell. It owns local nginx control
   primitives, allowlisted file transactions, bounded log reads and host
@@ -39,10 +39,10 @@ controller:
 - the shell exposes authenticated primitives (allowlisted file
   read/write/rename/remove/symlink, `nginx -t`, reload, restart, status, bounded
   log reads, host metrics) **and** hosts the modules built on top of them;
-- a feature is a combination of modules: for example site deployment needs the
-  files (transactional writes) and control (nginx test/reload) modules, while
-  metrics, raw logs, terminal and node-side ACME add the collector, log,
-  terminal and acme modules;
+- a feature is a combination of core primitives and modules: site deployment
+  uses the core apply/nginx-control primitives (optionally the files module for
+  the file page), while metrics, raw logs, terminal, node-side ACME, DNS checks,
+  self-check and reboot are provided by their respective modules;
 - the module host is **part of the normal node profile** and must stay enabled
   in managed deployments (`agent.modules = true`). The core apply endpoint
   remains as a compatibility/diagnostic fallback, not as the target mode;
@@ -65,12 +65,18 @@ run nginx directly.
 
 | Module | Provides | Uses |
 | --- | --- | --- |
-| `files` | transactional file writes, symlinks, renames and removals | apply endpoint, allowlisted roots |
-| `control` | nginx test, reload, restart and status operations | nginx control primitives |
-| `collector` | host metrics and per-site statistics | bounded host reads |
+| `files` | file page actions and allowlisted file reads/writes with nginx test/reload | apply endpoint, allowlisted roots |
+| `metrics-collect` | richer metrics via stub_status and proxy targets | bounded host/nginx reads |
 | `log-display` | raw log listing and tailing | bounded log readers |
-| `terminal` | interactive shell sessions | explicit terminal session API |
-| `acme` | node-side ACME issuance | node-side challenge material |
+| `terminal-node` | interactive shell sessions | explicit terminal session API |
+| `acme-node` | node-side ACME issuance | node-side challenge material |
+| `dns-node` | DNS resolution and TXT propagation checks | node DNS resolver |
+| `selfcheck-node` | runtime node self-check tasks | shell primitives |
+| `nginx-reboot` | host reboot action | explicit reboot permission |
+
+Nginx test, reload, restart and status are **core primitives**, not a module.
+The core also exposes apply, read/stat/list, inventory, log read/tail, pairing
+and host metrics without any module installed.
 
 The controller installs and signs modules; the shell verifies the signed
 artifact, runs it with the agent's privileges and exposes only the declared
@@ -168,14 +174,17 @@ dependencies.
 
 | Feature | Modules that provide it |
 | --- | --- |
-| Sites, streams, snippets, access lists | `files` (transactional writes) + `control` (nginx test/reload); the controller edits |
-| Configuration files | `files`; the shell primitives are the fallback |
-| Certificate deployment | `files` (or primitives) with the controller pushing the pair |
-| nginx test / reload / restart / status | core primitives + `control` |
-| Dashboard metrics and node status | core status + `collector` |
-| Certificate issuance on the node | `acme` |
+| Sites, streams, snippets, access lists | core apply + nginx control; the controller edits |
+| Configuration files | core apply/read/stat/list; `files` adds the file page |
+| Certificate deployment | core apply with the controller pushing the pair |
+| nginx test / reload / restart / status | core primitives |
+| Dashboard metrics and node status | core status; `metrics-collect` adds richer collection |
+| Certificate issuance on the node | `acme-node` |
+| DNS checks on the node | `dns-node` |
+| Node self-check tasks | `selfcheck-node` |
+| Host reboot action | `nginx-reboot` |
 | Raw log page | `log-display` |
-| Terminal | `terminal` |
+| Terminal | `terminal-node` |
 | Log search and analytics | No (controller-side only) |
 | MCP, LLM, node-local settings, backup, self-upgrade | No |
 | Runtime editor while the node is offline | No |

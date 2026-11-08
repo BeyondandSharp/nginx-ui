@@ -103,8 +103,9 @@ The core is built from one source tree with two profiles:
 The profiles are a compile-time choice, not a role. Both expose the same
 runtime API, primitive operations and module host. The headless profile is an
 execution shell that the controller drives plus the modules that provide its
-features: file transactions, nginx control, metrics, logs, terminal and
-node-side ACME. It keeps only a small local store for applied state and local
+features: the files page, richer metrics, logs, terminal, node-side ACME, DNS,
+self-check and reboot. Nginx control and the apply/read primitives stay in the
+core. It keeps only a small local store for applied state and local
 inventory, does not replicate the controller database and does not sync back
 automatically. The module host is part of the supported profile; the core apply
 endpoint remains a compatibility fallback. The profile exists because the agent
