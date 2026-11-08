@@ -14,6 +14,48 @@ const curd = ref()
 const loadingFromSettings = ref(false)
 const loadingReload = ref(false)
 const loadingRestart = ref(false)
+const inventoryOpen = ref(false)
+const inventoryLoading = ref(false)
+const inventorySummary = ref<Array<{ id: number, name: string, total: number, unmanaged: number, drifted: number, error?: string }>>([])
+
+const inventoryColumns = [
+  {
+    title: $gettext('Name'),
+    dataIndex: 'name',
+  },
+  {
+    title: $gettext('Total'),
+    dataIndex: 'total',
+  },
+  {
+    title: $gettext('Unmanaged'),
+    dataIndex: 'unmanaged',
+  },
+  {
+    title: $gettext('Drifted'),
+    dataIndex: 'drifted',
+  },
+  {
+    title: $gettext('Error'),
+    dataIndex: 'error',
+    ellipsis: true,
+  },
+]
+
+async function openInventorySummary() {
+  inventoryLoading.value = true
+  try {
+    const response = await nodeApi.getInventorySummary()
+    inventorySummary.value = response.nodes ?? []
+    inventoryOpen.value = true
+  }
+  catch {
+    // The HTTP interceptor reports the error.
+  }
+  finally {
+    inventoryLoading.value = false
+  }
+}
 
 // Auto refresh logic
 const isAutoRefresh = ref(true)
@@ -157,6 +199,9 @@ const inTrash = computed(() => {
         <AButton size="small" type="link" :loading="loadingFromSettings" @click="loadFromSettings">
           {{ $gettext('Load from settings') }}
         </AButton>
+        <AButton size="small" type="link" :loading="inventoryLoading" @click="openInventorySummary">
+          {{ $gettext('Inventory') }}
+        </AButton>
       </template>
 
       <template #afterListActions>
@@ -180,6 +225,21 @@ const inTrash = computed(() => {
     </StdCurd>
 
     <BatchUpgrader ref="refUpgrader" @success="curd.refresh()" />
+
+    <AModal
+      v-model:open="inventoryOpen"
+      :title="$gettext('Node inventory summary')"
+      :footer="null"
+      width="800px"
+    >
+      <ATable
+        size="small"
+        :columns="inventoryColumns"
+        :data-source="inventorySummary"
+        :row-key="(record: { id: number }) => record.id"
+        :pagination="false"
+      />
+    </AModal>
 
     <SyncConfigs ref="refSyncConfigs" />
 

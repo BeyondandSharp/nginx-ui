@@ -123,6 +123,7 @@ const nodeApi = extendCurdApi(useCurdApi<Node>(baseUrl), {
   reloadNginx,
   restartNginx,
   syncConfigs,
+  getInventorySummary: () => http.get<{ nodes: Array<{ id: number, name: string, total: number, unmanaged: number, drifted: number, error?: string }> }>('node_inventory_summary'),
   getLocalList,
   getSecret: (id: number) => http.get<{ value: string }>(`${baseUrl}/${id}/secret`),
   rotateCredential: (id: number) => http.post(`${baseUrl}/${id}/credentials/rotate`),

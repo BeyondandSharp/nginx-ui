@@ -13,6 +13,7 @@ func InitRouter(r *gin.RouterGroup) {
 
 	// Node
 	r.GET("nodes", GetNodeList)
+	r.GET("node_inventory_summary", GetNodeInventorySummary)
 	nodeGroup := r.Group("nodes")
 	{
 		nodeGroup.GET("/:id", GetNode)
