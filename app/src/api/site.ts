@@ -124,6 +124,7 @@ const site = extendCurdApi(useCurdApi<Site>(baseUrl), {
   getNodeResources: () => http.get<{ entries: NodeSiteInventoryEntry[] }>('node_inventory'),
   importFromNode: (data: { path: string, description?: string }) => http.post<Site>('site_import', data),
   importSnippetFromNode: (path: string) => http.post<{ name: string }>('snippet_import', { path }),
+  importAccessListFromNode: (path: string) => http.post('access_list_import', { path }),
 })
 
 export default site

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/0xJacky/Nginx-UI/internal/access_list"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -249,4 +250,133 @@ func siteAvailablePath(name string) (string, error) {
 
 func siteEnabledPath(name string) (string, error) {
 	return filepath.Join(nginx.GetConfPath("sites-enabled"), name), nil
+}
+
+type importAccessListRequest struct {
+	Path string `json:"path" binding:"required"`
+}
+
+// ImportAccessList adopts a rendered access list from the selected runtime
+// node. The rendered file is flattened back into rules; references cannot be
+// reconstructed from the file, so the imported list keeps the effective rules.
+func ImportAccessList(c *gin.Context) {
+	var request importAccessListRequest
+	if !cosy.BindAndValid(c, &request) {
+		return
+	}
+	_, client, err := nodemodule.Target(c)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if client == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "select a runtime node before importing"})
+		return
+	}
+	inventory, err := client.Inventory(c.Request.Context())
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	var entry *nodeSiteEntry
+	for _, item := range inventory.Entries {
+		if item.Kind == "access_list" && item.Path == request.Path {
+			entry = &nodeSiteEntry{Name: item.Name, Path: item.Path, Enabled: item.Enabled}
+			break
+		}
+	}
+	if entry == nil {
+		c.JSON(http.StatusNotFound, gin.H{"message": "file is not in the node inventory"})
+		return
+	}
+	payload, err := client.ReadNodeFile(c.Request.Context(), entry.Path)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	list, err := parseAccessList(entry.Name, payload.Content)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		return
+	}
+	existing, err := query.AccessList.Where(query.AccessList.Slug.Eq(list.Slug)).First()
+	if err == nil {
+		if sameAccessList(existing, list) {
+			c.JSON(http.StatusOK, existing)
+			return
+		}
+		c.JSON(http.StatusConflict, gin.H{"message": "an access list with this slug already exists in the controller"})
+		return
+	}
+	result, err := access_list.Save(list)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result.List)
+}
+
+// parseAccessList converts a rendered access list file back into rules. The
+// header written by the renderer provides the name; allow/deny lines become
+// rules and the final "<fallback> all;" line sets the fallback.
+func parseAccessList(fileName, content string) (*model.AccessList, error) {
+	slug := strings.TrimSuffix(filepath.Base(fileName), ".conf")
+	if !access_list.ValidSlug(slug) {
+		return nil, errors.New("access list file name is not a valid slug")
+	}
+	list := &model.AccessList{Name: slug, Slug: slug, Fallback: model.AccessFallbackDeny}
+	headerPrefix := "# Managed by Nginx UI: access list "
+	for _, raw := range strings.Split(content, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, headerPrefix) {
+			rest := strings.TrimPrefix(line, headerPrefix)
+			if end := strings.Index(rest, `" (`); end > 0 && strings.HasPrefix(rest, `"`) {
+				list.Name = strings.TrimSpace(rest[1:end])
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		note := ""
+		if index := strings.Index(line, "#"); index >= 0 {
+			note = strings.TrimSpace(line[index+1:])
+			line = strings.TrimSpace(line[:index])
+		}
+		fields := strings.Fields(line)
+		if len(fields) != 2 || !strings.HasSuffix(fields[1], ";") {
+			return nil, errors.New("unsupported access list line: " + line)
+		}
+		kind := fields[0]
+		if kind != model.AccessRuleAllow && kind != model.AccessRuleDeny {
+			return nil, errors.New("unsupported access list rule: " + line)
+		}
+		value := strings.TrimSuffix(fields[1], ";")
+		if value == "" {
+			return nil, errors.New("empty access list rule value")
+		}
+		if value == "all" {
+			list.Fallback = kind
+			continue
+		}
+		list.Rules = append(list.Rules, model.AccessRule{Type: kind, Value: value, Note: note})
+	}
+	return list, nil
+}
+
+func sameAccessList(existing, imported *model.AccessList) bool {
+	if existing.Name != imported.Name || existing.Fallback != imported.Fallback || len(existing.Rules) != len(imported.Rules) {
+		return false
+	}
+	for index := range existing.Rules {
+		if existing.Rules[index].Type != imported.Rules[index].Type ||
+			existing.Rules[index].Value != imported.Rules[index].Value ||
+			existing.Rules[index].Note != imported.Rules[index].Note {
+			return false
+		}
+	}
+	return true
 }
