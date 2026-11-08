@@ -156,7 +156,7 @@ async function load() {
       // disabled module must not break the module manager itself.
       modulesApi.audits(20).catch(() => ({ audits: [] })),
       modulesApi.auditEvents(20).catch(() => ({ events: [] })),
-      modulesApi.capabilities().catch(() => ({ capabilities: {} })),
+      modulesApi.capabilities(true).catch(() => ({ capabilities: {} })),
       modulesApi.storage().catch(() => ({ storage: null })),
       modulesApi.config().catch(() => ({ signature_required: false })),
     ])
@@ -180,9 +180,9 @@ async function toggle(module: RegistryModule, enabled: boolean) {
   toggling.value[key] = true
   try {
     if (enabled)
-      await modulesApi.enable(module.name)
+      await modulesApi.enable(module.name, module.scope === 'local')
     else
-      await modulesApi.disable(module.name)
+      await modulesApi.disable(module.name, module.scope === 'local')
     await Promise.all([
       load(),
       refreshNavigation(),
@@ -201,7 +201,7 @@ async function toggle(module: RegistryModule, enabled: boolean) {
 
 async function rollback(module: RegistryModule) {
   try {
-    await modulesApi.rollback(module.name)
+    await modulesApi.rollback(module.name, module.scope === 'local')
     await load()
     message.success($gettext('Module rolled back'))
   }
@@ -216,7 +216,7 @@ async function install(module: RegistryModule) {
   try {
     // Enabling installs a bundled module on either node: the local runner
     // installs from the distribution, the node API does the same on demand.
-    await modulesApi.enable(module.name)
+    await modulesApi.enable(module.name, module.scope === 'local')
     await load()
     refreshNavigation()
     message.success($gettext('Module installed'))
@@ -258,7 +258,7 @@ async function installModuleArtifact() {
 
 async function openSettings(module: RegistryModule) {
   try {
-    const response = await modulesApi.settings(module.name)
+    const response = await modulesApi.settings(module.name, module.scope === 'local')
     settingsSchema.value = response.settings ?? []
     settingsValues.value = { ...response.values }
     settingsModule.value = module
@@ -282,7 +282,7 @@ async function saveSettings() {
     return
   settingsSaving.value = true
   try {
-    await modulesApi.saveSettings(settingsModule.value.name, settingsValues.value)
+    await modulesApi.saveSettings(settingsModule.value.name, settingsValues.value, settingsModule.value.scope === 'local')
     settingsOpen.value = false
     await load()
     message.success($gettext('Module settings saved'))
@@ -320,6 +320,7 @@ async function uninstall(module: RegistryModule) {
       module.name,
       dependentsOf(module).length > 0,
       purgeData.value && module.scope === 'local',
+      module.scope === 'local',
     )
     await load()
     refreshNavigation()
@@ -391,7 +392,7 @@ function auditStatusColor(status: string): string {
 
 async function restart(module: RegistryModule) {
   try {
-    await modulesApi.restartWorker(module.name)
+    await modulesApi.restartWorker(module.name, module.scope === 'local')
     message.success($gettext('Worker restarted'))
   }
   catch {

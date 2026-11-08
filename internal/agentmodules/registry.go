@@ -67,8 +67,16 @@ func List(ctx context.Context, client *agentclient.Client) []ModuleInfo {
 		item := ModuleInfo{
 			Name: spec.Name, Version: spec.Version,
 			Description:  moduleDescriptions[spec.Name],
+			Runtime:      spec.Runtime,
 			Features:     spec.Features,
 			Dependencies: spec.Dependencies,
+			Provides:     spec.Provides,
+			Capabilities: spec.Capabilities,
+			Permissions:  spec.Permissions,
+			Routes:       spec.Routes,
+			LegacyRoutes: spec.LegacyRoutes,
+			Menu:         spec.Menu,
+			Settings:     spec.Settings,
 			Size:         artifactSize(info.GOOS, info.GOARCH, spec.Artifact),
 		}
 		state, err := client.ModuleStatusNamed(ctx, spec.Name)
@@ -80,19 +88,42 @@ func List(ctx context.Context, client *agentclient.Client) []ModuleInfo {
 		item.Installed = state.Installed
 		item.Enabled = state.Enabled
 		item.Active = state.Active
-		item.Kind = state.Kind
-		item.Runtime = state.Runtime
+		if state.Kind != "" {
+			item.Kind = state.Kind
+		}
+		if state.Runtime != "" {
+			item.Runtime = state.Runtime
+		}
 		item.Builtin = state.Builtin
 		item.Mandatory = state.Mandatory
-		item.Routes = state.Routes
-		item.LegacyRoutes = state.LegacyRoutes
-		item.Menu = state.Menu
-		item.Settings = state.Settings
-		item.Permissions = state.Permissions
-		item.Provides = state.Provides
-		item.Capabilities = state.Capabilities
+		if len(state.Routes) > 0 {
+			item.Routes = state.Routes
+		}
+		if len(state.LegacyRoutes) > 0 {
+			item.LegacyRoutes = state.LegacyRoutes
+		}
+		if len(state.Menu) > 0 {
+			item.Menu = state.Menu
+		}
+		if len(state.Settings) > 0 {
+			item.Settings = state.Settings
+		}
+		if len(state.Permissions) > 0 {
+			item.Permissions = state.Permissions
+		}
+		if len(state.Provides) > 0 {
+			item.Provides = state.Provides
+		}
+		if len(state.Capabilities) > 0 {
+			item.Capabilities = state.Capabilities
+		}
 		item.Health = state.Health
-		item.Dependencies = state.Dependencies
+		if len(state.Dependencies) > 0 {
+			item.Dependencies = state.Dependencies
+		}
+		if state.Version != "" {
+			item.Version = state.Version
+		}
 		if len(state.Features) > 0 {
 			item.Features = state.Features
 		}

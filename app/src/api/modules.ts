@@ -144,6 +144,12 @@ export interface RuntimeModuleList {
   modules: RuntimeModule[]
 }
 
+function localConfig(local = false) {
+  return local
+    ? { skipNodeProxy: true }
+    : undefined
+}
+
 function auditQuery(limit: number, filter: AuditEventFilter): string {
   const params = new URLSearchParams()
   if (limit > 0)
@@ -156,35 +162,38 @@ function auditQuery(limit: number, filter: AuditEventFilter): string {
 }
 
 const modulesApi = {
-  audits(limit = 100): Promise<{ audits: Array<{ time: string, module: string, action: string }> }> {
-    return http.get(`/audit/module-actions?limit=${limit}`) as Promise<{ audits: Array<{ time: string, module: string, action: string }> }>
+  audits(limit = 100, local = true): Promise<{ audits: Array<{ time: string, module: string, action: string }> }> {
+    return http.get(`/audit/module-actions?limit=${limit}`, localConfig(local)) as Promise<{ audits: Array<{ time: string, module: string, action: string }> }>
   },
-  auditEvents(limit = 100, filter: AuditEventFilter = {}): Promise<{ events: AuditEvent[] }> {
-    return http.get(`/audit/events?${auditQuery(limit, filter)}`) as Promise<{ events: AuditEvent[] }>
+  auditEvents(limit = 100, filter: AuditEventFilter = {}, local = true): Promise<{ events: AuditEvent[] }> {
+    return http.get(`/audit/events?${auditQuery(limit, filter)}`, localConfig(local)) as Promise<{ events: AuditEvent[] }>
   },
-  exportAuditEvents(filter: AuditEventFilter = {}, format: 'jsonl' | 'csv' = 'jsonl'): Promise<Blob> {
-    return http.get(`/audit/events/export?${auditQuery(0, filter)}&format=${format}`, { responseType: 'blob' }) as Promise<Blob>
+  exportAuditEvents(filter: AuditEventFilter = {}, format: 'jsonl' | 'csv' = 'jsonl', local = true): Promise<Blob> {
+    return http.get(`/audit/events/export?${auditQuery(0, filter)}&format=${format}`, {
+      ...localConfig(local),
+      responseType: 'blob',
+    }) as Promise<Blob>
   },
-  capabilities(): Promise<CapabilityList> {
-    return http.get('/modules/capabilities') as Promise<CapabilityList>
+  capabilities(local = false): Promise<CapabilityList> {
+    return http.get('/modules/capabilities', localConfig(local)) as Promise<CapabilityList>
   },
-  storage(): Promise<{ storage: StorageSnapshot }> {
-    return http.get('/modules/storage') as Promise<{ storage: StorageSnapshot }>
+  storage(local = true): Promise<{ storage: StorageSnapshot }> {
+    return http.get('/modules/storage', localConfig(local)) as Promise<{ storage: StorageSnapshot }>
   },
   registry(): Promise<ModuleRegistry> {
     return http.get('/modules/registry') as Promise<ModuleRegistry>
   },
-  config(): Promise<ModuleConfig> {
-    return http.get('/modules/config') as Promise<ModuleConfig>
+  config(local = true): Promise<ModuleConfig> {
+    return http.get('/modules/config', localConfig(local)) as Promise<ModuleConfig>
   },
   install(payload: ModuleArtifactInstallRequest): Promise<RuntimeModule> {
-    return http.post('/modules/install', payload) as Promise<RuntimeModule>
+    return http.post('/modules/install', payload, localConfig(true)) as Promise<RuntimeModule>
   },
-  settings(name: string): Promise<ModuleSettings> {
-    return http.get(`/modules/${encodeURIComponent(name)}/settings`) as Promise<ModuleSettings>
+  settings(name: string, local = false): Promise<ModuleSettings> {
+    return http.get(`/modules/${encodeURIComponent(name)}/settings`, localConfig(local)) as Promise<ModuleSettings>
   },
-  saveSettings(name: string, values: Record<string, string>): Promise<ModuleSettings> {
-    return http.put(`/modules/${encodeURIComponent(name)}/settings`, { values }) as Promise<ModuleSettings>
+  saveSettings(name: string, values: Record<string, string>, local = false): Promise<ModuleSettings> {
+    return http.put(`/modules/${encodeURIComponent(name)}/settings`, { values }, localConfig(local)) as Promise<ModuleSettings>
   },
   navigation(): Promise<Navigation> {
     return http.get('/modules/navigation') as Promise<Navigation>
@@ -195,20 +204,21 @@ const modulesApi = {
   list(): Promise<RuntimeModuleList> {
     return http.get('/modules') as Promise<RuntimeModuleList>
   },
-  enable(name: string): Promise<RuntimeModule> {
-    return http.post(`/modules/${encodeURIComponent(name)}/enable`) as Promise<RuntimeModule>
+  enable(name: string, local = false): Promise<RuntimeModule> {
+    return http.post(`/modules/${encodeURIComponent(name)}/enable`, undefined, localConfig(local)) as Promise<RuntimeModule>
   },
-  rollback(name: string): Promise<RuntimeModule> {
-    return http.post(`/modules/${encodeURIComponent(name)}/rollback`) as Promise<RuntimeModule>
+  rollback(name: string, local = false): Promise<RuntimeModule> {
+    return http.post(`/modules/${encodeURIComponent(name)}/rollback`, undefined, localConfig(local)) as Promise<RuntimeModule>
   },
-  restartWorker(name: string): Promise<void> {
-    return http.post(`/modules/${encodeURIComponent(name)}/restart`) as Promise<void>
+  restartWorker(name: string, local = false): Promise<void> {
+    return http.post(`/modules/${encodeURIComponent(name)}/restart`, undefined, localConfig(local)) as Promise<void>
   },
-  disable(name: string): Promise<RuntimeModule> {
-    return http.post(`/modules/${encodeURIComponent(name)}/disable`) as Promise<RuntimeModule>
+  disable(name: string, local = false): Promise<RuntimeModule> {
+    return http.post(`/modules/${encodeURIComponent(name)}/disable`, undefined, localConfig(local)) as Promise<RuntimeModule>
   },
-  uninstall(name: string, cascade = false, purge = false): Promise<{ removed: string[], purged?: boolean }> {
+  uninstall(name: string, cascade = false, purge = false, local = false): Promise<{ removed: string[], purged?: boolean }> {
     return http.delete(`/modules/${encodeURIComponent(name)}`, {
+      ...localConfig(local),
       params: {
         cascade: cascade || undefined,
         purge: purge || undefined,
