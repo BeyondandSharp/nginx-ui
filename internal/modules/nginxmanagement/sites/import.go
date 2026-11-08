@@ -380,7 +380,14 @@ func ImportAccessList(c *gin.Context) {
 		return
 	}
 	moduleaudit.Record("nginx-management", "access_list.import")
-	c.JSON(http.StatusOK, result.List)
+	warnings := make([]string, 0)
+	if strings.Contains(payload.Content, "# >>> ") {
+		warnings = append(warnings, "access list references were flattened; later changes to the referenced lists will not propagate")
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"access_list": result.List,
+		"warnings":    warnings,
+	})
 }
 
 // parseAccessList converts a rendered access list file back into rules. The

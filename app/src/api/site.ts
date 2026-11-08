@@ -124,7 +124,7 @@ const site = extendCurdApi(useCurdApi<Site>(baseUrl), {
   getNodeResources: () => http.get<{ entries: NodeSiteInventoryEntry[] }>('node_inventory'),
   importFromNode: (data: { path: string, description?: string, namespace_id?: number }) => http.post<{ site: Site, warnings?: string[] }>('site_import', data),
   importSnippetFromNode: (path: string) => http.post<{ name: string, warnings?: string[] }>('snippet_import', { path }),
-  importAccessListFromNode: (path: string) => http.post('access_list_import', { path }),
+  importAccessListFromNode: (path: string) => http.post<{ access_list: unknown, warnings?: string[] }>('access_list_import', { path }),
   importStreamFromNode: (path: string) => http.post<{ stream: unknown, warnings?: string[] }>('stream_import', { path }),
   importCertificateFromNode: (path: string) => http.post('certificate_import', { path }),
 })

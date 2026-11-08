@@ -232,7 +232,8 @@ async function importNodeSnippet(entry: NodeSiteInventoryEntry) {
 
 async function importNodeAccessList(entry: NodeSiteInventoryEntry) {
   try {
-    await site.importAccessListFromNode(entry.path)
+    const response = await site.importAccessListFromNode(entry.path)
+    showImportWarnings(response.warnings)
     message.success($gettext('Access list imported'))
     void refreshNodeInventoryState()
   }
