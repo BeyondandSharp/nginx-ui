@@ -4,6 +4,7 @@ import { CloudUploadOutlined, SafetyCertificateOutlined, SearchOutlined } from '
 import { StdTable } from '@uozi-admin/curd'
 import { Tag } from 'antdv-next'
 import cert from '@/api/cert'
+import { useStorageEvents } from '@/composables/useStorageEvents'
 import { useGlobalStore } from '@/pinia'
 import WildcardCertificate from '../components/DNSIssueCertificate.vue'
 import RemoveCert from '../components/RemoveCert.vue'
@@ -14,6 +15,11 @@ const refWildcard = ref()
 const refTable = ref()
 
 const globalStore = useGlobalStore()
+
+useStorageEvents(event => {
+  if (event.collection === 'cert-store/certificates')
+    refTable.value?.refresh?.()
+}, event => event.schema === 'store.v1')
 
 const { processingStatus } = storeToRefs(globalStore)
 
