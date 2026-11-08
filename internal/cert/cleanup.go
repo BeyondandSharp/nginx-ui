@@ -1,8 +1,13 @@
 package cert
 
 import (
+	"context"
+	"errors"
+
+	certstorestore "github.com/0xJacky/Nginx-UI/internal/modules/certstore/store"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/uozi-tech/cosy/logger"
+	"gorm.io/gorm"
 )
 
 // SweepStalePending converts any pending cert records to failure.
@@ -15,6 +20,40 @@ func SweepStalePending() error {
 		return nil
 	}
 
+	var ids []uint64
+	if err := db.Model(&model.Cert{}).
+		Where("status = ?", model.CertStatusPending).
+		Pluck("id", &ids).Error; err != nil {
+		logger.Errorf("SweepStalePending: %v", err)
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+
+	converted := 0
+	for _, id := range ids {
+		if _, err := certstorestore.UpdateCertificate(context.Background(), id, func(stored *model.Cert) {
+			stored.Status = model.CertStatusFailure
+			stored.LastError = "Server restarted during issuance"
+		}); err != nil {
+			if errors.Is(err, certstorestore.ErrUnavailable) || errors.Is(err, certstorestore.ErrDisabled) {
+				return sweepStalePendingDirect(db)
+			}
+			logger.Errorf("SweepStalePending: %v", err)
+			return err
+		}
+		converted++
+	}
+	if converted > 0 {
+		logger.Infof("SweepStalePending: converted %d pending cert(s) to failure", converted)
+	}
+	return nil
+}
+
+// sweepStalePendingDirect is the bulk fallback used before the certificate
+// provider is registered.
+func sweepStalePendingDirect(db *gorm.DB) error {
 	result := db.Model(&model.Cert{}).
 		Where("status = ?", model.CertStatusPending).
 		Updates(map[string]any{

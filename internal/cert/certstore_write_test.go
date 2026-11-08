@@ -175,3 +175,42 @@ func TestPersistCertDraftThroughProvider(t *testing.T) {
 	require.Equal(t, "fresh.conf", created.Filename)
 	require.Equal(t, uint64(2), created.Version)
 }
+
+func TestSweepStalePendingThroughProvider(t *testing.T) {
+	t.Setenv("NGINX_UI_MODULE_AUDIT_PATH", filepath.Join(t.TempDir(), "module-audit.jsonl"))
+	previousSecret := settings.CryptoSettings.Secret
+	settings.CryptoSettings.Secret = "sweep-key"
+	t.Cleanup(func() { settings.CryptoSettings.Secret = previousSecret })
+
+	db, err := gorm.Open(sqlite.Open(testdb.DSN(t)), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.Cert{}))
+	broker := storage.NewBroker()
+	require.NoError(t, certstorestore.Initialize(db, broker))
+	previousDB := model.UseDB()
+	model.Use(db)
+	t.Cleanup(func() {
+		certstorestore.Disable()
+		model.Use(previousDB)
+	})
+
+	pendingA := &model.Cert{Name: "a", Filename: "a.conf", Status: model.CertStatusPending}
+	pendingB := &model.Cert{Name: "b", Filename: "b.conf", Status: model.CertStatusPending}
+	success := &model.Cert{Name: "c", Filename: "c.conf", Status: model.CertStatusSuccess}
+	for _, record := range []*model.Cert{pendingA, pendingB, success} {
+		require.NoError(t, db.Create(record).Error)
+	}
+
+	require.NoError(t, SweepStalePending())
+	for _, id := range []uint64{pendingA.ID, pendingB.ID} {
+		var stored model.Cert
+		require.NoError(t, db.First(&stored, id).Error)
+		require.Equal(t, model.CertStatusFailure, stored.Status)
+		require.Equal(t, "Server restarted during issuance", stored.LastError)
+		require.Equal(t, uint64(2), stored.Version)
+	}
+	var untouched model.Cert
+	require.NoError(t, db.First(&untouched, success.ID).Error)
+	require.Equal(t, model.CertStatusSuccess, untouched.Status)
+	require.Equal(t, uint64(1), untouched.Version)
+}
