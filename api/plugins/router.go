@@ -98,6 +98,7 @@ func getHost() (*coremodules.Host, error) {
 			_ = installSelfcheckModule(host)
 			_ = installTerminalModule(host)
 			_ = installUpgradeModule(host)
+			_ = installCertStoreModule(host)
 		}
 	})
 	return host, hostErr

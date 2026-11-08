@@ -16,6 +16,7 @@ exposes it through least-privilege storage grants.
 | `selfcheck` | `nginx-selfcheck-controller-module` | setup routes, runtime-node fallback | 5 |
 | `terminal` | `nginx-terminal-controller-module` | authentication, caller gates, demo refusal, runtime-agent PTY proxy | 6 |
 | `upgrade` | `nginx-upgrade-module` | upgrade execution (`internal/upgrader` -> risefront restart) | 7 |
+| `cert-store` | `nginx-cert-store-module` | certificate record provider, runtime-node fallback, revocation WebSocket | 8 |
 
 ## Common pattern
 
@@ -261,6 +262,67 @@ Delivered:
   disable, remove, artifact-file removal, purge and reinstall.
 
 
+## Phase 8: cert-store — done
+
+Why last: the certificate handlers are the most entangled with the core. They
+read and write certificate material under the nginx configuration directory,
+run `internal/cert` issuance helpers, publish notifications, sync files to
+remote nodes and parse uploads; a rewrite against the storage contract would
+have to move all of that behind new bridges.
+
+Delivered:
+
+- `cmd/plugins/cert-store` (`nginx-cert-store-module`) and
+  `internal/modules/certstore/moduleapi`. The artifact is a transitional
+  lift-and-shift: it links the `internal/modules/certstore` handler package and
+  rebuilds only the state those handlers read. It is the cheapest reliable way
+  to move the API without changing payloads; the core keeps the same handler
+  package for the runtime-node fallback and the revocation WebSocket.
+- Artifact initialization is deliberately minimal and side-effect free:
+  `settings.Init` from the installer-exported `NGINX_UI_CONFIG_PATH`, the
+  in-memory cache, the Gin binding validators, then `cosy.InitDB` on the
+  existing core database. The core models are registered **after**
+  `cosy.InitDB` returns, so its auto-migration loop sees an empty model set and
+  the artifact applies no schema change; no cron job or core service starts.
+  `TestServerServesTheCertificateAPI` pins that by comparing `sqlite_master`
+  before and after a request. The artifact then registers the certificate record
+  provider on its own in-process broker, without a migration, so list/detail use
+  the same provider path (domain filter, version, secret encoding) as the core.
+- A missing configuration path or database answers 503 instead of crashing the
+  worker, matching the upgrade and selfcheck artifacts.
+- Manifest: `http`, `ui`; pages `/certificates`; feature `certificates`;
+  provides `certificates`; capability `files` scoped `local`; legacy prefixes
+  `/api/certs`, `/api/cert_recommendation`, `/api/cert_import`,
+  `/api/cert_discover_new`, `/api/cert_parse_archive`, `/api/cert_sync` and
+  `/api/self_signed_cert`.
+- `router/routers.go` registers every certificate HTTP route explicitly on the
+  authenticated proxy group, with the pre-migration `RequireSecureSession`
+  gates on the mutations. A `certStoreRouteHandler` wrapper keeps a runtime
+  (minimal-agent) node on the core handler, which scopes the view to the
+  records synced to that node; every other request dispatches to the artifact.
+  Revocation (`GET /api/certs/:id/revoke`) stays core-owned on the WebSocket
+  group with `RequireSecureSession` and `RejectInDemo`, because it talks to a
+  real ACME CA.
+- `internal/builtinmodules` no longer contains cert-store; `internal/modules/certstore`
+  keeps only the handlers and the WebSocket.
+- The artifact is the only controller artifact built with CGO: it opens the
+  SQLite database through gorm's CGO-backed driver. `.github/scripts/build-modules.sh`
+  uses the release job's musl compiler and static linker flags when they are
+  present, and the router test fixture builds the same artifact with
+  `CGO_ENABLED=1`.
+- Router matrix: artifact list/detail/download payloads, anonymous and
+  invalid-token rejection, the runtime-node core fallback, the core-owned
+  WebSocket route (including after removal), navigation attribution,
+  disable/enable, remove, remove + purge, reinstall and post-removal 404.
+
+Limitations: the core and the artifact open the same SQLite file. The artifact
+sets `_busy_timeout` to avoid most lock errors, but a write made by the artifact
+through the generic GORM path does not bump the versioned certificate provider,
+so a concurrent core write can be lost. The artifact also links core packages
+(`internal/nginx`, `internal/site`, `internal/cert`, `internal/notification`,
+`query`), so the headless agent dependency guard does not apply to it. This is
+the transitional cost the storage-contract rewrite would remove.
+
 ## Shared infrastructure follow-ups — done
 
 - CI builds every artifact under `cmd/plugins/` and includes the directory in
@@ -317,6 +379,14 @@ suite.
 - A missing notify or channel record now answers 404 with the cosy error shape.
   Before the migration the provider path surfaced it as a 500; the direct-table
   fallback already answered 404.
+- The cert-store artifact shares the core SQLite database and writes records
+  through the generic GORM layer, bypassing the versioned certificate provider.
+  Concurrent core issuance and an artifact management write can lose an
+  update; the busy timeout only prevents hard lock errors.
+- The cert-store artifact is the only controller artifact that requires CGO.
+  Release builds use the musl cross compiler and static linker flags the core
+  build job already installs; a non-Linux developer build needs a working C
+  toolchain for that artifact.
 - A module-level feature flag (code completion disabled) cannot reject a
   WebSocket handshake before the gateway upgrades the connection. The artifact
   closes the upgraded connection instead. Uninstalled or disabled modules are

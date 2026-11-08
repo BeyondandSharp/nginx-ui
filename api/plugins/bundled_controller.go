@@ -14,6 +14,7 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	certstoremoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/certstore/moduleapi"
 	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
 	"github.com/0xJacky/Nginx-UI/internal/modules/upgrade/moduleapi"
 	"github.com/0xJacky/Nginx-UI/internal/version"
@@ -36,6 +37,7 @@ func EnsureBundledControllerModules() error {
 	_ = installSelfcheckModule(host)
 	_ = installTerminalModule(host)
 	_ = installUpgradeModule(host)
+	_ = installCertStoreModule(host)
 	return nil
 }
 
@@ -165,7 +167,7 @@ func installSelfcheckModule(host *coremodules.Host) error {
 	if err != nil {
 		return err
 	}
-	env := selfcheckConfigEnv()
+	env := coreConfigPathEnv()
 	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
 		slices.Contains(state.Capabilities, "settings") &&
 		state.Env["NGINX_UI_CONFIG_PATH"] == env["NGINX_UI_CONFIG_PATH"] {
@@ -193,11 +195,11 @@ func installSelfcheckModule(host *coremodules.Host) error {
 	return err
 }
 
-// selfcheckConfigEnv exports the core configuration path to the selfcheck
-// artifact. The module process starts in the modules directory, so a relative
-// -config value is resolved against the core working directory before it is
-// handed over.
-func selfcheckConfigEnv() map[string]string {
+// coreConfigPathEnv exports the core configuration path to a controller
+// artifact that links code reading the core settings. The module process
+// starts in the modules directory, so a relative -config value is resolved
+// against the core working directory before it is handed over.
+func coreConfigPathEnv() map[string]string {
 	path := strings.TrimSpace(cSettings.ConfPath)
 	if path == "" {
 		return nil
@@ -356,6 +358,55 @@ func installUpgradeModule(host *coremodules.Host) error {
 		Env:         env,
 		LegacyRoutes: []agentapi.ModuleLegacyRoute{
 			{Prefix: "/api/upgrade"},
+		},
+	}, artifact)
+	return err
+}
+
+// installCertStoreModule installs the cert-store controller artifact. The
+// artifact serves the certificate HTTP API from the same app.ini and SQLite
+// database as the core, so the installer exports the configuration path and
+// reinstalls when it changes. The core keeps the certificate record provider
+// (issuance writes through it), the runtime-node fallback handlers and the
+// revocation WebSocket, because it talks to a real ACME CA and needs the
+// caller gates the controller applies before the upgrade.
+//
+// The certificate page is rendered by this core, so the ui permission keeps
+// the feature authoritative while a runtime node is selected.
+func installCertStoreModule(host *coremodules.Host) error {
+	const name, entry = "cert-store", "nginx-cert-store-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	env := coreConfigPathEnv()
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		slices.Contains(state.Capabilities, "files") &&
+		state.Env[certstoremoduleapi.ConfigPathEnv] == env[certstoremoduleapi.ConfigPathEnv] {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256:       hex.EncodeToString(sum[:]),
+		Permissions:  []string{"http", "ui"},
+		Features:     []string{"certificates"},
+		Pages:        []string{"/certificates"},
+		Provides:     []string{"certificates"},
+		Capabilities: []string{"files"},
+		// The certificate store stays on the controller that owns the
+		// database; a runtime node only exposes the external executors.
+		CapabilityScopes: map[string]string{"files": "local"},
+		Env:              env,
+		LegacyRoutes: []agentapi.ModuleLegacyRoute{
+			{Prefix: "/api/certs"},
+			{Prefix: "/api/cert_recommendation"},
+			{Prefix: "/api/cert_import"},
+			{Prefix: "/api/cert_discover_new"},
+			{Prefix: "/api/cert_parse_archive"},
+			{Prefix: "/api/cert_sync"},
+			{Prefix: "/api/self_signed_cert"},
 		},
 	}, artifact)
 	return err

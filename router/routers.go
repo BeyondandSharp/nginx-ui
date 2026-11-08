@@ -13,6 +13,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/audit"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
+	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/modules/notify/testmessage"
 	selfcheckmodule "github.com/0xJacky/Nginx-UI/internal/modules/selfcheck"
@@ -51,6 +52,23 @@ func analyticRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.Handler
 // The artifact handler stays a parameter so a test can prove the runtime branch
 // never reaches it.
 func selfcheckRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if nodecontext.IsRuntime(c) {
+			runtimeFallback(c)
+			return
+		}
+		artifact(c)
+	}
+}
+
+// certStoreRouteHandler selects who serves a certificate HTTP route. A
+// runtime (minimal-agent) node cannot host a controller artifact, so the
+// controller keeps the pre-migration handler, which scopes the certificate
+// view to the records synced to that node. Every other request, including a
+// local full core, dispatches to the certificate artifact exactly as before.
+// The artifact handler stays a parameter so a test can prove the runtime
+// branch never reaches it.
+func certStoreRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if nodecontext.IsRuntime(c) {
 			runtimeFallback(c)
@@ -249,6 +267,46 @@ func InitRouter() {
 			migrated.GET("/audit/events/export", modules.DispatchLegacy)
 			migrated.GET("/audit/module-actions", modules.DispatchLegacy)
 
+			// The certificate store moved into the cert-store controller
+			// artifact. The artifact claims the certificate HTTP prefixes; the
+			// routes are registered explicitly so the group middleware runs
+			// before the artifact dispatch, and the mutations keep the
+			// secure-session step-up gate they had as builtin routes. A runtime
+			// node is served by the core handler because a minimal agent cannot
+			// host a controller artifact. The revocation WebSocket stays
+			// core-owned on the WebSocket group below.
+			migrated.GET("/certs", certStoreRouteHandler(certstore.GetCertList, modules.DispatchLegacy))
+			migrated.GET("/certs/:id", certStoreRouteHandler(certstore.GetCert, modules.DispatchLegacy))
+			migrated.POST("/certs/:id/download", certStoreRouteHandler(certstore.DownloadCert, modules.DispatchLegacy))
+			migrated.POST("/cert_recommendation", certStoreRouteHandler(certstore.RecommendCert, modules.DispatchLegacy))
+			migrated.POST("/certs",
+				middleware.RequireSecureSession(),
+				certStoreRouteHandler(certstore.AddCert, modules.DispatchLegacy))
+			migrated.POST("/certs/:id",
+				middleware.RequireSecureSession(),
+				certStoreRouteHandler(certstore.ModifyCert, modules.DispatchLegacy))
+			migrated.DELETE("/certs/:id",
+				middleware.RequireSecureSession(),
+				certStoreRouteHandler(certstore.RemoveCert, modules.DispatchLegacy))
+			migrated.POST("/cert_import",
+				middleware.RequireSecureSession(),
+				certStoreRouteHandler(certstore.ImportExistingCert, modules.DispatchLegacy))
+			migrated.POST("/cert_discover_new",
+				middleware.RequireSecureSession(),
+				certStoreRouteHandler(certstore.DiscoverNewCerts, modules.DispatchLegacy))
+			migrated.POST("/cert_parse_archive",
+				middleware.RequireSecureSession(),
+				certStoreRouteHandler(certstore.ParseCertificateArchive, modules.DispatchLegacy))
+			migrated.PUT("/cert_sync",
+				middleware.RequireSecureSession(),
+				certStoreRouteHandler(certstore.SyncCertificate, modules.DispatchLegacy))
+			migrated.POST("/self_signed_cert",
+				middleware.RequireSecureSession(),
+				certStoreRouteHandler(certstore.GenerateSelfSignedCert, modules.DispatchLegacy))
+			migrated.POST("/self_signed_cert/:id",
+				middleware.RequireSecureSession(),
+				certStoreRouteHandler(certstore.ModifySelfSignedCert, modules.DispatchLegacy))
+
 			// The upgrade discovery API moved into the upgrade artifact. The
 			// upgrade execution itself stays core-owned on the WebSocket group
 			// below, because it restarts this process. /api/upgrade is not a
@@ -297,6 +355,14 @@ func InitRouter() {
 			// runtime node keeps the core handler because the minimal agent
 			// cannot host a controller artifact.
 			w.GET("/self_check/websocket", selfcheckRouteHandler(selfcheckmodule.CheckWebSocket, modules.DispatchLegacyWS))
+			// Certificate revocation stays in the core process: it talks to a
+			// real ACME CA and must run behind the secure-session step-up and
+			// the demo refusal. The artifact claims the HTTP certificate
+			// prefixes only, so the upgrade, the CA call and the record delete
+			// remain core-owned. A runtime node keeps the pre-migration
+			// controller-served feed.
+			w.GET("/certs/:id/revoke",
+				middleware.RequireSecureSession(), middleware.RejectInDemo(), certstore.RevokeCert)
 			// The upgrade execution stays in the core process: it runs
 			// internal/upgrader and restarts this process through risefront.
 			// The artifact claims the HTTP /api/upgrade prefix only, so this

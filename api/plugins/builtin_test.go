@@ -29,6 +29,7 @@ func writeBundledControllerArtifacts(t *testing.T) {
 		"nginx-selfcheck-controller-module",
 		"nginx-terminal-controller-module",
 		"nginx-upgrade-module",
+		"nginx-cert-store-module",
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(target, entry), []byte("#!/bin/sh\nexit 0\n"), 0o755))
 	}
@@ -61,7 +62,9 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/config"], "nginx-management did not mount the config API")
 	require.True(t, mounted["GET /api/nginx_logs"], "log-management did not mount the log list")
 	require.True(t, mounted["POST /api/nginx_log"], "log-management did not keep the legacy log page route")
-	require.True(t, mounted["GET /api/certs"], "cert-store did not mount the certificate list")
+	// The certificate API is an artifact now. router/routers.go registers the
+	// certificate routes explicitly, so the builtin mount no longer owns them.
+	require.False(t, mounted["GET /api/certs"], "cert-store is still mounted as a builtin")
 	require.True(t, mounted["GET /api/acme_users"], "acme did not mount the account list")
 	require.True(t, mounted["GET /api/dns_credentials"], "acme did not mount the DNS credential list")
 	require.True(t, mounted["GET /api/certificate/dns_providers"], "acme did not mount the DNS provider list")
@@ -128,12 +131,21 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.Equal(t, []string{"nginx_log"}, logs.Features)
 	require.Equal(t, []string{"logs"}, logs.Capabilities)
 
+	// The certificate API is an artifact now. The core keeps the certificate
+	// record provider, the runtime-node fallback and the revocation WebSocket.
 	certs, ok := host.Status("cert-store")
-	require.True(t, ok)
-	require.True(t, certs.Builtin)
-	require.False(t, certs.Mandatory)
+	require.True(t, ok, "the cert-store artifact was not installed")
+	require.False(t, certs.Builtin, "cert-store is still compiled into the core")
+	require.True(t, certs.Installed)
+	require.True(t, certs.Enabled)
 	require.Equal(t, []string{"certificates"}, certs.Provides)
 	require.Equal(t, []string{"files"}, certs.Capabilities)
+	require.Equal(t, "local", certs.CapabilityScopes["files"])
+	require.Equal(t, []string{"certificates"}, certs.Features)
+	require.Equal(t, []string{"/certificates"}, certs.Pages)
+	require.Contains(t, certs.Permissions, "http")
+	require.Contains(t, certs.Permissions, "ui")
+	require.NotContains(t, certs.Permissions, "websocket", "the revocation WebSocket stays core-owned")
 	require.True(t, host.CapabilityAvailable("certificates"))
 
 	acmeModule, ok := host.Status("acme")
@@ -280,6 +292,27 @@ func TestSelfcheckInstallerExportsCoreConfigPath(t *testing.T) {
 	require.Equal(t, cSettings.ConfPath, state.Env["NGINX_UI_CONFIG_PATH"])
 }
 
+// TestCertStoreInstallerExportsCoreConfigPath pins the module environment the
+// artifact needs to load the same app.ini and database as the core.
+func TestCertStoreInstallerExportsCoreConfigPath(t *testing.T) {
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+	writeBundledControllerArtifacts(t)
+
+	previousConfPath := cSettings.ConfPath
+	t.Cleanup(func() { cSettings.ConfPath = previousConfPath })
+	confPath := filepath.Join(t.TempDir(), "app.ini")
+	require.NoError(t, os.WriteFile(confPath, []byte("[database]\nName = database\n"), 0o644))
+	cSettings.ConfPath = confPath
+
+	host, err := getHost()
+	require.NoError(t, err)
+	state, ok := host.Status("cert-store")
+	require.True(t, ok, "the cert-store artifact was not installed")
+	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
+}
+
 func TestLocalPagesExposeModuleRoutes(t *testing.T) {
 	resetHostForTest()
 	t.Cleanup(resetHostForTest)
@@ -298,6 +331,8 @@ func TestLocalPagesExposeModuleRoutes(t *testing.T) {
 	require.True(t, byPath["/system/upgrade"].Enabled)
 	require.Equal(t, "host-mode", byPath["/preference/nginx-host-setup"].Module)
 	require.Equal(t, "nginx-management", byPath["/sites"].Module)
+	require.Equal(t, "cert-store", byPath["/certificates"].Module)
+	require.True(t, byPath["/certificates"].Enabled)
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -314,6 +349,7 @@ func TestAcmeIsDecoupledFromCertStore(t *testing.T) {
 	resetHostForTest()
 	t.Cleanup(resetHostForTest)
 	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+	writeBundledControllerArtifacts(t)
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -323,12 +359,14 @@ func TestAcmeIsDecoupledFromCertStore(t *testing.T) {
 	require.Empty(t, acmeModule.Dependencies, "acme still depends on a module")
 	require.Equal(t, []string{"dns", "settings"}, acmeModule.Capabilities)
 
-	// The certificate record service lives in the core, so removing the
-	// cert-store management module no longer cascades into acme.
-	require.NoError(t, host.Disable("cert-store"))
+	// The certificate record service lives in the core, so disabling the
+	// cert-store management module no longer cascades into acme. The module is
+	// an artifact now: disabling it keeps the files so it can be re-enabled.
+	require.NoError(t, host.SetEnabled("cert-store", false))
 	certState, ok := host.Status("cert-store")
 	require.True(t, ok)
-	require.False(t, certState.Installed)
+	require.True(t, certState.Installed)
+	require.False(t, certState.Enabled)
 
 	acmeModule, ok = host.Status("acme")
 	require.True(t, ok)
@@ -338,6 +376,7 @@ func TestAcmeIsDecoupledFromCertStore(t *testing.T) {
 	require.NoError(t, host.SetEnabled("cert-store", true))
 	certState, _ = host.Status("cert-store")
 	require.True(t, certState.Installed)
+	require.True(t, certState.Enabled)
 }
 
 func TestLogCollectIsDecoupledFromLogStore(t *testing.T) {

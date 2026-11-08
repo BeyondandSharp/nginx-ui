@@ -21,7 +21,8 @@ Node modules keep the name of their `cmd/<name>` package
 `nginx-license-module`, `geoip` -> `nginx-geoip-module`, `metrics-display` ->
 `nginx-metrics-display-module`, `selfcheck-controller` ->
 `nginx-selfcheck-controller-module`, `terminal-controller` ->
-`nginx-terminal-controller-module`, `upgrade` -> `nginx-upgrade-module`. The
+`nginx-terminal-controller-module`, `upgrade` -> `nginx-upgrade-module`,
+`cert-store` -> `nginx-cert-store-module`. The
 installer in
 `api/plugins/bundled_controller.go` resolves the artifact by that name, and the
 build script enumerates every `cmd/plugins/*` directory, so a new controller

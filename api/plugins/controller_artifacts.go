@@ -37,6 +37,8 @@ var controllerArtifactSpecs = []controllerArtifactSpec{
 		Features: []string{"terminal"}, Pages: []string{"/terminal"}},
 	{Name: "upgrade", Entry: "nginx-upgrade-module", Artifact: "nginx-upgrade-module", Version: "1.0.0",
 		Pages: []string{"/system/upgrade"}},
+	{Name: "cert-store", Entry: "nginx-cert-store-module", Artifact: "nginx-cert-store-module", Version: "1.0.0",
+		Features: []string{"certificates"}, Pages: []string{"/certificates"}},
 }
 
 // controllerArtifactMu serializes re-installs triggered by the module manager.
@@ -133,6 +135,8 @@ func installControllerArtifact(host *coremodules.Host, name string) error {
 		return installTerminalModule(host)
 	case "upgrade":
 		return installUpgradeModule(host)
+	case "cert-store":
+		return installCertStoreModule(host)
 	default:
 		return nil
 	}
