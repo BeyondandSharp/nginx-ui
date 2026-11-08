@@ -140,11 +140,13 @@ At minimum:
 | ACME accounts | `acme/accounts` | Done | Not yet | Key and EAB HMAC in Secrets |
 | DNS credentials | `acme/dns_credentials` | Done | Not yet | Provider config in Secrets |
 | DNS domains | `dns/domains` | Done | Done (domain CRUD + DDNS config) | Joined credential config in Secrets; provider API record operations stay in the module |
-| Users | `users-base/users` | Done | Not yet | Credential material never exposed |
+| Users | `users-base/users` | Done | Not yet | Read-only; credential material never exposed |
 | NGINX management | — | — | — | Adapter-only; file-tree source of truth |
 
 ## Remaining candidates
 
-1. Certificate writes and issuance (highest risk).
-2. DNS record/DDNS and auto-backup create/modify writes.
-3. Event consumers beyond the WebSocket broadcast.
+1. `users-base` writes (authentication-critical; the provider is read-only).
+2. DNS record operations stay remote provider API calls, not storage writes.
+3. Certificates keep a few compatibility fallbacks; the remaining record writes
+   are provider-first.
+4. Event consumers beyond the WebSocket broadcast.

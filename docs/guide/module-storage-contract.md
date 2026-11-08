@@ -13,7 +13,8 @@
 ## Context
 
 The API surface of every capability already lives in a module. The data those
-APIs operate on still lives in the core:
+APIs operate on lives in core tables; the pilots below read and write it through
+the storage contract, while the core keeps the tables and the fallback path:
 
 | Store | Current home | Module that serves it |
 | --- | --- | --- |
@@ -593,9 +594,9 @@ its storage card when a provider writes.
 | Phase | Store | Steps | Main risk | Rollback |
 | --- | --- | --- | --- | --- |
 | 0 | Contract and broker | Add `storageapi`, the broker, the DB provider adapter, the file provider, the artifact gateway and the conformance suite; wire the broker into `coremodules`. No data moves | Contract churn while consumers do not exist yet | Remove the broker; no data changed |
-| 1 | `notify`, `backup`, `license` | Notify owns `notify/notifications` and `notify/external`; backup owns `backup/auto-backups`; license moves its embedded asset into the module | Notification and backup services still live in the core; backup restore runs during setup before modules load | Keep the core tables and the embedded license copy; switch the read path back with the provider flag |
+| 1 | `notify`, `backup`, `license` | Notify owns `notify/notifications` and `notify/channels`; backup owns `backup/auto_backup`; license serves `license/components` from its embedded asset | Notification and backup services still live in the core; backup restore runs during setup before modules load | Keep the core tables and the embedded license copy; switch the read path back with the provider flag |
 | 2 | `cert-store` | The certificate capability first, then the record store; the core renewal scheduler becomes a consumer; the module owns `cert-store/certificates` | Renewal ordering, `IssueNodeID`/`SyncNodeIds`, ARI, certificate-usage queries across sites and streams | Keep `model.Cert` and `internal/cert` as the provider; never drop columns |
-| 3 | `acme`, `dns` | `acme/accounts`, `dns/credentials`, `dns/domains`; the issuance pipeline consumes the capabilities; encryption stays in the core | Secret migration, account key rotation, EAB, credentials crossing a node boundary | Dual-read; keep the encrypted columns until both providers agree |
+| 3 | `acme`, `dns` | `acme/accounts`, `acme/dns_credentials`, `dns/domains`; the issuance pipeline consumes the capabilities; encryption stays in the core | Secret migration, account key rotation, EAB, credentials crossing a node boundary | Dual-read; keep the encrypted columns until both providers agree |
 | 4 | `nginx-management` | Sites, streams, snippets, access lists, ingresses, upstreams, config backups and health-alert state; add `sites`/`streams` capabilities for `cert-store` and `dns` | Largest schema and the most cross-references; namespace scoping; cascade deletes; sync to nodes | Keep the tables; the module can be disabled and the core fallback provider reads them |
 | 5 | `users-base` | Adapter only: the core stays the provider; the module consumes the `auth` capability; `users-ext` consumes the same | Auth runs before modules; session invalidation; MFA version; bans | None needed: no data moves; the adapter is additive |
 
@@ -603,12 +604,12 @@ its storage card when a provider writes.
 
 | Store | Collections | Order | Main risk | Rollback |
 | --- | --- | --- | --- | --- |
-| `notify` | `notify/notifications`, `notify/external` | 1 | The delivery service still lives in the core and must read through the provider | Keep the tables; select the core provider with the flag |
-| `backup` | `backup/auto-backups` | 1 | Restore runs during setup, before the module host exists | Keep the table until the setup path is proven |
+| `notify` | `notify/notifications`, `notify/channels` | 1 | The delivery service still lives in the core and must read through the provider | Keep the tables; select the core provider with the flag |
+| `backup` | `backup/auto_backup` | 1 | Restore runs during setup, before the module host exists | Keep the table until the setup path is proven |
 | `license` | Embedded asset, no collection | 1 | Packaging only: the asset must ship with the module | Keep the embedded copy in the core for one release |
 | `cert-store` | `cert-store/certificates` | 2 | Renewal ordering and the node handover (`IssueNodeID`, `SyncNodeIds`) | Keep `model.Cert` and `internal/cert` as the fallback provider |
 | `acme` | `acme/accounts` | 3 | Account key rotation and EAB; the key material is a secret | Dual-read the encrypted columns until both providers agree |
-| `dns` | `dns/credentials`, `dns/domains` | 3 | Credentials crossing a node boundary; DDNS state inside `DnsDomain` | Dual-read the encrypted columns |
+| `dns` | `acme/dns_credentials`, `dns/domains` | 3 | Credentials crossing a node boundary; DDNS state inside `DnsDomain` | Dual-read the encrypted columns |
 | `nginx-management` | `sites`, `streams`, `site-configs`, `config-backups`, `access-lists`, `ingresses`, `upstream-configs`, `site-health-alert-states` | 4 | The largest schema and the most cross-references | Keep the tables; disable the module and let the fallback provider read them |
 | `users-base` | `core/users`, `core/auth-tokens`, `core/passkeys`, `core/bans` | 5 | Authentication runs before the module host | None: adapter only, no data moves |
 
@@ -761,7 +762,7 @@ Phase 0 (contract foundation):
 | Manifest grant parsing | Partial. `GrantsFromManifest` parses `store:<owner>/<name>` from `capabilities`/`provides` and requires the `database` permission; `secrets` maps to `GrantsSecrets` |
 | Default broker registry | Done. `storage.DefaultBroker`/`RegisterProvider` is the process-wide broker used by the gateway; providers can be registered by the host or a module |
 | File provider | Done. `internal/storage/fileprovider` keeps `<root>/<owner>/<name>/<id>.json`, seals secret fields with AES-256-GCM under a 0600 `.storage-key`, implements versions, opaque-cursor pagination, rollback batches and persisted idempotency under `.idempotency`. The headless agent registers it for provider modules |
-| Database provider | Done. `internal/storage/dbprovider` stores opaque documents in the `storage_records` table (`model.StorageRecord`, auto-migrated), encrypts the secrets column with `json[aes]`, uses conditional updates for versions, cursor pagination and rollback transactions for batches. It is generic for now; per-domain tables still need their own adapters before a store pilot. Idempotency keys persist in the `storage_idempotency` table |
+| Database provider | Done. `internal/storage/dbprovider` stores opaque documents in the `storage_records` table (`model.StorageRecord`, auto-migrated), encrypts the secrets column with `json[aes]`, uses conditional updates for versions, cursor pagination and rollback transactions for batches. Per-domain pilots use direct providers over their existing tables; the generic adapter remains for artifacts and modules without a domain provider. Idempotency keys persist in the `storage_idempotency` table |
 | Token lifetime | Done. Access tokens live 24 hours; a 30-day refresh token is issued in the same environment, `/refresh` mints a new access token, and `modulekit.Storage` retries once after a 401 |
 | Events | Done. After a committed write the broker publishes `<owner>/<name>.changed` with `{schema: "store.v1", collection, id, operation, version}` on the host event bus; a failed operation publishes nothing |
 | Encryption at rest | DB provider uses the `json[aes]` serializer; the file provider uses AES-256-GCM; the in-memory provider is test-only and stores plaintext |
@@ -786,8 +787,9 @@ capabilities and the file tree; it does not register a storage provider or a
 collection. A store whose source of truth is a file tree keeps its parser and
 does not move behind the contract; the contract is for module-owned records.
 
-Next step: Phase 1 (notify, backup, license) as described above; the per-domain
-adapters are still missing before a real store can move.
+Next step: the pilots are in place; the remaining work is the per-store write
+gaps listed in the adoption guide (DNS record operations are remote API calls,
+nginx-management stays adapter-only) and an event-consumer example.
 
 ## Open questions
 
