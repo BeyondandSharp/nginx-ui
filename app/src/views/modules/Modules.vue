@@ -30,6 +30,13 @@ const settingsModule = ref<RegistryModule | null>(null)
 const settingsSchema = ref<ModuleSetting[]>([])
 const settingsValues = ref<Record<string, string>>({})
 const settingsSaving = ref(false)
+const signatureRequired = ref(false)
+const installOpen = ref(false)
+const installManifest = ref('')
+const installArtifact = ref('')
+const installSignature = ref('')
+const installingArtifact = ref(false)
+const purgeData = ref(false)
 
 function moduleKey(module: RegistryModule): string {
   return `${module.scope}:${module.name}`
@@ -50,7 +57,7 @@ useStorageEvents(event => {
 async function load() {
   loading.value = true
   try {
-    const [response, auditResponse, eventResponse, capabilityResponse, storageResponse] = await Promise.all([
+    const [response, auditResponse, eventResponse, capabilityResponse, storageResponse, configResponse] = await Promise.all([
       modulesApi.registry(),
       // The audit and capability endpoints belong to optional modules; a
       // disabled module must not break the module manager itself.
@@ -58,12 +65,14 @@ async function load() {
       modulesApi.auditEvents(20).catch(() => ({ events: [] })),
       modulesApi.capabilities().catch(() => ({ capabilities: {} })),
       modulesApi.storage().catch(() => ({ storage: null })),
+      modulesApi.config().catch(() => ({ signature_required: false })),
     ])
     modules.value = response.modules ?? []
     audits.value = auditResponse.audits ?? []
     auditEvents.value = eventResponse.events ?? []
     capabilities.value = capabilityResponse.capabilities ?? {}
     storageSnapshot.value = storageResponse.storage ?? null
+    signatureRequired.value = configResponse.signature_required
   }
   catch {
     // The HTTP interceptor already reported the failure.
@@ -127,6 +136,33 @@ async function install(module: RegistryModule) {
   }
 }
 
+async function installModuleArtifact() {
+  installingArtifact.value = true
+  try {
+    const manifest = JSON.parse(installManifest.value)
+    await modulesApi.install({
+      manifest,
+      artifact: installArtifact.value.trim(),
+      signature: installSignature.value.trim() || undefined,
+    })
+    installOpen.value = false
+    installManifest.value = ''
+    installArtifact.value = ''
+    installSignature.value = ''
+    await load()
+    refreshNavigation()
+    message.success($gettext('Module installed'))
+  }
+  catch (error) {
+    if (error instanceof SyntaxError)
+      message.error($gettext('Manifest must be valid JSON'))
+    // Other failures are reported by the HTTP interceptor.
+  }
+  finally {
+    installingArtifact.value = false
+  }
+}
+
 async function openSettings(module: RegistryModule) {
   try {
     const response = await modulesApi.settings(module.name)
@@ -178,14 +214,20 @@ function uninstallTitle(module: RegistryModule): string {
       modules: dependents.join(', '),
     })
   }
-  return module.builtin
-    ? $gettext('Uninstall this module? It stays compiled into the core and can be installed again.')
-    : $gettext('Uninstall this module? Its files and data directory are removed.')
+  if (module.builtin)
+    return $gettext('Uninstall this module? It stays compiled into the core and can be installed again.')
+  if (purgeData.value && module.scope === 'local')
+    return $gettext('Uninstall this module and delete its private data?')
+  return $gettext('Uninstall this module? Its files are removed and its data directory is kept.')
 }
 
 async function uninstall(module: RegistryModule) {
   try {
-    const response = await modulesApi.uninstall(module.name, dependentsOf(module).length > 0)
+    const response = await modulesApi.uninstall(
+      module.name,
+      dependentsOf(module).length > 0,
+      purgeData.value && module.scope === 'local',
+    )
     await load()
     refreshNavigation()
     const removed = response?.removed ?? []
@@ -270,6 +312,17 @@ onMounted(load)
 <template>
   <div class="p-6">
     <ACard :title="$gettext('Module Management')" variant="borderless">
+      <div class="mb-4 flex flex-wrap items-center gap-3">
+        <ATag :color="signatureRequired ? 'green' : 'orange'">
+          {{ signatureRequired ? $gettext('Signed modules required') : $gettext('Local trusted mode') }}
+        </ATag>
+        <AButton type="primary" @click="installOpen = true">
+          {{ $gettext('Install from artifact') }}
+        </AButton>
+        <ACheckbox v-model:checked="purgeData">
+          {{ $gettext('Also delete module data when uninstalling') }}
+        </ACheckbox>
+      </div>
       <ASpin :spinning="loading">
         <AEmpty v-if="!modules.length" :description="$gettext('No modules installed')" />
         <div v-else class="flex flex-col gap-4">
@@ -326,6 +379,16 @@ onMounted(load)
                 </div>
                 <div v-if="module.description" class="mt-1 text-sm op-60">
                   {{ module.description }}
+                </div>
+                <div v-if="module.routes?.length" class="mt-1 text-xs op-60">
+                  {{ $gettext('Routes') }}:
+                  <span v-for="route in module.routes" :key="route.method + route.path" class="mr-2">
+                    {{ route.method }} {{ route.path }}
+                  </span>
+                </div>
+                <div v-if="module.menu?.length" class="mt-1 text-xs op-60">
+                  {{ $gettext('Menu') }}:
+                  <span v-for="item in module.menu" :key="item.path" class="mr-2">{{ item.title }} ({{ item.path }})</span>
                 </div>
                 <div v-if="module.error" class="mt-1 text-xs text-red-500">
                   {{ module.error }}
@@ -510,6 +573,32 @@ onMounted(load)
         </div>
       </ACard>
     </ACard>
+    <AModal
+      v-model:open="installOpen"
+      :title="$gettext('Install Module Artifact')"
+      :confirm-loading="installingArtifact"
+      :ok-text="$gettext('Install')"
+      @ok="installModuleArtifact"
+    >
+      <AForm layout="vertical">
+        <AAlert
+          v-if="signatureRequired"
+          class="mb-3"
+          type="info"
+          show-icon
+          :message="$gettext('This controller requires a signed manifest.')"
+        />
+        <AFormItem :label="$gettext('Manifest JSON')">
+          <ATextarea v-model:value="installManifest" :rows="6" placeholder="manifest JSON" />
+        </AFormItem>
+        <AFormItem :label="$gettext('Artifact (base64)')">
+          <ATextarea v-model:value="installArtifact" :rows="4" />
+        </AFormItem>
+        <AFormItem :label="$gettext('Signature (optional)')">
+          <AInput v-model:value="installSignature" :placeholder="$gettext('Signature (optional)')" />
+        </AFormItem>
+      </AForm>
+    </AModal>
     <AModal
       v-model:open="settingsOpen"
       :title="settingsModule?.name"

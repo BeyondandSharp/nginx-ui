@@ -18,7 +18,6 @@ import { namespacesRoutes } from './modules/namespaces'
 import { nginxLogRoutes } from './modules/nginx_log'
 import { nodesRoutes } from './modules/nodes'
 import { notificationsRoutes } from './modules/notifications'
-import { pluginRoutes } from './modules/plugins'
 import { preferenceRoutes } from './modules/preference'
 import { sitesRoutes } from './modules/sites'
 import { streamsRoutes } from './modules/streams'
@@ -52,7 +51,15 @@ const mainLayoutChildren: RouteRecordRaw[] = [
   ...nginxLogRoutes,
   ...namespacesRoutes,
   ...nodesRoutes,
-  ...pluginRoutes,
+  {
+    path: 'plugins',
+    name: 'PluginHostRedirect',
+    redirect: { path: '/modules' },
+    meta: {
+      name: () => $gettext('Module Management'),
+      hiddenInSidebar: true,
+    },
+  },
   ...moduleRoutes,
   ...notificationsRoutes,
   ...userRoutes,
@@ -63,7 +70,7 @@ const mainLayoutChildren: RouteRecordRaw[] = [
     // A module page renders inside the shell so the sidebar stays available.
     path: 'module/:name',
     name: 'Module Page',
-    component: () => import('@/views/plugins/PluginView.vue'),
+    component: () => import('@/views/modules/ModuleView.vue'),
     meta: {
       name: () => $gettext('Module Page'),
       hiddenInSidebar: true,

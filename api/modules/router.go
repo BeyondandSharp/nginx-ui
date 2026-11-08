@@ -3,6 +3,7 @@ package modules
 import (
 	"net/http"
 
+	plugins "github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/gin-gonic/gin"
@@ -17,6 +18,10 @@ func InitRouter(r *gin.RouterGroup) {
 	g.GET("registry", Registry)
 	g.GET("capabilities", Capabilities)
 	g.GET("storage", Storage)
+	// The plugin host is the local module host. Expose its artifact
+	// installation and signature policy through the module surface so the
+	// module manager is the single place that manages modules.
+	g.GET("config", plugins.Config)
 	g.POST(":name/enable", Enable)
 	g.POST(":name/disable", Disable)
 	g.POST(":name/action", Action)
@@ -24,6 +29,7 @@ func InitRouter(r *gin.RouterGroup) {
 	o := g.Group("", middleware.RequireSecureSession())
 	o.PUT(":name/settings", UpdateSettings)
 	o.DELETE(":name", Uninstall)
+	o.POST("install", plugins.Install)
 	g.POST(":name/restart", RestartWorker)
 	g.POST(":name/rollback", Rollback)
 	r.Any("module-api/*path", DispatchModuleAPI)

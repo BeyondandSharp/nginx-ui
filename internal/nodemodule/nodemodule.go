@@ -168,7 +168,10 @@ func UninstallWith(ctx context.Context, node *model.Node, client *agentclient.Cl
 			return nil, errors.New("local module host is not available")
 		}
 		if !cascade {
-			return nil, localRunner.Uninstall(name)
+			if err := localRunner.Uninstall(name); err != nil {
+				return nil, err
+			}
+			return []string{name}, nil
 		}
 		uninstaller, ok := localRunner.(CascadeUninstaller)
 		if !ok {

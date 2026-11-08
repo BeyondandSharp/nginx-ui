@@ -77,8 +77,10 @@ modules; features fall back to their in-process implementation there.
   controller reinstalls them on demand.
 - `internal/localmodules` and the per-module hosts inside `internal/agent` are
   gone; `internal/coremodules` is the only host.
-- `api/plugins` still serves third-party plugin installation and the plugin
-  host page; module management uses the module API.
+- Module Management is the single UI for built-in modules and artifact
+  modules. `api/modules` exposes the registry, artifact installation, enable,
+  uninstall and purge; `api/plugins` remains a compatibility alias for the
+  local module host.
 - Log indexing and analytics remain in the core and stay unavailable on a
   headless node.
 - Local certificate issuance still runs in the core; issuance on a node uses

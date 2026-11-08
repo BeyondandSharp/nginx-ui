@@ -5,7 +5,7 @@ import modulesApi from '@/api/modules'
 import { getAPIBase } from '@/lib/runtime'
 
 const route = useRoute()
-const pluginName = computed(() => String(route.params.name ?? ''))
+const moduleName = computed(() => String(route.params.name ?? ''))
 const menuPath = computed(() => String(route.query.path ?? ''))
 const mountEl = ref<HTMLElement>()
 const useSandbox = ref(false)
@@ -14,16 +14,16 @@ let app: VueApp | null = null
 
 const proxyUrl = computed(() => {
   const path = menuPath.value.replace(/^\//, '')
-  return `${getAPIBase()}/modules/${encodeURIComponent(pluginName.value)}/http/${path}`
+  return `${getAPIBase()}/modules/${encodeURIComponent(moduleName.value)}/http/${path}`
 })
 
-async function mountPlugin() {
+async function mountModule() {
   loadError.value = ''
   app?.unmount()
   app = null
   try {
     const registry = await modulesApi.registry()
-    const info = registry.modules.find(module => module.name === pluginName.value && module.installed !== false)
+    const info = registry.modules.find(module => module.name === moduleName.value && module.installed !== false)
     const permissions = info?.permissions ?? []
     useSandbox.value = permissions.length > 0 && !permissions.includes('vue')
     if (useSandbox.value)
@@ -32,13 +32,13 @@ async function mountPlugin() {
       return
     const response = await fetch(proxyUrl.value, { credentials: 'include' })
     if (!response.ok)
-      throw new Error(`plugin page returned ${response.status}`)
+      throw new Error(`module page returned ${response.status}`)
     const source = await response.text()
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
     const module = await import(/* @vite-ignore */ url)
     URL.revokeObjectURL(url)
     if (!module.default)
-      throw new Error('plugin page has no default component')
+      throw new Error('module page has no default component')
     app = createApp(module.default)
     app.mount(mountEl.value)
   }
@@ -49,7 +49,7 @@ async function mountPlugin() {
   }
 }
 
-watch(() => [pluginName.value, menuPath.value], mountPlugin, { immediate: true })
+watch(() => [moduleName.value, menuPath.value], mountModule, { immediate: true })
 
 onUnmounted(() => {
   app?.unmount()
@@ -64,7 +64,7 @@ onUnmounted(() => {
       :src="proxyUrl"
       class="h-full w-full border-0"
       sandbox="allow-scripts allow-forms allow-same-origin"
-      :title="pluginName"
+      :title="moduleName"
     />
     <div v-else ref="mountEl" class="h-full w-full" />
   </div>

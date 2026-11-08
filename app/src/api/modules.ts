@@ -20,6 +20,7 @@ export interface RuntimeModule {
   provides?: string[]
   capabilities?: string[]
   pages?: string[]
+  legacy_routes?: Array<{ prefix: string }>
   settings?: ModuleSetting[]
   error?: string
 }
@@ -107,6 +108,16 @@ export interface ModuleSettings {
   values: Record<string, string>
 }
 
+export interface ModuleArtifactInstallRequest {
+  manifest: Record<string, unknown>
+  artifact: string
+  signature?: string
+}
+
+export interface ModuleConfig {
+  signature_required: boolean
+}
+
 export interface NavigationMenu {
   module: string
   path: string
@@ -163,6 +174,12 @@ const modulesApi = {
   registry(): Promise<ModuleRegistry> {
     return http.get('/modules/registry') as Promise<ModuleRegistry>
   },
+  config(): Promise<ModuleConfig> {
+    return http.get('/modules/config') as Promise<ModuleConfig>
+  },
+  install(payload: ModuleArtifactInstallRequest): Promise<RuntimeModule> {
+    return http.post('/modules/install', payload) as Promise<RuntimeModule>
+  },
   settings(name: string): Promise<ModuleSettings> {
     return http.get(`/modules/${encodeURIComponent(name)}/settings`) as Promise<ModuleSettings>
   },
@@ -190,10 +207,13 @@ const modulesApi = {
   disable(name: string): Promise<RuntimeModule> {
     return http.post(`/modules/${encodeURIComponent(name)}/disable`) as Promise<RuntimeModule>
   },
-  uninstall(name: string, cascade = false): Promise<{ removed: string[] }> {
+  uninstall(name: string, cascade = false, purge = false): Promise<{ removed: string[], purged?: boolean }> {
     return http.delete(`/modules/${encodeURIComponent(name)}`, {
-      params: { cascade: cascade || undefined },
-    }) as Promise<{ removed: string[] }>
+      params: {
+        cascade: cascade || undefined,
+        purge: purge || undefined,
+      },
+    }) as Promise<{ removed: string[], purged?: boolean }>
   },
 }
 

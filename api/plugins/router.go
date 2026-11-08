@@ -382,6 +382,17 @@ func Remove(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"removed": removed})
 }
 
+// PurgeModuleData removes the private data directory of a local module after it
+// has been uninstalled. The module management API uses it to offer the same
+// remove-and-purge behavior the plugin host route has.
+func PurgeModuleData(name string) error {
+	h, err := getHost()
+	if err != nil {
+		return err
+	}
+	return h.PurgeData(name)
+}
+
 func Enable(c *gin.Context) {
 	setEnabled(c, true)
 }

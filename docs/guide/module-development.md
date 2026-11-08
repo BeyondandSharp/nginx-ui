@@ -393,8 +393,10 @@ core audits it. The same rule is enforced on a full core and on a node.
 A controller signs the manifest with the node credential; the node verifies it
 before installing. Bundled modules on a full core are installed from the
 artifact directory without a signature because the distribution is trusted.
-Third-party plugins are installed through `POST /api/plugins/install` and may be
-signed with `NGINX_UI_PLUGIN_PUBLIC_KEY`.
+Third-party module artifacts are installed from Module Management or through
+`POST /api/modules/install`, and may be signed with
+`NGINX_UI_PLUGIN_PUBLIC_KEY`. `POST /api/plugins/install` remains a
+compatibility alias for the local module host.
 
 ## Minimal worker
 

@@ -10,27 +10,30 @@ import (
 )
 
 type registryEntry struct {
-	Scope        string                   `json:"scope"`
-	Installed    bool                     `json:"installed"`
-	Available    bool                     `json:"available"`
-	Name         string                   `json:"name"`
-	Version      string                   `json:"version,omitempty"`
-	Description  string                   `json:"description,omitempty"`
-	Enabled      bool                     `json:"enabled"`
-	Active       bool                     `json:"active"`
-	Kind         string                   `json:"kind,omitempty"`
-	Runtime      string                   `json:"runtime,omitempty"`
-	Builtin      bool                     `json:"builtin,omitempty"`
-	Mandatory    bool                     `json:"mandatory,omitempty"`
-	Features     []string                 `json:"features,omitempty"`
-	Settings     []agentapi.ModuleSetting `json:"settings,omitempty"`
-	Permissions  []string                 `json:"permissions,omitempty"`
-	Size         int64                    `json:"size,omitempty"`
-	Health       string                   `json:"health,omitempty"`
-	Dependencies []string                 `json:"dependencies,omitempty"`
-	Provides     []string                 `json:"provides,omitempty"`
-	Capabilities []string                 `json:"capabilities,omitempty"`
-	Pages        []string                 `json:"pages,omitempty"`
+	Scope        string                       `json:"scope"`
+	Installed    bool                         `json:"installed"`
+	Available    bool                         `json:"available"`
+	Name         string                       `json:"name"`
+	Version      string                       `json:"version,omitempty"`
+	Description  string                       `json:"description,omitempty"`
+	Enabled      bool                         `json:"enabled"`
+	Active       bool                         `json:"active"`
+	Kind         string                       `json:"kind,omitempty"`
+	Runtime      string                       `json:"runtime,omitempty"`
+	Builtin      bool                         `json:"builtin,omitempty"`
+	Mandatory    bool                         `json:"mandatory,omitempty"`
+	Features     []string                     `json:"features,omitempty"`
+	Settings     []agentapi.ModuleSetting     `json:"settings,omitempty"`
+	Permissions  []string                     `json:"permissions,omitempty"`
+	Size         int64                        `json:"size,omitempty"`
+	Health       string                       `json:"health,omitempty"`
+	Dependencies []string                     `json:"dependencies,omitempty"`
+	Provides     []string                     `json:"provides,omitempty"`
+	Capabilities []string                     `json:"capabilities,omitempty"`
+	Pages        []string                     `json:"pages,omitempty"`
+	Routes       []agentapi.ModuleRoute       `json:"routes,omitempty"`
+	LegacyRoutes []agentapi.ModuleLegacyRoute `json:"legacy_routes,omitempty"`
+	Menu         []agentapi.ModuleMenu        `json:"menu,omitempty"`
 }
 
 // Registry returns the modules of the selected node in one shape, including
@@ -61,7 +64,8 @@ func Registry(c *gin.Context) {
 			Settings: module.Settings, Permissions: module.Permissions, Size: module.Size,
 			Health: module.Health, Dependencies: module.Dependencies,
 			Provides: module.Provides, Capabilities: module.Capabilities,
-			Pages: module.Pages,
+			Pages: module.Pages, Routes: module.Routes,
+			LegacyRoutes: module.LegacyRoutes, Menu: module.Menu,
 		})
 	}
 	if !nodemodule.IsRemote(node) {

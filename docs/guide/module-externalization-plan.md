@@ -42,7 +42,7 @@ Definition of done for one module:
 - module data is reachable through storage grants only;
 - remove keeps configuration, `purge` removes module-private data;
 - the builtin is absent from `builtinmodules`;
-- Plugin Host lists the module as external and enabled;
+- Module Management lists the module as external and enabled;
 - artifact build and install are covered by a test or CI step.
 
 ## Phase 1: notify — done

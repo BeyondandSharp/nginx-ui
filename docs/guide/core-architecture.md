@@ -338,7 +338,7 @@ The implementation is concentrated in a few packages:
 | `internal/nodemodule` | Dispatcher: neutral module view, actions, permissions, lifecycle |
 | `internal/agent`, `internal/agentapi`, `internal/agentclient` | Node API, wire contract, client |
 | `api/modules` | Registry, navigation, HTTP gateway, settings, legacy dispatch |
-| `api/plugins` | bundled module table, builtin registration and mounting, local runner, file/read hooks, third-party plugin host |
+| `api/plugins` | bundled module table, builtin registration and mounting, local runner, file/read hooks, local module host and compatibility install API |
 | `internal/builtinmodules` | Modules compiled into a full node |
 | `internal/modules/settings` | Built-in settings module and its routes |
 | `internal/modules/nginxmanagement` | Built-in management module: sites, streams, snippets, access control, config, templates, upstreams, ingress |
