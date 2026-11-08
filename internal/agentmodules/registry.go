@@ -56,7 +56,12 @@ func specs() []moduleSpec {
 
 // List returns the state of every module the controller knows how to manage.
 func List(ctx context.Context, client *agentclient.Client) []ModuleInfo {
-	info, _ := client.Info(ctx)
+	info, err := client.Info(ctx)
+	if err != nil || info == nil {
+		// Keep the list renderable when the node is unreachable or the request
+		// context was canceled; each module reports its own status error below.
+		info = &agentapi.Info{}
+	}
 	result := make([]ModuleInfo, 0, len(specs()))
 	for _, spec := range specs() {
 		item := ModuleInfo{
