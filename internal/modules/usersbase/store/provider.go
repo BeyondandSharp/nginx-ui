@@ -52,7 +52,7 @@ func (p *Provider) Collections() []storageapi.Collection {
 
 // Operations implements storageapi.Provider.
 func (p *Provider) Operations() []string {
-	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount}
+	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount, storageapi.OpPut}
 }
 
 type entry struct {
@@ -88,6 +88,7 @@ func decode(record storageapi.Record) (*model.User, error) {
 		EnabledTwoFA: item.EnabledTwoFA, MFAPolicySource: item.MFAPolicySource, MFAPending: item.MFAPending,
 	}
 	user.ID = id
+	user.Version = record.Version
 	return user, nil
 }
 
@@ -100,6 +101,8 @@ func (p *Provider) Serve(_ context.Context, _ storageapi.Caller, req storageapi.
 		return p.list(req)
 	case storageapi.OpCount:
 		return p.count(req)
+	case storageapi.OpPut:
+		return p.put(req)
 	default:
 		return fail(storageapi.CodeUnsupported, "operation "+req.Op+" is not supported"), nil
 	}
@@ -122,7 +125,7 @@ func (p *Provider) get(req storageapi.Request) (storageapi.Response, error) {
 		return fail(storageapi.CodeUnavailable, err.Error()), nil
 	}
 	return storageapi.Response{Record: &storageapi.Record{
-		ID: strconv.FormatUint(user.ID, 10), Collection: Collection, Version: 1, Data: data,
+		ID: strconv.FormatUint(user.ID, 10), Collection: Collection, Version: user.Version, Data: data,
 	}}, nil
 }
 
@@ -162,7 +165,7 @@ func (p *Provider) list(req storageapi.Request) (storageapi.Response, error) {
 			return fail(storageapi.CodeUnavailable, err.Error()), nil
 		}
 		records = append(records, storageapi.Record{
-			ID: strconv.FormatUint(row.ID, 10), Collection: Collection, Version: 1, Data: data,
+			ID: strconv.FormatUint(row.ID, 10), Collection: Collection, Version: row.Version, Data: data,
 		})
 	}
 	return storageapi.Response{Records: records, Next: next}, nil
@@ -196,6 +199,103 @@ func (p *Provider) filteredQuery(where json.RawMessage) (*gorm.DB, error) {
 		query = query.Where("name LIKE ?", "%"+filter.NameLike+"%")
 	}
 	return query, nil
+}
+
+func (p *Provider) put(req storageapi.Request) (storageapi.Response, error) {
+	if len(req.Mutations) != 1 || req.Mutations[0].Record == nil {
+		return fail(storageapi.CodeUnsupported, "put requires exactly one record"), nil
+	}
+	mutation := req.Mutations[0]
+	if mutation.Record.ID == "" {
+		// Accounts are created by the user service with a password hash and
+		// session invariants; the provider only updates profile fields.
+		return fail(storageapi.CodeUnsupported, "user creation is not supported"), nil
+	}
+	var item entry
+	if err := json.Unmarshal(mutation.Record.Data, &item); err != nil {
+		return fail(storageapi.CodeUnsupported, "invalid user payload"), nil
+	}
+	id, err := strconv.ParseUint(mutation.Record.ID, 10, 64)
+	if err != nil {
+		return fail(storageapi.CodeNotFound, "record not found"), nil
+	}
+	var current model.User
+	if err := p.db.First(&current, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fail(storageapi.CodeNotFound, "record not found"), nil
+		}
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	if mutation.IfVersion == nil || current.Version != *mutation.IfVersion {
+		return fail(storageapi.CodeConflict, "stale version"), nil
+	}
+	version := current.Version + 1
+	if err := p.db.Model(&model.User{}).Where("id = ?", current.ID).
+		Updates(map[string]any{
+			"name":         item.Name,
+			"status":       item.Status,
+			"mfa_required": item.MFARequired,
+			"language":     item.Language,
+			"version":      version,
+		}).Error; err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	updated := current
+	updated.Name = item.Name
+	updated.Status = item.Status
+	updated.MFARequired = item.MFARequired
+	updated.Language = item.Language
+	updated.Version = version
+	data, err := encode(&updated)
+	if err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	return storageapi.Response{Record: &storageapi.Record{
+		ID: strconv.FormatUint(current.ID, 10), Collection: Collection, Version: version, Data: data,
+	}}, nil
+}
+
+// PutUser updates profile fields through the contract. Credential material is
+// never part of the record and stays in the table.
+func PutUser(ctx context.Context, user *model.User) (*model.User, error) {
+	read, err := readClient()
+	if err != nil {
+		return nil, err
+	}
+	data, err := encode(user)
+	if err != nil {
+		return nil, err
+	}
+	record := storageapi.Record{
+		Collection: Collection, ID: strconv.FormatUint(user.ID, 10),
+		Version: user.Version, Data: data,
+	}
+	result, err := read.Put(ctx, record)
+	if err != nil {
+		return nil, err
+	}
+	return decode(result)
+}
+
+// UpdateUser applies mutate and writes the profile back, retrying once on a
+// version conflict.
+func UpdateUser(ctx context.Context, id uint64, mutate func(*model.User)) (*model.User, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		user, err := Get(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		mutate(user)
+		updated, err := PutUser(ctx, user)
+		if err == nil {
+			return updated, nil
+		}
+		var storageErr *storageapi.Error
+		if !errors.As(err, &storageErr) || storageErr.Code != storageapi.CodeConflict {
+			return nil, err
+		}
+	}
+	return nil, errors.New("user update kept conflicting")
 }
 
 // Filters mirrors the user list query parameters.

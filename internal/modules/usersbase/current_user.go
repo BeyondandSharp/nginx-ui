@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/0xJacky/Nginx-UI/api"
+	usersbasestore "github.com/0xJacky/Nginx-UI/internal/modules/usersbase/store"
 	internalUser "github.com/0xJacky/Nginx-UI/internal/user"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
@@ -29,28 +30,49 @@ func GetCurrentUser(c *gin.Context) {
 }
 
 func UpdateCurrentUser(c *gin.Context) {
-	cosy.Core[model.User](c).
-		SetValidRules(gin.H{
-			"name":     "omitempty",
-			"language": "omitempty",
-		}).
-		Custom(func(c *cosy.Ctx[model.User]) {
-			user := api.CurrentUser(c.Context)
-			user.Name = c.Model.Name
-			user.Language = c.Model.Language
+	var body struct {
+		Name     string `json:"name"`
+		Language string `json:"language"`
+	}
+	if !cosy.BindAndValid(c, &body) {
+		return
+	}
 
-			db := cosy.UseDB(c)
-			err := db.Where("id = ?", user.ID).Updates(&model.User{
-				Name: user.Name, Language: user.Language,
-			}).Error
-			if err != nil {
-				cosy.ErrHandler(c.Context, err)
-				return
-			}
+	user := api.CurrentUser(c)
+	if body.Name != "" {
+		user.Name = body.Name
+	}
+	if body.Language != "" {
+		user.Language = body.Language
+	}
 
-			internalUser.InvalidateUserCache(user.ID)
-			c.JSON(http.StatusOK, user)
-		})
+	updated, err := usersbasestore.UpdateUser(c.Request.Context(), user.ID, func(stored *model.User) {
+		if body.Name != "" {
+			stored.Name = body.Name
+		}
+		if body.Language != "" {
+			stored.Language = body.Language
+		}
+	})
+	if isUserStorageUnavailable(err) {
+		db := cosy.UseDB(c)
+		if err := db.Where("id = ?", user.ID).Updates(&model.User{
+			Name: user.Name, Language: user.Language,
+		}).Error; err != nil {
+			cosy.ErrHandler(c, err)
+			return
+		}
+		internalUser.InvalidateUserCache(user.ID)
+		c.JSON(http.StatusOK, user)
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+
+	internalUser.InvalidateUserCache(user.ID)
+	c.JSON(http.StatusOK, updated)
 }
 
 func UpdateCurrentUserPassword(c *gin.Context) {
@@ -103,13 +125,20 @@ func UpdateCurrentUserLanguage(c *gin.Context) {
 	user := api.CurrentUser(c)
 	user.Language = json.Language
 
-	db := cosy.UseDB(c)
-	err := db.Where("id = ?", user.ID).Updates(&model.User{
-		Language: json.Language,
-	}).Error
-	if err != nil {
-		cosy.ErrHandler(c, err)
-		return
+	if _, err := usersbasestore.UpdateUser(c.Request.Context(), user.ID, func(stored *model.User) {
+		stored.Language = json.Language
+	}); err != nil {
+		if !isUserStorageUnavailable(err) {
+			cosy.ErrHandler(c, err)
+			return
+		}
+		db := cosy.UseDB(c)
+		if err := db.Where("id = ?", user.ID).Updates(&model.User{
+			Language: json.Language,
+		}).Error; err != nil {
+			cosy.ErrHandler(c, err)
+			return
+		}
 	}
 
 	internalUser.InvalidateUserCache(user.ID)

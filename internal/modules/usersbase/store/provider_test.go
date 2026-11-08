@@ -62,3 +62,43 @@ func TestUserProviderDisable(t *testing.T) {
 	_, _, err := usersbasestore.List(context.Background(), 1, 10, usersbasestore.Filters{})
 	require.ErrorIs(t, err, usersbasestore.ErrDisabled)
 }
+
+func TestUserProfileWritePreservesCredentials(t *testing.T) {
+	_, db := newStore(t)
+	user := &model.User{
+		Name: "admin", Password: "hash", Status: true, Language: "en",
+		OTPSecret: []byte("otp"), MFARequired: false,
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	updated, err := usersbasestore.UpdateUser(context.Background(), user.ID, func(stored *model.User) {
+		stored.Name = "renamed"
+		stored.Language = "zh"
+	})
+	require.NoError(t, err)
+	require.Equal(t, "renamed", updated.Name)
+	require.Equal(t, "zh", updated.Language)
+	require.Equal(t, uint64(2), updated.Version)
+
+	var stored model.User
+	require.NoError(t, db.First(&stored, user.ID).Error)
+	require.Equal(t, "renamed", stored.Name)
+	require.Equal(t, "zh", stored.Language)
+	require.Equal(t, "hash", stored.Password)
+	require.Equal(t, []byte("otp"), stored.OTPSecret)
+
+	// Account creation is intentionally not a provider operation.
+	_, err = usersbasestore.PutUser(context.Background(), &model.User{Name: "new"})
+	require.Error(t, err)
+
+	// A stale write conflicts.
+	stale, err := usersbasestore.Get(context.Background(), user.ID)
+	require.NoError(t, err)
+	_, err = usersbasestore.UpdateUser(context.Background(), user.ID, func(item *model.User) {
+		item.Name = "third"
+	})
+	require.NoError(t, err)
+	stale.Name = "stale"
+	_, err = usersbasestore.PutUser(context.Background(), stale)
+	require.Error(t, err)
+}

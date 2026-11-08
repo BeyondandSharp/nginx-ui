@@ -42,6 +42,7 @@ type User struct {
 	MFAPolicySource string        `json:"mfa_policy_source" gorm:"-"`
 	MFAPending      bool          `json:"mfa_pending" gorm:"-"`
 	Language        string        `json:"language" gorm:"default:en"`
+	Version         uint64        `json:"-" gorm:"not null;default:1"`
 }
 
 type AuthToken struct {
