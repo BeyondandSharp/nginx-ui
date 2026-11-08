@@ -1,3 +1,7 @@
+// Package selfcheckmodule keeps the core-owned self-check handlers: the
+// first-run setup routes and the runtime-node fallback. The regular API is
+// served by the selfcheck controller artifact
+// (cmd/plugins/selfcheck-controller), which runs the in-process checks itself.
 package selfcheckmodule
 
 import (

@@ -84,7 +84,13 @@ func setupMaintenanceSecurityRouter(t *testing.T) (*gin.Engine, string, uint64) 
 	nginxlogapi.InitRouter(group)
 	websocket := router.Group("/api", middleware.AuthRequiredWS(), middleware.ProxyWs())
 	upgrademodule.New().Mount(coremodules.MountPoints{WebSocket: websocket})
-	selfcheckmodule.New().Mount(coremodules.MountPoints{Proxy: group, WebSocket: websocket})
+	// The self-check handlers stay in the core for the setup routes and the
+	// runtime-node fallback; router/routers.go registers them directly now that
+	// the regular API is a controller artifact.
+	group.GET("self_check", selfcheckmodule.SelfCheck)
+	group.GET("self_check/timeout", selfcheckmodule.TimeoutCheck)
+	group.POST("self_check/:name/fix", middleware.RequireSecureSession(), selfcheckmodule.SelfCheckFix)
+	websocket.GET("self_check/websocket", selfcheckmodule.CheckWebSocket)
 	return router, payload.Token, currentUser.ID
 }
 

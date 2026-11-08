@@ -15,6 +15,7 @@ import (
 	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/modules/notify/testmessage"
+	selfcheckmodule "github.com/0xJacky/Nginx-UI/internal/modules/selfcheck"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
@@ -31,6 +32,23 @@ import (
 // artifact exactly as before. The artifact handler stays a parameter so a test
 // can prove the runtime branch never reaches it.
 func analyticRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if nodecontext.IsRuntime(c) {
+			runtimeFallback(c)
+			return
+		}
+		artifact(c)
+	}
+}
+
+// selfcheckRouteHandler selects who serves a self-check route. A runtime
+// (minimal-agent) node runs only the minimal agent, which cannot host the
+// selfcheck controller artifact, so the controller keeps the pre-migration
+// handler and the agent's selfcheck-node task set. Every other request,
+// including a local full core, dispatches to the artifact exactly as before.
+// The artifact handler stays a parameter so a test can prove the runtime branch
+// never reaches it.
+func selfcheckRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if nodecontext.IsRuntime(c) {
 			runtimeFallback(c)
@@ -85,6 +103,15 @@ func InitRouter() {
 		setup := root.Group("/setup", middleware.SetupAuthRequired())
 		{
 			system.InitSetupRouter(setup)
+			// The self-check setup routes stay core-owned: they must work
+			// before the instance is configured and before the module host
+			// can resolve the controller artifact. They keep the proxy
+			// middleware the builtin registration applied.
+			selfCheckSetup := setup.Group("self_check", middleware.Proxy())
+			selfCheckSetup.GET("", selfcheckmodule.SelfCheck)
+			selfCheckSetup.POST("/:name/fix", selfcheckmodule.SelfCheckFix)
+			selfCheckSetup.GET("timeout", selfcheckmodule.TimeoutCheck)
+			setup.GET("self_check/websocket", middleware.ProxyWs(), selfcheckmodule.CheckWebSocket)
 		}
 
 		// Local-only routes (no proxy) - authorization required. Account and
@@ -160,6 +187,17 @@ func InitRouter() {
 			// not host the artifact, so it is served by the controller.
 			migrated.GET("/analytic/init", analyticRouteHandler(analytic.GetAnalyticInit, modules.DispatchLegacy))
 
+			// The self-check API moved into the selfcheck controller artifact.
+			// A runtime node does not host the artifact, so it is served by the
+			// core handler (which dispatches the agent's selfcheck-node task
+			// set) instead. The fix route keeps the secure-session step-up gate
+			// ahead of the dispatch.
+			migrated.GET("/self_check", selfcheckRouteHandler(selfcheckmodule.SelfCheck, modules.DispatchLegacy))
+			migrated.GET("/self_check/timeout", selfcheckRouteHandler(selfcheckmodule.TimeoutCheck, modules.DispatchLegacy))
+			migrated.POST("/self_check/:name/fix",
+				middleware.RequireSecureSession(),
+				selfcheckRouteHandler(selfcheckmodule.SelfCheckFix, modules.DispatchLegacy))
+
 			migrated.GET("/notifications", modules.DispatchLegacy)
 			migrated.GET("/notifications/:id", modules.DispatchLegacy)
 			migrated.DELETE("/notifications/:id", modules.DispatchLegacy)
@@ -217,6 +255,10 @@ func InitRouter() {
 			w.GET("/analytic", analyticRouteHandler(analytic.Analytic, modules.DispatchLegacyWS))
 			w.GET("/analytic/intro", analyticRouteHandler(analytic.GetNodeStat, modules.DispatchLegacyWS))
 			w.GET("/analytic/nodes", analyticRouteHandler(analytic.GetNodesAnalytic, modules.DispatchLegacyWS))
+			// The self-check probe moved into the selfcheck artifact. A
+			// runtime node keeps the core handler because the minimal agent
+			// cannot host a controller artifact.
+			w.GET("/self_check/websocket", selfcheckRouteHandler(selfcheckmodule.CheckWebSocket, modules.DispatchLegacyWS))
 		}
 
 		// Modules compiled into the core keep their public paths: their routes

@@ -10,7 +10,6 @@ import (
 	modules "github.com/0xJacky/Nginx-UI/api/modules"
 	"github.com/0xJacky/Nginx-UI/api/nginx"
 	"github.com/0xJacky/Nginx-UI/api/system"
-	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
@@ -30,7 +29,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/template"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/upstream"
 	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
-	selfcheckmodule "github.com/0xJacky/Nginx-UI/internal/modules/selfcheck"
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
 	userapi "github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
@@ -78,6 +76,16 @@ func registerMigratedMetricsRoutes(group *gin.RouterGroup) {
 	group.GET("analytic/init", modules.DispatchLegacy)
 }
 
+// registerMigratedSelfCheckRoutes mirrors the explicit selfcheck routes in
+// router/routers.go. The regular API is served by the selfcheck artifact, the
+// fix route keeps its secure-session gate ahead of the dispatch, and the
+// runtime-node fallback is selected inside the handler wrapper.
+func registerMigratedSelfCheckRoutes(group *gin.RouterGroup) {
+	group.GET("self_check", modules.DispatchLegacy)
+	group.GET("self_check/timeout", modules.DispatchLegacy)
+	group.POST("self_check/:name/fix", middleware.RequireSecureSession(), modules.DispatchLegacy)
+}
+
 // registerMigratedAIRoutes mirrors the explicit AI session routes in
 // router/routers.go. The LLM completion, model and title routes are
 // controller-local (no Proxy), so they are outside the proxy authorization
@@ -94,13 +102,14 @@ func registerMigratedAIRoutes(group *gin.RouterGroup) {
 	group.POST("llm_messages", modules.DispatchLegacy)
 }
 
-// registerMigratedMetricsWebSocketRoutes mirrors the migrated analytics
-// WebSocket routes in router/routers.go. A WebSocket handshake cannot carry an
-// Authorization header, so the AuthRequiredWS group is the only gate.
+// registerMigratedMetricsWebSocketRoutes mirrors the migrated analytics and
+// selfcheck WebSocket routes in router/routers.go. A WebSocket handshake cannot
+// carry an Authorization header, so the AuthRequiredWS group is the only gate.
 func registerMigratedMetricsWebSocketRoutes(group *gin.RouterGroup) {
 	group.GET("analytic", modules.DispatchLegacyWS)
 	group.GET("analytic/intro", modules.DispatchLegacyWS)
 	group.GET("analytic/nodes", modules.DispatchLegacyWS)
+	group.GET("self_check/websocket", modules.DispatchLegacyWS)
 }
 
 // Handler names are inspected only in this registration audit. Runtime proxy
@@ -133,16 +142,14 @@ func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
 		}
 		group := router.Group("/api", probe, proxy)
 		if ws {
-			selfcheckmodule.New().Mount(coremodules.MountPoints{WebSocket: group})
 			for _, register := range []func(*gin.RouterGroup){acme.InitIssuanceWebSocketRouter, certstore.InitWebSocketRouter, event.InitRouter, nginx_log.InitWebSocketRouter, sites.InitWebSocketRouter, upstream.InitWebSocketRouter, nginx.InitWebSocketRouter, nodesmodule.InitWebSocketRouter, registerMigratedMetricsWebSocketRoutes} {
 				register(group)
 			}
 		} else {
-			selfcheckmodule.New().Mount(coremodules.MountPoints{Proxy: group})
 			settingsmodule.InitRouter(group)
 			certstore.InitRouter(group)
 			acme.InitRouter(group)
-			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, hostmode.InitRouter, registerMigratedNotifyRoutes, registerMigratedMetricsRoutes, registerMigratedAIRoutes, backupmodule.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
+			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, hostmode.InitRouter, registerMigratedNotifyRoutes, registerMigratedMetricsRoutes, registerMigratedSelfCheckRoutes, registerMigratedAIRoutes, backupmodule.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
 				register(group)
 			}
 		}
