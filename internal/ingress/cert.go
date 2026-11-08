@@ -791,9 +791,34 @@ func keepCertRenewed(certModel *model.Cert, payload *cert.ConfigPayload) error {
 }
 
 // setCertRenewal turns the auto renewal of the cert records query selects on
-// or off.
+// or off. The provider writes each matching record so the change is audited and
+// published; the bulk query remains the path before registration.
 func setCertRenewal(query *gorm.DB, autoCert int) error {
-	return query.Model(&model.Cert{}).Where("auto_cert <> ?", autoCert).Update("auto_cert", autoCert).Error
+	var ids []uint64
+	if err := query.Model(&model.Cert{}).Where("auto_cert <> ?", autoCert).
+		Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	for _, id := range ids {
+		if _, err := certstorestore.UpdateCertificate(context.Background(), id, func(stored *model.Cert) {
+			stored.AutoCert = autoCert
+		}); err != nil {
+			if errors.Is(err, certstorestore.ErrUnavailable) || errors.Is(err, certstorestore.ErrDisabled) {
+				db := model.UseDB()
+				if db == nil {
+					return nil
+				}
+				return db.Model(&model.Cert{}).Where("id IN ?", ids).
+					Where("auto_cert <> ?", autoCert).
+					Update("auto_cert", autoCert).Error
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 // disableIngressCertRenewal stops the renewal of the certificates an ACME
