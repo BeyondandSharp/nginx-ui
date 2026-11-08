@@ -19,14 +19,22 @@ const route = useRoute()
 const router = useRouter()
 const settingsStore = useSettingsStore()
 const nodeSiteState = ref<Record<string, 'managed' | 'drifted' | 'unmanaged'>>({})
+const nodeResourcesOpen = ref(false)
+const nodeResourcesLoading = ref(false)
+const nodeResources = ref<NodeSiteInventoryEntry[]>([])
+const unmanagedSiteCount = computed(() => Object.values(nodeSiteState.value).filter(state => state === 'unmanaged').length)
+const unmanagedNodeCount = computed(() => nodeResources.value.filter(entry => !entry.managed).length)
 
 async function refreshNodeInventoryState() {
   if (!settingsStore.is_runtime_node)
     return
   try {
-    const response = await site.getNodeInventory()
+    const response = await site.getNodeResources()
+    nodeResources.value = response.entries ?? []
     const states: Record<string, 'managed' | 'drifted' | 'unmanaged'> = {}
-    for (const entry of response.entries ?? []) {
+    for (const entry of nodeResources.value) {
+      if (entry.kind !== 'site')
+        continue
       states[entry.name] = entry.drifted
         ? 'drifted'
         : entry.managed ? 'managed' : 'unmanaged'
@@ -89,9 +97,6 @@ const nodeImportLoading = ref(false)
 const nodeInventory = ref<NodeSiteInventoryEntry[]>([])
 const selectedNodeSitePath = ref('')
 const nodeImportDescription = ref('')
-const nodeResourcesOpen = ref(false)
-const nodeResourcesLoading = ref(false)
-const nodeResources = ref<NodeSiteInventoryEntry[]>([])
 
 async function openNodeResources() {
   nodeResourcesLoading.value = true
@@ -435,7 +440,9 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
           :loading="nodeImportLoading"
           @click="openNodeImport"
         >
-          {{ $gettext('Import from node') }}
+          {{ $gettext('Import from node') }}<template v-if="unmanagedSiteCount">
+            ({{ unmanagedSiteCount }})
+          </template>
         </AButton>
         <AButton
           v-if="settingsStore.is_runtime_node"
@@ -444,7 +451,9 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
           :loading="nodeResourcesLoading"
           @click="openNodeResources"
         >
-          {{ $gettext('Node files') }}
+          {{ $gettext('Node files') }}<template v-if="unmanagedNodeCount">
+            ({{ unmanagedNodeCount }})
+          </template>
         </AButton>
       </template>
       <template #beforeCardBody>
