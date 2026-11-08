@@ -3,10 +3,16 @@ import type { User } from '@/api/user'
 import { StdCurd } from '@uozi-admin/curd'
 import user from '@/api/user'
 import { useMFAManagement } from '@/components/TwoFA/useMFAManagement'
+import { useStorageEvents } from '@/composables/useStorageEvents'
 import userColumns from '@/views/user/userColumns'
 import UserMFA from './UserMFA.vue'
 
 const table = useTemplateRef('table')
+
+useStorageEvents(event => {
+  if (event.collection === 'users-base/users')
+    table.value?.refresh()
+}, event => event.schema === 'store.v1')
 const selectedUser = ref<User>()
 const authorize = useMFAManagement()
 
