@@ -3,6 +3,9 @@
 // the core; the artifact reads the rendered payloads through the read-only
 // metrics store. The /api/node handler also stays here because a full-node peer
 // calls it directly and a runtime agent is answered from its versioned API.
+// A runtime (minimal-agent) node cannot host the artifact, so runtime.go keeps
+// the controller-served analytics fallback for it; a full core always uses the
+// artifact.
 package analytic
 
 import (

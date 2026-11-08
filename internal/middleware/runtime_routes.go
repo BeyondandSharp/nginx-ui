@@ -38,6 +38,9 @@ var runtimeRoutePrefixes = []string{
 // runtimeWebSocketRoutes are the WebSocket feeds the controller is able to
 // serve from local state plus agent polling.
 var runtimeWebSocketRoutes = map[string]bool{
+	// The intro feed is a full-node probe that streams controller-local
+	// data, so a runtime node keeps the pre-migration 409 instead of being
+	// shown the controller's own stats as if they were the node's.
 	"/api/analytic/intro":           false,
 	"/api/analytic":                 true,
 	"/api/nginx/detail_status/ws":   true,

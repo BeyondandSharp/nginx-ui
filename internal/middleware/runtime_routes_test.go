@@ -41,7 +41,7 @@ func TestRuntimeRouteAllowed(t *testing.T) {
 
 func TestRuntimeWebSocketAllowed(t *testing.T) {
 	if runtimeWebSocketAllowed("/api/analytic/intro") {
-		t.Fatal("runtime analytics WebSocket must not proxy to the agent")
+		t.Fatal("runtime analytics intro WebSocket must keep the pre-migration refusal")
 	}
 	if !runtimeWebSocketAllowed("/api/nginx_log") {
 		t.Fatal("runtime log WebSocket should be served by the bridge")

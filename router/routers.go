@@ -14,11 +14,30 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/modules/notify/testmessage"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/debug"
 	"github.com/uozi-tech/cosy/logger"
 )
+
+// analyticRouteHandler selects who serves one analytics route. A runtime
+// (minimal-agent) node runs only the minimal agent, which cannot host the
+// metrics-display controller artifact, so dispatching these paths to the
+// node's module host answers 404 for the HTTP endpoint and 501 for the
+// streams. Such a node keeps the pre-migration controller-served behavior
+// instead. Every other request, including a local full core, dispatches to the
+// artifact exactly as before. The artifact handler stays a parameter so a test
+// can prove the runtime branch never reaches it.
+func analyticRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if nodecontext.IsRuntime(c) {
+			runtimeFallback(c)
+			return
+		}
+		artifact(c)
+	}
+}
 
 // notifyMutation keeps the caller gates every migrated notify mutation
 // requires. Reads stay authenticated by the group.
@@ -116,8 +135,9 @@ func InitRouter() {
 		{
 			// The dashboard analytics API moved into the metrics-display
 			// artifact. The read-only prefix has no extra gates; the artifact
-			// forwards the core-owned analytics payloads.
-			migrated.GET("/analytic/init", modules.DispatchLegacy)
+			// forwards the core-owned analytics payloads. A runtime node does
+			// not host the artifact, so it is served by the controller.
+			migrated.GET("/analytic/init", analyticRouteHandler(analytic.GetAnalyticInit, modules.DispatchLegacy))
 
 			migrated.GET("/notifications", modules.DispatchLegacy)
 			migrated.GET("/notifications/:id", modules.DispatchLegacy)
@@ -157,10 +177,12 @@ func InitRouter() {
 			w.GET("/geolite/download", modules.DispatchLegacyWS)
 			// The dashboard analytics streams moved into the metrics-display
 			// artifact. One process per upgrade serves all three endpoints; the
-			// original path travels in NGINX_UI_PLUGIN_PATH.
-			w.GET("/analytic", modules.DispatchLegacyWS)
-			w.GET("/analytic/intro", modules.DispatchLegacyWS)
-			w.GET("/analytic/nodes", modules.DispatchLegacyWS)
+			// original path travels in NGINX_UI_PLUGIN_PATH. A runtime node
+			// does not host the artifact, so its streams are served by the
+			// controller from the agent.
+			w.GET("/analytic", analyticRouteHandler(analytic.Analytic, modules.DispatchLegacyWS))
+			w.GET("/analytic/intro", analyticRouteHandler(analytic.GetNodeStat, modules.DispatchLegacyWS))
+			w.GET("/analytic/nodes", analyticRouteHandler(analytic.GetNodesAnalytic, modules.DispatchLegacyWS))
 		}
 
 		// Modules compiled into the core keep their public paths: their routes
