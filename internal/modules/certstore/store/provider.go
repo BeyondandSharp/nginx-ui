@@ -313,6 +313,12 @@ func (p *Provider) filteredQuery(where json.RawMessage) (*gorm.DB, error) {
 			query = query.Where("id IN ?", filter.IDs)
 		}
 	}
+	if filter.Filename != "" {
+		query = query.Where("filename = ?", filter.Filename)
+	}
+	if len(filter.KeyTypes) > 0 {
+		query = query.Where("key_type IN ?", filter.KeyTypes)
+	}
 	return query, nil
 }
 
@@ -489,6 +495,8 @@ type Filters struct {
 	NameLike   string   `json:"name_like,omitempty"`
 	DomainLike string   `json:"domain_like,omitempty"`
 	IDs        []uint64 `json:"ids,omitempty"`
+	Filename   string   `json:"filename,omitempty"`
+	KeyTypes   []string `json:"key_types,omitempty"`
 }
 
 var (
@@ -608,6 +616,27 @@ func List(ctx context.Context, page, pageSize int, filters Filters) ([]model.Cer
 		cursor = result.Next
 	}
 	return items, total, nil
+}
+
+// FindCertificate returns the first record matching a filename and key type
+// aliases, or nil when none exists.
+func FindCertificate(ctx context.Context, filename string, keyTypes []string) (*model.Cert, error) {
+	read, err := readClient()
+	if err != nil {
+		return nil, err
+	}
+	where, err := json.Marshal(Filters{Filename: filename, KeyTypes: keyTypes})
+	if err != nil {
+		return nil, err
+	}
+	page, err := read.List(ctx, storageapi.Query{Collection: Collection, Where: where, Limit: 1})
+	if err != nil {
+		return nil, err
+	}
+	if len(page.Records) == 0 {
+		return nil, nil
+	}
+	return decode(page.Records[0], storageapi.Caller{Secrets: true})
 }
 
 // Get returns one certificate record.

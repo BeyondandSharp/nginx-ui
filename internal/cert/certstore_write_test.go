@@ -159,4 +159,19 @@ func TestPersistCertDraftThroughProvider(t *testing.T) {
 	require.Equal(t, "shortlived", stored.Profile)
 	require.Equal(t, uint64(2), stored.Version)
 	require.Equal(t, "cert", string(stored.Resource.Certificate))
+
+	freshPayload := &ConfigPayload{
+		ServerName:      []string{"fresh.example.com"},
+		ChallengeMethod: "http01",
+		KeyType:         certcrypto.EC256,
+	}
+	fresh, err := PersistCertDraft("fresh.conf", freshPayload)
+	require.NoError(t, err)
+	require.NotZero(t, fresh.ID)
+	require.Equal(t, model.CertStatusPending, fresh.Status)
+	require.Equal(t, []string{"fresh.example.com"}, fresh.Domains)
+	var created model.Cert
+	require.NoError(t, db.First(&created, fresh.ID).Error)
+	require.Equal(t, "fresh.conf", created.Filename)
+	require.Equal(t, uint64(2), created.Version)
 }

@@ -57,14 +57,28 @@ func PersistCertDraft(name string, payload *ConfigPayload) (*model.Cert, error) 
 		LastAttemptAt: &now,
 	}
 
-	// FirstOrCreate by (filename, key_type). Name is the certificate identifier,
-	// while Filename keeps the association with the site configuration.
-	// When the row exists,
-	// `seed` is hydrated with the existing record (preserving SSLCertificatePath,
-	// Resource, etc.) so we can read those fields on the renewal path below.
-	if err := db.Where("filename = ? AND key_type IN ?", name, keyTypeAliases).
-		FirstOrCreate(seed).Error; err != nil {
-		return nil, err
+	// Find or create by (filename, key_type). Name is the certificate
+	// identifier, while Filename keeps the association with the site
+	// configuration. When the row exists, `seed` is hydrated with the existing
+	// record (preserving SSLCertificatePath, Resource, etc.) so we can read
+	// those fields on the renewal path below.
+	existing, findErr := certstorestore.FindCertificate(context.Background(), name, keyTypeAliases)
+	switch {
+	case findErr == nil && existing != nil:
+		seed = existing
+	case findErr == nil:
+		created, createErr := certstorestore.PutCertificate(context.Background(), seed)
+		if createErr != nil {
+			return nil, createErr
+		}
+		seed = created
+	case isCertStorageUnavailable(findErr):
+		if err := db.Where("filename = ? AND key_type IN ?", name, keyTypeAliases).
+			FirstOrCreate(seed).Error; err != nil {
+			return nil, err
+		}
+	default:
+		return nil, findErr
 	}
 	if payload.Profile == "" {
 		payload.Profile = seed.Profile

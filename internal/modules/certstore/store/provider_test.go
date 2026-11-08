@@ -97,6 +97,7 @@ func TestCertificateVersionedWrites(t *testing.T) {
 	record := &model.Cert{
 		Name: "example.com", Domains: []string{"example.com"}, Filename: "example.conf",
 		SSLCertificatePath: "/etc/nginx/ssl/example.crt", SSLCertificateKeyPath: "/etc/nginx/ssl/example.key",
+		KeyType:  certcrypto.EC256,
 		Status:   model.CertStatusPending,
 		Resource: &model.CertificateResource{PrivateKey: []byte("old-key"), Certificate: []byte("old-cert")},
 	}
@@ -129,6 +130,14 @@ func TestCertificateVersionedWrites(t *testing.T) {
 	stale.Version = 1
 	_, err = certstorestore.PutCertificate(context.Background(), stale)
 	require.Error(t, err)
+
+	found, err := certstorestore.FindCertificate(context.Background(), "example.conf", []string{"EC256"})
+	require.NoError(t, err)
+	require.NotNil(t, found)
+	require.Equal(t, record.ID, found.ID)
+	missing, err := certstorestore.FindCertificate(context.Background(), "missing.conf", []string{"EC256"})
+	require.NoError(t, err)
+	require.Nil(t, missing)
 
 	broker.Grant("plain-writer", certstorestore.Collection)
 	plain, err := broker.Client("plain-writer", nil)
