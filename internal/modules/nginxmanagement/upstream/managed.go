@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/0xJacky/Nginx-UI/api"
 	"github.com/0xJacky/Nginx-UI/internal/ingress"
+	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/site"
 	"github.com/0xJacky/Nginx-UI/internal/upstream"
 	"github.com/0xJacky/Nginx-UI/internal/upstream/convert"
@@ -124,7 +124,7 @@ func CreateManagedUpstream(c *gin.Context) {
 	}
 	req.Upstream.Zone = req.Zone == nil || *req.Zone
 
-	detail, err := managed.Save(&req.Upstream, true, api.CurrentUser(c).Name)
+	detail, err := managed.Save(&req.Upstream, true, middleware.CurrentUser(c).Name)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -145,7 +145,7 @@ func UpdateManagedUpstream(c *gin.Context) {
 		return
 	}
 
-	detail, err := managed.Save(&req, false, api.CurrentUser(c).Name)
+	detail, err := managed.Save(&req, false, middleware.CurrentUser(c).Name)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -203,7 +203,7 @@ func SetUpstreamServerState(c *gin.Context) {
 		return
 	}
 
-	group, err := serverstate.SetEnabled(req, api.CurrentUser(c).Name)
+	group, err := serverstate.SetEnabled(req, middleware.CurrentUser(c).Name)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -224,7 +224,7 @@ func ConvertSiteUpstream(c *gin.Context) {
 		return
 	}
 
-	detail, err := convert.Convert(c.Request.Context(), req, api.CurrentUser(c).Name)
+	detail, err := convert.Convert(c.Request.Context(), req, middleware.CurrentUser(c).Name)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return

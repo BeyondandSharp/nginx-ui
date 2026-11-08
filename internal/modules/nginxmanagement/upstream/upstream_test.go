@@ -1,7 +1,6 @@
 package upstream
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,7 +8,6 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/helper"
-	"github.com/0xJacky/Nginx-UI/internal/kernel"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
@@ -29,14 +27,6 @@ func useShortKeepalive(t *testing.T) helper.WebSocketKeepaliveConfig {
 	helper.WebSocketKeepaliveDefaults = cfg
 	t.Cleanup(func() { helper.WebSocketKeepaliveDefaults = previous })
 	return cfg
-}
-
-func useKernelContext(t *testing.T) {
-	t.Helper()
-
-	previous := kernel.Context
-	kernel.Context = context.Background()
-	t.Cleanup(func() { kernel.Context = previous })
 }
 
 func connectionCount() int {
@@ -100,7 +90,6 @@ func dialAvailability(t *testing.T, server *httptest.Server, answerPings bool) (
 
 func TestAvailabilityWebSocketReleasesPeerThatStopsAnsweringPings(t *testing.T) {
 	useShortKeepalive(t)
-	useKernelContext(t)
 	require.Zero(t, connectionCount())
 
 	server, exited := startAvailabilityServer(t)
@@ -117,7 +106,6 @@ func TestAvailabilityWebSocketReleasesPeerThatStopsAnsweringPings(t *testing.T) 
 
 func TestAvailabilityWebSocketKeepsResponsivePeer(t *testing.T) {
 	cfg := useShortKeepalive(t)
-	useKernelContext(t)
 	require.Zero(t, connectionCount())
 
 	server, exited := startAvailabilityServer(t)

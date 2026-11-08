@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/helper"
-	"github.com/0xJacky/Nginx-UI/internal/kernel"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/upstream"
@@ -105,7 +104,7 @@ func AvailabilityWebSocket(c *gin.Context) {
 				return
 			}
 
-		case <-kernel.Context.Done():
+		case <-c.Request.Context().Done():
 			logger.Debug("AvailabilityWebSocket: Context cancelled, closing WebSocket")
 			return
 		}

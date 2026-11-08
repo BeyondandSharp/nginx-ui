@@ -391,3 +391,10 @@ func CacheJs() gin.HandlerFunc {
 		}
 	}
 }
+
+// CurrentUser returns the authenticated user set by AuthRequired. It lives in
+// the middleware package so modules can resolve the caller without importing
+// the API layer.
+func CurrentUser(c *gin.Context) *model.User {
+	return c.MustGet("user").(*model.User)
+}

@@ -4,9 +4,9 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/0xJacky/Nginx-UI/api"
 	"github.com/0xJacky/Nginx-UI/internal/clustersync"
 	"github.com/0xJacky/Nginx-UI/internal/config"
+	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/snippet"
 	"github.com/0xJacky/Nginx-UI/internal/template"
@@ -111,7 +111,7 @@ func saveSnippet(c *gin.Context, file string, json snippetPayload, create bool) 
 		Variables:   json.Variables,
 		Content:     json.Content,
 		Create:      create,
-	}, api.CurrentUser(c).Name)
+	}, middleware.CurrentUser(c).Name)
 }
 
 // GetBuiltinTemplates lists the block templates built into Nginx UI, which

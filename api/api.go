@@ -1,12 +1,13 @@
 package api
 
 import (
+	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 )
 
 func CurrentUser(c *gin.Context) *model.User {
-	return c.MustGet("user").(*model.User)
+	return middleware.CurrentUser(c)
 }
 
 func SetSSEHeaders(c *gin.Context) {
