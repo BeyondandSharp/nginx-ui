@@ -17,6 +17,7 @@ import (
 	acmecontrollerapi "github.com/0xJacky/Nginx-UI/internal/modules/acme/moduleapi"
 	backupmoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/backup/moduleapi"
 	certstoremoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/certstore/moduleapi"
+	hostmodemoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/hostmode/moduleapi"
 	logstoremoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/logstore/moduleapi"
 	nginxmanagementapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/moduleapi"
 	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
@@ -46,6 +47,7 @@ func EnsureBundledControllerModules() error {
 	_ = installNginxManagementModule(host)
 	_ = installLogStoreModule(host)
 	_ = installBackupModule(host)
+	_ = installHostModeModule(host)
 	return nil
 }
 
@@ -631,6 +633,50 @@ func installBackupModule(host *coremodules.Host) error {
 			{Prefix: "/api/backup"},
 			{Prefix: "/api/auto_backup"},
 		},
+	}, artifact)
+	return err
+}
+
+// installHostModeModule installs the host-mode controller artifact. The
+// artifact serves the host setup wizard HTTP API (SSH key generation, target
+// discovery, connection test, verification and host key trust) from the same
+// app.ini as the core, so the installer exports the configuration path and
+// reinstalls when it changes.
+//
+// The SSH transport, the setup rendering/verification service, the nginx host
+// runner state, the host settings fields and the settings module that saves the
+// wizard result stay core-owned. No route must work before the artifact or the
+// host exists: the CLI (nginx-ui host-setup) is the pre-host setup path, and the
+// wizard only prepares the SSH settings an authenticated operator saves in
+// Preference. The artifact does not open the controller database, so it is
+// built without CGO.
+func installHostModeModule(host *coremodules.Host) error {
+	const name, entry = "host-mode", "nginx-host-mode-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	env := coreConfigPathEnv()
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		slices.Contains(state.Provides, "host-mode") &&
+		slices.Contains(state.Capabilities, "files") &&
+		state.Env[hostmodemoduleapi.ConfigPathEnv] == env[hostmodemoduleapi.ConfigPathEnv] {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256:      hex.EncodeToString(sum[:]),
+		Permissions: []string{"http", "secrets"},
+		Provides:    []string{"host-mode"},
+		Pages:       []string{"/preference/nginx-host-setup"},
+		// The wizard reads and writes the local SSH material and the local
+		// settings; the SSH target belongs to this core, not to a remote node.
+		Capabilities:     []string{"files"},
+		CapabilityScopes: map[string]string{"files": "local"},
+		Env:              env,
+		LegacyRoutes:     []agentapi.ModuleLegacyRoute{{Prefix: "/api/host/setup"}},
 	}, artifact)
 	return err
 }

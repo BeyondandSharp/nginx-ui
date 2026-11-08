@@ -10,6 +10,7 @@ import (
 	plugins "github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
+	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -218,13 +219,16 @@ func dispatchToModule(c *gin.Context, path string, legacy bool) bool {
 			"query": c.Request.URL.RawQuery, "body": string(body),
 			"legacy": legacy,
 			// An artifact handler cannot read the Gin context, so the
-			// dispatcher forwards the service-token rule and the authenticated
-			// caller as data. A read-only token must keep its secret
-			// redaction after the API moves into the module, and the
-			// management handlers resolve the caller for the history entries
-			// they write.
-			"read_only_token": internalmcp.IsReadOnlyServiceTokenRequest(c),
-			"user":            currentUserID(c),
+			// dispatcher forwards the service-token rule, the authenticated
+			// caller and the verified two-factor state as data. A read-only
+			// token must keep its secret redaction after the API moves into the
+			// module, the management handlers resolve the caller for the
+			// history entries they write, and a handler with its own
+			// conditional step-up gate (the host public-key reader) must see
+			// the same proof the core gate used.
+			"read_only_token":     internalmcp.IsReadOnlyServiceTokenRequest(c),
+			"verified_two_factor": middleware.CallerVerifiedTwoFactor(c),
+			"user":                currentUserID(c),
 		})
 		if runErr != nil {
 			c.JSON(http.StatusBadGateway, gin.H{"message": runErr.Error()})

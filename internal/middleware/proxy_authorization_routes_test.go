@@ -16,7 +16,6 @@ import (
 	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
 	certstore "github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
-	hostmode "github.com/0xJacky/Nginx-UI/internal/modules/hostmode"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement/logapi"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
 	accesslist "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/access_list"
@@ -178,6 +177,34 @@ func registerCoreUpgradeWebSocketRoute(group *gin.RouterGroup) {
 		middleware.RequireSecureSession(), middleware.RejectInDemo(), upgrademodule.PerformCoreUpgrade)
 }
 
+// registerMigratedHostSetupRoutes mirrors the explicit host setup routes in
+// router/routers.go. The wizard group keeps the demo refusal and the
+// secure-session step-up, the read-only preview and public-key reader stay on
+// that weaker gate (the reader applies its own conditional two-factor check),
+// and every mutation keeps the verified two-factor gate ahead of the artifact
+// dispatch.
+func registerMigratedHostSetupRoutes(group *gin.RouterGroup) {
+	hostSetup := group.Group("host/setup",
+		middleware.RejectInDemo(), middleware.RequireSecureSession())
+	hostSetup.GET("preview", modules.DispatchLegacy)
+	hostSetup.POST("preview", modules.DispatchLegacy)
+	hostSetup.GET("publickey", modules.DispatchLegacy)
+
+	verified := hostSetup.Group("", middleware.RequireVerifiedTwoFactorOrProxy(
+		"Two-factor authentication is required to change the host SSH setup"))
+	verified.POST("keypair", modules.DispatchLegacy)
+	verified.DELETE("keypair", modules.DispatchLegacy)
+	verified.GET("ssh-targets", modules.DispatchLegacy)
+	verified.POST("connection", modules.DispatchLegacy)
+	verified.POST("discover", modules.DispatchLegacy)
+	verified.POST("diagnose", modules.DispatchLegacy)
+	verified.POST("verify", modules.DispatchLegacy)
+	verified.POST("host-key/scan", modules.DispatchLegacy)
+	verified.POST("host-key/trust", modules.DispatchLegacy)
+	verified.POST("host-key/replace", modules.DispatchLegacy)
+	verified.DELETE("host-key", modules.DispatchLegacy)
+}
+
 // Handler names are inspected only in this registration audit. Runtime proxy
 // authorization uses explicit method/full-path policy, never function names.
 func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
@@ -215,7 +242,7 @@ func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
 			settingsmodule.InitRouter(group)
 			certstore.InitRouter(group)
 			acme.InitRouter(group)
-			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, hostmode.InitRouter, registerMigratedNotifyRoutes, registerMigratedMetricsRoutes, registerMigratedSelfCheckRoutes, registerMigratedAIRoutes, registerMigratedUpgradeRoutes, registerMigratedBackupRoutes, registerMigratedLogRoutes, upstream.InitHTTPRouter, ingress.InitRouter} {
+			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, registerMigratedHostSetupRoutes, registerMigratedNotifyRoutes, registerMigratedMetricsRoutes, registerMigratedSelfCheckRoutes, registerMigratedAIRoutes, registerMigratedUpgradeRoutes, registerMigratedBackupRoutes, registerMigratedLogRoutes, upstream.InitHTTPRouter, ingress.InitRouter} {
 				register(group)
 			}
 		}

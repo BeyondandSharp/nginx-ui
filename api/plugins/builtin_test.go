@@ -32,6 +32,7 @@ func writeBundledControllerArtifacts(t *testing.T) {
 		"nginx-nginx-management-module",
 		"nginx-log-store-module",
 		"nginx-backup-module",
+		"nginx-host-mode-module",
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(target, entry), []byte("#!/bin/sh\nexit 0\n"), 0o755))
 	}
@@ -90,7 +91,11 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.False(t, mounted["GET /api/backup"], "backup is still mounted as a builtin")
 	require.False(t, mounted["POST /api/setup/restore"], "backup still mounts the setup restore route")
 	require.False(t, mounted["POST /api/restore"], "backup still mounts the restore route")
-	require.True(t, mounted["GET /api/host/setup/publickey"], "host-mode did not mount the setup wizard")
+	// The host setup wizard is a controller artifact now. router/routers.go
+	// registers its routes explicitly, so the builtin mount no longer owns
+	// them and removing the artifact really removes the wizard API.
+	require.False(t, mounted["GET /api/host/setup/publickey"], "host-mode is still mounted as a builtin")
+	require.False(t, mounted["POST /api/host/setup/preview"], "host-mode is still mounted as a builtin")
 	require.True(t, mounted["GET /api/nodes"], "nodes did not mount the node list")
 	require.True(t, mounted["GET /api/dns/domains"], "dns did not mount the domain list")
 	// The terminal PTY and the self-check routes are registered explicitly in
@@ -272,11 +277,26 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.Equal(t, []string{"nodes"}, nodesModule.Provides)
 	require.Equal(t, []string{"files", "certificates"}, nodesModule.Capabilities)
 
+	// The host setup wizard is an artifact now. The SSH transport, the setup
+	// service, the nginx host runner state and the settings ownership stay in
+	// the core.
 	hostMode, ok := host.Status("host-mode")
-	require.True(t, ok)
-	require.True(t, hostMode.Builtin)
+	require.True(t, ok, "the host-mode artifact was not installed")
+	require.False(t, hostMode.Builtin, "host-mode is still compiled into the core")
+	require.True(t, hostMode.Installed)
+	require.True(t, hostMode.Enabled)
 	require.Equal(t, []string{"host-mode"}, hostMode.Provides)
 	require.Equal(t, []string{"files"}, hostMode.Capabilities)
+	require.Equal(t, "local", hostMode.CapabilityScopes["files"])
+	require.Contains(t, hostMode.Permissions, "http")
+	require.Contains(t, hostMode.Permissions, "secrets")
+	require.Equal(t, []string{"/preference/nginx-host-setup"}, hostMode.Pages)
+	hostModePrefixes := make([]string, 0, len(hostMode.LegacyRoutes))
+	for _, route := range hostMode.LegacyRoutes {
+		hostModePrefixes = append(hostModePrefixes, route.Prefix)
+	}
+	require.ElementsMatch(t, []string{"/api/host/setup"}, hostModePrefixes,
+		"the artifact must claim only the host setup surface")
 
 	// The AI surface is an artifact now. Its installer runs from getHost, and
 	// the MCP transport/managed service tokens moved to router/routers.go.
@@ -491,6 +511,28 @@ func TestBackupInstallerExportsCoreConfigPath(t *testing.T) {
 	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
 }
 
+// TestHostModeInstallerExportsCoreConfigPath pins the module environment the
+// host setup wizard needs: the handlers read the host and nginx settings from
+// app.ini, and the artifact process starts in the modules directory.
+func TestHostModeInstallerExportsCoreConfigPath(t *testing.T) {
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+	writeBundledControllerArtifacts(t)
+
+	previousConfPath := cSettings.ConfPath
+	t.Cleanup(func() { cSettings.ConfPath = previousConfPath })
+	confPath := filepath.Join(t.TempDir(), "app.ini")
+	require.NoError(t, os.WriteFile(confPath, []byte("[nginx]\nConfigDir = /tmp/nginx\n"), 0o644))
+	cSettings.ConfPath = confPath
+
+	host, err := getHost()
+	require.NoError(t, err)
+	state, ok := host.Status("host-mode")
+	require.True(t, ok, "the host-mode artifact was not installed")
+	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
+}
+
 func TestLocalPagesExposeModuleRoutes(t *testing.T) {
 	resetHostForTest()
 	t.Cleanup(resetHostForTest)
@@ -508,6 +550,7 @@ func TestLocalPagesExposeModuleRoutes(t *testing.T) {
 	require.Equal(t, "upgrade", byPath["/system/upgrade"].Module)
 	require.True(t, byPath["/system/upgrade"].Enabled)
 	require.Equal(t, "host-mode", byPath["/preference/nginx-host-setup"].Module)
+	require.True(t, byPath["/preference/nginx-host-setup"].Enabled)
 	require.Equal(t, "nginx-management", byPath["/sites"].Module)
 	require.Equal(t, "cert-store", byPath["/certificates"].Module)
 	require.True(t, byPath["/certificates"].Enabled)

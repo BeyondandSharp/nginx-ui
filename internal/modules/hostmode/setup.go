@@ -147,7 +147,7 @@ func GetPublicKey(c *gin.Context) {
 	// Any other path is a file-existence oracle and a public key reader for
 	// the whole container, so it needs the same verified session as saving
 	// that path into the settings would.
-	if !isManagedPrivateKeyPath(path) && !middleware.VerifiedTwoFactorOrProxy(c, hostSetupTwoFactorMessage) {
+	if !isManagedPrivateKeyPath(path) && !middleware.VerifiedTwoFactorOrProxy(c, HostSetupTwoFactorMessage) {
 		return
 	}
 	if _, statErr := os.Stat(path); errors.Is(statErr, os.ErrNotExist) {

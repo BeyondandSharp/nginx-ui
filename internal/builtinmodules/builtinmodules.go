@@ -9,7 +9,6 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
-	hostmode "github.com/0xJacky/Nginx-UI/internal/modules/hostmode"
 	logcollect "github.com/0xJacky/Nginx-UI/internal/modules/logcollect"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement"
 	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
@@ -26,7 +25,6 @@ var modules = []coremodules.Builtin{
 	usersext.New(),
 	logmanagement.New(),
 	logcollect.New(),
-	hostmode.New(),
 	nodesmodule.New(),
 	dnsmodule.New(),
 }

@@ -14,7 +14,8 @@
 #     notify -> nginx-notify-module, metrics-display ->
 #     nginx-metrics-display-module, nginx-management ->
 #     nginx-nginx-management-module, log-store -> nginx-log-store-module,
-#     backup -> nginx-backup-module). The installer in
+#     backup -> nginx-backup-module, host-mode -> nginx-host-mode-module).
+#     The installer in
 #     api/plugins/bundled_controller.go looks for exactly that name.
 #
 # Adding a new cmd/plugins/<dir> package is enough for this script and the
