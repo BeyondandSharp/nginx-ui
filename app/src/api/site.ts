@@ -74,6 +74,16 @@ export interface AutoCertRequest {
   revoke_old?: boolean
 }
 
+export interface NodeSiteInventoryEntry {
+  name: string
+  path: string
+  kind: string
+  enabled: boolean
+  size: number
+  mode: string
+  mod_time: string
+}
+
 export interface MaintenancePayload {
   start_time?: string
   end_time?: string
@@ -106,6 +116,8 @@ const site = extendCurdApi(useCurdApi<Site>(baseUrl), {
   advance_mode: (name: string, data: { advanced: boolean }) => http.post(`${baseUrl}/${encodeURIComponent(name)}/advance`, data),
   enableMaintenance: (name: string, payload: MaintenancePayload = {}, force?: boolean) => http.post(`${baseUrl}/${encodeURIComponent(name)}/maintenance`, payload, forceConfig(force)),
   getLogs: (name: string) => http.get<{ logs: SiteLog[] }>(`${baseUrl}/${encodeURIComponent(name)}/logs`),
+  getNodeInventory: () => http.get<{ entries: NodeSiteInventoryEntry[] }>('site_inventory'),
+  importFromNode: (data: { path: string, description?: string }) => http.post<Site>('site_import', data),
 })
 
 export default site

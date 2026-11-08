@@ -313,6 +313,16 @@ func (t *Target) PushCertificate(ctx context.Context, certPath, keyPath string, 
 }
 
 func (t *Target) exists(ctx context.Context, path string) (bool, error) {
+	if _, err := t.client.StatNodeFile(ctx, path); err == nil {
+		return true, nil
+	} else {
+		var agentErr *agentclient.Error
+		if errors.As(err, &agentErr) && agentErr.Code == agentapi.CodeNotFound {
+			return false, nil
+		}
+	}
+	// Fall back to the files module for an older agent without the shell
+	// stat endpoint.
 	if _, err := agentmodules.EnsureFiles(ctx, t.node, t.client); err != nil {
 		return false, err
 	}

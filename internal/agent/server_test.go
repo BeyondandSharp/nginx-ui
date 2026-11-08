@@ -293,3 +293,20 @@ func TestInventoryEndpointReturnsLocalFiles(t *testing.T) {
 	require.Equal(t, "site", inventory.Entries[0].Kind)
 	require.True(t, inventory.Entries[0].Enabled)
 }
+
+func TestFilePrimitivesEndpoint(t *testing.T) {
+	env := newTestEnv(t)
+	recorder := httptest.NewRecorder()
+	env.handler.ServeHTTP(recorder, env.signed(t, http.MethodGet, agentapi.PathFilesRead+"?path=/etc/nginx/nginx.conf", nil))
+	require.Equal(t, http.StatusOK, recorder.Code)
+	payload := decodeData[agentapi.FilePayload](t, recorder)
+	require.Equal(t, "ok", payload.Content)
+
+	recorder = httptest.NewRecorder()
+	env.handler.ServeHTTP(recorder, env.signed(t, http.MethodGet, agentapi.PathFilesRead, nil))
+	require.Equal(t, http.StatusBadRequest, recorder.Code)
+
+	recorder = httptest.NewRecorder()
+	env.handler.ServeHTTP(recorder, env.signed(t, http.MethodGet, agentapi.PathFilesList+"?dir=/etc/nginx", nil))
+	require.Equal(t, http.StatusOK, recorder.Code)
+}

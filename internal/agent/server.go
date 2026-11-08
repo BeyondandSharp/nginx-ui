@@ -179,6 +179,9 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST "+agentapi.PathNginxRestart, s.paired(http.HandlerFunc(s.handleNginxRestart)))
 	mux.Handle("GET "+agentapi.PathOperations, s.paired(http.HandlerFunc(s.handleNginxOperation)))
 	mux.Handle("GET "+agentapi.PathInventory, s.paired(http.HandlerFunc(s.handleInventory)))
+	mux.Handle("GET "+agentapi.PathFilesRead, s.paired(http.HandlerFunc(s.handleFileRead)))
+	mux.Handle("GET "+agentapi.PathFilesStat, s.paired(http.HandlerFunc(s.handleFileStat)))
+	mux.Handle("GET "+agentapi.PathFilesList, s.paired(http.HandlerFunc(s.handleFileList)))
 	if !s.cfg.Agent.Modules {
 		// Module-enabled agents use the files module instead. Keep the legacy
 		// endpoint only for compatibility/test hosts that have no module host.
@@ -236,6 +239,48 @@ func (s *Server) handleInventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	agentapi.WriteData(w, http.StatusOK, inventory)
+}
+
+func (s *Server) handleFileRead(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Query().Get("path")
+	if path == "" {
+		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "path is required", nil)
+		return
+	}
+	payload, err := s.core.ReadFile(r.Context(), path)
+	if err != nil {
+		agentapi.WriteCodedError(w, err)
+		return
+	}
+	agentapi.WriteData(w, http.StatusOK, payload)
+}
+
+func (s *Server) handleFileStat(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Query().Get("path")
+	if path == "" {
+		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "path is required", nil)
+		return
+	}
+	entry, err := s.core.StatFile(r.Context(), path)
+	if err != nil {
+		agentapi.WriteCodedError(w, err)
+		return
+	}
+	agentapi.WriteData(w, http.StatusOK, entry)
+}
+
+func (s *Server) handleFileList(w http.ResponseWriter, r *http.Request) {
+	dir := r.URL.Query().Get("dir")
+	if dir == "" {
+		agentapi.WriteError(w, http.StatusBadRequest, agentapi.CodeInvalidRequest, "dir is required", nil)
+		return
+	}
+	entries, err := s.core.ListFiles(r.Context(), dir)
+	if err != nil {
+		agentapi.WriteCodedError(w, err)
+		return
+	}
+	agentapi.WriteData(w, http.StatusOK, entries)
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {

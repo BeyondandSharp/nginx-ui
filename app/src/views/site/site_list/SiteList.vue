@@ -1,5 +1,5 @@
 <script setup lang="tsx">
-import type { MaintenancePayload, Site } from '@/api/site'
+import type { MaintenancePayload, NodeSiteInventoryEntry, Site } from '@/api/site'
 import { StdCurd } from '@uozi-admin/curd'
 import { message, Modal } from 'antdv-next'
 import nginxLog from '@/api/nginx_log'
@@ -33,6 +33,69 @@ const [modal, ContextHolder] = Modal.useModal()
 const maintenanceModalOpen = ref(false)
 const pendingMaintenanceNames = ref<string[]>([])
 const isBatchAccessOpen = ref(false)
+const nodeImportOpen = ref(false)
+const nodeImportLoading = ref(false)
+const nodeInventory = ref<NodeSiteInventoryEntry[]>([])
+const selectedNodeSitePath = ref('')
+const nodeImportDescription = ref('')
+
+async function openNodeImport() {
+  nodeImportLoading.value = true
+  try {
+    const response = await site.getNodeInventory()
+    nodeInventory.value = response.entries ?? []
+    selectedNodeSitePath.value = ''
+    nodeImportDescription.value = ''
+    nodeImportOpen.value = true
+    if (!nodeInventory.value.length)
+      message.info($gettext('No unmanaged site files found on this node'))
+  }
+  catch {
+    // The HTTP interceptor reports the error.
+  }
+  finally {
+    nodeImportLoading.value = false
+  }
+}
+
+async function importSelectedNodeSite() {
+  if (!selectedNodeSitePath.value) {
+    message.warning($gettext('Select a site file to import'))
+    return
+  }
+  nodeImportLoading.value = true
+  try {
+    await site.importFromNode({
+      path: selectedNodeSitePath.value,
+      description: nodeImportDescription.value,
+    })
+    nodeImportOpen.value = false
+    curd.value?.refresh()
+    message.success($gettext('Site imported'))
+  }
+  catch {
+    // The HTTP interceptor reports the error.
+  }
+  finally {
+    nodeImportLoading.value = false
+  }
+}
+
+const nodeInventoryColumns = [
+  {
+    title: $gettext('Name'),
+    dataIndex: 'name',
+  },
+  {
+    title: $gettext('Path'),
+    dataIndex: 'path',
+    ellipsis: true,
+  },
+  {
+    title: $gettext('Enabled'),
+    dataIndex: 'enabled',
+  },
+]
 
 // Sites generated from an ingress are rewritten by the next reconcile. Batch
 // actions on a selection that contains any are locked until the operator
@@ -266,6 +329,15 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
         >
           {{ $gettext('Add') }}
         </AButton>
+        <AButton
+          v-if="settingsStore.is_runtime_node"
+          type="link"
+          size="small"
+          :loading="nodeImportLoading"
+          @click="openNodeImport"
+        >
+          {{ $gettext('Import from node') }}
+        </AButton>
       </template>
       <template #beforeCardBody>
         <InspectConfig ref="inspectConfig" :namespace-id="namespaceId" />
@@ -387,6 +459,25 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
       @done="refreshAfterBatchStatusChanged"
     />
   </div>
+
+  <AModal
+    v-model:open="nodeImportOpen"
+    :title="$gettext('Import site from node')"
+    :confirm-loading="nodeImportLoading"
+    :ok-text="$gettext('Import')"
+    :cancel-text="$gettext('Cancel')"
+    @ok="importSelectedNodeSite"
+  >
+    <ATable
+      size="small"
+      :columns="nodeInventoryColumns"
+      :data-source="nodeInventory"
+      :row-key="(record: NodeSiteInventoryEntry) => record.path"
+      :pagination="false"
+      :row-selection="{ type: 'radio', selectedRowKeys: selectedNodeSitePath ? [selectedNodeSitePath] : [], onChange: (keys: (string | number)[]) => selectedNodeSitePath = String(keys[0] ?? '') }"
+    />
+    <AInput v-model:value="nodeImportDescription" class="mt-3" :placeholder="$gettext('Description (optional)')" />
+  </AModal>
 </template>
 
 <style>

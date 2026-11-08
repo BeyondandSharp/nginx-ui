@@ -9,6 +9,7 @@ func InitRouter(r *gin.RouterGroup) {
 	r.GET("sites", GetSiteList)
 	r.GET("sites/:name", GetSite)
 	r.GET("sites/:name/logs", GetSiteLogs)
+	r.GET("site_inventory", GetSiteInventory)
 
 	// site navigation endpoints
 	r.GET("site_navigation", GetSiteNavigation)
@@ -21,6 +22,7 @@ func InitRouter(r *gin.RouterGroup) {
 	o := r.Group("", middleware.RequireSecureSession())
 	{
 		o.PUT("sites", BatchUpdateSites)
+		o.POST("site_import", ImportSite)
 		o.POST("sites/:name/advance", DomainEditByAdvancedMode)
 		o.POST("auto_cert/:name", AddDomainToAutoCert)
 		o.DELETE("auto_cert/:name", RemoveDomainFromAutoCert)

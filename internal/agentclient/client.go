@@ -102,6 +102,33 @@ func (c *Client) Inventory(ctx context.Context) (*agentapi.Inventory, error) {
 	return &inventory, nil
 }
 
+// ReadNodeFile reads one allowlisted file through the shell primitive.
+func (c *Client) ReadNodeFile(ctx context.Context, path string) (*agentapi.FilePayload, error) {
+	var payload agentapi.FilePayload
+	if err := c.doJSON(ctx, http.MethodGet, agentapi.PathFilesRead, url.Values{"path": {path}}, nil, &payload); err != nil {
+		return nil, err
+	}
+	return &payload, nil
+}
+
+// StatNodeFile returns metadata for one allowlisted path.
+func (c *Client) StatNodeFile(ctx context.Context, path string) (*agentapi.FileEntry, error) {
+	var entry agentapi.FileEntry
+	if err := c.doJSON(ctx, http.MethodGet, agentapi.PathFilesStat, url.Values{"path": {path}}, nil, &entry); err != nil {
+		return nil, err
+	}
+	return &entry, nil
+}
+
+// ListNodeFiles lists one allowlisted directory.
+func (c *Client) ListNodeFiles(ctx context.Context, dir string) ([]agentapi.FileEntry, error) {
+	var entries []agentapi.FileEntry
+	if err := c.doJSON(ctx, http.MethodGet, agentapi.PathFilesList, url.Values{"dir": {dir}}, nil, &entries); err != nil {
+		return nil, err
+	}
+	return entries, nil
+}
+
 // Status returns nginx state and host metrics.
 func (c *Client) Status(ctx context.Context) (*agentapi.Status, error) {
 	var status agentapi.Status

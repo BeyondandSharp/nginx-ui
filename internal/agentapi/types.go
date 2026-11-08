@@ -20,6 +20,9 @@ const (
 	PathApply        = APIPrefix + "/apply"
 	PathLogs         = APIPrefix + "/logs"
 	PathInventory    = APIPrefix + "/inventory"
+	PathFilesRead    = APIPrefix + "/files/read"
+	PathFilesStat    = APIPrefix + "/files/stat"
+	PathFilesList    = APIPrefix + "/files/list"
 
 	// Pairing endpoints intentionally match the full-node wire contract, so the
 	// controller's existing relationship code can pair with an agent unchanged.
