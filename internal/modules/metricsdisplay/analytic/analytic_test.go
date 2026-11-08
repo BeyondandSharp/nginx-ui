@@ -13,7 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func TestGetAnalyticInitUsesCollectorSnapshot(t *testing.T) {
+func TestInitPayloadUsesCollectorSnapshot(t *testing.T) {
 	performance.SetSnapshotProvider(func(context.Context) (*collectorapi.Snapshot, error) {
 		return &collectorapi.Snapshot{
 			CollectedAt: time.Now(),
@@ -25,29 +25,8 @@ func TestGetAnalyticInitUsesCollectorSnapshot(t *testing.T) {
 	})
 	t.Cleanup(func() { performance.SetSnapshotProvider(nil) })
 
-	gin.SetMode(gin.TestMode)
-	recorder := httptest.NewRecorder()
-	context, _ := gin.CreateTestContext(recorder)
-	context.Request = httptest.NewRequest(http.MethodGet, "/api/analytic/intro", nil)
+	payload := InitPayload(context.Background())
 
-	GetAnalyticInit(context)
-
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("unexpected status %d: %s", recorder.Code, recorder.Body.String())
-	}
-	var payload struct {
-		Host struct {
-			Hostname string `json:"hostname"`
-		} `json:"host"`
-		CPU struct {
-			Info []struct {
-				ModelName string `json:"modelName"`
-			} `json:"info"`
-		} `json:"cpu"`
-	}
-	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
 	if payload.Host.Hostname != "node-a" {
 		t.Fatalf("unexpected host %q", payload.Host.Hostname)
 	}
@@ -70,7 +49,7 @@ func TestGetNodeUsesCollectorSnapshot(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()
 	context, _ := gin.CreateTestContext(recorder)
-	context.Request = httptest.NewRequest(http.MethodGet, "/api/analytic/node", nil)
+	context.Request = httptest.NewRequest(http.MethodGet, "/api/node", nil)
 
 	GetNode(context)
 
@@ -86,5 +65,59 @@ func TestGetNodeUsesCollectorSnapshot(t *testing.T) {
 	}
 	if payload.CPUNum != 8 || payload.MemoryTotal != "32 GiB" {
 		t.Fatalf("unexpected node info %+v", payload)
+	}
+}
+
+// TestPayloadBuildersKeepTheirWireShapes pins the exported payload builders the
+// read-only metrics store renders for the artifact.
+func TestPayloadBuildersKeepTheirWireShapes(t *testing.T) {
+	performance.SetSnapshotProvider(func(context.Context) (*collectorapi.Snapshot, error) {
+		return &collectorapi.Snapshot{
+			CollectedAt: time.Now(),
+			Server: collectorapi.Server{
+				Hostname: "node-b", CPUNum: 2, MemoryTotal: "8 GiB", DiskTotal: "64 GiB",
+			},
+		}, nil
+	})
+	t.Cleanup(func() { performance.SetSnapshotProvider(nil) })
+
+	stat, err := StatPayload(context.Background())
+	if err != nil {
+		t.Fatalf("stat payload: %v", err)
+	}
+	raw, err := json.Marshal(stat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame map[string]any
+	if err := json.Unmarshal(raw, &frame); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"sampled_at", "uptime", "loadavg", "cpu", "memory", "disk", "network"} {
+		if _, ok := frame[key]; !ok {
+			t.Fatalf("stat frame is missing %q: %s", key, raw)
+		}
+	}
+
+	raw, err = json.Marshal(NodeIntroPayload(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var intro map[string]any
+	if err := json.Unmarshal(raw, &intro); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"node_runtime_info", "version", "cpu_num", "memory_total", "disk_total", "avg_load", "cpu_percent"} {
+		if _, ok := intro[key]; !ok {
+			t.Fatalf("intro frame is missing %q: %s", key, raw)
+		}
+	}
+
+	raw, err = json.Marshal(NodesSnapshotPayload())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != "{}" {
+		t.Fatalf("empty node map should marshal to {}: %s", raw)
 	}
 }

@@ -23,6 +23,7 @@ func EnsureBundledControllerModules() error {
 	_ = installLicenseModule(host)
 	_ = installGeoIPModule(host)
 	_ = installNotifyModule(host)
+	_ = installMetricsDisplayModule(host)
 	return nil
 }
 
@@ -98,6 +99,45 @@ func installNotifyModule(host *coremodules.Host) error {
 			{Prefix: "/api/notifications"},
 			{Prefix: "/api/external_notifies"},
 		},
+	}, artifact)
+	return err
+}
+
+// installMetricsDisplayModule installs the metrics-display controller
+// artifact. The core keeps the collector state, the analytics history and the
+// node map, so the artifact only needs read-only storage grants and never
+// depends on the in-process dashboard handlers. The dashboard page is reported
+// by the module registry and disappears when the artifact is removed.
+func installMetricsDisplayModule(host *coremodules.Host) error {
+	const name, entry = "metrics-display", "nginx-metrics-display-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		slices.Contains(state.Capabilities, "store:metrics/analytics") &&
+		slices.Contains(state.Permissions, "ui") {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256: hex.EncodeToString(sum[:]),
+		// The ui permission keeps the dashboard feature authoritative while a
+		// runtime node is selected: the page is rendered by this core even
+		// though the analytics data belongs to the node.
+		Permissions: []string{"http", "websocket", "database", "ui"},
+		Capabilities: []string{
+			"store:metrics/analytics", "store:metrics/nodes", "metrics",
+		},
+		// The display needs a metrics provider at run time, local or remote.
+		// It is not a hard dependency: without a provider the page reports the
+		// capability as unavailable.
+		CapabilityScopes: map[string]string{"metrics": "node"},
+		Features:         []string{"dashboard"},
+		Pages:            []string{"/dashboard"},
+		LegacyRoutes:     []agentapi.ModuleLegacyRoute{{Prefix: "/api/analytic"}},
 	}, artifact)
 	return err
 }

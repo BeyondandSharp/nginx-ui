@@ -3,7 +3,9 @@ package plugins
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
@@ -11,10 +13,29 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// writeBundledControllerArtifacts writes placeholder executables for the
+// bundled controller modules, so the host installs them from the real
+// installers. The tests only cover the registry contract; the router matrix
+// builds and installs the real artifacts.
+func writeBundledControllerArtifacts(t *testing.T) {
+	t.Helper()
+	root := t.TempDir()
+	target := filepath.Join(root, runtime.GOOS+"-"+runtime.GOARCH)
+	require.NoError(t, os.MkdirAll(target, 0o755))
+	for _, entry := range []string{
+		"nginx-license-module", "nginx-geoip-module", "nginx-notify-module",
+		"nginx-metrics-display-module",
+	} {
+		require.NoError(t, os.WriteFile(filepath.Join(target, entry), []byte("#!/bin/sh\nexit 0\n"), 0o755))
+	}
+	t.Setenv("NGINX_UI_MODULES_DIR", root)
+}
+
 func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	resetHostForTest()
 	t.Cleanup(resetHostForTest)
 	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+	writeBundledControllerArtifacts(t)
 	gin.SetMode(gin.TestMode)
 
 	engine := gin.New()
@@ -57,6 +78,8 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	requirements := LocalModuleRequirements()
 	require.Equal(t, "node", requirements["nginx-management"].Scopes["files"])
 	require.Equal(t, "local", requirements["nginx-management"].Scopes["settings"])
+	// The dashboard capability comes from the installed metrics-display
+	// artifact, not from a compiled module.
 	require.Equal(t, "node", requirements["metrics-display"].Scopes["metrics"])
 	require.True(t, mounted["GET /pages/maintenance"], "nginx-management did not mount the maintenance page")
 	require.True(t, mounted["GET /mcp"], "ai did not mount the MCP endpoint")
@@ -177,10 +200,13 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.Equal(t, []string{"upgrade"}, upgradeModule.Provides)
 
 	display, ok := host.Status("metrics-display")
-	require.True(t, ok)
-	require.True(t, display.Builtin)
+	require.True(t, ok, "the metrics-display artifact was not installed")
+	require.False(t, display.Builtin, "metrics-display is still compiled into the core")
+	require.True(t, display.Installed)
+	require.True(t, display.Enabled)
 	require.Equal(t, []string{"dashboard"}, display.Features)
-	require.Equal(t, []string{"metrics"}, display.Capabilities)
+	require.Contains(t, display.Capabilities, "metrics")
+	require.Contains(t, display.Capabilities, "store:metrics/analytics")
 
 	// Uninstalling the management module gates its routes without touching
 	// the core or the other modules.
@@ -195,9 +221,10 @@ func TestLocalUIFeatureStateTracksDisplayModules(t *testing.T) {
 	resetHostForTest()
 	t.Cleanup(resetHostForTest)
 	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+	writeBundledControllerArtifacts(t)
 
 	state := LocalUIFeatureState()
-	require.True(t, state["dashboard"], "the display module should enable the dashboard feature")
+	require.True(t, state["dashboard"], "the display artifact should enable the dashboard feature")
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -205,10 +232,11 @@ func TestLocalUIFeatureStateTracksDisplayModules(t *testing.T) {
 	require.False(t, LocalUIFeatureState()["dashboard"], "a disabled display module must hide the dashboard")
 }
 
-func TestLocalPagesExposeBuiltinRoutes(t *testing.T) {
+func TestLocalPagesExposeModuleRoutes(t *testing.T) {
 	resetHostForTest()
 	t.Cleanup(resetHostForTest)
 	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+	writeBundledControllerArtifacts(t)
 
 	pages := LocalPages()
 	byPath := make(map[string]LocalPage, len(pages))
