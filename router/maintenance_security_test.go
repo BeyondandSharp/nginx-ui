@@ -83,7 +83,9 @@ func setupMaintenanceSecurityRouter(t *testing.T) (*gin.Engine, string, uint64) 
 	sites.InitRouter(group)
 	nginxlogapi.InitRouter(group)
 	websocket := router.Group("/api", middleware.AuthRequiredWS(), middleware.ProxyWs())
-	upgrademodule.New().Mount(coremodules.MountPoints{WebSocket: websocket})
+	// The upgrade execution is core-owned; mirror the explicit route in
+	// router/routers.go so the secure-session probes below keep covering it.
+	websocket.GET("/upgrade/perform", middleware.RequireSecureSession(), middleware.RejectInDemo(), upgrademodule.PerformCoreUpgrade)
 	selfcheckmodule.New().Mount(coremodules.MountPoints{Proxy: group, WebSocket: websocket})
 	return router, payload.Token, currentUser.ID
 }

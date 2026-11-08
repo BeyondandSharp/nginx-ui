@@ -13,6 +13,7 @@ exposes it through least-privilege storage grants.
 | `metrics-display` | `nginx-metrics-display-module` | collector, analytics history, node map, `GET /api/node`, runtime-node fallback | 2 |
 | `audit` | `nginx-audit-module` | recording, JSONL file, rotation, retention, module-action entries | 3 |
 | `ai` | `nginx-ai-module` | authentication, service tokens, MCP transport, session/config providers | 4 |
+| `upgrade` | `nginx-upgrade-module` | upgrade execution (`internal/upgrader` -> risefront restart) | 5 |
 
 ## Common pattern
 
@@ -150,6 +151,37 @@ Delivered:
   provider, title generation, the code-completion flag and WebSocket, MCP auth,
   scopes and revocation, module lifecycle and unrelated authentication after
   removal.
+
+## Phase 5: upgrade — done
+
+Why last: the upgrade endpoint is a WebSocket that runs `internal/upgrader`
+and restarts the core process through risefront, which an artifact cannot do.
+
+Delivered:
+
+- `cmd/plugins/upgrade` and `internal/modules/upgrade/moduleapi`:
+  `GET /api/upgrade/release`, `GET /api/upgrade/current`, `GET
+  /api/upgrade/channel` and `POST /api/upgrade/channel`.
+- `POST /api/upgrade/channel` persists the channel with `settings.Update`
+  against the same app.ini the core uses; the installer exports its path as
+  `NGINX_UI_CONFIG_PATH`. The artifact guards a missing path with 503 instead
+  of crashing the worker.
+- The artifact is built separately from the core, so the installer also
+  exports the running build and process instance id. `GET /api/upgrade/current`
+  keeps returning the core's payload and `Cache-Control: no-store`; the UI
+  detects the restart after an upgrade by the instance id changing.
+- `GET /api/upgrade/perform` stays core-owned. It is registered explicitly in
+  `router/routers.go` on the authenticated WebSocket group with
+  `RequireSecureSession` and `RejectInDemo`, exactly as the builtin mounted it.
+  The artifact claims only the HTTP `/api/upgrade` prefix.
+- Manifest: `http`; pages `/system/upgrade`; provides `upgrade`; legacy prefix
+  `/api/upgrade` (HTTP).
+- `/api/upgrade` is not a runtime route prefix, so the Proxy middleware keeps
+  answering 409 for a runtime node before the artifact dispatch.
+- Router matrix: current payload and cache header, release through a local
+  mocked proxy, channel read/save and validation, anonymous/invalid-token
+  rejection, runtime-node conflict, core-owned WebSocket route ownership,
+  disable, remove, artifact-file removal, purge and reinstall.
 
 ## Shared infrastructure follow-ups — done
 

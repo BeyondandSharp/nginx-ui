@@ -388,8 +388,16 @@ func (h *Host) InstallArtifact(_ context.Context, manifest agentapi.ModuleManife
 		return agentapi.ModuleState{}, fmt.Errorf("create module version directory: %w", err)
 	}
 	entryPath := filepath.Join(versionDir, manifest.Entry)
-	if err := os.WriteFile(entryPath, artifact, 0o755); err != nil {
+	// Replace the entry through a temporary file: writing directly over a
+	// module binary that a worker still runs fails with ETXTBSY on Linux,
+	// while renaming a fresh file over it is allowed.
+	tempPath := entryPath + ".tmp"
+	if err := os.WriteFile(tempPath, artifact, 0o755); err != nil {
 		return agentapi.ModuleState{}, fmt.Errorf("write module entry: %w", err)
+	}
+	if err := os.Rename(tempPath, entryPath); err != nil {
+		_ = os.Remove(tempPath)
+		return agentapi.ModuleState{}, fmt.Errorf("install module entry: %w", err)
 	}
 	raw, _ := json.Marshal(manifest)
 	if err := os.WriteFile(filepath.Join(versionDir, ".manifest.json"), raw, 0o600); err != nil {

@@ -25,6 +25,7 @@ func writeBundledControllerArtifacts(t *testing.T) {
 	for _, entry := range []string{
 		"nginx-license-module", "nginx-geoip-module", "nginx-notify-module",
 		"nginx-metrics-display-module", "nginx-audit-module", "nginx-ai-module",
+		"nginx-upgrade-module",
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(target, entry), []byte("#!/bin/sh\nexit 0\n"), 0o755))
 	}
@@ -61,7 +62,7 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/acme_users"], "acme did not mount the account list")
 	require.True(t, mounted["GET /api/dns_credentials"], "acme did not mount the DNS credential list")
 	require.True(t, mounted["GET /api/certificate/dns_providers"], "acme did not mount the DNS provider list")
-	require.True(t, mounted["GET /api/upgrade/release"], "upgrade did not mount the release route")
+	require.False(t, mounted["GET /api/upgrade/release"], "upgrade is still mounted as a builtin route")
 	require.True(t, mounted["GET /api/auto_backup"], "backup did not mount the auto-backup list")
 	require.True(t, mounted["GET /api/backup"], "backup did not mount the backup route")
 	require.True(t, mounted["POST /api/setup/restore"], "backup did not mount the setup restore route")
@@ -187,10 +188,17 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.Equal(t, []string{"backup"}, backupModule.Provides)
 	require.Equal(t, []string{"files"}, backupModule.Capabilities)
 
+	// The upgrade discovery API is an artifact too. The WebSocket upgrade
+	// execution stays core-owned in router/routers.go.
 	upgradeModule, ok := host.Status("upgrade")
-	require.True(t, ok)
-	require.True(t, upgradeModule.Builtin)
+	require.True(t, ok, "the upgrade artifact was not installed")
+	require.False(t, upgradeModule.Builtin, "upgrade is still compiled into the core")
+	require.True(t, upgradeModule.Installed)
+	require.True(t, upgradeModule.Enabled)
 	require.Equal(t, []string{"upgrade"}, upgradeModule.Provides)
+	require.Contains(t, upgradeModule.Permissions, "http")
+	require.NotContains(t, upgradeModule.Permissions, "websocket")
+	require.Contains(t, upgradeModule.Pages, "/system/upgrade")
 
 	display, ok := host.Status("metrics-display")
 	require.True(t, ok, "the metrics-display artifact was not installed")
@@ -239,6 +247,8 @@ func TestLocalPagesExposeModuleRoutes(t *testing.T) {
 	require.Equal(t, "settings", byPath["/preference"].Module)
 	require.True(t, byPath["/preference"].Enabled)
 	require.Equal(t, "metrics-display", byPath["/dashboard"].Module)
+	require.Equal(t, "upgrade", byPath["/system/upgrade"].Module)
+	require.True(t, byPath["/system/upgrade"].Enabled)
 	require.Equal(t, "host-mode", byPath["/preference/nginx-host-setup"].Module)
 	require.Equal(t, "nginx-management", byPath["/sites"].Module)
 

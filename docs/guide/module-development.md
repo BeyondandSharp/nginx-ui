@@ -19,7 +19,7 @@ Node modules keep the name of their `cmd/<name>` package
 (`cmd/nginx-acme-module` -> `nginx-acme-module`). Controller modules live in
 `cmd/plugins/<dir>` and are always named `nginx-<dir>-module`: `license` ->
 `nginx-license-module`, `geoip` -> `nginx-geoip-module`, `metrics-display` ->
-`nginx-metrics-display-module`. The installer in
+`nginx-metrics-display-module`, `upgrade` -> `nginx-upgrade-module`. The installer in
 `api/plugins/bundled_controller.go` resolves the artifact by that name, and the
 build script enumerates every `cmd/plugins/*` directory, so a new controller
 artifact only needs its directory and installer.
