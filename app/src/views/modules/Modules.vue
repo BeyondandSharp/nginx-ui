@@ -114,7 +114,13 @@ const moduleTree = computed<ModuleTreeNode[]>(() => {
     }
   }
   const sortNodes = (items: ModuleTreeNode[]) => {
-    items.sort((left, right) => left.module.name.localeCompare(right.module.name))
+    // Keep the controller tree first, then the selected node's modules; each
+    // level stays alphabetical so the same module name is easy to find.
+    items.sort((left, right) => {
+      if (left.module.scope !== right.module.scope)
+        return left.module.scope.localeCompare(right.module.scope)
+      return left.module.name.localeCompare(right.module.name)
+    })
     items.forEach(item => sortNodes(item.children))
   }
   sortNodes(roots)
