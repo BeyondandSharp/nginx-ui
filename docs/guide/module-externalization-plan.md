@@ -1,21 +1,23 @@
 # Module Externalization Plan
 
-Status after the first pilots:
+Status: complete. Every optional controller module now ships as an artifact
+instead of being compiled into the core. The core keeps the state a module
+cannot own (delivery, recording, collectors, authentication, MCP transport) and
+exposes it through least-privilege storage grants.
 
-- `license` is a controller-side artifact.
-- `geoip` is a controller-side artifact for both HTTP and WebSocket.
-- The legacy WebSocket dispatcher exists.
-- Controller storage grants exist.
-- Remove keeps configuration; `purge` removes module data.
-
-The remaining optional controller modules are moved out of the compiled core in
-the order below. Each module is independent; a failed pilot does not block the
-next one, but a module is only removed from `builtinmodules` after its artifact
-passes the full acceptance list.
+| Module | Artifact | Core keeps | Phase |
+| --- | --- | --- | --- |
+| `license` (pilot) | `nginx-license-module` | — | first pilot |
+| `geoip` (pilot) | `nginx-geoip-module` | GeoIP database reader | first pilot |
+| `notify` | `nginx-notify-module` | delivery, notification/channel providers, test-message route | 1 |
+| `metrics-display` | `nginx-metrics-display-module` | collector, analytics history, node map, `GET /api/node`, runtime-node fallback | 2 |
+| `audit` | `nginx-audit-module` | recording, JSONL file, rotation, retention, module-action entries | 3 |
+| `ai` | `nginx-ai-module` | authentication, service tokens, MCP transport, session/config providers | 4 |
 
 ## Common pattern
 
-Every migrated module uses the same steps.
+Every migrated module uses the same steps. They are now implemented for all four
+modules and are the checklist for the next capability.
 
 1. Build an artifact under `cmd/plugins/<name>`.
 2. Declare a manifest:
@@ -43,150 +45,171 @@ Definition of done for one module:
 - Plugin Host lists the module as external and enabled;
 - artifact build and install are covered by a test or CI step.
 
-## Phase 1: notify
+## Phase 1: notify — done
 
-Why first: it is the smallest remaining module with a complete storage contract
+Why first: it was the smallest remaining module with a complete storage contract
 already bootstrapped by `notifystore.Bootstrap`.
 
-Artifact surface:
+Delivered:
 
-- `GET /api/notifications`
-- `GET /api/notifications/:id`
-- `DELETE /api/notifications/:id`
-- `DELETE /api/notifications`
-- `GET /api/external_notifies`
-- `GET /api/external_notifies/:id`
-- `POST /api/external_notifies`
-- `PUT /api/external_notifies/:id`
-- `DELETE /api/external_notifies/:id`
+- `cmd/plugins/notify` and `internal/modules/notify/moduleapi`: notification
+  list/get/delete/delete-all and external-notification channel CRUD through the
+  storage gateway only. The handler package links `storageapi`, `modulekit` and
+  the standard library, so the artifact carries no Gin, GORM or core settings.
+- Manifest: `http`, `database`, `secrets`; pages `/notifications`; legacy
+  prefixes `/api/notifications` and `/api/external_notifies`; grants
+  `store:notify/notifications` and `store:notify/channels`.
+- Core keeps `notifystore.Bootstrap`, `internal/notification` delivery and the
+  test-message route (`internal/modules/notify/testmessage`), which stays out of
+  the module dispatcher.
+- Mutations keep the builtin gates: channel create/update/delete and the test
+  route require an interactive, secure session outside demo mode. Notification
+  deletes keep the builtin policy (any authenticated caller); a write-scoped API
+  token still deletes, a read-only token is rejected by the shared write-scope
+  rule.
+- `PUT`/`PATCH` channel updates were added next to the legacy `POST` because the
+  frontend `useCurdApi` updates with `PUT`.
+- Router matrix: payload shapes, filters, pagination, channel versions, secrets
+  redaction for read-only tokens, missing-secret-grant rejection,
+  disable/enable, remove, remove + purge, reinstall, post-removal 404, delivery
+  after removal.
 
-Manifest:
+## Phase 2: metrics-display — done
 
-```json
-{
-  "permissions": ["http", "database", "secrets"],
-  "legacy_routes": [
-    { "prefix": "/api/notifications" },
-    { "prefix": "/api/external_notifies" }
-  ],
-  "capabilities": [
-    "store:notify/notifications",
-    "store:notify/channels"
-  ]
-}
-```
+Why second: the API is HTTP plus WebSocket, and the module WS gateway exists.
 
-Core work:
+Delivered:
 
-- keep `notifystore.Bootstrap` in `InitAfterDatabase`;
-- keep notification delivery services in the core;
-- move only the read/write API and channel CRUD;
-- preserve interactive-user and secure-session middleware on mutations.
+- `cmd/plugins/metrics-display` and `internal/modules/metricsdisplay/moduleapi`:
+  `GET /api/analytic/init` and the `/api/analytic`, `/api/analytic/intro`,
+  `/api/analytic/nodes` streams, with the previous payloads and cadence.
+- The collector state, analytics history and node map stay in the core and are
+  exposed through a read-only `metrics/analytics` and `metrics/nodes` provider
+  (`internal/modules/metricsdisplay/store`).
+- Manifest: `http`, `websocket`, `database`, `ui`; pages `/dashboard`; feature
+  `dashboard`; capability `metrics` scoped to the node; grants
+  `store:metrics/analytics` and `store:metrics/nodes`.
+- `GET /api/node` stays core-owned. A runtime (minimal-agent) node does not host
+  the artifact, so `/api/analytic/init`, `/api/analytic` and
+  `/api/analytic/nodes` fall back to the pre-migration controller-served
+  handlers (`internal/modules/metricsdisplay/analytic/runtime.go`). The intro
+  stream keeps its pre-migration 409 on runtime nodes because it only renders
+  controller-local data; that probe feed is a full-node feature.
+- WebSocket artifact processes now receive the storage gateway environment and
+  the original path/query, so a module can serve several endpoints.
 
-Acceptance:
-
-- notification list/get/delete shapes match the current cosy response;
-- channel create/update/delete writes through the storage gateway;
-- secrets are readable only with the `secrets` permission;
-- provider and channel versioning is exercised;
-- notification delivery still works with the module removed (delivery is core).
-
-## Phase 2: metrics-display
-
-Why second: the API is HTTP plus WebSocket, and the WS gateway now exists.
-
-Artifact surface:
-
-- `/api/analytic/*` routes owned by the dashboard;
-- dashboard analytics WebSocket;
-- optional dashboard page assets.
-
-Manifest:
-
-```json
-{
-  "permissions": ["http", "websocket", "database"],
-  "legacy_routes": [{ "prefix": "/api/analytic" }],
-  "capabilities": ["store:metrics/<collection>"]
-}
-```
-
-Core work:
-
-- keep collector and analytics storage in the core;
-- expose analytics collections through storage grants;
-- keep the `metrics` capability scoped to the node;
-- preserve the feature flag that hides the dashboard when no provider exists.
-
-Acceptance:
-
-- dashboard HTTP and WS payloads unchanged;
-- dashboard is unavailable when collector is not installed;
-- module removal hides the page without breaking other analytics consumers.
-
-## Phase 3: audit
+## Phase 3: audit — done
 
 Why third: recording starts before the module host and cannot move into a
 request-triggered artifact.
 
-Artifact surface:
+Delivered:
 
-- `/api/audit/*` read endpoints.
+- `cmd/plugins/audit` and `internal/modules/audit/moduleapi`: `GET
+  /api/audit/events`, `GET /api/audit/events/export` (jsonl/csv, same filenames,
+  headers and 10 000-entry cap) and `GET /api/audit/module-actions`.
+- Request recording, the JSONL audit file, rotation and retention stay in the
+  core. `auditmodule.Bootstrap` runs from `InitAfterDatabase`, is independent of
+  the artifact and keeps recording when the module is removed.
+- A read-only storage provider exposes `audit/events` and
+  `audit/module-actions` (`get`/`list`/`count`); the broker and the provider
+  reject every write, so the artifact cannot modify the trail.
+- Manifest: `http`, `database`; legacy prefix `/api/audit`; no write grants.
+- `modulehttp.Envelope` gained optional response headers for the export
+  `Content-Disposition`.
 
-Core work:
-
-- keep request recording, the audit file and rotation in the core;
-- expose the audit store through a read-only collection or a dedicated bridge;
-- move only the audit query API;
-- preserve module-action audit entries.
-
-Acceptance:
-
-- requests are still recorded when the module is removed;
-- audit reads require the same authentication;
-- rotation and file retention are unchanged;
-- the artifact cannot write audit records.
-
-## Phase 4: ai
+## Phase 4: ai — done
 
 Why last: it depends on LLM sessions, MCP endpoints, service tokens, database
 state and streaming.
 
-Artifact surface:
+Delivered:
 
-- `/api/llm*`;
-- `/api/llm_sessions*`;
-- `/api/code_completion`;
-- MCP and service-token routes where they belong to the AI capability.
+- `cmd/plugins/ai` with `internal/modules/ai/moduleapi`, `store` and
+  `llmclient`: session CRUD/duplicate, the legacy `/api/llm_messages` endpoints,
+  chat-model settings, provider model listing, title generation, the
+  code-completion flag and WebSocket, and the streaming `POST /api/llm` SSE
+  frames.
+- Streaming transport: `http_stream` is a variant of the `http` action. The core
+  starts the artifact once per request, reads a typed `ModuleStreamStart` line
+  and relays raw body bytes, flushing as they arrive. A client disconnect
+  cancels the request context and kills the process, which cancels the upstream
+  provider call. A start line without `"stream": true` is a buffered answer and
+  is written exactly like an `http` envelope.
+- Core keeps authentication, service-token verification, MCP transport and
+  management routes, and exposes `ai/sessions` and `ai/config` through
+  least-privilege providers (API tokens travel in `Secrets`).
+- Manifest: `http`, `websocket`, `database`, `secrets`; `provides: ai`; legacy
+  prefixes `/api/llm`, `/api/llm_sessions`, `/api/llm_messages`,
+  `/api/code_completion`, `/api/generate_title`.
+- Routes keep their old groups: streaming and local completion on the local
+  group, session routes on the authenticated proxy group, code completion on the
+  local WebSocket group, MCP on the core root.
+- The router matrix covers SSE frames, client-disconnect cancellation, sessions,
+  chat models (including the step-up gate), model listing against a mock
+  provider, title generation, the code-completion flag and WebSocket, MCP auth,
+  scopes and revocation, module lifecycle and unrelated authentication after
+  removal.
 
-Core work:
+## Shared infrastructure follow-ups — done
 
-- keep authentication, service-token verification and MCP transport in the core;
-- expose AI session/configuration collections with least privilege;
-- keep streaming responses and cancellation semantics;
-- migrate route ownership only after the HTTP and stream tests exist.
+- CI builds every artifact under `cmd/plugins/` and includes the directory in
+  the image (`.github/scripts/build-modules.sh`, existing workflow step and
+  `Dockerfile` copy).
+- Tests build an artifact once per package and install it into the plugin host
+  (`router.InstallArtifactModule` / `UninstallArtifactModule`, backed by
+  `plugins.UninstallArtifactModuleForTest`).
+- The manifest validator accepts and validates `store:<owner>/<name>` in
+  `provides`/`capabilities`, requires the `database` permission for any store
+  grant, and rejects a malformed owner or collection with the collection named
+  in the error.
+- The navigation resolver ignores `store:` grants when reporting
+  `missing_capabilities`; they are served by the core storage host, not by a
+  module provider.
+- The UI reports a page whose owning module is not installed or enabled, names
+  the module to install, links to the module manager and clears the notice when
+  the module becomes available.
+- The artifact path layout for offline installs is documented in
+  [Module Development](./module-development.md): `<modules>/<goos>-<goarch>/`
+  with `nginx-<dir>-module` for controller artifacts.
 
-Acceptance:
+## Testing
 
-- LLM completion and streaming work;
-- MCP authentication and token scopes are unchanged;
-- service-token revocation still applies;
-- removing AI does not affect unrelated authentication.
+```bash
+export PATH="$(go env GOROOT)/bin:$PATH"   # Go 1.27.3 toolchain
+GOWORK=off go build -tags=unembed ./...
+GOWORK=off go test -tags=unembed -race -cover -count=1 ./...
+cd app && bun run typecheck && bun run lint && bun test --isolate tests
+```
 
-## Shared infrastructure follow-ups
+The router packages build each artifact once per test package and install it
+through the same path production uses, so a broken bundle or manifest fails the
+suite.
 
-- CI builds every artifact under `cmd/plugins/` and includes it in the image.
-- Tests build the artifact once per package and install it into the plugin host.
-- Add a test helper for "install artifact, run router matrix, remove artifact".
-- Add a manifest check: data consumers must declare `database` and `store:`
-  collections; otherwise registration fails with a clear error.
-- Add a UI indicator when a migrated page is unavailable because its artifact is
-  not installed.
-- Document the exact artifact path layout for offline installs.
+## Known limitations
+
+- A controller artifact is installed by a full core. A runtime (minimal-agent)
+  node cannot host one, so a controller route that runtime nodes are allowed to
+  call needs a core fallback. Metrics-display has one; the other migrated APIs
+  were already rejected or hidden for runtime nodes before the migration.
+- Remote module streaming is not tunneled. `DispatchLegacyStream` answers 501
+  when a remote node is selected; the AI streaming route is controller-local.
+- An artifact cannot read the core `AppSettings.PageSize`, so notify falls back
+  to the cosy default (20) when a request omits `page_size`. The UI sends it.
+- A missing notify or channel record now answers 404 with the cosy error shape.
+  Before the migration the provider path surfaced it as a 500; the direct-table
+  fallback already answered 404.
+- A module-level feature flag (code completion disabled) cannot reject a
+  WebSocket handshake before the gateway upgrades the connection. The artifact
+  closes the upgraded connection instead. Uninstalled or disabled modules are
+  still rejected before the upgrade.
 
 ## Rollback
 
-- Re-enable the builtin by reverting its removal commit; no artifact is needed.
+- Re-enable one builtin module by reverting its removal (restore the
+  `builtinmodules` entry and its `Mount`) and drop the migrated routes and the
+  installer call for its artifact. The code of a builtin is not deleted with the
+  migration; delete the artifact and its `cmd/plugins/<name>` tree.
 - Remove the migrated routes from `router/routers.go` together with the builtin.
 - Keep the module's configuration and data; only artifact removal is destructive
   when `purge` is requested.
