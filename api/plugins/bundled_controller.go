@@ -17,6 +17,7 @@ import (
 	acmecontrollerapi "github.com/0xJacky/Nginx-UI/internal/modules/acme/moduleapi"
 	backupmoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/backup/moduleapi"
 	certstoremoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/certstore/moduleapi"
+	dnscontrollerapi "github.com/0xJacky/Nginx-UI/internal/modules/dns/moduleapi"
 	hostmodemoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/hostmode/moduleapi"
 	logstoremoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/logstore/moduleapi"
 	nginxmanagementapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/moduleapi"
@@ -44,6 +45,7 @@ func EnsureBundledControllerModules() error {
 	_ = installTerminalModule(host)
 	_ = installUpgradeModule(host)
 	_ = installCertStoreModule(host)
+	_ = installDNSModule(host)
 	_ = installAcmeModule(host)
 	_ = installNginxManagementModule(host)
 	_ = installLogStoreModule(host)
@@ -462,6 +464,57 @@ func installAcmeModule(host *coremodules.Host) error {
 			// The catalog detail route lives under the singular prefix, which
 			// the plural entry above does not claim.
 			{Prefix: "/api/certificate/dns_provider"},
+		},
+	}, artifact)
+	return err
+}
+
+// installDNSModule installs the dns controller artifact. The artifact serves
+// the DNS domain, record and DDNS management HTTP API from the same app.ini and
+// SQLite database as the core, so the installer exports the configuration path
+// and reinstalls when it changes. The core keeps the DNS domain storage
+// provider (the DNS-01 challenge actions and the runtime-node fallback read
+// through it), the runtime-node handlers and the challenge routes themselves,
+// because they dispatch to the selected node's runtime dns-node executor.
+//
+// The artifact claims the narrower domain and DDNS prefixes only: the runtime
+// DNS-01 challenge routes live under /api/dns/challenge and stay core-owned, so
+// they must never be dispatched to the artifact.
+func installDNSModule(host *coremodules.Host) error {
+	const name, entry = "dns", "nginx-dns-controller-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	env := coreConfigPathEnv()
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		slices.Contains(state.Provides, "dns") &&
+		slices.Contains(state.Capabilities, "settings") &&
+		state.Env[dnscontrollerapi.ConfigPathEnv] == env[dnscontrollerapi.ConfigPathEnv] {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256:      hex.EncodeToString(sum[:]),
+		Permissions: []string{"http", "ui", "secrets"},
+		Features:    []string{"dns"},
+		Pages:       []string{"/dns"},
+		Provides:    []string{"dns"},
+		Capabilities: []string{
+			"settings",
+		},
+		// The handlers read the local app.ini; none of it can be delegated to
+		// another node.
+		CapabilityScopes: map[string]string{"settings": "local"},
+		Env:              env,
+		LegacyRoutes: []agentapi.ModuleLegacyRoute{
+			// The runtime DNS-01 challenge routes under /api/dns/challenge are
+			// core-owned, so the domain and DDNS prefixes are claimed on their
+			// own instead of the whole /api/dns tree.
+			{Prefix: "/api/dns/domains"},
+			{Prefix: "/api/dns/ddns"},
 		},
 	}, artifact)
 	return err

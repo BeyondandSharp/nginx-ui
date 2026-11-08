@@ -34,13 +34,24 @@ type Provider struct {
 	db *gorm.DB
 }
 
-// NewProvider returns a provider over DNS domains.
+// NewProvider returns a provider over DNS domains and applies the domain
+// migration.
 func NewProvider(db *gorm.DB) (*Provider, error) {
 	if db == nil {
 		return nil, errors.New("database is required")
 	}
 	if err := db.AutoMigrate(&model.DnsDomain{}); err != nil {
 		return nil, err
+	}
+	return &Provider{db: db}, nil
+}
+
+// NewProviderWithoutMigration returns a provider over a database the core has
+// already migrated. The dns controller artifact opens the core database from
+// its own process and must not run a migration, so it uses this entry point.
+func NewProviderWithoutMigration(db *gorm.DB) (*Provider, error) {
+	if db == nil {
+		return nil, errors.New("database is required")
 	}
 	return &Provider{db: db}, nil
 }
@@ -418,6 +429,29 @@ var (
 
 // Initialize registers the provider and installs the read client.
 func Initialize(db *gorm.DB, target *storage.Broker) error {
+	return initialize(db, target, true)
+}
+
+// InitializeWithoutMigration registers the provider on a database the core has
+// already migrated. The dns controller artifact opens the core database from
+// its own process and must not run a migration, so it uses this entry point.
+func InitializeWithoutMigration(db *gorm.DB, target *storage.Broker) error {
+	return initialize(db, target, false)
+}
+
+// Bootstrap registers the DNS domain provider on the process broker during
+// core startup. The DNS-01 challenge actions, the runtime-node fallback and
+// the DDNS cron runner read the domain table even when the dns controller
+// artifact is disabled or removed, so the core owns this bootstrap.
+func Bootstrap() error {
+	db := model.UseDB()
+	if db == nil {
+		return ErrUnavailable
+	}
+	return Initialize(db, storage.DefaultBroker())
+}
+
+func initialize(db *gorm.DB, target *storage.Broker, migrate bool) error {
 	stateMu.Lock()
 	defer stateMu.Unlock()
 	if provider != nil && broker == target && client != nil {
@@ -426,7 +460,13 @@ func Initialize(db *gorm.DB, target *storage.Broker) error {
 	if provider != nil && broker != nil {
 		broker.Unregister(provider)
 	}
-	instance, err := NewProvider(db)
+	var instance *Provider
+	var err error
+	if migrate {
+		instance, err = NewProvider(db)
+	} else {
+		instance, err = NewProviderWithoutMigration(db)
+	}
 	if err != nil {
 		return err
 	}

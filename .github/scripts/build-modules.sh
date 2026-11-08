@@ -15,7 +15,8 @@
 #     nginx-metrics-display-module, nginx-management ->
 #     nginx-nginx-management-module, log-store -> nginx-log-store-module,
 #     backup -> nginx-backup-module, host-mode -> nginx-host-mode-module,
-#     users-ext -> nginx-users-ext-module).
+#     users-ext -> nginx-users-ext-module, dns-controller ->
+#     nginx-dns-controller-module).
 #     The installer in
 #     api/plugins/bundled_controller.go looks for exactly that name.
 #
@@ -65,13 +66,14 @@ if ((${#controller_dirs[@]} > 0)); then
     module="nginx-${name}-module"
     cgo=0
     ldflags="-s -w"
-    # The cert-store, acme-controller, nginx-management, log-store, backup and
-    # users-ext artifacts serve the core SQLite database from their own process, so gorm's
+    # The cert-store, acme-controller, nginx-management, log-store, backup,
+    # users-ext and dns-controller artifacts serve the core SQLite database
+    # from their own process, so gorm's
     # CGO-backed SQLite driver must be linked. The release job installs a musl cross compiler and
     # exports CC plus static linker flags for the core; the same toolchain links
     # these artifacts, and the static link keeps them runnable inside the
     # Debian-based image. A developer build uses the ambient C compiler instead.
-    if [[ "$name" == "cert-store" || "$name" == "acme-controller" || "$name" == "nginx-management" || "$name" == "log-store" || "$name" == "backup" || "$name" == "users-ext" ]]; then
+    if [[ "$name" == "cert-store" || "$name" == "acme-controller" || "$name" == "nginx-management" || "$name" == "log-store" || "$name" == "backup" || "$name" == "users-ext" || "$name" == "dns-controller" ]]; then
       cgo=1
       if [[ "${CC:-}" == *musl* ]]; then
         ldflags="-s -w -extldflags '-static'"

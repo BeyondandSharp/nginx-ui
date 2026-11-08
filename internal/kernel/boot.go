@@ -28,6 +28,7 @@ import (
 	aistore "github.com/0xJacky/Nginx-UI/internal/modules/ai/store"
 	auditmodule "github.com/0xJacky/Nginx-UI/internal/modules/audit"
 	backupstore "github.com/0xJacky/Nginx-UI/internal/modules/backup/store"
+	dnsstore "github.com/0xJacky/Nginx-UI/internal/modules/dns/store"
 	metricstore "github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/store"
 	notifystore "github.com/0xJacky/Nginx-UI/internal/modules/notify/store"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
@@ -154,6 +155,15 @@ func InitAfterDatabase(ctx context.Context) {
 		func(context.Context) {
 			if err := backupstore.Bootstrap(); err != nil {
 				logger.Warnf("Backup storage bootstrap: %v", err)
+			}
+		},
+		// DNS domains are a core service too: the DNS-01 challenge actions, the
+		// DDNS cron runner and the runtime-node fallback read through this
+		// provider even when the dns controller artifact is disabled or
+		// removed.
+		func(context.Context) {
+			if err := dnsstore.Bootstrap(); err != nil {
+				logger.Warnf("DNS storage bootstrap: %v", err)
 			}
 		},
 	}

@@ -28,6 +28,7 @@ func writeBundledControllerArtifacts(t *testing.T) {
 		"nginx-terminal-controller-module",
 		"nginx-upgrade-module",
 		"nginx-cert-store-module",
+		"nginx-dns-controller-module",
 		"nginx-acme-controller-module",
 		"nginx-nginx-management-module",
 		"nginx-log-store-module",
@@ -101,7 +102,13 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.False(t, mounted["GET /api/host/setup/publickey"], "host-mode is still mounted as a builtin")
 	require.False(t, mounted["POST /api/host/setup/preview"], "host-mode is still mounted as a builtin")
 	require.True(t, mounted["GET /api/nodes"], "nodes did not mount the node list")
-	require.True(t, mounted["GET /api/dns/domains"], "dns did not mount the domain list")
+	// The DNS domain, record and DDNS API is an artifact now.
+	// router/routers.go registers its routes explicitly, and the DNS-01
+	// challenge actions stay core-owned there, so the builtin mount no longer
+	// owns the CRUD surface.
+	require.False(t, mounted["GET /api/dns/domains"], "dns is still mounted as a builtin")
+	require.False(t, mounted["GET /api/dns/ddns"], "dns is still mounted as a builtin")
+	require.False(t, mounted["POST /api/dns/challenge/present"], "dns still mounts the challenge route")
 	// The terminal PTY and the self-check routes are registered explicitly in
 	// router/routers.go and served by controller artifacts, not through a
 	// builtin mount.
@@ -248,7 +255,7 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.NotContains(t, acmeModule.Permissions, "websocket",
 		"the certificate issuance WebSocket stays core-owned")
 	require.True(t, host.CapabilityAvailable("acme"))
-	require.True(t, host.CapabilityAvailable("dns"), "the built-in dns module provides the dns capability")
+	require.True(t, host.CapabilityAvailable("dns"), "the dns artifact provides the dns capability")
 
 	// The self-check API is an artifact now. The setup routes and the
 	// runtime-node fallback stay in the core and are registered by
@@ -284,11 +291,29 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.Equal(t, "/api/pty", terminalModule.LegacyRoutes[0].Prefix)
 	require.True(t, host.CapabilityAvailable("terminal"))
 
+	// The DNS domain, record and DDNS API is an artifact now. The core keeps
+	// the DNS domain storage provider, the runtime-node fallback and the
+	// DNS-01 challenge routes.
 	dnsModule, ok := host.Status("dns")
-	require.True(t, ok)
-	require.True(t, dnsModule.Builtin)
+	require.True(t, ok, "the dns artifact was not installed")
+	require.False(t, dnsModule.Builtin, "dns is still compiled into the core")
+	require.True(t, dnsModule.Installed)
+	require.True(t, dnsModule.Enabled)
 	require.Equal(t, []string{"dns"}, dnsModule.Provides)
-	require.True(t, host.CapabilityAvailable("dns"), "the built-in dns module should provide the dns capability")
+	require.Equal(t, []string{"settings"}, dnsModule.Capabilities)
+	require.Equal(t, "local", dnsModule.CapabilityScopes["settings"])
+	require.Equal(t, []string{"dns"}, dnsModule.Features)
+	require.Equal(t, []string{"/dns"}, dnsModule.Pages)
+	require.Contains(t, dnsModule.Permissions, "http")
+	require.Contains(t, dnsModule.Permissions, "ui")
+	require.Contains(t, dnsModule.Permissions, "secrets")
+	dnsPrefixes := make([]string, 0, len(dnsModule.LegacyRoutes))
+	for _, route := range dnsModule.LegacyRoutes {
+		dnsPrefixes = append(dnsPrefixes, route.Prefix)
+	}
+	require.ElementsMatch(t, []string{"/api/dns/domains", "/api/dns/ddns"}, dnsPrefixes,
+		"the artifact must claim the CRUD prefixes only; the challenge routes stay core-owned")
+	require.True(t, host.CapabilityAvailable("dns"), "the dns artifact should provide the dns capability")
 
 	nodesModule, ok := host.Status("nodes")
 	require.True(t, ok)
@@ -465,6 +490,27 @@ func TestAcmeInstallerExportsCoreConfigPath(t *testing.T) {
 	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
 }
 
+// TestDNSInstallerExportsCoreConfigPath pins the module environment the
+// artifact needs to load the same app.ini and database as the core.
+func TestDNSInstallerExportsCoreConfigPath(t *testing.T) {
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+	writeBundledControllerArtifacts(t)
+
+	previousConfPath := cSettings.ConfPath
+	t.Cleanup(func() { cSettings.ConfPath = previousConfPath })
+	confPath := filepath.Join(t.TempDir(), "app.ini")
+	require.NoError(t, os.WriteFile(confPath, []byte("[database]\nName = database\n"), 0o644))
+	cSettings.ConfPath = confPath
+
+	host, err := getHost()
+	require.NoError(t, err)
+	state, ok := host.Status("dns")
+	require.True(t, ok, "the dns artifact was not installed")
+	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
+}
+
 // TestNginxManagementInstallerExportsCoreConfigPath pins the module
 // environment the artifact needs to load the same app.ini, nginx paths and
 // database as the core.
@@ -575,6 +621,8 @@ func TestLocalPagesExposeModuleRoutes(t *testing.T) {
 	require.True(t, byPath["/certificates"].Enabled)
 	require.Equal(t, "backup", byPath["/backup"].Module)
 	require.True(t, byPath["/backup"].Enabled)
+	require.Equal(t, "dns", byPath["/dns"].Module)
+	require.True(t, byPath["/dns"].Enabled)
 
 	host, err := getHost()
 	require.NoError(t, err)

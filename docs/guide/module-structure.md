@@ -87,9 +87,9 @@ health.
 
 | Sub-item | Module | Required | Hard dependency | Capability dependency | Uninstall effect |
 | --- | --- | --- | --- | --- | --- |
-| Store | `dns` | No | — | Settings interface | DNS store and records disappear |
-| Management | `dns` | No | — | Settings interface | Records, DDNS, providers and challenges disappear |
-| Remote interface | Exposed by `dns` | — | — | — | Follows the module |
+| Domain store | Core | Yes | — | — | Stays with the core for the DNS-01 challenge actions and the runtime-node fallback |
+| Management | `dns` (artifact) | No | — | Settings interface | Domain, record and DDNS API disappears |
+| DNS-01 challenge and node execution | Core + `dns-node` | — | — | — | Stays available |
 
 ### Certificates
 
@@ -152,7 +152,7 @@ interface. User management is not exposed remotely by default.
 | `log-display` | Log display | No | None |
 | `log-management` | Log management | No | — |
 | `terminal` | Terminal local and remote | No | — |
-| `dns` | DNS store, management and remote interface | No | — |
+| `dns` | DNS management (controller artifact); the store and challenge routes stay core-owned | No | — |
 | `cert-store` | Certificate store, basic management and remote interface | No | — |
 | `acme` | ACME store, issuance and remote interface | No | — |
 | `selfcheck` | Self-check collection, display and remote interface | No | — |
@@ -283,7 +283,7 @@ Examples:
 | `ai` | Partial. Built-in module in `internal/modules/ai` owns LLM sessions, chat completions, model listing, title generation, the code completion WebSocket and the MCP server and token management. The provider and MCP services stay in the core |
 | `host-mode` | Partial. Built-in module in `internal/modules/hostmode` owns the host setup wizard (SSH key management, discovery, connection test, host key trust); the SSH transport stays in the core |
 | `nodes` | Partial. Built-in module in `internal/modules/nodes` owns node and cluster management (pairing, credentials, reload/restart, namespace sync, reboot, enabled-node WebSocket); node transport stays in the core |
-| `dns` | Partial. Built-in module in `internal/modules/dns` owns domains, records, DDNS and ACME challenge endpoints; providers stay in the core and the node executor is `dns-node` (formerly `nginx-dns`) |
+| `dns` | Done. Controller artifact `nginx-dns-controller-module` in `cmd/plugins/dns-controller`: the domain, record and DDNS API. The handler package stays in `internal/modules/dns`; the core owns the DNS domain storage provider, the DNS-01 challenge actions and the runtime-node fallback. Removing the artifact answers 404 on the CRUD prefixes and keeps the challenge actions |
 | `terminal` | Partial. Built-in module in `internal/modules/terminal` owns the PTY endpoint and terminal page feature; the node executes the `terminal-node` duplex module, and the in-process PTY remains a fallback |
 | `selfcheck` | Partial. Built-in module in `internal/modules/selfcheck` owns the self-check API, probe WebSocket and page feature; the node executes the `selfcheck-node` task set, and the in-process checks remain a fallback |
 | `metrics-display` | Partial. Built-in module owns the dashboard feature, the analytics API and the analytics WebSocket. It declares the `metrics` capability dependency; the module manager reports the resolved provider, while a page-level disabled state is still pending |
