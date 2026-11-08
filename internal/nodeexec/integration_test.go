@@ -77,6 +77,10 @@ func (r *recordingCore) ReadLogs(context.Context, string, int64, int) (agentapi.
 
 func (r *recordingCore) TailLogs(context.Context, string, io.Writer, bool) error { return nil }
 
+func (r *recordingCore) ScanInventory(context.Context) (agentapi.Inventory, error) {
+	return agentapi.Inventory{}, nil
+}
+
 func (r *recordingCore) Journal(context.Context) (agentapi.Journal, error) {
 	return agentapi.Journal{}, nil
 }

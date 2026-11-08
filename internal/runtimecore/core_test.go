@@ -2,7 +2,6 @@ package runtimecore
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -314,19 +313,18 @@ func TestJournalPersists(t *testing.T) {
 	if err != nil || len(journal.Entries) != 1 {
 		t.Fatalf("journal = %+v, err = %v", journal, err)
 	}
-	raw, err := os.ReadFile(filepath.Join(env.core.dataDir, journalFileName))
-	if err != nil {
+	if _, err := os.Stat(filepath.Join(env.core.dataDir, localStoreFileName)); err != nil {
 		t.Fatal(err)
 	}
-	var decoded agentapi.Journal
-	if err := json.Unmarshal(raw, &decoded); err != nil || len(decoded.Entries) != 1 {
-		t.Fatalf("journal file = %s, err = %v", raw, err)
-	}
 
+	if err := env.core.Close(); err != nil {
+		t.Fatal(err)
+	}
 	reopened, err := New(env.core.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = reopened.Close() })
 	journal, _ = reopened.Journal(context.Background())
 	if len(journal.Entries) != 1 || journal.Entries[0].Reason != "persist" {
 		t.Fatalf("reloaded journal = %+v", journal)

@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -64,10 +63,8 @@ type Core struct {
 
 	metrics *metrics.Collector
 
-	journalMu   sync.Mutex
-	journal     []agentapi.ApplyRecord
-	journalPath string
-	journalMax  int
+	store      *localStore
+	journalMax int
 }
 
 // New creates the runtime core and loads its journal. Discovery of the nginx
@@ -88,16 +85,19 @@ func New(cfg Config) (*Core, error) {
 	if limit <= 0 {
 		limit = maxJournalEntries
 	}
-	core := &Core{
-		cfg:         cfg,
-		nginx:       nginxc.New(cfg.Nginx),
-		logger:      logger,
-		dataDir:     cfg.DataDir,
-		metrics:     metrics.New(0),
-		journalPath: filepath.Join(cfg.DataDir, journalFileName),
-		journalMax:  limit,
+	store, err := openLocalStore(cfg.DataDir)
+	if err != nil {
+		return nil, err
 	}
-	core.loadJournal()
+	core := &Core{
+		cfg:        cfg,
+		nginx:      nginxc.New(cfg.Nginx),
+		logger:     logger,
+		dataDir:    cfg.DataDir,
+		metrics:    metrics.New(0),
+		store:      store,
+		journalMax: limit,
+	}
 	return core, nil
 }
 
@@ -165,12 +165,10 @@ func (c *Core) Status(ctx context.Context) (agentapi.Status, error) {
 			DiskTotal:     sample.DiskTotal,
 		},
 	}
-	c.journalMu.Lock()
-	if len(c.journal) > 0 {
-		last := c.journal[len(c.journal)-1]
+	if journal, err := c.store.Journal(); err == nil && len(journal.Entries) > 0 {
+		last := journal.Entries[len(journal.Entries)-1]
 		status.LastApply = &last
 	}
-	c.journalMu.Unlock()
 	return status, nil
 }
 
@@ -475,11 +473,12 @@ func (c *Core) TailLogs(ctx context.Context, path string, writer io.Writer, foll
 
 // Journal returns recent apply records.
 func (c *Core) Journal(ctx context.Context) (agentapi.Journal, error) {
-	c.journalMu.Lock()
-	defer c.journalMu.Unlock()
-	entries := make([]agentapi.ApplyRecord, len(c.journal))
-	copy(entries, c.journal)
-	return agentapi.Journal{Entries: entries}, nil
+	return c.store.Journal()
+}
+
+// Close releases the local store.
+func (c *Core) Close() error {
+	return c.store.Close()
 }
 
 func (c *Core) ensureLayout(layout nginxc.Layout) (fsx.Roots, []string, []string) {
@@ -547,36 +546,12 @@ func (c *Core) record(request *agentapi.ApplyRequest, result *agentapi.ApplyResu
 			Size:   applied.Size,
 		})
 	}
-	c.journalMu.Lock()
-	c.journal = append(c.journal, record)
-	if len(c.journal) > c.journalMax {
-		c.journal = c.journal[len(c.journal)-c.journalMax:]
-	}
-	payload, err := json.Marshal(agentapi.Journal{Entries: c.journal})
-	c.journalMu.Unlock()
-	if err != nil {
-		c.logger.Error("encode apply journal", "error", err)
-		return
-	}
-	if err := writePrivate(c.journalPath, payload); err != nil {
+	if err := c.store.AppendJournal(record, c.journalMax); err != nil {
 		c.logger.Error("persist apply journal", "error", err)
 	}
-}
-
-func (c *Core) loadJournal() {
-	content, err := os.ReadFile(c.journalPath)
-	if err != nil {
-		return
+	if err := c.store.RecordApplied(record.Files, record.At, record.Reason); err != nil {
+		c.logger.Error("persist applied file state", "error", err)
 	}
-	var journal agentapi.Journal
-	if err := json.Unmarshal(content, &journal); err != nil {
-		c.logger.Warn("agent journal is unreadable; starting a new one", "error", err)
-		return
-	}
-	if len(journal.Entries) > c.journalMax {
-		journal.Entries = journal.Entries[len(journal.Entries)-c.journalMax:]
-	}
-	c.journal = journal.Entries
 }
 
 func statEntry(path string) (agentapi.FileEntry, error) {
@@ -721,32 +696,6 @@ func errorString(err error) string {
 
 func ptr[T any](value T) *T {
 	return &value
-}
-
-func writePrivate(path string, content []byte) error {
-	dir := filepath.Dir(path)
-	temporary, err := os.CreateTemp(dir, ".journal-*")
-	if err != nil {
-		return err
-	}
-	name := temporary.Name()
-	defer os.Remove(name)
-	if err := temporary.Chmod(0o600); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if _, err := temporary.Write(content); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if err := temporary.Sync(); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if err := temporary.Close(); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
 }
 
 // Error is a runtime failure carrying the stable agent wire code.

@@ -47,6 +47,7 @@ type Core interface {
 	ReadFile(ctx context.Context, path string) (agentapi.FilePayload, error)
 	StatFile(ctx context.Context, path string) (agentapi.FileEntry, error)
 	ListFiles(ctx context.Context, dir string) ([]agentapi.FileEntry, error)
+	ScanInventory(ctx context.Context) (agentapi.Inventory, error)
 	ReadLogs(ctx context.Context, path string, offset int64, limit int) (agentapi.LogPage, error)
 	TailLogs(ctx context.Context, path string, writer io.Writer, follow bool) error
 	Journal(ctx context.Context) (agentapi.Journal, error)
@@ -177,6 +178,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST "+agentapi.PathNginxReload, s.paired(http.HandlerFunc(s.handleNginxReload)))
 	mux.Handle("POST "+agentapi.PathNginxRestart, s.paired(http.HandlerFunc(s.handleNginxRestart)))
 	mux.Handle("GET "+agentapi.PathOperations, s.paired(http.HandlerFunc(s.handleNginxOperation)))
+	mux.Handle("GET "+agentapi.PathInventory, s.paired(http.HandlerFunc(s.handleInventory)))
 	if !s.cfg.Agent.Modules {
 		// Module-enabled agents use the files module instead. Keep the legacy
 		// endpoint only for compatibility/test hosts that have no module host.
@@ -225,6 +227,15 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		info.Capabilities = append(info.Capabilities, agentapi.CapabilityModules)
 	}
 	agentapi.WriteData(w, http.StatusOK, info)
+}
+
+func (s *Server) handleInventory(w http.ResponseWriter, r *http.Request) {
+	inventory, err := s.core.ScanInventory(r.Context())
+	if err != nil {
+		agentapi.WriteCodedError(w, err)
+		return
+	}
+	agentapi.WriteData(w, http.StatusOK, inventory)
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {

@@ -93,6 +93,15 @@ func (c *Client) Info(ctx context.Context) (*agentapi.Info, error) {
 	return &info, nil
 }
 
+// Inventory lists the site and stream files the agent can see.
+func (c *Client) Inventory(ctx context.Context) (*agentapi.Inventory, error) {
+	var inventory agentapi.Inventory
+	if err := c.doJSON(ctx, http.MethodGet, agentapi.PathInventory, nil, nil, &inventory); err != nil {
+		return nil, err
+	}
+	return &inventory, nil
+}
+
 // Status returns nginx state and host metrics.
 func (c *Client) Status(ctx context.Context) (*agentapi.Status, error) {
 	var status agentapi.Status

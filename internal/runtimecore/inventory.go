@@ -1,0 +1,90 @@
+package runtimecore
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"sort"
+
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+)
+
+// ScanInventory lists the site and stream configuration files this shell can
+// see, records them in the local store and returns them. The controller uses
+// this only for an explicit import; it never flows back automatically.
+func (c *Core) ScanInventory(ctx context.Context) (agentapi.Inventory, error) {
+	layout := c.nginx.Layout()
+	c.ensureLayout(layout)
+
+	entries := make([]agentapi.InventoryEntry, 0)
+	scan := func(availableDir, enabledDir, kind string) {
+		if availableDir == "" {
+			return
+		}
+		files, err := os.ReadDir(availableDir)
+		if err != nil {
+			return
+		}
+		for _, file := range files {
+			if file.IsDir() {
+				continue
+			}
+			path := filepath.Join(availableDir, file.Name())
+			info, err := os.Lstat(path)
+			if err != nil {
+				continue
+			}
+			entry := agentapi.InventoryEntry{
+				Name:    file.Name(),
+				Path:    path,
+				Kind:    kind,
+				Enabled: enabledPathExists(enabledDir, file.Name()),
+				Size:    info.Size(),
+				Mode:    fileMode(info),
+				ModTime: info.ModTime().UTC(),
+			}
+			if info.Mode()&os.ModeSymlink != 0 {
+				if target, err := os.Readlink(path); err == nil {
+					entry.LinkTarget = target
+				}
+			}
+			entries = append(entries, entry)
+		}
+	}
+	scan(layout.SitesAvailableDir, layout.SitesEnabledDir, "site")
+	scan(layout.StreamsAvailableDir, layout.StreamsEnabledDir, "stream")
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].Kind != entries[j].Kind {
+			return entries[i].Kind < entries[j].Kind
+		}
+		return entries[i].Name < entries[j].Name
+	})
+
+	if err := c.store.ReplaceInventory(entries); err != nil {
+		return agentapi.Inventory{}, err
+	}
+	return agentapi.Inventory{Entries: entries}, nil
+}
+
+func enabledPathExists(enabledDir, name string) bool {
+	if enabledDir == "" {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(enabledDir, name))
+	return err == nil
+}
+
+func fileMode(info os.FileInfo) string {
+	return "0" + modeString(info.Mode().Perm())
+}
+
+func modeString(mode os.FileMode) string {
+	const digits = "01234567"
+	value := uint32(mode)
+	out := make([]byte, 3)
+	for i := 2; i >= 0; i-- {
+		out[i] = digits[value&7]
+		value >>= 3
+	}
+	return string(out)
+}

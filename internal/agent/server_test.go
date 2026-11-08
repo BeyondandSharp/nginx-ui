@@ -35,6 +35,7 @@ type fakeCore struct {
 	entries     []agentapi.FileEntry
 	logPage     agentapi.LogPage
 	journal     agentapi.Journal
+	inventory   agentapi.Inventory
 }
 
 func (f *fakeCore) Info(context.Context) (agentapi.Info, error) { return f.info, nil }
@@ -85,6 +86,9 @@ func (f *fakeCore) TailLogs(_ context.Context, _ string, writer io.Writer, _ boo
 	return err
 }
 func (f *fakeCore) Journal(context.Context) (agentapi.Journal, error) { return f.journal, nil }
+func (f *fakeCore) ScanInventory(context.Context) (agentapi.Inventory, error) {
+	return f.inventory, nil
+}
 
 type testEnv struct {
 	server   *Server
@@ -274,4 +278,18 @@ func TestNginxControlEndpointsUseCore(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	env.handler.ServeHTTP(recorder, request)
 	require.Equal(t, http.StatusBadRequest, recorder.Code)
+}
+
+func TestInventoryEndpointReturnsLocalFiles(t *testing.T) {
+	env := newTestEnv(t)
+	env.core.inventory = agentapi.Inventory{Entries: []agentapi.InventoryEntry{{
+		Name: "example.com", Path: "/etc/nginx/sites-available/example.com", Kind: "site", Enabled: true,
+	}}}
+	recorder := httptest.NewRecorder()
+	env.handler.ServeHTTP(recorder, env.signed(t, http.MethodGet, agentapi.PathInventory, nil))
+	require.Equal(t, http.StatusOK, recorder.Code)
+	inventory := decodeData[agentapi.Inventory](t, recorder)
+	require.Len(t, inventory.Entries, 1)
+	require.Equal(t, "site", inventory.Entries[0].Kind)
+	require.True(t, inventory.Entries[0].Enabled)
 }

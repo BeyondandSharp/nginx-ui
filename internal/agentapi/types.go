@@ -19,6 +19,7 @@ const (
 	PathNginxRestart = APIPrefix + "/nginx/restart"
 	PathApply        = APIPrefix + "/apply"
 	PathLogs         = APIPrefix + "/logs"
+	PathInventory    = APIPrefix + "/inventory"
 
 	// Pairing endpoints intentionally match the full-node wire contract, so the
 	// controller's existing relationship code can pair with an agent unchanged.
@@ -248,4 +249,21 @@ type RotationRequest struct {
 type Health struct {
 	Status  string `json:"status"`
 	Version string `json:"version"`
+}
+
+// InventoryEntry describes one configuration file found on this shell.
+type InventoryEntry struct {
+	Name       string    `json:"name"`
+	Path       string    `json:"path"`
+	Kind       string    `json:"kind"`
+	Enabled    bool      `json:"enabled"`
+	Size       int64     `json:"size"`
+	Mode       string    `json:"mode"`
+	ModTime    time.Time `json:"mod_time"`
+	LinkTarget string    `json:"link_target,omitempty"`
+}
+
+// Inventory is the local file inventory returned by the shell.
+type Inventory struct {
+	Entries []InventoryEntry `json:"entries"`
 }
