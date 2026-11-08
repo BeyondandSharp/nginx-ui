@@ -64,7 +64,7 @@ type ModuleManifest struct {
 	Entry      string `json:"entry"`
 	SHA256     string `json:"sha256"`
 	Kind       string `json:"kind,omitempty"`    // agent, controller, both
-	Runtime    string `json:"runtime,omitempty"` // action, collect, duplex, http
+	Runtime    string `json:"runtime,omitempty"` // action, collect, duplex, http, worker, daemon
 	// Builtin marks a module compiled into the core instead of shipped as a
 	// signed artifact. A builtin runs in-process and has no entry executable.
 	Builtin bool `json:"builtin,omitempty"`

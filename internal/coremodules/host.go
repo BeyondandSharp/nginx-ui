@@ -126,6 +126,15 @@ type Host struct {
 	workerMu   sync.Mutex
 	workers    map[string][]*worker
 	workerNext map[string]uint64
+
+	// daemonOpMu serializes daemon start and stop so two lifecycle calls for
+	// the same module cannot launch two processes. It is never held together
+	// with h.mu, so a slow shutdown does not block Status, List or RunAction.
+	daemonOpMu sync.Mutex
+	// daemonMu guards only the daemons map, which keeps health checks and
+	// action dispatch cheap while a process starts or stops.
+	daemonMu sync.Mutex
+	daemons  map[string]*daemon
 }
 
 // New creates a module host and loads its persisted state.
@@ -165,6 +174,7 @@ func New(cfg Config) (*Host, error) {
 		builtinRecords: make(map[string]builtinRecord),
 		workers:        make(map[string][]*worker),
 		workerNext:     make(map[string]uint64),
+		daemons:        make(map[string]*daemon),
 	}
 	if err := host.load(); err != nil {
 		return nil, err
@@ -173,6 +183,7 @@ func New(cfg Config) (*Host, error) {
 		return nil, err
 	}
 	host.startBuiltinLifecycles()
+	host.startDaemons()
 	return host, nil
 }
 
@@ -331,6 +342,12 @@ func (h *Host) Health(name string) string {
 	if _, err := h.entryPath(manifest); err != nil {
 		return "missing-entry"
 	}
+	if manifest.Runtime == "daemon" {
+		if h.daemonHealthy(name) {
+			return "healthy"
+		}
+		return "daemon-stopped"
+	}
 	h.workerMu.Lock()
 	pool := append([]*worker(nil), h.workers[name]...)
 	h.workerMu.Unlock()
@@ -423,6 +440,12 @@ func (h *Host) InstallArtifact(_ context.Context, manifest agentapi.ModuleManife
 	if err != nil {
 		return agentapi.ModuleState{}, err
 	}
+	if manifest.Runtime == "daemon" {
+		if err := h.startDaemon(manifest.Name, manifest); err != nil {
+			state.Health = h.Health(manifest.Name)
+			return state, err
+		}
+	}
 	state.Health = h.Health(manifest.Name)
 	return state, nil
 }
@@ -434,6 +457,17 @@ func (h *Host) Rollback(name string) (agentapi.ModuleState, error) {
 	h.mu.Unlock()
 	if err != nil {
 		return agentapi.ModuleState{}, err
+	}
+	// A rollback changes the entry version, so the daemon must be replaced:
+	// stop the old instance and start the newly selected version.
+	if err := h.stopDaemon(name); err != nil {
+		return agentapi.ModuleState{}, err
+	}
+	if manifest, ok := h.daemonManifest(name); ok {
+		if err := h.startDaemon(name, manifest); err != nil {
+			state.Health = h.Health(name)
+			return state, err
+		}
 	}
 	state.Health = h.Health(name)
 	return state, nil
@@ -509,6 +543,7 @@ func (h *Host) Uninstall(name string, cascade bool) ([]string, error) {
 	removed, err := h.uninstallLocked(name, cascade, make(map[string]bool))
 	h.mu.Unlock()
 	for _, removedName := range removed {
+		_ = h.stopDaemon(removedName)
 		h.applyBuiltinLifecycle(removedName, false)
 	}
 	return removed, err
@@ -595,13 +630,21 @@ func (h *Host) SetEnabled(name string, enabled bool) error {
 	if !enabled {
 		h.stopWorkerLocked(name)
 	}
+	manifest := item.manifest
+	builtin := item.builtin
 	err := h.persistLocked()
 	h.mu.Unlock()
 	if err != nil {
 		return err
 	}
 	h.applyBuiltinLifecycle(name, enabled)
-	return nil
+	if builtin || manifest.Runtime != "daemon" {
+		return nil
+	}
+	if enabled {
+		return h.startDaemon(name, manifest)
+	}
+	return h.stopDaemon(name)
 }
 
 // startBuiltinLifecycles starts the services of every installed and enabled
@@ -685,6 +728,9 @@ func (h *Host) RunAction(ctx context.Context, name, action string, params map[st
 	if err != nil {
 		return nil, err
 	}
+	if runtimeType == "daemon" {
+		return h.runDaemon(ctx, name, action, params)
+	}
 	request, _ := json.Marshal(map[string]any{"action": action, "params": params})
 	return h.run(ctx, name, entry, env, runtimeType, request)
 }
@@ -709,9 +755,16 @@ func (h *Host) RunActionStream(
 	if h.isBuiltin(name) {
 		return nil, fmt.Errorf("builtin module %q does not handle actions", name)
 	}
-	entry, env, _, err := h.execution(name)
+	entry, env, runtimeType, err := h.execution(name)
 	if err != nil {
 		return nil, err
+	}
+	if runtimeType == "daemon" {
+		// A daemon answers plain HTTP over its unix socket, which carries one
+		// complete response body. A streamed response would need a framed
+		// daemon endpoint, so refuse it clearly instead of buffering the
+		// whole stream silently.
+		return nil, fmt.Errorf("daemon module %q does not support streaming actions yet", name)
 	}
 	request, _ := json.Marshal(map[string]any{"action": action, "params": params})
 	return h.runStream(ctx, entry, env, request, onStart, onChunk)
@@ -946,6 +999,12 @@ func (h *Host) execution(name string) (entry string, env []string, runtimeType s
 	entry, err = h.entryPath(manifest)
 	if err != nil {
 		return "", nil, "", err
+	}
+	if manifest.Runtime == "daemon" {
+		// A daemon started at install/enable time and gets its environment
+		// then. Request actions only need the socket, so skip the ExtraEnv
+		// hook: it may issue a fresh storage grant per call.
+		return entry, nil, manifest.Runtime, nil
 	}
 	return entry, h.moduleEnv(manifest), manifest.Runtime, nil
 }
@@ -1284,6 +1343,25 @@ func validateManifest(manifest agentapi.ModuleManifest) error {
 	}
 	if manifest.APIVersion == "" {
 		return errors.New("module api version is required")
+	}
+	// Runtime selects how the host executes an artifact:
+	//   "" or "action"  one short-lived process per action
+	//   "collect"       one-shot collector snapshot
+	//   "http"          one-shot process that answers HTTP semantics
+	//   "worker"        a persistent JSON-lines pool
+	//   "duplex"        stdio piped to a WebSocket transport
+	//   "daemon"        a supervised resident process that serves actions as
+	//                   HTTP over a private unix socket and stays up until the
+	//                   module is disabled, uninstalled or the host closes
+	//   "builtin"       in-process; only valid together with the builtin flag
+	switch manifest.Runtime {
+	case "", "action", "collect", "duplex", "http", "worker", "daemon":
+	case "builtin":
+		if !manifest.Builtin {
+			return errors.New(`runtime "builtin" requires the builtin flag`)
+		}
+	default:
+		return fmt.Errorf("unsupported module runtime %q", manifest.Runtime)
 	}
 	if manifest.GOOS != "" && manifest.GOARCH != "" &&
 		(manifest.GOOS != runtime.GOOS || manifest.GOARCH != runtime.GOARCH) {
