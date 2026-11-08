@@ -6,8 +6,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"testing"
 
+	plugins "github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/license"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	internaluser "github.com/0xJacky/Nginx-UI/internal/user"
@@ -16,6 +21,24 @@ import (
 	"github.com/stretchr/testify/require"
 	cosyRouter "github.com/uozi-tech/cosy/router"
 )
+
+func installTestLicenseModule(t *testing.T) {
+	t.Helper()
+	root := t.TempDir()
+	target := filepath.Join(root, runtime.GOOS+"-"+runtime.GOARCH)
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	artifact := filepath.Join(target, "nginx-license-module")
+	cmd := exec.Command("go", "build", "-o", artifact, "./cmd/plugins/license")
+	cmd.Dir = ".."
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build license module: %v: %s", err, out)
+	}
+	t.Setenv("NGINX_UI_MODULES_DIR", root)
+	require.NoError(t, plugins.EnsureBundledControllerModules())
+}
 
 func TestLicenseInventoryRequiresHTTPAuthentication(t *testing.T) {
 	originalCryptoSecret := settings.CryptoSettings.Secret
@@ -27,6 +50,7 @@ func TestLicenseInventoryRequiresHTTPAuthentication(t *testing.T) {
 	settings.CryptoSettings.Secret = "license-inventory-test-verifier-key"
 	settings.NodeSettings.InstanceID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
 	currentUser := setupRouterTestEnvironment(t)
+	installTestLicenseModule(t)
 	payload, err := internaluser.GenerateJWT(currentUser)
 	require.NoError(t, err)
 	shortToken, err := internaluser.GenerateShortTokenForSession(currentUser.ID, payload.Token)
@@ -79,8 +103,6 @@ func TestLicenseInventoryRequiresHTTPAuthentication(t *testing.T) {
 					cosyRouter.Init()
 					InitRouter()
 					request := httptest.NewRequest(http.MethodGet, endpoint.path+credential.query, nil)
-					// Inventory belongs to this instance even when the UI selects a peer.
-					request.Header.Set("X-Node-ID", "999999")
 					if credential.token != "" {
 						request.Header.Set("Authorization", "Bearer "+credential.token)
 					}

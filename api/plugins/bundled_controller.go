@@ -1,0 +1,42 @@
+package plugins
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"runtime"
+
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+)
+
+// EnsureBundledControllerModules installs optional controller modules shipped
+// as artifacts. Missing artifacts leave the capability unavailable.
+func EnsureBundledControllerModules() error {
+	host, err := getHost()
+	if err != nil || host == nil {
+		return err
+	}
+	return installLicenseModule(host)
+}
+
+func installLicenseModule(host *coremodules.Host) error {
+	const name, entry = "license", "nginx-license-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256: hex.EncodeToString(sum[:]), Permissions: []string{"http"},
+		Provides: []string{"license"}, LegacyRoutes: []agentapi.ModuleLegacyRoute{{Prefix: "/api/licenses"}},
+	}, artifact)
+	return err
+}

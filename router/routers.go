@@ -81,6 +81,10 @@ func InitRouter() {
 			system.InitPrivateRouter(g)
 			modules.InitRouter(g)
 			plugins.InitRouter(g)
+			// Migrated prefixes need an explicit route so the group middleware
+			// (including LegacyDispatch) runs before Gin returns 404.
+			g.Any("/licenses", modules.DispatchLegacy)
+			g.Any("/licenses/*path", modules.DispatchLegacy)
 		}
 
 		// The terminal applies its own gates before proxying to a child node.

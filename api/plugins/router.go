@@ -80,6 +80,7 @@ func getHost() (*coremodules.Host, error) {
 			for _, legacy := range []string{"nginx-files", "nginx-apply", "nginx-performance", "nginx-log", "nginx-acme", "nginx-dns", "nginx-terminal", "nginx-selfcheck"} {
 				_ = host.Disable(legacy)
 			}
+			_ = installLicenseModule(host)
 		}
 	})
 	return host, hostErr
