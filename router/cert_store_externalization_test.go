@@ -1,0 +1,471 @@
+//go:build unembed
+
+package router
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/0xJacky/Nginx-UI/internal/builtinmodules"
+	"github.com/0xJacky/Nginx-UI/internal/cache"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	internaluser "github.com/0xJacky/Nginx-UI/internal/user"
+	"github.com/0xJacky/Nginx-UI/model"
+	"github.com/0xJacky/Nginx-UI/query"
+	"github.com/0xJacky/Nginx-UI/settings"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+	"github.com/uozi-tech/cosy"
+	cosyRouter "github.com/uozi-tech/cosy/router"
+	cSettings "github.com/uozi-tech/cosy/settings"
+	"gorm.io/driver/sqlite"
+)
+
+// certStoreTestEnvironment bundles the file-backed controller database, the
+// app.ini the artifact reads and the seeded certificate record.
+type certStoreTestEnvironment struct {
+	user     *model.User
+	token    string
+	confPath string
+	cert     *model.Cert
+}
+
+// setupCertStoreExternalization prepares a file-backed database because the
+// artifact opens the controller database from its own process; the shared
+// in-memory test database is not visible across processes. app.ini carries the
+// same database name and nginx directory, so the artifact resolves both the
+// way the kernel does.
+func setupCertStoreExternalization(t *testing.T) *certStoreTestEnvironment {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	cache.InitInMemoryCache()
+
+	originalJWTSecret := cSettings.AppSettings.JwtSecret
+	originalConfPath := cSettings.ConfPath
+	originalDemo := settings.NodeSettings.Demo
+	t.Cleanup(func() {
+		cache.Shutdown()
+		cSettings.AppSettings.JwtSecret = originalJWTSecret
+		cSettings.ConfPath = originalConfPath
+		settings.NodeSettings.Demo = originalDemo
+		model.Use(nil)
+	})
+	cSettings.AppSettings.JwtSecret = "cert-store-router-test-secret"
+	settings.NodeSettings.Demo = false
+
+	dir := t.TempDir()
+	nginxDir := filepath.Join(dir, "nginx")
+	sslDir := filepath.Join(nginxDir, "ssl")
+	require.NoError(t, os.MkdirAll(sslDir, 0o755))
+	certPEM, keyPEM := certStoreCertificatePair(t)
+	certPath := filepath.Join(sslDir, "example.pem")
+	keyPath := filepath.Join(sslDir, "example-private.pem")
+	require.NoError(t, os.WriteFile(certPath, certPEM, 0o644))
+	require.NoError(t, os.WriteFile(keyPath, keyPEM, 0o600))
+
+	confPath := filepath.Join(dir, "app.ini")
+	require.NoError(t, os.WriteFile(confPath, []byte(`[app]
+PageSize  = 10
+JwtSecret = cert-store-router-test-secret
+
+[server]
+Host    = 127.0.0.1
+Port    = 9000
+RunMode = release
+
+[database]
+Name = certstore
+
+[crypto]
+Secret = 4a82fe17c5aab629007462b303c367d2863b7db28b95c8f869f2f815672d41d8
+
+[nginx]
+ConfigDir     = `+nginxDir+`
+AccessLogPath = `+filepath.Join(nginxDir, "access.log")+`
+ErrorLogPath  = `+filepath.Join(nginxDir, "error.log")+`
+PIDPath       = `+filepath.Join(dir, "nginx.pid")+`
+
+[node]
+Name = cert-store-router-test
+Demo = false
+`), 0o644))
+
+	// The core handler the runtime fallback calls uses the generic cosy layer,
+	// which reads the process-wide database cosy.InitDB installs. Register the
+	// core models first so the tables exist, exactly like the kernel does.
+	cosy.RegisterModels(model.GenerateAllModel()...)
+	database := cosy.InitDB(sqlite.Open(filepath.Join(dir, "certstore.db")))
+	model.Use(database)
+	query.Init(database)
+
+	currentUser := &model.User{
+		Model:  model.Model{ID: 1},
+		Name:   "admin",
+		Status: true,
+	}
+	require.NoError(t, database.Create(currentUser).Error)
+	cert := &model.Cert{
+		Name: "artifact.example.com", Domains: []string{"artifact.example.com"},
+		Filename: "artifact.conf", AutoCert: model.AutoCertEnabled,
+		SSLCertificatePath:    certPath,
+		SSLCertificateKeyPath: keyPath,
+		KeyType:               "P256",
+	}
+	require.NoError(t, database.Create(cert).Error)
+
+	cSettings.ConfPath = confPath
+	payload, err := internaluser.GenerateJWT(currentUser)
+	require.NoError(t, err)
+	InstallArtifactModule(t, "cert-store")
+	return &certStoreTestEnvironment{
+		user: currentUser, token: payload.Token, confPath: confPath, cert: cert,
+	}
+}
+
+// certStoreCertificatePair returns a self-signed certificate and its PKCS#8
+// private key for the download endpoint.
+func certStoreCertificatePair(t *testing.T) ([]byte, []byte) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "artifact.example.com"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
+	require.NoError(t, err)
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+}
+
+// certStoreRequest re-initializes the router for every call, like the other
+// artifact matrices, so a pooled Gin context cannot be reused asynchronously.
+func certStoreRequest(t *testing.T, method, path string, body []byte, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	return certStoreNodeRequest(t, method, path, body, token, 0)
+}
+
+func certStoreNodeRequest(t *testing.T, method, path string, body []byte, token string, nodeID uint64) *httptest.ResponseRecorder {
+	t.Helper()
+	cosyRouter.Init()
+	InitRouter()
+	request := httptest.NewRequest(method, path, strings.NewReader(string(body)))
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	if nodeID != 0 {
+		request.Header.Set("X-Node-ID", strconv.FormatUint(nodeID, 10))
+	}
+	response := httptest.NewRecorder()
+	cosyRouter.GetEngine().ServeHTTP(response, request)
+	return response
+}
+
+// TestCertStoreArtifactServesTheCertificateAPI proves the migrated certificate
+// list, detail and download routes are answered by the artifact process.
+func TestCertStoreArtifactServesTheCertificateAPI(t *testing.T) {
+	env := setupCertStoreExternalization(t)
+
+	list := certStoreRequest(t, http.MethodGet, "/api/certs", nil, env.token)
+	require.Equal(t, http.StatusOK, list.Code, list.Body.String())
+	var payload struct {
+		Data []struct {
+			ID   uint64 `json:"id"`
+			Name string `json:"name"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(list.Body.Bytes(), &payload))
+	require.Len(t, payload.Data, 1)
+	require.Equal(t, env.cert.Name, payload.Data[0].Name)
+	require.Equal(t, env.cert.ID, payload.Data[0].ID)
+
+	detail := certStoreRequest(t, http.MethodGet, "/api/certs/"+strconv.FormatUint(env.cert.ID, 10), nil, env.token)
+	require.Equal(t, http.StatusOK, detail.Code, detail.Body.String())
+	require.Contains(t, detail.Body.String(), env.cert.Name)
+
+	download := certStoreRequest(t, http.MethodPost,
+		"/api/certs/"+strconv.FormatUint(env.cert.ID, 10)+"/download",
+		[]byte(`{"format":"crt"}`), env.token)
+	require.Equal(t, http.StatusOK, download.Code, download.Body.String())
+	require.Contains(t, download.Header().Get("Content-Type"), "application/x-x509-ca-cert")
+	require.Contains(t, download.Header().Get("Content-Disposition"), "attachment")
+	require.True(t, strings.HasPrefix(download.Body.String(), "-----BEGIN CERTIFICATE-----"), download.Body.String())
+}
+
+// TestCertStoreRoutesRejectAnonymousAndInvalidTokens keeps the authentication
+// boundary of the migrated certificate prefix.
+func TestCertStoreRoutesRejectAnonymousAndInvalidTokens(t *testing.T) {
+	setupCertStoreExternalization(t)
+	for _, token := range []string{"", "not-a-valid-credential"} {
+		for _, target := range []struct {
+			method string
+			path   string
+		}{
+			{http.MethodGet, "/api/certs"},
+			{http.MethodGet, "/api/certs/1"},
+			{http.MethodPost, "/api/certs/1/download"},
+			{http.MethodPost, "/api/certs"},
+			{http.MethodDelete, "/api/certs/1"},
+		} {
+			response := certStoreRequest(t, target.method, target.path, nil, token)
+			require.Equal(t, http.StatusForbidden, response.Code,
+				"%s %s: %s", target.method, target.path, response.Body.String())
+			require.JSONEq(t, `{"message":"Authorization failed"}`, response.Body.String())
+		}
+	}
+}
+
+// TestCertStoreRouteHandlerSelectsWhoServes pins the wrapper selection: only a
+// runtime node uses the core handler, while a local full core dispatches to the
+// artifact. The artifact handler never runs for a runtime node and the core
+// handler never runs for a full node.
+func TestCertStoreRouteHandlerSelectsWhoServes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tests := []struct {
+		name        string
+		node        *model.Node
+		wantRuntime bool
+	}{
+		{name: "local full core", node: nil, wantRuntime: false},
+		{name: "runtime node", node: &model.Node{Kind: model.NodeKindRuntime}, wantRuntime: true},
+		{name: "full node", node: &model.Node{Kind: model.NodeKindFull}, wantRuntime: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			runtimeServed, artifactServed := false, false
+			handler := certStoreRouteHandler(
+				func(*gin.Context) { runtimeServed = true },
+				func(*gin.Context) { artifactServed = true },
+			)
+			context, _ := gin.CreateTestContext(httptest.NewRecorder())
+			context.Request = httptest.NewRequest(http.MethodGet, "/api/certs", nil)
+			if test.node != nil {
+				nodecontext.Set(context, test.node)
+			}
+			handler(context)
+			require.Equal(t, test.wantRuntime, runtimeServed)
+			require.Equal(t, !test.wantRuntime, artifactServed)
+		})
+	}
+}
+
+// TestCertStoreRuntimeNodeUsesTheCoreHandler proves a runtime node keeps the
+// pre-migration controller-served list. The core scopes the view to records
+// synced to that node, so the seeded certificate (not synced anywhere) is
+// filtered out; the artifact would have returned it.
+func TestCertStoreRuntimeNodeUsesTheCoreHandler(t *testing.T) {
+	env := setupCertStoreExternalization(t)
+	node := &model.Node{
+		Name:    "cert-store-runtime-agent",
+		URL:     "http://127.0.0.1:1",
+		Kind:    model.NodeKindRuntime,
+		Enabled: true,
+	}
+	require.NoError(t, model.UseDB().Create(node).Error)
+
+	response := certStoreNodeRequest(t, http.MethodGet, "/api/certs", nil, env.token, node.ID)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var payload struct {
+		Data []json.RawMessage `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
+	require.Empty(t, payload.Data, "a runtime node must see the runtime-scoped core view, not the artifact's full list")
+}
+
+// TestCertStoreRevocationStaysCoreOwned pins the WebSocket route ownership: the
+// revocation endpoint is registered explicitly in router/routers.go, not
+// claimed from the artifact, and survives an uninstall.
+func TestCertStoreRevocationStaysCoreOwned(t *testing.T) {
+	env := setupCertStoreExternalization(t)
+	require.Contains(t, certStoreRouteHandlerString(t, http.MethodGet, "/api/certs/:id/revoke"), "RevokeCert")
+
+	UninstallArtifactModule(t, "cert-store")
+	cosyRouter.Init()
+	InitRouter()
+	require.Contains(t, certStoreRouteHandlerString(t, http.MethodGet, "/api/certs/:id/revoke"), "RevokeCert")
+
+	// A plain GET reaches the core upgrader, which answers 400 for a missing
+	// WebSocket handshake rather than the module dispatcher's 502/404.
+	response := certStoreRequest(t, http.MethodGet, "/api/certs/"+strconv.FormatUint(env.cert.ID, 10)+"/revoke", nil, env.token)
+	require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+
+	InstallArtifactModule(t, "cert-store")
+}
+
+func certStoreRouteHandlerString(t *testing.T, method, path string) string {
+	t.Helper()
+	cosyRouter.Init()
+	InitRouter()
+	for _, route := range cosyRouter.GetEngine().Routes() {
+		if route.Method == method && route.Path == path {
+			return route.Handler
+		}
+	}
+	return ""
+}
+
+// certStoreInstalledArtifact returns the artifact file the host copied into its
+// private plugin root. A remove must delete it, while a disable keeps it.
+func certStoreInstalledArtifact(t *testing.T) string {
+	t.Helper()
+	root := os.Getenv("NGINX_UI_PLUGINS_DIR")
+	require.NotEmpty(t, root, "the artifact fixture did not set the plugin root")
+	return filepath.Join(root, "cert-store", "1.0.0", artifactModuleName("cert-store"))
+}
+
+func certStoreNavigationPage(t *testing.T, token string) (page *struct {
+	Path    string `json:"path"`
+	Module  string `json:"module"`
+	Enabled bool   `json:"enabled"`
+}, found bool) {
+	t.Helper()
+	response := certStoreRequest(t, http.MethodGet, "/api/modules/navigation", nil, token)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var payload struct {
+		Pages []struct {
+			Path    string `json:"path"`
+			Module  string `json:"module"`
+			Enabled bool   `json:"enabled"`
+		} `json:"pages"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
+	for index := range payload.Pages {
+		if payload.Pages[index].Path == "/certificates" {
+			return &payload.Pages[index], true
+		}
+	}
+	return nil, false
+}
+
+// TestCertStoreModuleIsListedAsAnExternalModule checks the manifest, the page
+// attribution and that no compiled cert-store builtin remains.
+func TestCertStoreModuleIsListedAsAnExternalModule(t *testing.T) {
+	env := setupCertStoreExternalization(t)
+	for _, module := range builtinmodules.All() {
+		require.NotEqual(t, "cert-store", module.Manifest().Name, "cert-store is still compiled into the core")
+	}
+
+	response := certStoreRequest(t, http.MethodGet, "/api/plugins", nil, env.token)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var payload struct {
+		Plugins []struct {
+			Manifest struct {
+				Name             string            `json:"name"`
+				Builtin          bool              `json:"builtin"`
+				Permissions      []string          `json:"permissions"`
+				Provides         []string          `json:"provides"`
+				Capabilities     []string          `json:"capabilities"`
+				Features         []string          `json:"features"`
+				Pages            []string          `json:"pages"`
+				CapabilityScopes map[string]string `json:"capability_scopes"`
+				LegacyRoutes     []struct {
+					Prefix string `json:"prefix"`
+				} `json:"legacy_routes"`
+				Env map[string]string `json:"env"`
+			} `json:"manifest"`
+		} `json:"plugins"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
+	var found bool
+	for _, plugin := range payload.Plugins {
+		if plugin.Manifest.Name != "cert-store" {
+			continue
+		}
+		found = true
+		require.False(t, plugin.Manifest.Builtin, "cert-store is still a builtin")
+		require.Contains(t, plugin.Manifest.Permissions, "http")
+		require.Contains(t, plugin.Manifest.Permissions, "ui")
+		require.Equal(t, []string{"certificates"}, plugin.Manifest.Provides)
+		require.Equal(t, []string{"files"}, plugin.Manifest.Capabilities)
+		require.Equal(t, "local", plugin.Manifest.CapabilityScopes["files"])
+		require.Equal(t, []string{"certificates"}, plugin.Manifest.Features)
+		require.Equal(t, []string{"/certificates"}, plugin.Manifest.Pages)
+		require.Equal(t, env.confPath, plugin.Manifest.Env["NGINX_UI_CONFIG_PATH"])
+		prefixes := make([]string, 0, len(plugin.Manifest.LegacyRoutes))
+		for _, route := range plugin.Manifest.LegacyRoutes {
+			prefixes = append(prefixes, route.Prefix)
+		}
+		require.Contains(t, prefixes, "/api/certs")
+		require.Contains(t, prefixes, "/api/self_signed_cert")
+	}
+	require.True(t, found, "the cert-store artifact is not registered")
+
+	page, found := certStoreNavigationPage(t, env.token)
+	require.True(t, found, "the certificate page is not attributed to the cert-store artifact")
+	require.Equal(t, "cert-store", page.Module)
+	require.True(t, page.Enabled)
+}
+
+// TestCertStoreModuleLifecycle covers disable, enable, remove, purge and
+// reinstall. The artifact serves the migrated prefix; a missing artifact is a
+// 404 rather than a fallback to a compiled handler.
+func TestCertStoreModuleLifecycle(t *testing.T) {
+	env := setupCertStoreExternalization(t)
+	status := func() int {
+		return certStoreRequest(t, http.MethodGet, "/api/certs", nil, env.token).Code
+	}
+	require.Equal(t, http.StatusOK, status())
+	require.FileExists(t, certStoreInstalledArtifact(t))
+
+	response := certStoreRequest(t, http.MethodPost, "/api/plugins/cert-store/disable", nil, env.token)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, http.StatusNotFound, status())
+	require.FileExists(t, certStoreInstalledArtifact(t), "disabling a module must keep its artifact")
+	page, found := certStoreNavigationPage(t, env.token)
+	require.True(t, found, "a disabled module keeps its page in the navigation")
+	require.False(t, page.Enabled, "a disabled cert-store module must hide the page")
+
+	response = certStoreRequest(t, http.MethodPost, "/api/plugins/cert-store/enable", nil, env.token)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, http.StatusOK, status())
+
+	response = certStoreRequest(t, http.MethodDelete, "/api/plugins/cert-store", nil, env.token)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, http.StatusNotFound, status())
+	require.NoFileExists(t, certStoreInstalledArtifact(t), "uninstalling a module must remove its artifact")
+	_, found = certStoreNavigationPage(t, env.token)
+	require.False(t, found, "removing the cert-store module must hide the page")
+	// The revocation WebSocket is core-owned and survives the removal.
+	require.Contains(t, certStoreRouteHandlerString(t, http.MethodGet, "/api/certs/:id/revoke"), "RevokeCert")
+
+	InstallArtifactModule(t, "cert-store")
+	require.Equal(t, http.StatusOK, status())
+	require.FileExists(t, certStoreInstalledArtifact(t))
+	page, found = certStoreNavigationPage(t, env.token)
+	require.True(t, found)
+	require.True(t, page.Enabled)
+
+	response = certStoreRequest(t, http.MethodDelete, "/api/plugins/cert-store?purge=true", nil, env.token)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, http.StatusNotFound, status())
+	require.NoFileExists(t, certStoreInstalledArtifact(t), "purging a module must remove its artifact")
+
+	InstallArtifactModule(t, "cert-store")
+	require.Equal(t, http.StatusOK, status())
+	require.FileExists(t, certStoreInstalledArtifact(t))
+}

@@ -59,9 +59,23 @@ if ((${#controller_dirs[@]} > 0)); then
   for dir in "${controller_dirs[@]}"; do
     name="$(basename "$dir")"
     module="nginx-${name}-module"
-    echo "building ${module} for ${goos}/${goarch}"
-    CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
-      go build -trimpath -tags=unembed -ldflags "-s -w" \
+    cgo=0
+    ldflags="-s -w"
+    # The cert-store artifact serves the core SQLite database from its own
+    # process, so gorm's CGO-backed SQLite driver must be linked. The release
+    # job installs a musl cross compiler and exports CC plus static linker
+    # flags for the core; the same toolchain links this artifact, and the static
+    # link keeps it runnable inside the Debian-based image. A developer build
+    # uses the ambient C compiler instead.
+    if [[ "$name" == "cert-store" ]]; then
+      cgo=1
+      if [[ "${CC:-}" == *musl* ]]; then
+        ldflags="-s -w -extldflags '-static'"
+      fi
+    fi
+    echo "building ${module} for ${goos}/${goarch} (CGO_ENABLED=${cgo})"
+    CGO_ENABLED="$cgo" GOOS="$goos" GOARCH="$goarch" \
+      go build -trimpath -tags=unembed -ldflags "$ldflags" \
       -o "${target}/${module}" "./cmd/plugins/${name}"
   done
 fi

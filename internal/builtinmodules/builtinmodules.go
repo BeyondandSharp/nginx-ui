@@ -10,7 +10,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
-	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
 	hostmode "github.com/0xJacky/Nginx-UI/internal/modules/hostmode"
 	logcollect "github.com/0xJacky/Nginx-UI/internal/modules/logcollect"
@@ -33,7 +32,6 @@ var modules = []coremodules.Builtin{
 	logmanagement.New(),
 	logstore.New(),
 	logcollect.New(),
-	certstore.New(),
 	acme.New(),
 	backupmodule.New(),
 	hostmode.New(),

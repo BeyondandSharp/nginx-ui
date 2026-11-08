@@ -83,7 +83,14 @@ func InstallArtifactModule(t *testing.T, dir string) {
 		// artifact the image ships.
 		cmd := exec.Command("go", "build", "-tags=unembed", "-o", artifact, "./cmd/plugins/"+dir)
 		cmd.Dir = ".."
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off")
+		// The cert-store artifact opens the core SQLite database from its own
+		// process, so gorm's CGO-backed SQLite driver must be linked. Every
+		// other artifact stays on the CGO-free build.
+		cgo := "0"
+		if dir == "cert-store" {
+			cgo = "1"
+		}
+		cmd.Env = append(os.Environ(), "CGO_ENABLED="+cgo, "GOWORK=off")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			build.err = fmt.Errorf("build %s artifact: %w: %s", dir, err, out)
 		}
