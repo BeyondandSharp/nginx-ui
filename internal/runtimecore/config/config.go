@@ -80,10 +80,6 @@ type Node struct {
 type Agent struct {
 	AllowInsecure bool
 	MaxBodyBytes  int64
-	// Modules enables the module host that provides the node's features. The
-	// zero value is false because installed modules execute with the agent's
-	// privileges; managed deployments set it to true.
-	Modules bool
 }
 
 // Load reads path when it exists and then applies NGINX_UI_AGENT_* overrides.
@@ -155,7 +151,6 @@ func applyINI(cfg *Config, source *ini.File) {
 	agent := source.Section("agent")
 	cfg.Agent.AllowInsecure = boolOr(agent, "allow_insecure", cfg.Agent.AllowInsecure)
 	cfg.Agent.MaxBodyBytes = int64Or(agent, "max_body_bytes", cfg.Agent.MaxBodyBytes)
-	cfg.Agent.Modules = boolOr(agent, "modules", cfg.Agent.Modules)
 }
 
 func applyEnv(cfg *Config) {
@@ -189,7 +184,6 @@ func applyEnv(cfg *Config) {
 
 	envBool("ALLOW_INSECURE", &cfg.Agent.AllowInsecure)
 	envInt64("MAX_BODY_BYTES", &cfg.Agent.MaxBodyBytes)
-	envBool("MODULES", &cfg.Agent.Modules)
 }
 
 // Validate rejects configurations that would either fail at runtime or weaken

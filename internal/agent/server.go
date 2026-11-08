@@ -84,42 +84,40 @@ func New(cfg *config.Config, core Core, store *Store, version string, logger *sl
 		logger:  logger,
 		limiter: newRateLimiter(20, 40),
 	}
-	if cfg.Agent.Modules {
-		storageManager := storagehost.New(filepath.Join(cfg.Node.DataDir, "module-data"))
-		moduleHost, err := coremodules.New(coremodules.Config{
-			Root:     filepath.Join(cfg.Node.DataDir, "modules"),
-			DataRoot: filepath.Join(cfg.Node.DataDir, "module-data"),
-			Env: []string{
-				"NGINX_CONF_PATH=" + cfg.Nginx.ConfigPath,
-				"NGINX_PID_PATH=" + cfg.Nginx.PIDPath,
-				"NGINX_STUB_STATUS_URL=http://127.0.0.1:51820/stub_status",
-				"NGINX_LOG_DIRS=" + strings.Join(cfg.Nginx.LogDirs, ","),
-				"NGINX_ACCESS_LOG_PATH=" + cfg.Nginx.AccessLogPath,
-				"NGINX_ERROR_LOG_PATH=" + cfg.Nginx.ErrorLogPath,
-				"NGINX_CONFIG_DIR=" + cfg.Nginx.ConfigDir,
-				"NGINX_SITES_AVAILABLE=" + cfg.Nginx.SitesAvailableDir,
-				"NGINX_SITES_ENABLED=" + cfg.Nginx.SitesEnabledDir,
-				"NGINX_STREAMS_AVAILABLE=" + cfg.Nginx.StreamsAvailableDir,
-				"NGINX_STREAMS_ENABLED=" + cfg.Nginx.StreamsEnabledDir,
-				"NGINX_SBIN_PATH=" + cfg.Nginx.SbinPath,
-				"NGINX_UI_FILE_ROOTS=" + fileRoots(cfg.Nginx),
-			},
-			Verify:   server.verifyModuleSignature,
-			ExtraEnv: storageManager.EnvFor,
-		})
-		if err != nil {
-			return nil, err
-		}
-		// The files module replaced these two artifacts; removing their
-		// left-over state keeps the registry free of dead entries.
-		for _, legacy := range []string{"nginx-files", "nginx-apply", "nginx-performance", "nginx-log", "nginx-acme", "nginx-dns", "nginx-terminal", "nginx-selfcheck"} {
-			_ = moduleHost.Disable(legacy)
-		}
-		server.modules = moduleHost
-		server.storage = storageManager
-		for _, state := range moduleHost.List() {
-			server.ensureStorageProvider(state)
-		}
+	storageManager := storagehost.New(filepath.Join(cfg.Node.DataDir, "module-data"))
+	moduleHost, err := coremodules.New(coremodules.Config{
+		Root:     filepath.Join(cfg.Node.DataDir, "modules"),
+		DataRoot: filepath.Join(cfg.Node.DataDir, "module-data"),
+		Env: []string{
+			"NGINX_CONF_PATH=" + cfg.Nginx.ConfigPath,
+			"NGINX_PID_PATH=" + cfg.Nginx.PIDPath,
+			"NGINX_STUB_STATUS_URL=http://127.0.0.1:51820/stub_status",
+			"NGINX_LOG_DIRS=" + strings.Join(cfg.Nginx.LogDirs, ","),
+			"NGINX_ACCESS_LOG_PATH=" + cfg.Nginx.AccessLogPath,
+			"NGINX_ERROR_LOG_PATH=" + cfg.Nginx.ErrorLogPath,
+			"NGINX_CONFIG_DIR=" + cfg.Nginx.ConfigDir,
+			"NGINX_SITES_AVAILABLE=" + cfg.Nginx.SitesAvailableDir,
+			"NGINX_SITES_ENABLED=" + cfg.Nginx.SitesEnabledDir,
+			"NGINX_STREAMS_AVAILABLE=" + cfg.Nginx.StreamsAvailableDir,
+			"NGINX_STREAMS_ENABLED=" + cfg.Nginx.StreamsEnabledDir,
+			"NGINX_SBIN_PATH=" + cfg.Nginx.SbinPath,
+			"NGINX_UI_FILE_ROOTS=" + fileRoots(cfg.Nginx),
+		},
+		Verify:   server.verifyModuleSignature,
+		ExtraEnv: storageManager.EnvFor,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// The files module replaced these two artifacts; removing their
+	// left-over state keeps the registry free of dead entries.
+	for _, legacy := range []string{"nginx-files", "nginx-apply", "nginx-performance", "nginx-log", "nginx-acme", "nginx-dns", "nginx-terminal", "nginx-selfcheck"} {
+		_ = moduleHost.Disable(legacy)
+	}
+	server.modules = moduleHost
+	server.storage = storageManager
+	for _, state := range moduleHost.List() {
+		server.ensureStorageProvider(state)
 	}
 
 	server.verifier = &signing.Verifier{
@@ -182,11 +180,9 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET "+agentapi.PathFilesRead, s.paired(http.HandlerFunc(s.handleFileRead)))
 	mux.Handle("GET "+agentapi.PathFilesStat, s.paired(http.HandlerFunc(s.handleFileStat)))
 	mux.Handle("GET "+agentapi.PathFilesList, s.paired(http.HandlerFunc(s.handleFileList)))
-	if !s.cfg.Agent.Modules {
-		// Module-enabled agents use the files module instead. Keep the legacy
-		// endpoint only for compatibility/test hosts that have no module host.
-		mux.Handle("POST "+agentapi.PathApply, s.paired(http.HandlerFunc(s.handleApply)))
-	}
+	// The core apply endpoint stays available even when the files module is
+	// installed or when no module is installed at all.
+	mux.Handle("POST "+agentapi.PathApply, s.paired(http.HandlerFunc(s.handleApply)))
 	if s.modules != nil {
 		mux.Handle("GET "+agentapi.PathModules, s.paired(http.HandlerFunc(s.handleModules)))
 		mux.Handle("POST "+agentapi.PathModuleInstall, s.paired(http.HandlerFunc(s.handleModuleInstall)))
@@ -551,7 +547,7 @@ func (s *Server) handleModuleRestart(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleModuleSettingsGet(w http.ResponseWriter, r *http.Request) {
 	if s.modules == nil {
-		agentapi.WriteError(w, http.StatusConflict, agentapi.CodeUnsupported, "module host is disabled", nil)
+		agentapi.WriteError(w, http.StatusConflict, agentapi.CodeUnsupported, "module host is unavailable", nil)
 		return
 	}
 	name := strings.TrimSpace(r.URL.Query().Get("name"))
@@ -569,7 +565,7 @@ func (s *Server) handleModuleSettingsGet(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handleModuleSettingsPut(w http.ResponseWriter, r *http.Request) {
 	if s.modules == nil {
-		agentapi.WriteError(w, http.StatusConflict, agentapi.CodeUnsupported, "module host is disabled", nil)
+		agentapi.WriteError(w, http.StatusConflict, agentapi.CodeUnsupported, "module host is unavailable", nil)
 		return
 	}
 	var request agentapi.ModuleSettingsRequest

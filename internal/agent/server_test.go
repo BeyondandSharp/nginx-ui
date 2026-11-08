@@ -181,7 +181,15 @@ func TestRuntimeEndpointsRequirePairedSignature(t *testing.T) {
 	info := decodeData[agentapi.Info](t, recorder)
 	require.Equal(t, env.instance, info.InstanceID)
 	require.Equal(t, "test-agent", info.AgentVersion)
-	require.Empty(t, info.Capabilities)
+	require.Contains(t, info.Capabilities, agentapi.CapabilityModules)
+}
+
+func TestModuleHostIsAlwaysAvailable(t *testing.T) {
+	env := newTestEnv(t)
+	request := env.signed(t, http.MethodGet, agentapi.PathModules, nil)
+	recorder := httptest.NewRecorder()
+	env.handler.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 }
 
 func TestApplyValidatesAndForwards(t *testing.T) {

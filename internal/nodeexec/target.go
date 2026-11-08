@@ -111,7 +111,7 @@ func (t *Target) Apply(ctx context.Context, ops []agentapi.FileOp, test, reload 
 		return nil, errors.New("node is not a runtime agent")
 	}
 	info, infoErr := t.Info(ctx)
-	if infoErr == nil && slices.Contains(info.Capabilities, agentapi.CapabilityModules) {
+	if infoErr == nil && slices.Contains(info.Capabilities, agentapi.CapabilityModules) && t.filesModuleActive(ctx) {
 		if _, err := agentmodules.EnsureApply(ctx, t.node, t.client); err != nil {
 			return nil, err
 		}
@@ -135,6 +135,14 @@ func (t *Target) Apply(ctx context.Context, ops []agentapi.FileOp, test, reload 
 		return &response.Result, nil
 	}
 	return t.client.Apply(ctx, &agentapi.ApplyRequest{Ops: ops, Nginx: agentapi.NginxApplyOptions{Test: test, Reload: reload}})
+}
+
+// filesModuleActive reports whether the optional files module is already
+// installed and active. Site edits fall back to the core apply endpoint when it
+// is absent, so a node with no modules installed remains fully editable.
+func (t *Target) filesModuleActive(ctx context.Context) bool {
+	status, err := t.client.ModuleStatusNamed(ctx, "files")
+	return err == nil && status != nil && status.Enabled && status.Active
 }
 
 // PushConfigFiles writes a batch of configuration files. Existing files are

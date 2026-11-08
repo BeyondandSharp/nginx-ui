@@ -26,10 +26,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// TestShellOnlyAgentAppliesSite exercises the real runtime core with the module
-// host disabled: the controller must apply file operations and run nginx through
-// the shell primitives alone.
-func TestShellOnlyAgentAppliesSite(t *testing.T) {
+// TestAgentAppliesSiteWithoutInstalledModules exercises the real runtime core
+// with an empty module directory: the controller must apply file operations and
+// run nginx through the core primitives alone.
+func TestAgentAppliesSiteWithoutInstalledModules(t *testing.T) {
 	originalInstanceID := settings.NodeSettings.InstanceID
 	originalCryptoSecret := settings.CryptoSettings.Secret
 	t.Cleanup(func() {
@@ -126,7 +126,7 @@ exit 0
 		Node:   rconfig.Node{DataDir: agentData, BootstrapSecret: "bootstrap"},
 		Agent:  rconfig.Agent{MaxBodyBytes: 16 << 20},
 	}
-	agentServer, err := agent.New(serverCfg, core, store, "shell-only", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	agentServer, err := agent.New(serverCfg, core, store, "no-modules", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ exit 0
 	t.Cleanup(server.Close)
 
 	node := &model.Node{
-		Name: "shell", URL: server.URL, Kind: model.NodeKindRuntime,
+		Name: "no-modules", URL: server.URL, Kind: model.NodeKindRuntime,
 		AuthMethod: model.NodeAuthMethodPaired, CredentialStatus: model.NodeCredentialStatusActive,
 		Enabled: true,
 	}

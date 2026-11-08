@@ -224,7 +224,7 @@ migration order for one capability is:
 - The `files` module owns allowlisted file reads and transactional writes on
   both node kinds; it replaced the separate `nginx-files` and `nginx-apply`
   artifacts, and the core retires the old registrations on upgrade. A shell
-  with the module host disabled still serves the core apply endpoint, which the
+  with no modules installed still serves the core apply endpoint, which the
   controller uses for basic site deployment.
 - Nginx basic `test`, `reload` and `restart` run in the core on both node kinds.
   The agent exposes them under `/agent/v1/nginx/*`; the controller keeps the

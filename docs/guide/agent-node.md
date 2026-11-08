@@ -43,9 +43,9 @@ controller:
   uses the core apply/nginx-control primitives (optionally the files module for
   the file page), while metrics, raw logs, terminal, node-side ACME, DNS checks,
   self-check and reboot are provided by their respective modules;
-- the module host is **part of the normal node profile** and must stay enabled
-  in managed deployments (`agent.modules = true`). The core apply endpoint
-  remains as a compatibility/diagnostic fallback, not as the target mode;
+- the module host is **always available**; there is no configuration switch to
+  disable it. The core apply endpoint remains available when no module is
+  installed, so site editing never depends on the files module;
 - the shell keeps no controller database, no UI, no navigation and no
   authoring logic; it does keep a small local store for execution state and
   local inventory (see below);
@@ -130,8 +130,8 @@ dependencies.
    `/etc/nginx-ui-agent/agent.ini`.
 2. Set `[node] bootstrap_secret` to a long random value. The full core uses it
    once for pairing; it is not used for operational requests afterwards.
-   Keep `[agent] modules = true` so the controller can install the modules that
-   provide the node's features.
+   The module host is always available; install modules from the controller
+   whenever a node feature needs one.
 3. Configure TLS (`[tls] cert_file/key_file`) or put the node behind a TLS
    reverse proxy. Plaintext is accepted only on a loopback address unless
    `[agent] allow_insecure = true`.
@@ -194,8 +194,8 @@ Unsupported pages are hidden by the full core and rejected with
 
 Modules are installed on demand from the full core's artifact directory, or
 from the module manager. Disabling a module keeps its artifact; uninstalling
-removes it and its data directory. A node without the module host only has the
-compatibility fallback and is not the supported profile for feature work.
+removes it and its data directory. With no modules installed the node still
+serves the core primitives, including apply and nginx control.
 
 ## Security
 

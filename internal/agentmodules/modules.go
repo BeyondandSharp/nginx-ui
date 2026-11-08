@@ -120,7 +120,7 @@ func buildManifest(node *model.Node, client *agentclient.Client, ctx context.Con
 		return nil, nil, nil, err
 	}
 	if !slices.Contains(info.Capabilities, agentapi.CapabilityModules) {
-		return nil, nil, nil, errors.New("agent module host is disabled; set agent.modules=true")
+		return nil, nil, nil, errors.New("agent does not advertise a module host; upgrade the agent")
 	}
 	goos, goarch := info.GOOS, info.GOARCH
 	if goos == "" {
@@ -227,7 +227,7 @@ func ensureSpec(ctx context.Context, node *model.Node, client *agentclient.Clien
 		return nil, err
 	}
 	if !slices.Contains(info.Capabilities, agentapi.CapabilityModules) {
-		return nil, errors.New("agent module host is disabled; set agent.modules=true")
+		return nil, errors.New("agent does not advertise a module host; upgrade the agent")
 	}
 	status, statusErr := client.ModuleStatusNamed(ctx, spec.Name)
 	if statusErr == nil && status.Name == spec.Name && status.Enabled && status.Active {
