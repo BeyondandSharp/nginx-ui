@@ -16,6 +16,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	acmecontrollerapi "github.com/0xJacky/Nginx-UI/internal/modules/acme/moduleapi"
 	certstoremoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/certstore/moduleapi"
+	logstoremoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/logstore/moduleapi"
 	nginxmanagementapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/moduleapi"
 	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
 	"github.com/0xJacky/Nginx-UI/internal/modules/upgrade/moduleapi"
@@ -42,6 +43,7 @@ func EnsureBundledControllerModules() error {
 	_ = installCertStoreModule(host)
 	_ = installAcmeModule(host)
 	_ = installNginxManagementModule(host)
+	_ = installLogStoreModule(host)
 	return nil
 }
 
@@ -527,6 +529,58 @@ func installNginxManagementModule(host *coremodules.Host) error {
 			{Prefix: "/api/upstream"},
 			{Prefix: "/api/upstreams"},
 			{Prefix: "/api/ingresses"},
+		},
+	}, artifact)
+	return err
+}
+
+// installLogStoreModule installs the log-store daemon artifact. The artifact
+// owns the nginx log parser, indexer, searcher, analytics service and
+// incremental indexing scheduler, and it serves the log-management HTTP API from
+// the same resident process over the daemon unix socket. The installer exports
+// the core configuration path so the daemon resolves the same app.ini, database
+// and nginx log settings as the core, and reinstalls when that path changes.
+//
+// The artifact is a daemon: the host starts it at install, waits for its socket
+// and stops it on disable, uninstall or shutdown. A daemon that cannot start is
+// reported but does not remove the module: the next enable or reinstall retries.
+//
+// The log-management page, its feature flag, the public geo boundary route and
+// the log streaming WebSocket stay core-owned and are not claimed here.
+func installLogStoreModule(host *coremodules.Host) error {
+	const name, entry = "log-store", "nginx-log-store-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	env := coreConfigPathEnv()
+	// Reuse a healthy installation only. A daemon-stopped module is reinstalled
+	// so the start is retried, which is the recovery path the runtime documents.
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		state.Runtime == "daemon" && state.Health == "healthy" &&
+		slices.Contains(state.Provides, "logs") &&
+		slices.Contains(state.Capabilities, "files") &&
+		slices.Contains(state.Capabilities, "settings") &&
+		state.Env[logstoremoduleapi.ConfigPathEnv] == env[logstoremoduleapi.ConfigPathEnv] {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "daemon",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256:      hex.EncodeToString(sum[:]),
+		Permissions: []string{"http"},
+		Provides:    []string{"logs"},
+		// The indexer reads the local nginx log files and the local settings;
+		// neither can be delegated to another node.
+		Capabilities:     []string{"files", "settings"},
+		CapabilityScopes: map[string]string{"files": "local", "settings": "local"},
+		Env:              env,
+		LegacyRoutes: []agentapi.ModuleLegacyRoute{
+			// The plural prefix is the list route; the singular prefix does not
+			// cover it, so both are claimed.
+			{Prefix: "/api/nginx_log"},
+			{Prefix: "/api/nginx_logs"},
 		},
 	}, artifact)
 	return err

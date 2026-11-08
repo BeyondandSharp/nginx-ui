@@ -33,8 +33,10 @@ func overrides() []override {
 		// last-write-wins and boot happens well after package init.
 		{"dns-providers", installDNSProviders},
 		{"llm-transport", func() { llm.SetHTTPDoer(llmDoer{}) }},
-		// Must precede nginx_log.InitializeServices, which is why Install runs
-		// first in the boot sequence: the indexer reads these files once.
+		// The log fixtures are files on disk. The log-store daemon indexes them
+		// when the configured default log paths point at them; this override
+		// only writes the files, because the indexer lives in the artifact
+		// process now.
 		{"log-fixtures", installLogFixtures},
 	}
 }

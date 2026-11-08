@@ -1,10 +1,11 @@
 package nginx_log
 
 import (
+	"context"
 	"net/http"
 	"path/filepath"
+	"sync"
 
-	"github.com/0xJacky/Nginx-UI/internal/kernel"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
@@ -12,6 +13,45 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
 )
+
+// serviceContextProvider resolves the context that owns the nginx log services.
+// The core installs a provider returning kernel.Context, and the log-store
+// daemon installs its cancelable process context. The package deliberately does
+// not import the kernel itself: this file is linked into the daemon artifact,
+// and linking the whole kernel would pull the core services into it.
+var (
+	serviceContextMu       sync.RWMutex
+	serviceContextProvider func(*gin.Context) context.Context
+)
+
+// SetServiceContext installs a fixed process-scoped context. It is meant for
+// the log-store daemon, which keeps one service for the lifetime of its
+// process.
+func SetServiceContext(ctx context.Context) {
+	SetServiceContextProvider(func(*gin.Context) context.Context { return ctx })
+}
+
+// SetServiceContextProvider installs the resolver the core uses to reach
+// kernel.Context. A handler that starts the service must never receive a
+// request-scoped context: the service would stop when the request ended.
+func SetServiceContextProvider(provider func(*gin.Context) context.Context) {
+	serviceContextMu.Lock()
+	defer serviceContextMu.Unlock()
+	serviceContextProvider = provider
+}
+
+// ServiceContext returns the context that owns the nginx log services.
+func ServiceContext(c *gin.Context) context.Context {
+	serviceContextMu.RLock()
+	provider := serviceContextProvider
+	serviceContextMu.RUnlock()
+	if provider != nil {
+		if ctx := provider(c); ctx != nil {
+			return ctx
+		}
+	}
+	return context.Background()
+}
 
 // EnableAdvancedIndexing enables advanced indexing for nginx logs
 func EnableAdvancedIndexing(c *gin.Context) {
@@ -23,8 +63,10 @@ func EnableAdvancedIndexing(c *gin.Context) {
 		return
 	}
 
-	// Start the nginx_log services
-	nginx_log.InitializeServices(kernel.Context)
+	// Start the nginx_log services. The log-store daemon passes its own
+	// process-scoped context through SetServiceContext; the core keeps
+	// kernel.Context so the service survives the request.
+	nginx_log.InitializeServices(ServiceContext(c))
 
 	// Hand the log paths already discovered from the nginx configuration to the
 	// freshly started services. InitializeServices seeds them too, but it exits

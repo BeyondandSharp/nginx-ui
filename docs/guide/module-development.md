@@ -23,7 +23,7 @@ Node modules keep the name of their `cmd/<name>` package
 `nginx-selfcheck-controller-module`, `terminal-controller` ->
 `nginx-terminal-controller-module`, `upgrade` -> `nginx-upgrade-module`,
 `cert-store` -> `nginx-cert-store-module`, `acme-controller` ->
-`nginx-acme-controller-module`. The
+`nginx-acme-controller-module`, `log-store` -> `nginx-log-store-module`. The
 installer in
 `api/plugins/bundled_controller.go` resolves the artifact by that name, and the
 build script enumerates every `cmd/plugins/*` directory, so a new controller
@@ -270,6 +270,9 @@ storage-gateway grants and settings, plus:
 
 The daemon must listen on `NGINX_UI_MODULE_SOCKET` and serve HTTP over the unix
 socket; it must not write protocol frames to stdout, which the core discards.
+`log-store` is the reference daemon artifact: it serves the log-management HTTP
+API and owns the incremental indexing scheduler, while the core keeps the page,
+the public geo boundary route and the log streaming WebSocket.
 The core waits for the socket and the live process, bounded by `ExecTimeout`, so
 a daemon that never binds fails the install or enable. Stderr is teed to the
 core stderr and kept in a bounded buffer for failure messages.

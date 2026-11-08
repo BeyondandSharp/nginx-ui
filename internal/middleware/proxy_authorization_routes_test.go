@@ -87,6 +87,33 @@ func registerMigratedSelfCheckRoutes(group *gin.RouterGroup) {
 	group.POST("self_check/:name/fix", middleware.RequireSecureSession(), modules.DispatchLegacy)
 }
 
+// registerMigratedLogRoutes mirrors the explicit log HTTP routes in
+// router/routers.go. The log-store daemon serves them, the runtime-page refusal
+// stays on the indexing and analytics mutations, and the three index switches
+// keep their secure-session step-up gate ahead of the dispatch.
+func registerMigratedLogRoutes(group *gin.RouterGroup) {
+	group.GET("nginx_logs", modules.DispatchLegacy)
+	group.POST("nginx_log", modules.DispatchLegacy)
+	group.POST("nginx_log/page", modules.DispatchLegacy)
+	group.POST("nginx_log/analytics", nginx_log.RuntimeLogPageOnly, modules.DispatchLegacy)
+	group.GET("nginx_log/entries", modules.DispatchLegacy)
+	group.POST("nginx_log/search", modules.DispatchLegacy)
+	group.GET("nginx_log/preflight", modules.DispatchLegacy)
+	group.POST("nginx_log/dashboard", modules.DispatchLegacy)
+	group.POST("nginx_log/geo/world", modules.DispatchLegacy)
+	group.POST("nginx_log/geo/china", modules.DispatchLegacy)
+	group.POST("nginx_log/geo/china/city", modules.DispatchLegacy)
+	group.POST("nginx_log/geo/stats", modules.DispatchLegacy)
+	group.POST("nginx_log/index/rebuild",
+		nginx_log.RuntimeLogPageOnly, middleware.RequireSecureSession(), modules.DispatchLegacy)
+	group.POST("nginx_log/settings/advanced_indexing/enable",
+		nginx_log.RuntimeLogPageOnly, middleware.RequireSecureSession(), modules.DispatchLegacy)
+	group.POST("nginx_log/settings/advanced_indexing/disable",
+		nginx_log.RuntimeLogPageOnly, middleware.RequireSecureSession(), modules.DispatchLegacy)
+	group.GET("nginx_log/settings/advanced_indexing/status", modules.DispatchLegacy)
+	group.GET("nginx_log/default_log_dir", modules.DispatchLegacy)
+}
+
 // registerMigratedAIRoutes mirrors the explicit AI session routes in
 // router/routers.go. The LLM completion, model and title routes are
 // controller-local (no Proxy), so they are outside the proxy authorization
@@ -168,7 +195,7 @@ func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
 			settingsmodule.InitRouter(group)
 			certstore.InitRouter(group)
 			acme.InitRouter(group)
-			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, hostmode.InitRouter, registerMigratedNotifyRoutes, registerMigratedMetricsRoutes, registerMigratedSelfCheckRoutes, registerMigratedAIRoutes, registerMigratedUpgradeRoutes, backupmodule.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
+			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, hostmode.InitRouter, registerMigratedNotifyRoutes, registerMigratedMetricsRoutes, registerMigratedSelfCheckRoutes, registerMigratedAIRoutes, registerMigratedUpgradeRoutes, backupmodule.InitAutoBackupRouter, registerMigratedLogRoutes, upstream.InitHTTPRouter, ingress.InitRouter} {
 				register(group)
 			}
 		}

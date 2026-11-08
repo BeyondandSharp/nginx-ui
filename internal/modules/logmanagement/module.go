@@ -1,7 +1,9 @@
-// Package logmanagement is the built-in log-management module. It owns the
-// log management API: the raw page, search, analytics, geo maps and index
-// administration. Raw log reads on a node come from the log-display module,
-// and the indexer itself is still part of the core.
+// Package logmanagement is the built-in log-management page module. It owns the
+// /nginx_log page, the public geo boundary download and the log streaming
+// WebSocket. The HTTP API and the indexer, searcher and analytics service moved
+// into the log-store daemon artifact, so this module no longer mounts the HTTP
+// routes: router/routers.go registers them explicitly and dispatches them to the
+// artifact (or to the core handler for a runtime node).
 package logmanagement
 
 import (
@@ -33,19 +35,19 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Builtin:     true,
 		Permissions: []string{"http", "ui"},
 		Features:    []string{"nginx_log"},
-		// The management surface needs a log interface at run time, local or
-		// remote. The indexer stays in the core for now.
-		Capabilities:     []string{"logs"},
-		CapabilityScopes: map[string]string{"logs": "node"},
+		// The management surface needs a log interface at run time, provided by
+		// the log-store daemon artifact (local) or by a remote node. It stays a
+		// soft capability: the page remains usable without a provider.
+		Capabilities: []string{"logs"},
 	}
 }
 
-// Mount registers the management routes, the public geo boundary route and
-// the log streaming WebSocket.
+// Mount registers the public geo boundary route and the log streaming
+// WebSocket. Both stay core-owned: the boundary route is an unauthenticated
+// static map download, and the WebSocket tails files through the core nginx file
+// access layer (including the runtime-agent bridge). Neither needs the
+// in-process log service.
 func (Module) Mount(points coremodules.MountPoints) {
-	if points.Proxy != nil {
-		nginxlog.InitRouter(points.Proxy)
-	}
 	if points.Public != nil {
 		nginxlog.InitPublicRouter(points.Public)
 	}

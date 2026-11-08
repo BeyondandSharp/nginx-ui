@@ -17,10 +17,22 @@ func UninstallArtifactModuleForTest(name string) ([]string, error) {
 	return h.Uninstall(name, false)
 }
 
-// ResetHostForTest drops the process-wide local module host. The router
-// artifact fixture uses it after a test bound the builtin storage providers to
-// a throwaway database, so the next test rebuilds the host against its own
-// database and settings instead of inheriting the previous test's handles.
+// ResetHostForTest stops every worker and daemon of the process-wide local
+// module host, then drops it. The router artifact fixture uses it after a test
+// bound the builtin storage providers to a throwaway database, so the next test
+// rebuilds the host against its own database and settings instead of inheriting
+// the previous test's handles. Stopping first keeps a resident daemon from
+// outliving the test that started it.
 func ResetHostForTest() {
+	CloseHostForTest()
+}
+
+// CloseHostForTest stops every daemon and worker the process-wide host started
+// and then drops it. A test binary that installed a resident artifact calls it
+// from TestMain so no child process outlives the test run.
+func CloseHostForTest() {
+	if host != nil {
+		_ = host.Close()
+	}
 	resetHostForTest()
 }
