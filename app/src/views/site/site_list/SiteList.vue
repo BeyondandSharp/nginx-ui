@@ -89,6 +89,32 @@ const nodeImportLoading = ref(false)
 const nodeInventory = ref<NodeSiteInventoryEntry[]>([])
 const selectedNodeSitePath = ref('')
 const nodeImportDescription = ref('')
+const nodeResourcesOpen = ref(false)
+const nodeResourcesLoading = ref(false)
+const nodeResources = ref<NodeSiteInventoryEntry[]>([])
+
+async function openNodeResources() {
+  nodeResourcesLoading.value = true
+  try {
+    const response = await site.getNodeResources()
+    nodeResources.value = response.entries ?? []
+    nodeResourcesOpen.value = true
+  }
+  catch {
+    // The HTTP interceptor reports the error.
+  }
+  finally {
+    nodeResourcesLoading.value = false
+  }
+}
+
+function nodeStateLabel(entry: NodeSiteInventoryEntry) {
+  if (entry.drifted)
+    return $gettext('Drifted')
+  return entry.managed
+    ? $gettext('Managed')
+    : $gettext('Unmanaged')
+}
 
 async function openNodeImport() {
   nodeImportLoading.value = true
@@ -132,6 +158,27 @@ async function importSelectedNodeSite() {
     nodeImportLoading.value = false
   }
 }
+
+const nodeResourcesColumns = [
+  {
+    title: $gettext('Kind'),
+    dataIndex: 'kind',
+  },
+  {
+    title: $gettext('Name'),
+    dataIndex: 'name',
+  },
+  {
+    title: $gettext('Path'),
+    dataIndex: 'path',
+    ellipsis: true,
+  },
+  {
+    title: $gettext('State'),
+    dataIndex: 'drifted',
+    render: (_value: unknown, entry: NodeSiteInventoryEntry) => nodeStateLabel(entry),
+  },
+]
 
 const nodeInventoryColumns = [
   {
@@ -390,6 +437,15 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
         >
           {{ $gettext('Import from node') }}
         </AButton>
+        <AButton
+          v-if="settingsStore.is_runtime_node"
+          type="link"
+          size="small"
+          :loading="nodeResourcesLoading"
+          @click="openNodeResources"
+        >
+          {{ $gettext('Node files') }}
+        </AButton>
       </template>
       <template #beforeCardBody>
         <InspectConfig ref="inspectConfig" :namespace-id="namespaceId" />
@@ -529,6 +585,21 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
       :row-selection="{ type: 'radio', selectedRowKeys: selectedNodeSitePath ? [selectedNodeSitePath] : [], onChange: (keys: (string | number)[]) => selectedNodeSitePath = String(keys[0] ?? '') }"
     />
     <AInput v-model:value="nodeImportDescription" class="mt-3" :placeholder="$gettext('Description (optional)')" />
+  </AModal>
+
+  <AModal
+    v-model:open="nodeResourcesOpen"
+    :title="$gettext('Node files')"
+    :footer="null"
+    width="900px"
+  >
+    <ATable
+      size="small"
+      :columns="nodeResourcesColumns"
+      :data-source="nodeResources"
+      :row-key="(record: NodeSiteInventoryEntry) => record.path"
+      :pagination="{ pageSize: 20 }"
+    />
   </AModal>
 </template>
 

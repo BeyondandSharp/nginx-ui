@@ -121,6 +121,7 @@ const site = extendCurdApi(useCurdApi<Site>(baseUrl), {
   enableMaintenance: (name: string, payload: MaintenancePayload = {}, force?: boolean) => http.post(`${baseUrl}/${encodeURIComponent(name)}/maintenance`, payload, forceConfig(force)),
   getLogs: (name: string) => http.get<{ logs: SiteLog[] }>(`${baseUrl}/${encodeURIComponent(name)}/logs`),
   getNodeInventory: () => http.get<{ entries: NodeSiteInventoryEntry[] }>('site_inventory'),
+  getNodeResources: () => http.get<{ entries: NodeSiteInventoryEntry[] }>('node_inventory'),
   importFromNode: (data: { path: string, description?: string }) => http.post<Site>('site_import', data),
 })
 

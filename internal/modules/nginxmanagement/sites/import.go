@@ -44,6 +44,25 @@ func GetSiteInventory(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"entries": entries})
 }
 
+// GetNodeInventory lists every inventoried file on the selected runtime node.
+func GetNodeInventory(c *gin.Context) {
+	_, client, err := nodemodule.Target(c)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if client == nil {
+		c.JSON(http.StatusOK, gin.H{"entries": []any{}})
+		return
+	}
+	inventory, err := client.Inventory(c.Request.Context())
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"entries": inventory.Entries})
+}
+
 type nodeSiteEntry struct {
 	Name    string
 	Path    string

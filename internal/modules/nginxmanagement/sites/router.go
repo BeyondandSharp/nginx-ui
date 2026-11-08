@@ -10,6 +10,7 @@ func InitRouter(r *gin.RouterGroup) {
 	r.GET("sites/:name", GetSite)
 	r.GET("sites/:name/logs", GetSiteLogs)
 	r.GET("site_inventory", GetSiteInventory)
+	r.GET("node_inventory", GetNodeInventory)
 
 	// site navigation endpoints
 	r.GET("site_navigation", GetSiteNavigation)
