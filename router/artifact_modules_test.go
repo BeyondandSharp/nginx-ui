@@ -83,12 +83,12 @@ func InstallArtifactModule(t *testing.T, dir string) {
 		// artifact the image ships.
 		cmd := exec.Command("go", "build", "-tags=unembed", "-o", artifact, "./cmd/plugins/"+dir)
 		cmd.Dir = ".."
-		// The cert-store, acme-controller, nginx-management, log-store and
-		// backup artifacts open the core SQLite database from their own
+		// The cert-store, acme-controller, nginx-management, log-store, backup
+		// and users-ext artifacts open the core SQLite database from their own
 		// process, so gorm's CGO-backed SQLite driver must be linked. Every
 		// other artifact stays on the CGO-free build.
 		cgo := "0"
-		if dir == "cert-store" || dir == "acme-controller" || dir == "nginx-management" || dir == "log-store" || dir == "backup" {
+		if dir == "cert-store" || dir == "acme-controller" || dir == "nginx-management" || dir == "log-store" || dir == "backup" || dir == "users-ext" {
 			cgo = "1"
 		}
 		cmd.Env = append(os.Environ(), "CGO_ENABLED="+cgo, "GOWORK=off")

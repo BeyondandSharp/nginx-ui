@@ -56,6 +56,10 @@ var controllerArtifactSpecs = []controllerArtifactSpec{
 	// and the settings that save its result stay in the core.
 	{Name: "host-mode", Entry: "nginx-host-mode-module", Artifact: "nginx-host-mode-module", Version: "1.0.0",
 		Pages: []string{"/preference/nginx-host-setup"}},
+	// The users-ext artifact owns the public OIDC and CASdoor routes. It renders
+	// no page of its own and keeps the hard dependency on the users-base
+	// builtin, which stays compiled into the core.
+	{Name: "users-ext", Entry: "nginx-users-ext-module", Artifact: "nginx-users-ext-module", Version: "1.0.0"},
 }
 
 // controllerArtifactMu serializes re-installs triggered by the module manager.
@@ -168,6 +172,8 @@ func installControllerArtifact(host *coremodules.Host, name string) error {
 		return installBackupModule(host)
 	case "host-mode":
 		return installHostModeModule(host)
+	case "users-ext":
+		return installUsersExtModule(host)
 	default:
 		return nil
 	}

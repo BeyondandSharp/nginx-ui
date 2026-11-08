@@ -104,6 +104,7 @@ func getHost() (*coremodules.Host, error) {
 			_ = installLogStoreModule(host)
 			_ = installBackupModule(host)
 			_ = installHostModeModule(host)
+			_ = installUsersExtModule(host)
 		}
 	})
 	return host, hostErr

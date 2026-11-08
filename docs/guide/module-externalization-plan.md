@@ -22,6 +22,7 @@ exposes it through least-privilege storage grants.
 | `log-store` | `nginx-log-store-module` | daemon runtime, indexer/searcher/analytics ownership, page/feature/WebSocket/geo boundary routes | 11 |
 | `backup` | `nginx-backup-module` | archive service, restore routes (`/api/restore`, `/api/setup/restore`), auto-backup cron/runner and storage provider | 12 |
 | `host-mode` | `nginx-host-mode-module` | SSH transport (`internal/host/ssh`), setup rendering/verification (`internal/host/setup`), nginx host runner state, host settings ownership, CLI pre-host setup path, runtime-node refusal | 13 |
+| `users-ext` | `nginx-users-ext-module` | password sign-in and the user/session store (`users-base`), authentication middleware, the controller-local browser session, runtime-node behavior | 14 |
 
 ## Common pattern
 
@@ -660,6 +661,49 @@ settings module use them independently of the wizard.
   manager catalog, the bundled installer list, the artifact fixture and the
   router and middleware route audits cover the new ownership.
 
+## Phase 14: users-ext — done
+
+The users-ext builtin owned the public external identity routes: OIDC URI and
+callback, CASdoor URI and callback. It was the only public API at the boundary
+between the SPA and the controller authentication path.
+
+- `cmd/plugins/users-ext` -> `nginx-users-ext-module` is a CGO worker artifact.
+  `internal/modules/usersext/moduleapi` loads `settings` from
+  `NGINX_UI_CONFIG_PATH`, the in-memory cache and the binding validators, then
+  opens the existing core SQLite database before the core models are registered,
+  so `cosy.InitDB` applies no migration. The handlers read the user, session,
+  passkey and MFA records the builtin `users-base` owns; the artifact therefore
+  keeps the hard dependency on `users-base` in its manifest. It serves the
+  generic `http` worker action on a private Gin engine under `/api`.
+- The core registers the five routes explicitly on the public group:
+  `GET /api/casdoor_uri`, `POST /api/casdoor_callback`, `GET /api/oidc_uri`,
+  `GET|POST /api/oidc_callback`. They keep no session gate because the provider
+  redirects the browser back before a session exists, and they are
+  controller-local: a runtime node cannot host a controller artifact, and the
+  state cookie belongs to the controller that issued it.
+- The dispatcher forwards the caller's request headers the handlers need
+  (`Cookie` among them) as action data, because the artifact rebuilds the Gin
+  request. It deliberately does not forward `Authorization`: the public
+  surface is unauthenticated and an artifact must not receive credentials it
+  never used.
+- The response envelope gains `header_values` (`http.Header`). A successful
+  callback answers 302 with a `Location` and several `Set-Cookie` lines (the
+  cleared state cookie and the session-binding cookie); the core dispatch path
+  writes every value back instead of joining them with commas. The envelope
+  test and the router matrix pin multiple cookies and the redirect.
+- The installer exports `NGINX_UI_CONFIG_PATH`, declares `runtime: worker`,
+  permissions `http`, dependencies `users-base`, and the four distinct legacy
+  prefixes that cover the five routes (`/api/oidc_callback` serves GET and
+  POST). It declares no page and no feature.
+- `users-ext` is removed from `internal/builtinmodules` and its `module.go` is
+  deleted. The handler package and its security tests stay, and
+  `usersext.InitPublicRouter` is the single route-surface definition the
+  artifact mounts.
+- The public login surface now depends on the artifact. Removing or disabling
+  it answers 404 for all five routes and leaves password sign-in intact; there
+  is no core handler fallback. This is the explicit tradeoff the operator
+  accepts by installing the artifact.
+
 ## Known limitations
 
 - A controller artifact is installed by a full core. A runtime (minimal-agent)
@@ -690,9 +734,9 @@ settings module use them independently of the wizard.
   through the generic GORM layer, bypassing the versioned certificate provider.
   Concurrent core issuance and an artifact management write can lose an
   update; the busy timeout only prevents hard lock errors.
-- The cert-store, acme-controller, nginx-management, log-store and backup
-  artifacts require CGO because they open the core SQLite database through
-  gorm's driver.
+- The cert-store, acme-controller, nginx-management, log-store, backup and
+  users-ext artifacts require CGO because they open the core SQLite database
+  through gorm's driver.
   Release builds use the musl cross compiler and static linker flags the core
   build job already installs; a non-Linux developer build needs a working C
   toolchain for those artifacts.
@@ -744,6 +788,15 @@ settings module use them independently of the wizard.
   into the artifact. An ingress write therefore still succeeds after the
   artifact is removed, which is the transitional cost until the queue gets a
   module bridge.
+- OIDC and CASdoor sign-in depend on the users-ext artifact being installed,
+  enabled and healthy. A missing artifact answers 404 on the five public routes
+  and the SPA cannot start an external login; password sign-in and local
+  accounts keep working because they live in the mandatory `users-base`
+  builtin. There is deliberately no compiled-in fallback.
+- The users-ext artifact shares the core SQLite database. A login issued by the
+  artifact writes the token row through the generic GORM layer, while the core
+  may write sessions concurrently; the busy timeout prevents hard lock errors,
+  not lost updates.
 
 ## Rollback
 

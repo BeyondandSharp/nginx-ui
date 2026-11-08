@@ -17,8 +17,14 @@ type Envelope struct {
 	Status      int               `json:"status"`
 	ContentType string            `json:"content_type"`
 	Headers     map[string]string `json:"headers,omitempty"`
-	Body        string            `json:"body"`
-	Base64      bool              `json:"base64,omitempty"`
+	// HeaderValues carries every value of a header, for responses that set one
+	// header more than once. Headers alone is a map[string]string, so using it
+	// for Set-Cookie would join the cookies with commas and corrupt them.
+	// HeaderValues is applied after Headers, and its values are appended to
+	// the response exactly as the module answered them.
+	HeaderValues http.Header `json:"header_values,omitempty"`
+	Body         string      `json:"body"`
+	Base64       bool        `json:"base64,omitempty"`
 }
 
 // Write writes either a typed module response or the raw payload.
@@ -37,6 +43,13 @@ func Write(c *gin.Context, raw []byte) {
 		}
 		for name, value := range envelope.Headers {
 			c.Header(name, value)
+		}
+		// Multi-value headers are written as a whole list so a response with
+		// several Set-Cookie lines keeps one cookie per line. A redirect keeps
+		// its Location header here for the same reason.
+		for name, values := range envelope.HeaderValues {
+			key := http.CanonicalHeaderKey(name)
+			c.Writer.Header()[key] = append([]string(nil), values...)
 		}
 		c.Data(status, envelope.ContentType, body)
 		return
