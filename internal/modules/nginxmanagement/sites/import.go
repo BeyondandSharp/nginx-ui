@@ -106,6 +106,19 @@ func ImportSite(c *gin.Context) {
 		cosy.ErrHandler(c, err)
 		return
 	}
+	record, err := query.Site.Where(query.Site.Path.Eq(availablePath)).First()
+	if err == nil && record.ManagedBy != "" {
+		c.JSON(http.StatusConflict, gin.H{"message": "site is managed by an ingress and cannot be imported"})
+		return
+	}
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if existing, readErr := os.ReadFile(availablePath); readErr == nil && string(existing) != payload.Content {
+		c.JSON(http.StatusConflict, gin.H{"message": "a different site file already exists in the controller; resolve it before importing"})
+		return
+	}
 	if err := nginx.WriteFile(availablePath, []byte(payload.Content), 0o644); err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -119,16 +132,12 @@ func ImportSite(c *gin.Context) {
 		}
 	}
 
-	record, err := query.Site.Where(query.Site.Path.Eq(availablePath)).First()
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		record = &model.Site{Path: availablePath}
 		if err := model.UseDB().Create(record).Error; err != nil {
 			cosy.ErrHandler(c, err)
 			return
 		}
-	} else if err != nil {
-		cosy.ErrHandler(c, err)
-		return
 	}
 	record.Description = strings.TrimSpace(request.Description)
 	record.SyncNodeIDs = addNodeID(record.SyncNodeIDs, node.ID)

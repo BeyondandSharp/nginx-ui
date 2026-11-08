@@ -46,6 +46,7 @@ func TestScanInventory(t *testing.T) {
 	require.Equal(t, "example.com", site.Name)
 	require.True(t, site.Enabled)
 	require.Equal(t, "0644", site.Mode)
+	require.NotEmpty(t, site.SHA256)
 
 	stream := inventory.Entries[1]
 	require.Equal(t, "stream", stream.Kind)

@@ -209,6 +209,7 @@ type FileEntry struct {
 	Mode       string    `json:"mode"`
 	ModTime    time.Time `json:"mod_time"`
 	LinkTarget string    `json:"link_target,omitempty"`
+	SHA256     string    `json:"sha256,omitempty"`
 }
 
 // FilePayload is returned for a single file read.
@@ -264,6 +265,7 @@ type InventoryEntry struct {
 	Mode       string    `json:"mode"`
 	ModTime    time.Time `json:"mod_time"`
 	LinkTarget string    `json:"link_target,omitempty"`
+	SHA256     string    `json:"sha256,omitempty"`
 }
 
 // Inventory is the local file inventory returned by the shell.

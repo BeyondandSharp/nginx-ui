@@ -2,6 +2,9 @@ package runtimecore
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -42,6 +45,7 @@ func (c *Core) ScanInventory(ctx context.Context) (agentapi.Inventory, error) {
 				Size:    info.Size(),
 				Mode:    fileMode(info),
 				ModTime: info.ModTime().UTC(),
+				SHA256:  inventoryFileSHA256(path),
 			}
 			if info.Mode()&os.ModeSymlink != 0 {
 				if target, err := os.Readlink(path); err == nil {
@@ -64,6 +68,19 @@ func (c *Core) ScanInventory(ctx context.Context) (agentapi.Inventory, error) {
 		return agentapi.Inventory{}, err
 	}
 	return agentapi.Inventory{Entries: entries}, nil
+}
+
+func inventoryFileSHA256(path string) string {
+	file, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, io.LimitReader(file, maxReadBytes)); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(hash.Sum(nil))
 }
 
 func enabledPathExists(enabledDir, name string) bool {

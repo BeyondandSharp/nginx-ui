@@ -82,6 +82,7 @@ export interface NodeSiteInventoryEntry {
   size: number
   mode: string
   mod_time: string
+  sha256?: string
 }
 
 export interface MaintenancePayload {
