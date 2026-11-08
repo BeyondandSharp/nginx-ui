@@ -105,13 +105,14 @@ func InitRouter() {
 		// forwards a claimed prefix before any route middleware runs, which
 		// would skip the interactive-user and secure-session gates on the
 		// mutations. Registering explicit method and path routes keeps the
-		// gates ordered before the module dispatch.
+		// gates ordered before the module dispatch. Notification deletes keep
+		// the builtin policy (any authenticated caller, no step-up gate).
 		migrated := root.Group("/", middleware.AuthRequired(), middleware.Proxy())
 		{
 			migrated.GET("/notifications", modules.DispatchLegacy)
 			migrated.GET("/notifications/:id", modules.DispatchLegacy)
-			migrated.DELETE("/notifications/:id", notifyMutation(modules.DispatchLegacy)...)
-			migrated.DELETE("/notifications", notifyMutation(modules.DispatchLegacy)...)
+			migrated.DELETE("/notifications/:id", modules.DispatchLegacy)
+			migrated.DELETE("/notifications", modules.DispatchLegacy)
 
 			migrated.GET("/external_notifies", modules.DispatchLegacy)
 			migrated.GET("/external_notifies/:id", modules.DispatchLegacy)

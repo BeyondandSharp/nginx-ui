@@ -65,11 +65,10 @@ func buildProxyRouteAuthorizations() map[string]proxyAuthorization {
 	add(proxyInteractiveUser, http.MethodGet, "service_tokens", "mcp/tokens")
 	add(interactive, http.MethodPost, "users/:id/mfa/reset")
 	// The notify API moved into a controller artifact. router/routers.go gates
-	// every migrated mutation, so the proxy enforces the same policy before
-	// transport authentication replaces the caller with a node. The channel
-	// verbs keep the builtin guards; PUT is what the frontend useCurdApi uses,
-	// and notification deletes are gated on the migrated route too.
-	add(interactive, http.MethodDelete, "notifications", "notifications/:id")
+	// the migrated channel mutations, so the proxy enforces the same policy
+	// before transport authentication replaces the caller with a node. The
+	// verbs keep the builtin guards; PUT is what the frontend useCurdApi uses.
+	// Notification deletes keep the builtin policy and need no entry here.
 	add(interactive, http.MethodPut, "external_notifies/:id")
 	add(interactive, http.MethodPost, "nodes", "nodes/:id", "nodes/load_from_settings", "nodes/:id/credentials/rotate", "nodes/:id/auth-upgrade/retry", "users", "users/:id", "external_notifies", "external_notifies/:id", "external_notifies/test", "service_tokens", "service_tokens/:id/rotate", "mcp/tokens", "mcp/tokens/:id/rotate")
 	add(interactive, http.MethodDelete, "nodes/:id", "node/credentials/:credential_id", "users/:id", "external_notifies/:id", "service_tokens/:id", "mcp/tokens/:id")

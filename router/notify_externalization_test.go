@@ -199,14 +199,33 @@ func TestNotificationRoutesThroughArtifact(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	require.Equal(t, "body", notifyJSON(t, response)["content"])
 
-	// A service token can read the list but not delete a notification.
+	// Notification deletes keep the builtin policy: they only require an
+	// authenticated caller and add no interactive-user or secure-session
+	// step-up gate. A write-scoped service token and an administrator with
+	// two-factor enabled but no secure session both delete successfully. A
+	// read-only service token is still rejected by AuthRequired, which demands
+	// the write scope for every unsafe method; that was true of the builtin
+	// routes as well.
 	response = notifyRequest(t, http.MethodGet, "/api/notifications", nil, env.readToken)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	response = notifyRequest(t, http.MethodDelete, "/api/notifications/"+strconv.FormatUint(created.ID, 10), nil, env.writeToken)
-	require.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
 
-	response = notifyRequest(t, http.MethodDelete, "/api/notifications/"+strconv.FormatUint(created.ID, 10), nil, env.token)
+	response = notifyRequest(t, http.MethodDelete, "/api/notifications/"+strconv.FormatUint(created.ID, 10), nil, env.writeToken)
 	require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+	require.Empty(t, response.Body)
+
+	second := &model.Notification{Type: model.NotificationWarning, Title: "delete as admin", Content: "body"}
+	require.NoError(t, notifystore.Create(context.Background(), second))
+	twoFactor := &model.User{
+		Model: model.Model{ID: 200}, Name: "notify-delete-two-factor", Status: true, OTPSecret: []byte("enabled"),
+	}
+	require.NoError(t, model.UseDB().Create(twoFactor).Error)
+	twoFactorPayload, err := internaluser.GenerateJWT(twoFactor)
+	require.NoError(t, err)
+	response = notifyRequest(t, http.MethodDelete, "/api/notifications/"+strconv.FormatUint(second.ID, 10), nil, twoFactorPayload.Token)
+	require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+
+	response = notifyRequest(t, http.MethodDelete, "/api/notifications/"+strconv.FormatUint(created.ID, 10), nil, env.readToken)
+	require.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
 
 	response = notifyRequest(t, http.MethodGet, "/api/notifications/"+strconv.FormatUint(created.ID, 10), nil, env.token)
 	require.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
@@ -229,9 +248,19 @@ func TestNotificationRoutesThroughArtifact(t *testing.T) {
 func TestNotificationRoutesRejectAnonymousAndInvalidTokens(t *testing.T) {
 	setupNotifyExternalization(t)
 	for _, token := range []string{"", "not-a-valid-credential"} {
-		response := notifyRequest(t, http.MethodGet, "/api/notifications", nil, token)
-		require.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
-		require.JSONEq(t, `{"message":"Authorization failed"}`, response.Body.String())
+		for _, target := range []struct {
+			method string
+			path   string
+		}{
+			{http.MethodGet, "/api/notifications"},
+			{http.MethodDelete, "/api/notifications"},
+			{http.MethodDelete, "/api/notifications/1"},
+		} {
+			response := notifyRequest(t, target.method, target.path, nil, token)
+			require.Equal(t, http.StatusForbidden, response.Code,
+				"%s %s: %s", target.method, target.path, response.Body.String())
+			require.JSONEq(t, `{"message":"Authorization failed"}`, response.Body.String())
+		}
 	}
 }
 
@@ -417,23 +446,27 @@ func TestNotificationDeliverySurvivesModuleRemoval(t *testing.T) {
 	require.NotEmpty(t, items)
 }
 
-// TestNotifyMutationsRejectServiceTokens keeps the interactive-user guard on
-// every migrated mutation, including the core-owned test route.
-func TestNotifyMutationsRejectServiceTokens(t *testing.T) {
+// TestNotifyChannelMutationsRejectServiceTokens keeps the interactive-user
+// guard on every external_notifies mutation and on the core-owned test route.
+// Notification deletes intentionally carry no such gate; they are covered by
+// TestNotificationRoutesThroughArtifact.
+func TestNotifyChannelMutationsRejectServiceTokens(t *testing.T) {
 	env := setupNotifyExternalization(t)
 	for _, target := range []struct {
 		method string
 		path   string
 		body   []byte
 	}{
-		{http.MethodDelete, "/api/notifications", nil},
-		{http.MethodDelete, "/api/notifications/1", nil},
 		{http.MethodPost, "/api/external_notifies", []byte(`{"type":"x","language":"en","config":{}}`)},
+		{http.MethodPost, "/api/external_notifies/1", []byte(`{}`)},
 		{http.MethodPut, "/api/external_notifies/1", []byte(`{}`)},
+		{http.MethodPatch, "/api/external_notifies/1", []byte(`{}`)},
 		{http.MethodDelete, "/api/external_notifies/1", nil},
 		{http.MethodPost, "/api/external_notifies/test", []byte(`{"type":"x","language":"en","config":{}}`)},
 	} {
-		response := notifyRequest(t, target.method, target.path, target.body, env.readToken)
+		// A write-scoped token passes authentication and is stopped by the
+		// interactive-user guard.
+		response := notifyRequest(t, target.method, target.path, target.body, env.writeToken)
 		require.Equal(t, http.StatusForbidden, response.Code,
 			"%s %s: %s", target.method, target.path, response.Body.String())
 	}

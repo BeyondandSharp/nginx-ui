@@ -60,8 +60,8 @@ func registerMigratedNotifyRoutes(group *gin.RouterGroup) {
 	}
 	group.GET("notifications", modules.DispatchLegacy)
 	group.GET("notifications/:id", modules.DispatchLegacy)
-	group.DELETE("notifications/:id", guarded(modules.DispatchLegacy)...)
-	group.DELETE("notifications", guarded(modules.DispatchLegacy)...)
+	group.DELETE("notifications/:id", modules.DispatchLegacy)
+	group.DELETE("notifications", modules.DispatchLegacy)
 	group.GET("external_notifies", modules.DispatchLegacy)
 	group.GET("external_notifies/:id", modules.DispatchLegacy)
 	group.POST("external_notifies", guarded(modules.DispatchLegacy)...)
