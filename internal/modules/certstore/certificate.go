@@ -51,6 +51,11 @@ func Transformer(certModel *model.Cert) (certificate *APICertificate) {
 
 		certificateInfo, _ = cert.GetCertInfo(certModel.SSLCertificatePath)
 	}
+	if certificateInfo == nil && certModel.Resource != nil && len(certModel.Resource.Certificate) > 0 {
+		if parsed, err := cert.ParsePEMCertificate(certModel.Resource.Certificate); err == nil {
+			certificateInfo = cert.InfoFromCertificate(parsed)
+		}
+	}
 
 	if certModel.SSLCertificateKeyPath != "" &&
 		helper.IsUnderDirectory(certModel.SSLCertificateKeyPath, nginx.GetConfPath()) {

@@ -1,6 +1,8 @@
 package sites
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"os"
@@ -8,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/access_list"
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	certpkg "github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/internal/moduleaudit"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
@@ -481,4 +485,125 @@ func ImportStream(c *gin.Context) {
 	}
 	moduleaudit.Record("nginx-management", "stream.import")
 	c.JSON(http.StatusOK, record)
+}
+
+type importCertificateRequest struct {
+	Path string `json:"path" binding:"required"`
+}
+
+// ImportCertificate adopts an existing certificate pair from a runtime node.
+// The record keeps the node paths so the site configuration keeps working; the
+// material is stored in the resource for display/export, and auto renewal stays
+// disabled until the operator opts in.
+func ImportCertificate(c *gin.Context) {
+	var request importCertificateRequest
+	if !cosy.BindAndValid(c, &request) {
+		return
+	}
+	node, client, err := nodemodule.Target(c)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if client == nil || node == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "select a runtime node before importing"})
+		return
+	}
+	inventory, err := client.Inventory(c.Request.Context())
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	certPath := ""
+	for _, item := range inventory.Entries {
+		if item.Kind == "certificate" && item.Path == request.Path {
+			certPath = item.Path
+			break
+		}
+	}
+	if certPath == "" {
+		c.JSON(http.StatusNotFound, gin.H{"message": "certificate is not in the node inventory"})
+		return
+	}
+	keyPath, ok := resolveCertificateKey(inventory.Entries, certPath)
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "could not find the matching private key on the node"})
+		return
+	}
+	certPayload, err := client.ReadNodeFile(c.Request.Context(), certPath)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	keyPayload, err := client.ReadNodeFile(c.Request.Context(), keyPath)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	parsed, err := certpkg.ParsePEMCertificate([]byte(certPayload.Content))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "certificate file is not a PEM certificate"})
+		return
+	}
+	sum := sha256.Sum256(parsed.Raw)
+	fingerprint := hex.EncodeToString(sum[:])
+	existing, err := query.Cert.Where(query.Cert.Fingerprint.Eq(fingerprint)).First()
+	if err == nil {
+		c.JSON(http.StatusOK, existing)
+		return
+	}
+	var samePath model.Cert
+	if err := model.UseDB().Where("ssl_certificate_path = ?", certPath).First(&samePath).Error; err == nil {
+		c.JSON(http.StatusConflict, gin.H{"message": "a certificate with this path already exists in the controller"})
+		return
+	}
+	name := parsed.Subject.CommonName
+	if name == "" && len(parsed.DNSNames) > 0 {
+		name = parsed.DNSNames[0]
+	}
+	if name == "" {
+		name = strings.TrimSuffix(filepath.Base(certPath), filepath.Ext(certPath))
+	}
+	record := &model.Cert{
+		Name:                  name,
+		Filename:              filepath.Base(certPath),
+		Domains:               parsed.DNSNames,
+		SSLCertificatePath:    certPath,
+		SSLCertificateKeyPath: keyPath,
+		Fingerprint:           fingerprint,
+		AutoCert:              model.AutoCertDisabled,
+		Status:                model.CertStatusSuccess,
+		IssueNodeID:           node.ID,
+		SyncNodeIds:           []uint64{node.ID},
+		Resource: &model.CertificateResource{
+			Certificate: []byte(certPayload.Content),
+			PrivateKey:  []byte(keyPayload.Content),
+		},
+	}
+	if err := model.UseDB().Create(record).Error; err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	moduleaudit.Record("nginx-management", "certificate.import")
+	c.JSON(http.StatusOK, record)
+}
+
+func resolveCertificateKey(entries []agentapi.InventoryEntry, certPath string) (string, bool) {
+	dir := filepath.Dir(certPath)
+	base := filepath.Base(certPath)
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	candidates := []string{
+		filepath.Join(dir, stem+".key"),
+		filepath.Join(dir, stem+".key.pem"),
+		filepath.Join(dir, "privkey.pem"),
+		filepath.Join(dir, "key.pem"),
+	}
+	for _, candidate := range candidates {
+		for _, entry := range entries {
+			if entry.Kind == "certificate" && entry.Path == candidate {
+				return candidate, true
+			}
+		}
+	}
+	return "", false
 }

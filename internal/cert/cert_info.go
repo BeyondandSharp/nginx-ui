@@ -65,6 +65,24 @@ func GetCertInfo(sslCertificatePath string) (info *Info, err error) {
 	return certificateInfo(cert), nil
 }
 
+// ParsePEMCertificate parses the first CERTIFICATE block of data.
+func ParsePEMCertificate(data []byte) (*x509.Certificate, error) {
+	block, _ := pem.Decode(data)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, ErrCertDecode
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil, ErrCertParse
+	}
+	return cert, nil
+}
+
+// InfoFromCertificate builds the API view of a parsed certificate.
+func InfoFromCertificate(certificate *x509.Certificate) *Info {
+	return certificateInfo(certificate)
+}
+
 func getCertificate(sslCertificatePath string) (*x509.Certificate, error) {
 	if !helper.IsUnderDirectory(sslCertificatePath, nginx.GetConfPath()) {
 		return nil, ErrCertPathIsNotUnderTheNginxConfDir

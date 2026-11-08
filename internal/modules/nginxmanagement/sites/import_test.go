@@ -3,6 +3,7 @@ package sites
 import (
 	"testing"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/stretchr/testify/require"
 )
@@ -28,4 +29,23 @@ func TestParseAccessList(t *testing.T) {
 	require.Error(t, err)
 	_, err = parseAccessList("office.conf", "not a rule\n")
 	require.Error(t, err)
+}
+
+func TestResolveCertificateKey(t *testing.T) {
+	entries := []agentapi.InventoryEntry{
+		{Kind: "certificate", Path: "/etc/letsencrypt/live/a/fullchain.pem"},
+		{Kind: "certificate", Path: "/etc/letsencrypt/live/a/privkey.pem"},
+		{Kind: "certificate", Path: "/etc/nginx/ssl/pair.crt"},
+		{Kind: "certificate", Path: "/etc/nginx/ssl/pair.key"},
+	}
+	key, ok := resolveCertificateKey(entries, "/etc/letsencrypt/live/a/fullchain.pem")
+	require.True(t, ok)
+	require.Equal(t, "/etc/letsencrypt/live/a/privkey.pem", key)
+
+	key, ok = resolveCertificateKey(entries, "/etc/nginx/ssl/pair.crt")
+	require.True(t, ok)
+	require.Equal(t, "/etc/nginx/ssl/pair.key", key)
+
+	_, ok = resolveCertificateKey(entries, "/etc/nginx/ssl/missing.crt")
+	require.False(t, ok)
 }

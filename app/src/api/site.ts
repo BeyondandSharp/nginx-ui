@@ -126,6 +126,7 @@ const site = extendCurdApi(useCurdApi<Site>(baseUrl), {
   importSnippetFromNode: (path: string) => http.post<{ name: string }>('snippet_import', { path }),
   importAccessListFromNode: (path: string) => http.post('access_list_import', { path }),
   importStreamFromNode: (path: string) => http.post('stream_import', { path }),
+  importCertificateFromNode: (path: string) => http.post('certificate_import', { path }),
 })
 
 export default site

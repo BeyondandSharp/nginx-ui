@@ -196,6 +196,17 @@ async function importNodeStream(entry: NodeSiteInventoryEntry) {
   }
 }
 
+async function importNodeCertificate(entry: NodeSiteInventoryEntry) {
+  try {
+    await site.importCertificateFromNode(entry.path)
+    message.success($gettext('Certificate imported'))
+    void refreshNodeInventoryState()
+  }
+  catch {
+    // The HTTP interceptor reports the error.
+  }
+}
+
 async function importNodeSnippet(entry: NodeSiteInventoryEntry) {
   try {
     await site.importSnippetFromNode(entry.path)
@@ -250,6 +261,8 @@ const nodeResourcesColumns = [
         return <Button size="small" type="link" onClick={() => importNodeSnippet(entry)}>{$gettext('Import')}</Button>
       if (entry.kind === 'access_list')
         return <Button size="small" type="link" onClick={() => importNodeAccessList(entry)}>{$gettext('Import')}</Button>
+      if (entry.kind === 'certificate' && !entry.name.endsWith('.key'))
+        return <Button size="small" type="link" onClick={() => importNodeCertificate(entry)}>{$gettext('Import')}</Button>
       return null
     },
   },
