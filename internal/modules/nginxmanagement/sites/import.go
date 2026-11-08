@@ -63,6 +63,70 @@ func GetNodeInventory(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"entries": inventory.Entries})
 }
 
+type importSnippetRequest struct {
+	Path string `json:"path" binding:"required"`
+}
+
+// ImportSnippet adopts one snippet file from the selected runtime node. A
+// snippet is file-only, so the controller writes the same file under its
+// snippets directory; the node copy stays untouched.
+func ImportSnippet(c *gin.Context) {
+	var request importSnippetRequest
+	if !cosy.BindAndValid(c, &request) {
+		return
+	}
+	_, client, err := nodemodule.Target(c)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if client == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "select a runtime node before importing"})
+		return
+	}
+	inventory, err := client.Inventory(c.Request.Context())
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	var entry *nodeSiteEntry
+	for _, item := range inventory.Entries {
+		if item.Kind == "snippet" && item.Path == request.Path {
+			entry = &nodeSiteEntry{Name: item.Name, Path: item.Path, Enabled: item.Enabled}
+			break
+		}
+	}
+	if entry == nil {
+		c.JSON(http.StatusNotFound, gin.H{"message": "file is not in the node inventory"})
+		return
+	}
+	payload, err := client.ReadNodeFile(c.Request.Context(), entry.Path)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	name := filepath.Base(entry.Name)
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid snippet name"})
+		return
+	}
+	dir := nginx.GetConfPath("snippets")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	targetPath := filepath.Join(dir, name)
+	if existing, readErr := os.ReadFile(targetPath); readErr == nil && string(existing) != payload.Content {
+		c.JSON(http.StatusConflict, gin.H{"message": "a different snippet file already exists in the controller"})
+		return
+	}
+	if err := nginx.WriteFile(targetPath, []byte(payload.Content), 0o644); err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"name": name})
+}
+
 type nodeSiteEntry struct {
 	Name    string
 	Path    string

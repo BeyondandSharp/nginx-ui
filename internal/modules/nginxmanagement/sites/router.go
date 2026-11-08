@@ -24,6 +24,7 @@ func InitRouter(r *gin.RouterGroup) {
 	{
 		o.PUT("sites", BatchUpdateSites)
 		o.POST("site_import", ImportSite)
+		o.POST("snippet_import", ImportSnippet)
 		o.POST("sites/:name/advance", DomainEditByAdvancedMode)
 		o.POST("auto_cert/:name", AddDomainToAutoCert)
 		o.DELETE("auto_cert/:name", RemoveDomainFromAutoCert)
