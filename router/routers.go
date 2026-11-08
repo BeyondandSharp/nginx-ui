@@ -12,6 +12,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/system"
 	"github.com/0xJacky/Nginx-UI/internal/audit"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/modules/notify/testmessage"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
@@ -91,6 +92,18 @@ func InitRouter() {
 		// browser, even while the UI is managing a selected remote node.
 		local := root.Group("/", middleware.AuthRequired())
 		{
+			// The AI LLM surface is a controller-local capability artifact.
+			// POST /llm streams, so it is dispatched through the streaming
+			// transport; the configuration and listing routes stay buffered.
+			local.POST("/llm", modules.DispatchLegacyStream)
+			local.POST("/llm/models", modules.DispatchLegacy)
+			local.GET("/llm/chat_models", modules.DispatchLegacy)
+			// Saving the assistant model list changes controller settings, so
+			// it keeps the step-up guards the builtin route had.
+			local.PUT("/llm/chat_models",
+				middleware.RequireSecureSession(), middleware.RejectInDemo(), modules.DispatchLegacy)
+			local.POST("/generate_title", modules.DispatchLegacy)
+			local.GET("/code_completion/enabled", modules.DispatchLegacy)
 		}
 
 		// Local-only WebSocket routes (no proxy). WebSocket handshakes cannot
@@ -98,6 +111,9 @@ func InitRouter() {
 		// also accepts the token from the query string.
 		localWs := root.Group("/", middleware.AuthRequiredWS())
 		{
+			// The code completion WebSocket is controller-local; a browser
+			// authenticates the handshake with the token query parameter.
+			localWs.GET("/code_completion", modules.DispatchLegacyWS)
 		}
 
 		// Authorization required and not websocket request
@@ -113,6 +129,11 @@ func InitRouter() {
 			system.InitPrivateRouter(g)
 			modules.InitRouter(g)
 			plugins.InitRouter(g)
+			// The MCP transport and service-token management belong to the AI
+			// capability but stay in the core: they authenticate with service
+			// tokens and node credentials, so they are not part of the
+			// artifact. They used to be mounted by the ai builtin.
+			aimcp.InitManagementRouter(g)
 			// Migrated prefixes need an explicit route so the group middleware
 			// (including LegacyDispatch) runs before Gin returns 404.
 			g.Any("/licenses", modules.DispatchLegacy)
@@ -160,6 +181,19 @@ func InitRouter() {
 			migrated.GET("/audit/events/export", modules.DispatchLegacy)
 			migrated.GET("/audit/module-actions", modules.DispatchLegacy)
 
+			// The AI session API moved into the same artifact. The provider
+			// keeps the table; every route is an authenticated read or write
+			// with the caller gates the builtin session handlers had (none).
+			migrated.GET("/llm_sessions", modules.DispatchLegacy)
+			migrated.GET("/llm_sessions/:session_id", modules.DispatchLegacy)
+			migrated.POST("/llm_sessions", modules.DispatchLegacy)
+			migrated.PUT("/llm_sessions/:session_id", modules.DispatchLegacy)
+			migrated.DELETE("/llm_sessions/:session_id", modules.DispatchLegacy)
+			migrated.POST("/llm_sessions/:session_id/duplicate", modules.DispatchLegacy)
+			// Compatibility endpoints for the legacy file-based sessions.
+			migrated.GET("/llm_messages", modules.DispatchLegacy)
+			migrated.POST("/llm_messages", modules.DispatchLegacy)
+
 			// The test message is notification delivery, which stays in the
 			// core. Registering it on this group keeps it away from the
 			// module dispatcher even though the external_notifies prefix is
@@ -190,4 +224,10 @@ func InitRouter() {
 		// capability moved into the module.
 		plugins.MountBuiltinModules(plugins.MountPoints{Public: root, Local: local, Proxy: g, WebSocket: w, Setup: setup, LocalWebSocket: localWs, Root: r.Group("")})
 	}
+
+	// The MCP JSON-RPC transport stays in the core and is not gated by the
+	// API group: it authenticates every call with a service token or a node
+	// credential (plus IP allowlisting). It used to be mounted by the ai
+	// builtin on the engine root.
+	aimcp.InitRouter(r.Group(""))
 }

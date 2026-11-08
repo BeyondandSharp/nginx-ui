@@ -215,6 +215,98 @@ func dispatchToModule(c *gin.Context, path string, legacy bool) bool {
 	return false
 }
 
+// DispatchLegacyStream serves a migrated streaming HTTP endpoint. The route is
+// registered explicitly on the controller-local group: unlike the buffered
+// DispatchLegacy it writes the module's typed start line as the response head
+// and flushes every body chunk, so SSE responses keep their streaming and
+// cancellation semantics. A selected remote node is not tunneled; the AI
+// streaming surface is controller-local.
+func DispatchLegacyStream(c *gin.Context) {
+	node, client, err := nodemodule.Target(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	if node != nil {
+		c.JSON(http.StatusNotImplemented, gin.H{"message": "remote module streaming is not supported"})
+		return
+	}
+	modules, err := nodemodule.List(c.Request.Context(), node, client)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	path := c.Request.URL.Path
+	for _, module := range modules {
+		if !module.Installed || !module.Enabled || !module.Active || module.Error != "" {
+			continue
+		}
+		if !legacyClaim(module.LegacyRoutes, path) {
+			continue
+		}
+		allowed, permErr := nodemodule.Permission(c.Request.Context(), node, client, module.Name, "http")
+		if permErr != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": permErr.Error()})
+			return
+		}
+		if !allowed {
+			c.JSON(http.StatusForbidden, gin.H{"message": "module lacks the http permission"})
+			return
+		}
+		body, _ := io.ReadAll(io.LimitReader(c.Request.Body, 16<<20))
+		started := false
+		buffered, runErr := plugins.RunActionStream(
+			c.Request.Context(), module.Name, "http_stream", map[string]any{
+				"method": c.Request.Method, "path": path,
+				"query": c.Request.URL.RawQuery, "body": string(body),
+				"legacy":          true,
+				"read_only_token": internalmcp.IsReadOnlyServiceTokenRequest(c),
+			},
+			func(start agentapi.ModuleStreamStart) error {
+				started = true
+				for key, value := range start.Headers {
+					c.Header(key, value)
+				}
+				if start.ContentType != "" {
+					c.Header("Content-Type", start.ContentType)
+				}
+				status := start.Status
+				if status == 0 {
+					status = http.StatusOK
+				}
+				c.Writer.WriteHeader(status)
+				c.Writer.Flush()
+				return nil
+			},
+			func(chunk []byte) error {
+				if _, err := c.Writer.Write(chunk); err != nil {
+					return err
+				}
+				c.Writer.Flush()
+				return nil
+			},
+		)
+		if runErr != nil {
+			if !started {
+				c.JSON(http.StatusBadGateway, gin.H{"message": runErr.Error()})
+				c.Abort()
+				return
+			}
+			// The response head is already on the wire, so a failure can only
+			// truncate the stream. Record it for the audit/error pipeline.
+			_ = c.Error(runErr)
+			c.Abort()
+			return
+		}
+		if buffered != nil {
+			modulehttp.Write(c, buffered)
+		}
+		c.Abort()
+		return
+	}
+	c.JSON(http.StatusNotFound, gin.H{"message": "module route not found"})
+}
+
 // DispatchLegacyWS lets an enabled local duplex module take over a WebSocket
 // prefix. Remote duplex modules are not tunneled here yet.
 func DispatchLegacyWS(c *gin.Context) {

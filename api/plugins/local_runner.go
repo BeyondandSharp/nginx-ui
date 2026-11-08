@@ -151,3 +151,20 @@ func (localRunner) Run(ctx context.Context, name, action string, params map[stri
 	}
 	return h.RunAction(ctx, name, action, params)
 }
+
+// RunActionStream serves one streaming HTTP action from the controller-local
+// module host. The dispatcher already resolved the module and checked its
+// permission; the host re-checks the http grant so a caller cannot bypass it.
+func RunActionStream(
+	ctx context.Context, name, action string, params map[string]any,
+	onStart func(agentapi.ModuleStreamStart) error, onChunk func([]byte) error,
+) ([]byte, error) {
+	h, err := getHost()
+	if err != nil {
+		return nil, err
+	}
+	if !h.Permission(name, "http") {
+		return nil, fmt.Errorf("module %q lacks the http permission", name)
+	}
+	return h.RunActionStream(ctx, name, action, params, onStart, onChunk)
+}

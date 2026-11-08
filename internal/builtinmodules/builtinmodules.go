@@ -9,7 +9,6 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
-	aimodule "github.com/0xJacky/Nginx-UI/internal/modules/ai"
 	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
@@ -41,7 +40,6 @@ var modules = []coremodules.Builtin{
 	acme.New(),
 	upgrademodule.New(),
 	backupmodule.New(),
-	aimodule.New(),
 	hostmode.New(),
 	nodesmodule.New(),
 	dnsmodule.New(),

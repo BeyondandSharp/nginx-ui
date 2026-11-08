@@ -681,6 +681,34 @@ func (h *Host) RunAction(ctx context.Context, name, action string, params map[st
 	return h.run(ctx, name, entry, env, runtimeType, request)
 }
 
+// RunActionStream executes one streaming-capable action on a module. Unlike
+// RunAction, the module runs as a one-shot child bound to ctx: a client
+// disconnect cancels ctx and kills the process, which cancels the provider
+// call it owns.
+//
+// The artifact answers with one typed start line (agentapi.ModuleStreamStart).
+// A start line with Stream true is followed by raw body bytes until EOF:
+// onStart is called once before the first chunk so the caller can write the
+// response head, and each chunk is passed to onChunk. Any other start line is
+// a complete buffered answer, returned verbatim for modulehttp.Write.
+func (h *Host) RunActionStream(
+	ctx context.Context, name, action string, params map[string]any,
+	onStart func(agentapi.ModuleStreamStart) error, onChunk func([]byte) error,
+) ([]byte, error) {
+	if _, ok := h.builtinActioner(name); ok {
+		return nil, fmt.Errorf("builtin module %q cannot stream actions", name)
+	}
+	if h.isBuiltin(name) {
+		return nil, fmt.Errorf("builtin module %q does not handle actions", name)
+	}
+	entry, env, _, err := h.execution(name)
+	if err != nil {
+		return nil, err
+	}
+	request, _ := json.Marshal(map[string]any{"action": action, "params": params})
+	return h.runStream(ctx, entry, env, request, onStart, onChunk)
+}
+
 // InvokeHTTP executes one HTTP-semantics request through the module action
 // protocol.
 func (h *Host) InvokeHTTP(ctx context.Context, name, method, path, query string, body []byte) ([]byte, error) {
@@ -946,6 +974,98 @@ func (h *Host) moduleEnv(manifest agentapi.ModuleManifest) []string {
 		env = append(env, key+"="+manifest.Env[key])
 	}
 	return env
+}
+
+// runStream starts the artifact as a one-shot child, writes the request line,
+// reads the typed start line and then relays the raw stream to the caller.
+// stdin is closed after the request line, so a module that only handles one
+// request exits on EOF even without a stream marker.
+func (h *Host) runStream(
+	ctx context.Context, entry string, env []string, request []byte,
+	onStart func(agentapi.ModuleStreamStart) error, onChunk func([]byte) error,
+) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, entry)
+	cmd.Dir = filepath.Dir(entry)
+	cmd.Env = append(os.Environ(), env...)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &limitedWriter{w: &stderr, limit: MaxErrorSize}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	waited := false
+	defer func() {
+		_ = stdin.Close()
+		if !waited {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	}()
+	if _, err := stdin.Write(append(request, '\n')); err != nil {
+		return nil, fmt.Errorf("module stream request: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	_ = stdin.Close()
+
+	reader := bufio.NewReaderSize(stdout, 64<<10)
+	line, err := reader.ReadBytes('\n')
+	if err != nil && len(line) == 0 {
+		return nil, fmt.Errorf("module stream start: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	var start agentapi.ModuleStreamStart
+	if err := json.Unmarshal(bytes.TrimSpace(line), &start); err != nil {
+		return nil, fmt.Errorf("module stream start line: %w", err)
+	}
+	if !start.Stream {
+		// A buffered answer needs no chunk callback; the caller writes the
+		// line with modulehttp.Write. Wait for the child so a failure is still
+		// reported instead of silently returning a partial answer.
+		waited = true
+		if err := cmd.Wait(); err != nil {
+			return nil, fmt.Errorf("module stream answer failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+		}
+		return bytes.TrimSpace(line), nil
+	}
+	if onStart != nil {
+		if err := onStart(start); err != nil {
+			return nil, err
+		}
+	}
+	buffer := make([]byte, 32<<10)
+	for {
+		n, readErr := reader.Read(buffer)
+		if n > 0 && onChunk != nil {
+			if err := onChunk(buffer[:n]); err != nil {
+				return nil, err
+			}
+		}
+		if readErr == nil {
+			continue
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("module stream: %w: %s", readErr, strings.TrimSpace(stderr.String()))
+	}
+	waited = true
+	err = cmd.Wait()
+	if ctx.Err() != nil {
+		// The client disconnected; the process was killed on purpose.
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("module stream failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil, nil
 }
 
 func (h *Host) run(ctx context.Context, name, entry string, env []string, runtimeType string, request []byte) ([]byte, error) {

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -522,5 +523,137 @@ func TestPurgeDataRemovesOnlyModuleData(t *testing.T) {
 	}
 	if err := host.PurgeData("../demo"); err == nil {
 		t.Fatal("invalid module name was accepted")
+	}
+}
+
+func TestRunActionStreamRelaysChunks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	host, err := New(Config{Root: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := []byte("#!/bin/sh\nread line\n" +
+		"printf '{\"stream\":true,\"status\":201,\"content_type\":\"text/event-stream\",\"headers\":{\"Cache-Control\":\"no-cache\"}}\\n'\n" +
+		"printf 'event:message\\ndata:first\\n\\n'\n" +
+		"printf 'event:message\\ndata:second\\n\\n'\n")
+	manifest := shellManifest(t, "streamer", "1.0.0", "streamer.sh", script, "")
+	if _, err := host.InstallArtifact(context.Background(), manifest, script); err != nil {
+		t.Fatal(err)
+	}
+	var start agentapi.ModuleStreamStart
+	var chunks bytes.Buffer
+	buffered, err := host.RunActionStream(context.Background(), "streamer", "http_stream", nil,
+		func(value agentapi.ModuleStreamStart) error {
+			start = value
+			return nil
+		},
+		func(chunk []byte) error {
+			_, writeErr := chunks.Write(chunk)
+			return writeErr
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if buffered != nil {
+		t.Fatalf("stream returned a buffered answer: %s", buffered)
+	}
+	if !start.Stream || start.Status != http.StatusCreated ||
+		start.ContentType != "text/event-stream" || start.Headers["Cache-Control"] != "no-cache" {
+		t.Fatalf("unexpected start line: %+v", start)
+	}
+	if !strings.Contains(chunks.String(), "data:first") || !strings.Contains(chunks.String(), "data:second") {
+		t.Fatalf("chunks were not relayed: %q", chunks.String())
+	}
+}
+
+func TestRunActionStreamBufferedAnswer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	host, err := New(Config{Root: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := []byte("#!/bin/sh\nread line\n" +
+		"printf '{\"status\":406,\"content_type\":\"application/json; charset=utf-8\",\"body\":\"{\\\\\"message\\\\\":\\\\\"bad\\\\\"}\"}\\n'\n")
+	manifest := shellManifest(t, "answer", "1.0.0", "answer.sh", script, "")
+	if _, err := host.InstallArtifact(context.Background(), manifest, script); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	buffered, err := host.RunActionStream(context.Background(), "answer", "http_stream", nil,
+		func(agentapi.ModuleStreamStart) error {
+			called = true
+			return nil
+		}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if called {
+		t.Fatal("a buffered answer must not start a stream")
+	}
+	var envelope struct {
+		Status int    `json:"status"`
+		Body   string `json:"body"`
+	}
+	if err := json.Unmarshal(buffered, &envelope); err != nil {
+		t.Fatalf("decode buffered answer: %v", err)
+	}
+	if envelope.Status != http.StatusNotAcceptable {
+		t.Fatalf("unexpected status %d", envelope.Status)
+	}
+}
+
+func TestRunActionStreamCancelsTheChild(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	host, err := New(Config{Root: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The child stays alive until it is killed; the stream must return the
+	// context error as soon as the caller cancels.
+	script := []byte("#!/bin/sh\nread line\n" +
+		"printf '{\"stream\":true,\"status\":200,\"content_type\":\"text/event-stream\"}\\n'\n" +
+		"while true; do sleep 1; done\n")
+	manifest := shellManifest(t, "cancellable", "1.0.0", "cancellable.sh", script, "")
+	if _, err := host.InstallArtifact(context.Background(), manifest, script); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	_, err = host.RunActionStream(ctx, "cancellable", "http_stream", nil,
+		func(agentapi.ModuleStreamStart) error {
+			cancel()
+			return nil
+		}, func([]byte) error { return nil })
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+}
+
+func TestRunActionStreamStartErrorAborts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell module test")
+	}
+	host, err := New(Config{Root: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := []byte("#!/bin/sh\nread line\n" +
+		"printf '{\"stream\":true,\"status\":200,\"content_type\":\"text/event-stream\"}\\n'\n" +
+		"while true; do sleep 1; done\n")
+	manifest := shellManifest(t, "abort", "1.0.0", "abort.sh", script, "")
+	if _, err := host.InstallArtifact(context.Background(), manifest, script); err != nil {
+		t.Fatal(err)
+	}
+	expected := errors.New("stop")
+	_, err = host.RunActionStream(context.Background(), "abort", "http_stream", nil,
+		func(agentapi.ModuleStreamStart) error { return expected },
+		func([]byte) error { return nil })
+	if !errors.Is(err, expected) {
+		t.Fatalf("expected the start error, got %v", err)
 	}
 }
