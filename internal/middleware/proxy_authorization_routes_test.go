@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/0xJacky/Nginx-UI/api/event"
+	modules "github.com/0xJacky/Nginx-UI/api/modules"
 	"github.com/0xJacky/Nginx-UI/api/nginx"
 	"github.com/0xJacky/Nginx-UI/api/system"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
@@ -30,8 +31,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/template"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/upstream"
 	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
-	"github.com/0xJacky/Nginx-UI/internal/modules/notify/externalnotify"
-	"github.com/0xJacky/Nginx-UI/internal/modules/notify/notification"
 	selfcheckmodule "github.com/0xJacky/Nginx-UI/internal/modules/selfcheck"
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
 	userapi "github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
@@ -45,6 +44,32 @@ import (
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 )
+
+// registerMigratedNotifyRoutes mirrors the explicit notify routes in
+// router/routers.go, including the mutation guards that now run before the
+// module dispatch. Keep the two in sync so this audit covers the migrated
+// prefixes.
+func registerMigratedNotifyRoutes(group *gin.RouterGroup) {
+	guarded := func(handler gin.HandlerFunc) []gin.HandlerFunc {
+		return []gin.HandlerFunc{
+			middleware.RequireInteractiveUser(),
+			middleware.RequireSecureSession(),
+			middleware.RejectInDemo(),
+			handler,
+		}
+	}
+	group.GET("notifications", modules.DispatchLegacy)
+	group.GET("notifications/:id", modules.DispatchLegacy)
+	group.DELETE("notifications/:id", guarded(modules.DispatchLegacy)...)
+	group.DELETE("notifications", guarded(modules.DispatchLegacy)...)
+	group.GET("external_notifies", modules.DispatchLegacy)
+	group.GET("external_notifies/:id", modules.DispatchLegacy)
+	group.POST("external_notifies", guarded(modules.DispatchLegacy)...)
+	group.POST("external_notifies/:id", guarded(modules.DispatchLegacy)...)
+	group.PUT("external_notifies/:id", guarded(modules.DispatchLegacy)...)
+	group.PATCH("external_notifies/:id", guarded(modules.DispatchLegacy)...)
+	group.DELETE("external_notifies/:id", guarded(modules.DispatchLegacy)...)
+}
 
 // Handler names are inspected only in this registration audit. Runtime proxy
 // authorization uses explicit method/full-path policy, never function names.
@@ -87,7 +112,7 @@ func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
 			certstore.InitRouter(group)
 			acme.InitRouter(group)
 			analytic.InitRouter(group)
-			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimodule.InitRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, hostmode.InitRouter, notification.InitRouter, external_notify.InitRouter, backupmodule.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
+			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimodule.InitRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, hostmode.InitRouter, registerMigratedNotifyRoutes, backupmodule.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
 				register(group)
 			}
 		}

@@ -3,6 +3,7 @@ package modules
 import (
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
@@ -90,6 +91,11 @@ func navigationPages(c *gin.Context) []NavigationPage {
 	return pages
 }
 
+// storageCapabilityPrefix marks a store grant. A store collection is served by
+// the core storage host or by the provider module that owns it, not by the
+// module capability resolution, so a grant never reads as a missing capability.
+const storageCapabilityPrefix = "store:"
+
 // missingCapabilities returns the requirements without a provider on the side
 // their scope allows. The core's in-process fallbacks are not module providers;
 // a missing entry is reported to the user instead of hiding the page.
@@ -97,6 +103,9 @@ func missingCapabilities(required []string, scopes map[string]string,
 	local map[string]bool, node map[string]nodemodule.CapabilityState, runtime bool) []string {
 	missing := make([]string, 0)
 	for _, capability := range required {
+		if strings.HasPrefix(capability, storageCapabilityPrefix) {
+			continue
+		}
 		localAvailable := local[capability]
 		nodeAvailable := localAvailable
 		if runtime {

@@ -1,4 +1,4 @@
-package external_notify
+package testmessage
 
 import (
 	"bytes"
@@ -19,7 +19,7 @@ import (
 
 const testNotifierType = "security-test"
 
-func newExternalNotifySecurityRouter(
+func newTestMessageRouter(
 	serviceToken *internalmcp.ServiceTokenPrincipal,
 	nodePrincipal *nodeauth.Principal,
 	user *model.User,
@@ -41,15 +41,9 @@ func newExternalNotifySecurityRouter(
 	return router
 }
 
-func externalNotifyRequest(
-	router http.Handler,
-	method, path, body, secureSessionID string,
-) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(
-		method,
-		path,
-		bytes.NewBufferString(body),
-	)
+func testMessageRequest(router http.Handler, secureSessionID string) *httptest.ResponseRecorder {
+	body := `{"type":"` + testNotifierType + `","language":"en","config":{"url":"https://example.com"}}`
+	req := httptest.NewRequest(http.MethodPost, "/external_notifies/test", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	if secureSessionID != "" {
 		req.Header.Set("X-Secure-Session-ID", secureSessionID)
@@ -59,17 +53,7 @@ func externalNotifyRequest(
 	return recorder
 }
 
-func externalNotifyTestRequest(router http.Handler, secureSessionID string) *httptest.ResponseRecorder {
-	return externalNotifyRequest(
-		router,
-		http.MethodPost,
-		"/external_notifies/test",
-		`{"type":"`+testNotifierType+`","language":"en","config":{"url":"https://example.com"}}`,
-		secureSessionID,
-	)
-}
-
-func TestExternalNotifyTestRequiresInteractiveSecureSession(t *testing.T) {
+func TestTestMessageRequiresInteractiveSecureSession(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cache.InitInMemoryCache()
 	t.Cleanup(cache.Shutdown)
@@ -89,53 +73,21 @@ func TestExternalNotifyTestRequiresInteractiveSecureSession(t *testing.T) {
 		OTPSecret: []byte("enabled"),
 	}
 
-	recorder := externalNotifyTestRequest(newExternalNotifySecurityRouter(nil, nil, otpUser), "")
+	recorder := testMessageRequest(newTestMessageRouter(nil, nil, otpUser), "")
 	require.Equal(t, http.StatusUnauthorized, recorder.Code)
 
 	secureSessionID := internaluser.SetSecureSessionID(otpUser.ID)
-	recorder = externalNotifyTestRequest(newExternalNotifySecurityRouter(nil, nil, otpUser), secureSessionID)
+	recorder = testMessageRequest(newTestMessageRouter(nil, nil, otpUser), secureSessionID)
 	require.Equal(t, http.StatusOK, recorder.Code)
 
 	serviceToken := &internalmcp.ServiceTokenPrincipal{
 		PublicID: "security-test-token",
 		Scopes:   []string{model.APITokenScopeWrite},
 	}
-	recorder = externalNotifyTestRequest(newExternalNotifySecurityRouter(serviceToken, nil, nil), "")
+	recorder = testMessageRequest(newTestMessageRouter(serviceToken, nil, nil), "")
 	require.Equal(t, http.StatusForbidden, recorder.Code)
 
 	nodePrincipal := &nodeauth.Principal{AuthMethod: model.NodeAuthMethodPaired}
-	recorder = externalNotifyTestRequest(newExternalNotifySecurityRouter(nil, nodePrincipal, nil), "")
-	require.Equal(t, http.StatusForbidden, recorder.Code)
-}
-
-func TestExternalNotifyMutationsRequireInteractiveSecureSession(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	otpUser := &model.User{
-		Model:     model.Model{ID: 102},
-		Name:      "otp-admin",
-		Status:    true,
-		OTPSecret: []byte("enabled"),
-	}
-
-	recorder := externalNotifyRequest(
-		newExternalNotifySecurityRouter(nil, nil, otpUser),
-		http.MethodPost,
-		"/external_notifies",
-		`{"type":"wecom","language":"en","config":{"webhook_url":"http://127.0.0.1/internal"}}`,
-		"",
-	)
-	require.Equal(t, http.StatusUnauthorized, recorder.Code)
-
-	serviceToken := &internalmcp.ServiceTokenPrincipal{
-		PublicID: "security-test-token",
-		Scopes:   []string{model.APITokenScopeWrite},
-	}
-	recorder = externalNotifyRequest(
-		newExternalNotifySecurityRouter(serviceToken, nil, nil),
-		http.MethodPost,
-		"/external_notifies",
-		`{"type":"wecom","language":"en","config":{"webhook_url":"http://127.0.0.1/internal"}}`,
-		"",
-	)
+	recorder = testMessageRequest(newTestMessageRouter(nil, nodePrincipal, nil), "")
 	require.Equal(t, http.StatusForbidden, recorder.Code)
 }

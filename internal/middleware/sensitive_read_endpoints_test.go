@@ -30,7 +30,6 @@ import (
 	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
 	configapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/config"
 	sitesapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/sites"
-	externalnotifyapi "github.com/0xJacky/Nginx-UI/internal/modules/notify/externalnotify"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
@@ -324,7 +323,6 @@ func TestInteractiveAdministratorKeepsStoredCredentialResponses(t *testing.T) {
 }
 
 const (
-	notifierSecret      = "notify-bot-token-secret"
 	healthCheckSecret   = "Bearer health-check-secret"
 	dnsAdditionalSecret = "dns-additional-session-token"
 	privateKeyMarker    = "PRIVATE KEY"
@@ -344,7 +342,6 @@ type storedSecretReadState struct {
 	certPEM      string
 	keyPEM       string
 	keyPath      string
-	notifierID   uint64
 	siteConfigID uint64
 	certID       uint64
 	domainID     uint64
@@ -436,7 +433,6 @@ func setupStoredSecretReadEndpoints(t *testing.T) storedSecretReadState {
 		&model.Passkey{},
 		&model.MCPServiceToken{},
 		&model.Node{},
-		&model.ExternalNotify{},
 		&model.SiteConfig{},
 		&model.Cert{},
 		&model.Config{},
@@ -457,15 +453,6 @@ func setupStoredSecretReadEndpoints(t *testing.T) storedSecretReadState {
 	require.NoError(t, err)
 	_, writeToken, err := internalmcp.CreateServiceToken("api-writer", []string{model.APITokenScopeWrite}, nil, admin.ID)
 	require.NoError(t, err)
-
-	notifier := &model.ExternalNotify{
-		Type:        "telegram",
-		Description: "On-call",
-		Language:    "en",
-		Config:      map[string]string{"bot_token": notifierSecret, "chat_id": "42"},
-		Enabled:     true,
-	}
-	require.NoError(t, database.Create(notifier).Error)
 
 	siteConfig := &model.SiteConfig{
 		SiteKey:            "example",
@@ -518,7 +505,6 @@ func setupStoredSecretReadEndpoints(t *testing.T) storedSecretReadState {
 		certstore.InitRouter(group)
 		configapi.InitRouter(group)
 		dnsmodule.InitRouter(group)
-		externalnotifyapi.InitRouter(group)
 		sitesapi.InitRouter(group)
 	}
 	local := gin.New()
@@ -548,7 +534,6 @@ func setupStoredSecretReadEndpoints(t *testing.T) storedSecretReadState {
 		certPEM:      string(certPEM),
 		keyPEM:       string(keyPEM),
 		keyPath:      keyPath,
-		notifierID:   notifier.ID,
 		siteConfigID: siteConfig.ID,
 		certID:       certificate.ID,
 		domainID:     domain.ID,
@@ -619,31 +604,13 @@ func configPath(path string) string {
 func TestAPIReadServiceTokenRedactsEveryStoredSecret(t *testing.T) {
 	state := setupStoredSecretReadEndpoints(t)
 	placeholder := appsettings.RedactedSensitiveValue
-	secrets := []string{notifierSecret, healthCheckSecret, dnsCredentialSecret, dnsAdditionalSecret, privateKeyMarker}
+	secrets := []string{healthCheckSecret, dnsCredentialSecret, dnsAdditionalSecret, privateKeyMarker}
 
 	tests := []struct {
 		name  string
 		path  string
 		check func(t *testing.T, body map[string]any)
 	}{
-		{
-			name: "notifier list",
-			path: "/api/external_notifies",
-			check: func(t *testing.T, body map[string]any) {
-				require.Equal(t, "telegram", jsonAt(t, body, "data", "0", "type"))
-				require.Equal(t, "On-call", jsonAt(t, body, "data", "0", "description"))
-				require.Equal(t, placeholder, jsonAt(t, body, "data", "0", "config", "bot_token"))
-				require.Equal(t, placeholder, jsonAt(t, body, "data", "0", "config", "chat_id"))
-			},
-		},
-		{
-			name: "notifier detail",
-			path: "/api/external_notifies/" + strconv.FormatUint(state.notifierID, 10),
-			check: func(t *testing.T, body map[string]any) {
-				require.Equal(t, "telegram", jsonAt(t, body, "type"))
-				require.Equal(t, placeholder, jsonAt(t, body, "config", "bot_token"))
-			},
-		},
 		{
 			name: "site health check",
 			path: "/api/site_navigation/health_check/" + strconv.FormatUint(state.siteConfigID, 10),
@@ -747,8 +714,6 @@ func TestManagementTokensAndAdministratorsKeepStoredSecrets(t *testing.T) {
 		path    string
 		secrets []string
 	}{
-		{"notifier list", "/api/external_notifies", []string{notifierSecret}},
-		{"notifier detail", "/api/external_notifies/" + strconv.FormatUint(state.notifierID, 10), []string{notifierSecret}},
 		{"site health check", "/api/site_navigation/health_check/" + strconv.FormatUint(state.siteConfigID, 10), []string{healthCheckSecret}},
 		{"certificate detail", "/api/certs/" + strconv.FormatUint(state.certID, 10), []string{privateKeyMarker}},
 		{"config history", "/api/config_histories", []string{privateKeyMarker}},

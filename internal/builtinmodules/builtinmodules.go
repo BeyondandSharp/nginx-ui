@@ -21,7 +21,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement"
 	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
-	"github.com/0xJacky/Nginx-UI/internal/modules/notify"
 	selfcheckmodule "github.com/0xJacky/Nginx-UI/internal/modules/selfcheck"
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
 	terminalmodule "github.com/0xJacky/Nginx-UI/internal/modules/terminal"
@@ -43,7 +42,6 @@ var modules = []coremodules.Builtin{
 	logcollect.New(),
 	certstore.New(),
 	acme.New(),
-	notify.New(),
 	upgrademodule.New(),
 	backupmodule.New(),
 	aimodule.New(),

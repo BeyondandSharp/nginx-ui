@@ -12,11 +12,23 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/system"
 	"github.com/0xJacky/Nginx-UI/internal/audit"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/modules/notify/testmessage"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/debug"
 	"github.com/uozi-tech/cosy/logger"
 )
+
+// notifyMutation keeps the caller gates every migrated notify mutation
+// requires. Reads stay authenticated by the group.
+func notifyMutation(handlers ...gin.HandlerFunc) []gin.HandlerFunc {
+	guards := []gin.HandlerFunc{
+		middleware.RequireInteractiveUser(),
+		middleware.RequireSecureSession(),
+		middleware.RejectInDemo(),
+	}
+	return append(guards, handlers...)
+}
 
 func InitRouter() {
 	r := cosy.GetEngine()
@@ -86,6 +98,34 @@ func InitRouter() {
 			g.Any("/licenses", modules.DispatchLegacy)
 			g.Any("/licenses/*path", modules.DispatchLegacy)
 			g.Any("/geolite/status", modules.DispatchLegacy)
+		}
+
+		// Migrated controller APIs get their own authenticated proxy group
+		// without the group-level LegacyDispatch above: that middleware
+		// forwards a claimed prefix before any route middleware runs, which
+		// would skip the interactive-user and secure-session gates on the
+		// mutations. Registering explicit method and path routes keeps the
+		// gates ordered before the module dispatch.
+		migrated := root.Group("/", middleware.AuthRequired(), middleware.Proxy())
+		{
+			migrated.GET("/notifications", modules.DispatchLegacy)
+			migrated.GET("/notifications/:id", modules.DispatchLegacy)
+			migrated.DELETE("/notifications/:id", notifyMutation(modules.DispatchLegacy)...)
+			migrated.DELETE("/notifications", notifyMutation(modules.DispatchLegacy)...)
+
+			migrated.GET("/external_notifies", modules.DispatchLegacy)
+			migrated.GET("/external_notifies/:id", modules.DispatchLegacy)
+			migrated.POST("/external_notifies", notifyMutation(modules.DispatchLegacy)...)
+			migrated.POST("/external_notifies/:id", notifyMutation(modules.DispatchLegacy)...)
+			migrated.PUT("/external_notifies/:id", notifyMutation(modules.DispatchLegacy)...)
+			migrated.PATCH("/external_notifies/:id", notifyMutation(modules.DispatchLegacy)...)
+			migrated.DELETE("/external_notifies/:id", notifyMutation(modules.DispatchLegacy)...)
+
+			// The test message is notification delivery, which stays in the
+			// core. Registering it on this group keeps it away from the
+			// module dispatcher even though the external_notifies prefix is
+			// claimed by the artifact.
+			testmessage.InitRouter(migrated)
 		}
 
 		// The terminal applies its own gates before proxying to a child node.

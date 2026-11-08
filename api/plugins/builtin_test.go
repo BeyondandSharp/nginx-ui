@@ -40,7 +40,6 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/acme_users"], "acme did not mount the account list")
 	require.True(t, mounted["GET /api/dns_credentials"], "acme did not mount the DNS credential list")
 	require.True(t, mounted["GET /api/certificate/dns_providers"], "acme did not mount the DNS provider list")
-	require.True(t, mounted["GET /api/notifications"], "notify did not mount the notification list")
 	require.True(t, mounted["GET /api/upgrade/release"], "upgrade did not mount the release route")
 	require.True(t, mounted["GET /api/auto_backup"], "backup did not mount the auto-backup list")
 	require.True(t, mounted["GET /api/backup"], "backup did not mount the backup route")
@@ -120,13 +119,6 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.Equal(t, []string{"certificates", "dns", "settings"}, acmeModule.Capabilities)
 	require.True(t, host.CapabilityAvailable("acme"))
 	require.True(t, host.CapabilityAvailable("dns"), "the built-in dns module provides the dns capability")
-
-	notifyModule, ok := host.Status("notify")
-	require.True(t, ok)
-	require.True(t, notifyModule.Builtin)
-	require.False(t, notifyModule.Mandatory)
-	require.Equal(t, []string{"notify"}, notifyModule.Provides)
-	require.True(t, host.CapabilityAvailable("notify"))
 
 	auditModule, ok := host.Status("audit")
 	require.True(t, ok)

@@ -82,6 +82,7 @@ func getHost() (*coremodules.Host, error) {
 			}
 			_ = installLicenseModule(host)
 			_ = installGeoIPModule(host)
+			_ = installNotifyModule(host)
 		}
 	})
 	return host, hostErr
