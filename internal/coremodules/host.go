@@ -536,6 +536,20 @@ func (h *Host) uninstallLocked(name string, cascade bool, visited map[string]boo
 	return append(removed, name), nil
 }
 
+// PurgeData removes the private data directory of a module after it has been
+// uninstalled. Module configuration kept in the core database or state file is
+// not touched; only the module-private data directory is removed.
+func (h *Host) PurgeData(name string) error {
+	if !namePattern.MatchString(strings.TrimSpace(name)) {
+		return fmt.Errorf("invalid module name %q", name)
+	}
+	dir := filepath.Join(h.cfg.DataRoot, name)
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("remove module data: %w", err)
+	}
+	return nil
+}
+
 // SetEnabled toggles a module without removing its files. Enabling a builtin
 // module installs it again; disabling one keeps it installed but stops serving
 // its routes.

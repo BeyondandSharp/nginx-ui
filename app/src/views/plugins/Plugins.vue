@@ -10,6 +10,7 @@ const manifestJson = ref('')
 const artifactBase64 = ref('')
 const signature = ref('')
 const installing = ref(false)
+const purgeData = ref(false)
 
 async function installPlugin() {
   installing.value = true
@@ -44,7 +45,7 @@ function pluginDependents(name: string): string[] {
 async function removePlugin(plugin: Plugin) {
   const name = plugin.manifest.name
   const dependents = pluginDependents(name)
-  const response = await pluginsApi.remove(name, dependents.length > 0)
+  const response = await pluginsApi.remove(name, dependents.length > 0, purgeData.value)
   await loadPlugins()
   const removed = response?.removed ?? []
   message.success(removed.length > 1
@@ -90,6 +91,9 @@ onMounted(async () => {
           </AButton>
         </ASpace>
       </ACard>
+      <ACheckbox v-model:checked="purgeData" class="mb-3">
+        {{ $gettext('Also delete module data when removing') }}
+      </ACheckbox>
       <ASpin :spinning="loading">
         <AEmpty v-if="!plugins.length" :description="$gettext('No controller plugins installed')" />
         <div v-else class="flex flex-col gap-4">

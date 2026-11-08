@@ -46,9 +46,9 @@ const pluginsApi = {
   restartWorker(name: string): Promise<void> {
     return http.post(`/plugins/${encodeURIComponent(name)}/restart`) as Promise<void>
   },
-  remove(name: string, cascade = false): Promise<{ removed: string[] }> {
+  remove(name: string, cascade = false, purge = false): Promise<{ removed: string[] }> {
     return http.delete(`/plugins/${encodeURIComponent(name)}`, {
-      params: { cascade: cascade || undefined },
+      params: { cascade: cascade || undefined, purge: purge || undefined },
     }) as Promise<{ removed: string[] }>
   },
   get(name: string): Promise<Plugin> {

@@ -406,3 +406,34 @@ func TestValidateManifest(t *testing.T) {
 		}
 	}
 }
+
+func TestPurgeDataRemovesOnlyModuleData(t *testing.T) {
+	root := t.TempDir()
+	host, err := New(Config{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dataDir := filepath.Join(root, "data", "demo")
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	statePath := filepath.Join(root, "state.json")
+	if err := os.WriteFile(statePath, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "cache.db"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.PurgeData("demo"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dataDir); !os.IsNotExist(err) {
+		t.Fatal("module data directory survived purge")
+	}
+	if _, err := os.Stat(statePath); err != nil {
+		t.Fatal("purge removed host state")
+	}
+	if err := host.PurgeData("../demo"); err == nil {
+		t.Fatal("invalid module name was accepted")
+	}
+}

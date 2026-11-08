@@ -329,6 +329,14 @@ func Remove(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
 		return
 	}
+	if c.Query("purge") == "true" {
+		for _, name := range removed {
+			if purgeErr := h.PurgeData(name); purgeErr != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"message": purgeErr.Error()})
+				return
+			}
+		}
+	}
 	c.JSON(http.StatusOK, gin.H{"removed": removed})
 }
 
