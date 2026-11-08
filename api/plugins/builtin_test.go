@@ -52,7 +52,6 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/dns/domains"], "dns did not mount the domain list")
 	require.True(t, mounted["GET /api/pty"], "terminal did not mount the PTY endpoint")
 	require.True(t, mounted["GET /api/self_check"], "selfcheck did not mount the check route")
-	require.True(t, mounted["GET /api/audit/module-actions"], "audit did not mount the module action list")
 
 	requirements := LocalModuleRequirements()
 	require.Equal(t, "node", requirements["nginx-management"].Scopes["files"])
@@ -119,11 +118,6 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.Equal(t, []string{"certificates", "dns", "settings"}, acmeModule.Capabilities)
 	require.True(t, host.CapabilityAvailable("acme"))
 	require.True(t, host.CapabilityAvailable("dns"), "the built-in dns module provides the dns capability")
-
-	auditModule, ok := host.Status("audit")
-	require.True(t, ok)
-	require.True(t, auditModule.Builtin)
-	require.Equal(t, []string{"audit"}, auditModule.Provides)
 
 	selfcheckModule, ok := host.Status("selfcheck")
 	require.True(t, ok)

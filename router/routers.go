@@ -122,6 +122,14 @@ func InitRouter() {
 			migrated.PATCH("/external_notifies/:id", notifyMutation(modules.DispatchLegacy)...)
 			migrated.DELETE("/external_notifies/:id", notifyMutation(modules.DispatchLegacy)...)
 
+			// The audit read API is a controller artifact. Recording, the
+			// audit file, rotation and retention stay in the core, and all
+			// three routes are authenticated reads, so the group already
+			// carries every guard they need.
+			migrated.GET("/audit/events", modules.DispatchLegacy)
+			migrated.GET("/audit/events/export", modules.DispatchLegacy)
+			migrated.GET("/audit/module-actions", modules.DispatchLegacy)
+
 			// The test message is notification delivery, which stays in the
 			// core. Registering it on this group keeps it away from the
 			// module dispatcher even though the external_notifies prefix is

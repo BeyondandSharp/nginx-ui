@@ -23,6 +23,7 @@ func EnsureBundledControllerModules() error {
 	_ = installLicenseModule(host)
 	_ = installGeoIPModule(host)
 	_ = installNotifyModule(host)
+	_ = installAuditModule(host)
 	return nil
 }
 
@@ -98,6 +99,32 @@ func installNotifyModule(host *coremodules.Host) error {
 			{Prefix: "/api/notifications"},
 			{Prefix: "/api/external_notifies"},
 		},
+	}, artifact)
+	return err
+}
+
+// installAuditModule installs the audit controller artifact. The core keeps
+// request recording, the JSONL audit file, rotation and retention, and exposes
+// the trail through the read-only audit/events and audit/module-actions
+// collections, so the artifact never writes an audit record.
+func installAuditModule(host *coremodules.Host) error {
+	const name, entry = "audit", "nginx-audit-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		slices.Contains(state.Capabilities, "store:audit/events") {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256:       hex.EncodeToString(sum[:]),
+		Permissions:  []string{"http", "database"},
+		Capabilities: []string{"store:audit/events", "store:audit/module-actions"},
+		LegacyRoutes: []agentapi.ModuleLegacyRoute{{Prefix: "/api/audit"}},
 	}, artifact)
 	return err
 }

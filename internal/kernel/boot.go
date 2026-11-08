@@ -24,6 +24,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/ingress"
 	"github.com/0xJacky/Nginx-UI/internal/mcp"
+	auditmodule "github.com/0xJacky/Nginx-UI/internal/modules/audit"
 	logstore "github.com/0xJacky/Nginx-UI/internal/modules/logstore"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog"
 	notifystore "github.com/0xJacky/Nginx-UI/internal/modules/notify/store"
@@ -105,6 +106,15 @@ func InitAfterDatabase(ctx context.Context) {
 		func(context.Context) {
 			if err := notifystore.Bootstrap(); err != nil {
 				logger.Warnf("Notification storage bootstrap: %v", err)
+			}
+		},
+		// Audit recording and its read-only storage provider are core-owned:
+		// they must start before the router and must not depend on the audit
+		// controller artifact, so the trail keeps recording when the artifact
+		// is disabled or removed.
+		func(context.Context) {
+			if err := auditmodule.Bootstrap(); err != nil {
+				logger.Warnf("Audit module bootstrap: %v", err)
 			}
 		},
 	}
