@@ -1,10 +1,10 @@
-# Minimal Execution Shell (Headless Node)
+# Headless Node (Execution Shell + Modules)
 
 The node binary is the same source tree as a full node, built without the
-database and the web UI. Its design target is a **minimal execution shell**: a
-small authenticated primitive API that the controller drives. A full core runs
-the same core and may run the same modules; the difference is the build profile
-and the role.
+database and the web UI. It is an **execution shell plus a module host**: the
+controller drives it through authenticated primitives, and the node's features
+are composed from modules installed on it. A full core runs the same core and
+module host; the difference is the build profile and the role.
 
 ## Architecture
 
@@ -18,9 +18,10 @@ Browser -> full core (nginx-ui) --signed HTTPS--> execution shell (nginx-ui-agen
 - **Full core**: owns the records, the web UI and the central services
   (authentication, settings, deployment targets, log indexing).
 - **Execution shell**: verifies Ed25519-signed requests, pairs with a full
-  core, enforces limits, and applies file/nginx primitives. It keeps a small
-  local store for applied state and local inventory, not a copy of the
-  controller's records.
+  core, enforces limits, applies file/nginx primitives and hosts the modules
+  that provide node-side features (files, control, metrics, logs, terminal,
+  ACME). It keeps a small local store for applied state and local inventory,
+  not a copy of the controller's records.
 - **Runtime core**: the library behind the shell. It owns local nginx control
   primitives, allowlisted file transactions, bounded log reads and host
   metrics. It has no UI and no controller database.
@@ -30,13 +31,21 @@ pages and sends the resulting file/nginx operations to each node.
 
 ## Design target and non-goals
 
-The target is a **thin shell around the host**, not a second controller:
+The target is an **execution shell with a module host**, not a second
+controller:
 
 - controller owns site, stream, snippet, access-list, certificate, namespace and
   deployment records;
-- the shell only exposes authenticated primitives: allowlisted file
+- the shell exposes authenticated primitives (allowlisted file
   read/write/rename/remove/symlink, `nginx -t`, reload, restart, status, bounded
-  log reads and host metrics;
+  log reads, host metrics) **and** hosts the modules built on top of them;
+- a feature is a combination of modules: for example site deployment needs the
+  files (transactional writes) and control (nginx test/reload) modules, while
+  metrics, raw logs, terminal and node-side ACME add the collector, log,
+  terminal and acme modules;
+- the module host is **part of the normal node profile** and must stay enabled
+  in managed deployments (`agent.modules = true`). The core apply endpoint
+  remains as a compatibility/diagnostic fallback, not as the target mode;
 - the shell keeps no controller database, no UI, no navigation and no
   authoring logic; it does keep a small local store for execution state and
   local inventory (see below);
@@ -46,11 +55,7 @@ The target is a **thin shell around the host**, not a second controller:
   synchronization;
 - a node-local record never flows back automatically. This mirrors the
   original Nginx UI, where the cluster replicates content outward and peers
-  keep their own state;
-- modules are **optional extensions** on top of the primitives. They add
-  features that need node-side logic (metrics collector, raw log reader,
-  terminal, node-side ACME); they are not required for basic site deployment.
-  When the module host is disabled the controller uses the core apply endpoint.
+  keep their own state.
 
 ## What the local store holds
 
@@ -98,6 +103,8 @@ dependencies.
    `/etc/nginx-ui-agent/agent.ini`.
 2. Set `[node] bootstrap_secret` to a long random value. The full core uses it
    once for pairing; it is not used for operational requests afterwards.
+   Keep `[agent] modules = true` so the controller can install the modules that
+   provide the node's features.
 3. Configure TLS (`[tls] cert_file/key_file`) or put the node behind a TLS
    reverse proxy. Plaintext is accepted only on a loopback address unless
    `[agent] allow_insecure = true`.
@@ -138,16 +145,16 @@ dependencies.
 
 ## What a node supports
 
-| Feature | Execution shell |
+| Feature | Modules that provide it |
 | --- | --- |
-| Sites, streams, snippets, access lists | Yes: the controller edits, the shell applies files |
-| Configuration files | Yes (allowlisted read/write primitives) |
-| Certificate deployment | Yes: the controller pushes the pair |
-| nginx test / reload / restart / status | Yes (core primitives) |
-| Dashboard metrics and node status | Optional (collector module) |
-| Certificate issuance on the node | Optional (`acme` module) |
-| Raw log page | Optional (`log-display` module) |
-| Terminal | Optional (`terminal` module) |
+| Sites, streams, snippets, access lists | `files` (transactional writes) + `control` (nginx test/reload); the controller edits |
+| Configuration files | `files`; the shell primitives are the fallback |
+| Certificate deployment | `files` (or primitives) with the controller pushing the pair |
+| nginx test / reload / restart / status | core primitives + `control` |
+| Dashboard metrics and node status | core status + `collector` |
+| Certificate issuance on the node | `acme` |
+| Raw log page | `log-display` |
+| Terminal | `terminal` |
 | Log search and analytics | No (controller-side only) |
 | MCP, LLM, node-local settings, backup, self-upgrade | No |
 | Runtime editor while the node is offline | No |
@@ -157,8 +164,8 @@ Unsupported pages are hidden by the full core and rejected with
 
 Modules are installed on demand from the full core's artifact directory, or
 from the module manager. Disabling a module keeps its artifact; uninstalling
-removes it and its data directory. Basic deployment works without the module
-host; enabling modules only adds the optional features listed above.
+removes it and its data directory. A node without the module host only has the
+compatibility fallback and is not the supported profile for feature work.
 
 ## Security
 

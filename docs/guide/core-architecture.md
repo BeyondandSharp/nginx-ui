@@ -98,16 +98,17 @@ The core is built from one source tree with two profiles:
 | Profile | Includes | Use |
 | --- | --- | --- |
 | `full` | core + database + frontend assets | UI node, also manageable by another core |
-| `headless` | core only | minimal execution shell on a managed host |
+| `headless` | core + module host | execution shell on a managed host |
 
 The profiles are a compile-time choice, not a role. Both expose the same
-runtime API and the same primitive operations. The headless profile's target is
-a thin execution shell that the controller drives, with only a small local
-store for applied state and local inventory; its module host is optional and
-only adds node-side features such as metrics, raw logs, terminal or node-side
-ACME. It does not replicate the controller database and does not sync back
-automatically. The profile exists because the agent size guard
-(25 MiB) cannot include the database and web framework stack.
+runtime API, primitive operations and module host. The headless profile is an
+execution shell that the controller drives plus the modules that provide its
+features: file transactions, nginx control, metrics, logs, terminal and
+node-side ACME. It keeps only a small local store for applied state and local
+inventory, does not replicate the controller database and does not sync back
+automatically. The module host is part of the supported profile; the core apply
+endpoint remains a compatibility fallback. The profile exists because the agent
+size guard (25 MiB) cannot include the database and web framework stack.
 
 ## Building modules
 

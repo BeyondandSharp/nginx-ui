@@ -80,8 +80,9 @@ type Node struct {
 type Agent struct {
 	AllowInsecure bool
 	MaxBodyBytes  int64
-	// Modules enables the optional collector-module host. It is opt-in because
-	// installed modules execute with the agent's privileges.
+	// Modules enables the module host that provides the node's features. The
+	// zero value is false because installed modules execute with the agent's
+	// privileges; managed deployments set it to true.
 	Modules bool
 }
 

@@ -59,7 +59,7 @@ configuration, site, stream, certificate, log, and maintenance directories.
 | --- | --- | --- |
 | `allow_insecure` | `false` | Allow plaintext on a non-loopback listener. |
 | `max_body_bytes` | `16777216` | Maximum signed request body (1 MiB–128 MiB). |
-| `modules` | `false` | Enable the signed collector-module host. Modules execute with the agent's privileges, so enable only where needed. |
+| `modules` | `false` | Enable the signed module host. The managed node profile requires it (`true`) because features are composed from modules; modules execute with the agent's privileges, so keep it enabled only on trusted hosts. |
 
 ## Environment overrides
 
