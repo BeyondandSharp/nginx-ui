@@ -102,6 +102,7 @@ func getHost() (*coremodules.Host, error) {
 			_ = installAcmeModule(host)
 			_ = installNginxManagementModule(host)
 			_ = installLogStoreModule(host)
+			_ = installBackupModule(host)
 		}
 	})
 	return host, hostErr

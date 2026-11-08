@@ -27,6 +27,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	aistore "github.com/0xJacky/Nginx-UI/internal/modules/ai/store"
 	auditmodule "github.com/0xJacky/Nginx-UI/internal/modules/audit"
+	backupstore "github.com/0xJacky/Nginx-UI/internal/modules/backup/store"
 	metricstore "github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/store"
 	notifystore "github.com/0xJacky/Nginx-UI/internal/modules/notify/store"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
@@ -145,6 +146,14 @@ func InitAfterDatabase(ctx context.Context) {
 		func(context.Context) {
 			if err := aistore.Bootstrap(); err != nil {
 				logger.Warnf("AI storage bootstrap: %v", err)
+			}
+		},
+		// Auto-backup configurations are a core service: the cron runner and
+		// the runtime-node fallback read through this provider even when the
+		// backup controller artifact is disabled or removed.
+		func(context.Context) {
+			if err := backupstore.Bootstrap(); err != nil {
+				logger.Warnf("Backup storage bootstrap: %v", err)
 			}
 		},
 	}

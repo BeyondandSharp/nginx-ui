@@ -19,6 +19,8 @@ exposes it through least-privilege storage grants.
 | `cert-store` | `nginx-cert-store-module` | certificate record provider, runtime-node fallback, revocation WebSocket | 8 |
 | `acme` | `nginx-acme-controller-module` | account/DNS credential storage providers, runtime-node fallback, issuance WebSocket | 9 |
 | `nginx-management` | `nginx-nginx-management-module` | site-navigation reads, upstream availability/socket snapshots, site/upstream WebSockets, ingress apply queue, public maintenance pages, runtime-node fallback | 10 |
+| `log-store` | `nginx-log-store-module` | daemon runtime, indexer/searcher/analytics ownership, page/feature/WebSocket/geo boundary routes | 11 |
+| `backup` | `nginx-backup-module` | archive service, restore routes (`/api/restore`, `/api/setup/restore`), auto-backup cron/runner and storage provider | 12 |
 
 ## Common pattern
 
@@ -574,6 +576,45 @@ access layer (local or SFTP) and bridges the runtime-agent `log-display` module.
 The public geo boundary route stays core-owned because it is an unauthenticated
 static map download.
 
+## Phase 12: backup — done
+
+The backup module owned two different capabilities: the archive download, which
+is pure request/response work, and restore, which replaces the application
+database and files and restarts the core through risefront. Only the first moves
+into the artifact (`cmd/plugins/backup` -> `nginx-backup-module`).
+
+- `internal/modules/backup/moduleapi` initializes `settings` from
+  `NGINX_UI_CONFIG_PATH`, the in-memory cache, validation and the existing
+  SQLite database before registering the core models, so no migration runs. It
+  then registers the auto-backup provider through
+  `backupstore.InitializeWithoutMigration` on its own broker, so list filters,
+  versioned writes and secret encoding stay on the provider path.
+- It serves the `http` worker action on a private Gin engine with the typed
+  `status/content_type/headers/body/base64` envelope, because the archive
+  download is a ZIP stream. `POST /api/restore` and `POST /api/setup/restore`
+  are deliberately not mounted, and no restore middleware is linked into the
+  artifact route table.
+- The installer exports `NGINX_UI_CONFIG_PATH`, declares `runtime: worker`,
+  permissions `http` and `secrets`, provides `backup`, requires `files` scoped
+  `local`, and claims only `/api/backup` and `/api/auto_backup`.
+- `router/routers.go` registers the moved routes explicitly with
+  `backupRouteHandler(runtimeFallback, artifact)`. A local full core dispatches
+  to the artifact; a runtime node keeps the core handler. `GET /api/backup`
+  keeps `RequireSecureSession` + `RejectInDemo`; the auto-backup mutations keep
+  `RequireSecureSession`, and the run/S3/undelete routes keep `RejectInDemo`.
+  The runtime route allowlist now covers both prefixes, preserving the
+  controller-local behavior the builtin had.
+- The core-owned restore routes are registered directly in their original
+  groups, with the original `RequireInteractiveUser`, `RequireSecureSession`,
+  `RejectInDemo` and `EncryptedForm` order. Setup restore keeps the install
+  secret authentication of the setup group.
+- `internal/kernel/boot.go` now bootstraps the auto-backup storage provider in
+  `InitAfterDatabase`, like cert-store and acme, because the cron runner and the
+  runtime-node fallback read it after the builtin is disabled or removed.
+- `backup` is removed from `internal/builtinmodules` and its `module.go` is
+  deleted; the handler packages stay for the restore routes and the runtime-node
+  fallback.
+
 ## Known limitations
 
 - A controller artifact is installed by a full core. A runtime (minimal-agent)
@@ -596,8 +637,9 @@ static map download.
   through the generic GORM layer, bypassing the versioned certificate provider.
   Concurrent core issuance and an artifact management write can lose an
   update; the busy timeout only prevents hard lock errors.
-- The cert-store, acme-controller, nginx-management and log-store artifacts
-  require CGO because they open the core SQLite database through gorm's driver.
+- The cert-store, acme-controller, nginx-management, log-store and backup
+  artifacts require CGO because they open the core SQLite database through
+  gorm's driver.
   Release builds use the musl cross compiler and static linker flags the core
   build job already installs; a non-Linux developer build needs a working C
   toolchain for those artifacts.
@@ -616,6 +658,14 @@ static map download.
   accounts and DNS credentials through the generic GORM layer. Concurrent core
   issuance and an artifact management write can lose an update; the busy
   timeout only prevents hard lock errors.
+- The backup artifact updates the auto-backup table but cannot reach the core's
+  cron scheduler. A create, modify, delete or undelete changes what the next
+  core start schedules; the running core keeps its previous job set until it
+  restarts. Manual runs (`/api/auto_backup/:id/run`) execute in the artifact and
+  are unaffected.
+- The backup download answers a base64-encoded ZIP inside one worker protocol
+  frame. The artifact raises its frame limit to 256 MiB, but a very large
+  installation archive is still buffered in memory end to end.
 - The acme-controller artifact links the core handler package as a transitional
   bridge. The runtime-node branches inside it never run in the artifact
   process: the core wrapper intercepts a runtime node before dispatch and the

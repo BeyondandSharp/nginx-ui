@@ -16,6 +16,9 @@ func TestRuntimeRouteAllowed(t *testing.T) {
 		"/api/analytic/init",
 		"/api/node",
 		"/api/site_navigation",
+		"/api/backup",
+		"/api/auto_backup",
+		"/api/auto_backup/1/run",
 	}
 	for _, route := range allowed {
 		if !runtimeRouteAllowed(route) {
@@ -27,7 +30,7 @@ func TestRuntimeRouteAllowed(t *testing.T) {
 		"/api/terminal",
 		"/api/settings",
 		"/api/users",
-		"/api/backup",
+		"/api/restore",
 		"/api/mcp",
 		"/api/llm",
 		"/api/license",

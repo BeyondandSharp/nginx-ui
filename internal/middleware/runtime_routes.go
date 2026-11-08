@@ -33,6 +33,12 @@ var runtimeRoutePrefixes = []string{
 	"/api/dns",
 	"/api/dns_credentials",
 	"/api/acme_users",
+	// The backup archive and auto-backup API are core services served by the
+	// controller for a runtime node: a minimal agent cannot host the backup
+	// controller artifact, and the routes were controller-local before the
+	// migration.
+	"/api/backup",
+	"/api/auto_backup",
 }
 
 // runtimeWebSocketRoutes are the WebSocket feeds the controller is able to

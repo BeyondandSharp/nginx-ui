@@ -46,6 +46,12 @@ var controllerArtifactSpecs = []controllerArtifactSpec{
 	// its feature flag, the public geo boundary route and the log streaming
 	// WebSocket belong to the built-in log-management module.
 	{Name: "log-store", Entry: "nginx-log-store-module", Artifact: "nginx-log-store-module", Version: "1.0.0"},
+	// The backup artifact serves the archive download and the auto-backup
+	// configuration API. Restore and the auto-backup cron runner stay
+	// core-owned, so the page belongs to the artifact while the feature does
+	// not.
+	{Name: "backup", Entry: "nginx-backup-module", Artifact: "nginx-backup-module", Version: "1.0.0",
+		Pages: []string{"/backup"}},
 }
 
 // controllerArtifactMu serializes re-installs triggered by the module manager.
@@ -154,6 +160,8 @@ func installControllerArtifact(host *coremodules.Host, name string) error {
 		return installNginxManagementModule(host)
 	case "log-store":
 		return installLogStoreModule(host)
+	case "backup":
+		return installBackupModule(host)
 	default:
 		return nil
 	}

@@ -1,6 +1,9 @@
 // Package backupstore exposes the auto-backup configuration table through the
-// storage contract. Writes and the cron runner stay on the existing service for
-// now; reads by the module API move through the provider.
+// storage contract. The provider is a core service: the auto-backup cron
+// runner and the runtime-node fallback keep reading it when the backup
+// controller artifact is disabled or removed. The artifact opens the same
+// table through InitializeWithoutMigration, and the core registers the
+// migrated provider during startup through Bootstrap.
 package backupstore
 
 import (
@@ -33,13 +36,25 @@ type Provider struct {
 	db *gorm.DB
 }
 
-// NewProvider returns a provider over the auto-backup table.
+// NewProvider returns a provider over the auto-backup table and makes sure the
+// table matches the model.
 func NewProvider(db *gorm.DB) (*Provider, error) {
-	if db == nil {
-		return nil, errors.New("database is required")
+	instance, err := NewProviderWithoutMigration(db)
+	if err != nil {
+		return nil, err
 	}
 	if err := db.AutoMigrate(&model.AutoBackup{}); err != nil {
 		return nil, err
+	}
+	return instance, nil
+}
+
+// NewProviderWithoutMigration returns a provider over a database the caller has
+// already migrated. The backup controller artifact opens the core database from
+// its own process and must not run a migration, so it uses this entry point.
+func NewProviderWithoutMigration(db *gorm.DB) (*Provider, error) {
+	if db == nil {
+		return nil, errors.New("database is required")
 	}
 	return &Provider{db: db}, nil
 }
@@ -436,6 +451,29 @@ var (
 
 // Initialize registers the provider on broker and installs the read client.
 func Initialize(db *gorm.DB, target *storage.Broker) error {
+	return initialize(db, target, true)
+}
+
+// InitializeWithoutMigration registers the provider on a database the core has
+// already migrated. The backup controller artifact opens the core database from
+// its own process and must not run a migration, so it uses this entry point.
+func InitializeWithoutMigration(db *gorm.DB, target *storage.Broker) error {
+	return initialize(db, target, false)
+}
+
+// Bootstrap registers the auto-backup provider on the core broker during
+// startup. The cron runner and the runtime-node fallback read the table even
+// when the backup controller artifact is disabled or removed, so the core owns
+// this bootstrap.
+func Bootstrap() error {
+	db := model.UseDB()
+	if db == nil {
+		return ErrUnavailable
+	}
+	return Initialize(db, storage.DefaultBroker())
+}
+
+func initialize(db *gorm.DB, target *storage.Broker, migrate bool) error {
 	stateMu.Lock()
 	defer stateMu.Unlock()
 	if provider != nil && broker == target && client != nil {
@@ -444,7 +482,13 @@ func Initialize(db *gorm.DB, target *storage.Broker) error {
 	if provider != nil && broker != nil {
 		broker.Unregister(provider)
 	}
-	instance, err := NewProvider(db)
+	var instance *Provider
+	var err error
+	if migrate {
+		instance, err = NewProvider(db)
+	} else {
+		instance, err = NewProviderWithoutMigration(db)
+	}
 	if err != nil {
 		return err
 	}

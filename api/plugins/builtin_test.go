@@ -31,6 +31,7 @@ func writeBundledControllerArtifacts(t *testing.T) {
 		"nginx-acme-controller-module",
 		"nginx-nginx-management-module",
 		"nginx-log-store-module",
+		"nginx-backup-module",
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(target, entry), []byte("#!/bin/sh\nexit 0\n"), 0o755))
 	}
@@ -81,9 +82,14 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.False(t, mounted["GET /api/dns_credentials"], "acme is still mounted as a builtin")
 	require.False(t, mounted["GET /api/certificate/dns_providers"], "acme is still mounted as a builtin")
 	require.False(t, mounted["GET /api/upgrade/release"], "upgrade is still mounted as a builtin route")
-	require.True(t, mounted["GET /api/auto_backup"], "backup did not mount the auto-backup list")
-	require.True(t, mounted["GET /api/backup"], "backup did not mount the backup route")
-	require.True(t, mounted["POST /api/setup/restore"], "backup did not mount the setup restore route")
+	// The backup archive and auto-backup API are an artifact now.
+	// router/routers.go registers them explicitly, and the core-owned restore
+	// routes are registered directly there too, so the builtin mount no longer
+	// owns any of them.
+	require.False(t, mounted["GET /api/auto_backup"], "backup is still mounted as a builtin")
+	require.False(t, mounted["GET /api/backup"], "backup is still mounted as a builtin")
+	require.False(t, mounted["POST /api/setup/restore"], "backup still mounts the setup restore route")
+	require.False(t, mounted["POST /api/restore"], "backup still mounts the restore route")
 	require.True(t, mounted["GET /api/host/setup/publickey"], "host-mode did not mount the setup wizard")
 	require.True(t, mounted["GET /api/nodes"], "nodes did not mount the node list")
 	require.True(t, mounted["GET /api/dns/domains"], "dns did not mount the domain list")
@@ -283,11 +289,28 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.Contains(t, aiModule.Capabilities, "store:ai/config")
 	require.Contains(t, aiModule.Permissions, "secrets")
 
+	// The backup archive and auto-backup API are an artifact now. The core
+	// keeps the archive service, the restore code, the cron/runner and the
+	// auto-backup storage provider, and router/routers.go registers the
+	// core-owned restore routes directly.
 	backupModule, ok := host.Status("backup")
-	require.True(t, ok)
-	require.True(t, backupModule.Builtin)
+	require.True(t, ok, "the backup artifact was not installed")
+	require.False(t, backupModule.Builtin, "backup is still compiled into the core")
+	require.True(t, backupModule.Installed)
+	require.True(t, backupModule.Enabled)
 	require.Equal(t, []string{"backup"}, backupModule.Provides)
 	require.Equal(t, []string{"files"}, backupModule.Capabilities)
+	require.Equal(t, "local", backupModule.CapabilityScopes["files"])
+	require.Equal(t, []string{"/backup"}, backupModule.Pages)
+	require.Contains(t, backupModule.Permissions, "http")
+	require.Contains(t, backupModule.Permissions, "secrets")
+	backupPrefixes := make([]string, 0, len(backupModule.LegacyRoutes))
+	for _, route := range backupModule.LegacyRoutes {
+		backupPrefixes = append(backupPrefixes, route.Prefix)
+	}
+	require.ElementsMatch(t, []string{"/api/backup", "/api/auto_backup"}, backupPrefixes,
+		"the artifact must claim only the moved routes; restore stays core-owned")
+	require.True(t, host.CapabilityAvailable("backup"))
 
 	// The upgrade discovery API is an artifact too. The WebSocket upgrade
 	// execution stays core-owned in router/routers.go.
@@ -446,6 +469,28 @@ func TestLogStoreInstallerExportsCoreConfigPath(t *testing.T) {
 	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
 }
 
+// TestBackupInstallerExportsCoreConfigPath pins the module environment the
+// artifact needs to load the same app.ini, database and backup settings as the
+// core.
+func TestBackupInstallerExportsCoreConfigPath(t *testing.T) {
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+	writeBundledControllerArtifacts(t)
+
+	previousConfPath := cSettings.ConfPath
+	t.Cleanup(func() { cSettings.ConfPath = previousConfPath })
+	confPath := filepath.Join(t.TempDir(), "app.ini")
+	require.NoError(t, os.WriteFile(confPath, []byte("[database]\nName = database\n"), 0o644))
+	cSettings.ConfPath = confPath
+
+	host, err := getHost()
+	require.NoError(t, err)
+	state, ok := host.Status("backup")
+	require.True(t, ok, "the backup artifact was not installed")
+	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
+}
+
 func TestLocalPagesExposeModuleRoutes(t *testing.T) {
 	resetHostForTest()
 	t.Cleanup(resetHostForTest)
@@ -466,6 +511,8 @@ func TestLocalPagesExposeModuleRoutes(t *testing.T) {
 	require.Equal(t, "nginx-management", byPath["/sites"].Module)
 	require.Equal(t, "cert-store", byPath["/certificates"].Module)
 	require.True(t, byPath["/certificates"].Enabled)
+	require.Equal(t, "backup", byPath["/backup"].Module)
+	require.True(t, byPath["/backup"].Enabled)
 
 	host, err := getHost()
 	require.NoError(t, err)
