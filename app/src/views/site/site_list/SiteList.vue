@@ -155,11 +155,12 @@ async function importSelectedNodeSite() {
   }
   nodeImportLoading.value = true
   try {
-    await site.importFromNode({
+    const response = await site.importFromNode({
       path: selectedNodeSitePath.value,
       description: nodeImportDescription.value,
       namespace_id: nodeImportNamespaceId.value,
     })
+    showImportWarnings(response.warnings)
     nodeImportOpen.value = false
     curd.value?.refresh()
     void refreshNodeInventoryState()
@@ -173,9 +174,17 @@ async function importSelectedNodeSite() {
   }
 }
 
+function showImportWarnings(warnings?: string[]) {
+  if (!warnings?.length)
+    return
+  for (const warning of warnings)
+    message.warning(warning)
+}
+
 async function importNodeSite(entry: NodeSiteInventoryEntry) {
   try {
-    await site.importFromNode({ path: entry.path })
+    const response = await site.importFromNode({ path: entry.path })
+    showImportWarnings(response.warnings)
     message.success($gettext('Site imported'))
     curd.value?.refresh()
     void refreshNodeInventoryState()

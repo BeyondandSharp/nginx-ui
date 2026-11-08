@@ -4,8 +4,11 @@ import (
 	"testing"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/testdb"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
 
 func TestParseAccessList(t *testing.T) {
@@ -48,4 +51,22 @@ func TestResolveCertificateKey(t *testing.T) {
 
 	_, ok = resolveCertificateKey(entries, "/etc/nginx/ssl/missing.crt")
 	require.False(t, ok)
+}
+
+func TestSiteImportWarnings(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(testdb.DSN(t)), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.AccessList{}, &model.Cert{}))
+	previous := model.UseDB()
+	model.Use(db)
+	t.Cleanup(func() { model.Use(previous) })
+
+	content := "include nginx-ui/access/missing.conf;\ninclude snippets/missing.conf;\nssl_certificate /etc/nginx/ssl/missing.crt;\n"
+	warnings := siteImportWarnings(content)
+	require.Len(t, warnings, 3)
+
+	require.NoError(t, db.Create(&model.AccessList{Name: "office", Slug: "office", Fallback: model.AccessFallbackDeny}).Error)
+	require.NoError(t, db.Create(&model.Cert{Name: "existing", SSLCertificatePath: "/etc/nginx/ssl/existing.crt"}).Error)
+	warnings = siteImportWarnings("include nginx-ui/access/office.conf;\nssl_certificate /etc/nginx/ssl/existing.crt;\n")
+	require.Empty(t, warnings)
 }

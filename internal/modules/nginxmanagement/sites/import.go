@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/access_list"
@@ -244,7 +245,54 @@ func ImportSite(c *gin.Context) {
 		return
 	}
 	moduleaudit.Record("nginx-management", "site.import")
-	c.JSON(http.StatusOK, record)
+	c.JSON(http.StatusOK, gin.H{
+		"site":     record,
+		"warnings": siteImportWarnings(payload.Content),
+	})
+}
+
+var importDirective = regexp.MustCompile(`(?m)^\s*(include|ssl_certificate|ssl_certificate_key)\s+([^;]+);`)
+
+// siteImportWarnings reports references the node config makes to controller
+// resources that are not present yet, so an import does not silently produce a
+// broken config.
+func siteImportWarnings(content string) []string {
+	warnings := make([]string, 0)
+	db := model.UseDB()
+	for _, match := range importDirective.FindAllStringSubmatch(content, -1) {
+		directive := match[1]
+		value := strings.TrimSpace(strings.Trim(match[2], `"'`))
+		switch directive {
+		case "include":
+			if slug, ok := access_list.SlugFromInclude(value); ok {
+				if db == nil {
+					continue
+				}
+				var count int64
+				if err := db.Model(&model.AccessList{}).Where("slug = ?", slug).Count(&count).Error; err == nil && count == 0 {
+					warnings = append(warnings, "missing access list: "+slug)
+				}
+				continue
+			}
+			if index := strings.Index(value, "snippets/"); index >= 0 {
+				name := filepath.Base(value[index+len("snippets/"):])
+				if _, err := os.Stat(nginx.GetConfPath("snippets", name)); err != nil {
+					warnings = append(warnings, "missing snippet: "+name)
+				}
+			}
+		case "ssl_certificate", "ssl_certificate_key":
+			if db == nil {
+				continue
+			}
+			var count int64
+			if err := db.Model(&model.Cert{}).
+				Where("ssl_certificate_path = ? OR ssl_certificate_key_path = ?", value, value).
+				Count(&count).Error; err == nil && count == 0 {
+				warnings = append(warnings, "missing certificate record: "+value)
+			}
+		}
+	}
+	return warnings
 }
 
 func addNodeID(ids []uint64, nodeID uint64) []uint64 {
