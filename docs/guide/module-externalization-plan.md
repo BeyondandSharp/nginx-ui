@@ -17,6 +17,7 @@ exposes it through least-privilege storage grants.
 | `terminal` | `nginx-terminal-controller-module` | authentication, caller gates, demo refusal, runtime-agent PTY proxy | 6 |
 | `upgrade` | `nginx-upgrade-module` | upgrade execution (`internal/upgrader` -> risefront restart) | 7 |
 | `cert-store` | `nginx-cert-store-module` | certificate record provider, runtime-node fallback, revocation WebSocket | 8 |
+| `acme` | `nginx-acme-controller-module` | account/DNS credential storage providers, runtime-node fallback, issuance WebSocket | 9 |
 
 ## Common pattern
 
@@ -323,6 +324,74 @@ so a concurrent core write can be lost. The artifact also links core packages
 `query`), so the headless agent dependency guard does not apply to it. This is
 the transitional cost the storage-contract rewrite would remove.
 
+## Phase 9: acme — done
+
+Why last: ACME mixes three surfaces that cannot move together. The management
+HTTP API is a plain controller surface, but certificate issuance is a WebSocket
+that talks to a real CA, and the account/DNS credential storage must stay
+readable when the artifact is disabled or removed.
+
+Delivered:
+
+- `cmd/plugins/acme-controller` (`nginx-acme-controller-module`) and
+  `internal/modules/acme/moduleapi`. The artifact is a transitional
+  lift-and-shift like cert-store: it links the `internal/modules/acme` handler
+  package and rebuilds only the state those handlers read. It serves the
+  account CRUD, registration/rotation, DNS credential CRUD and DNS provider
+  catalog HTTP routes through the generic `http` worker action.
+- Artifact initialization mirrors cert-store: `settings.Init` from the
+  installer-exported `NGINX_UI_CONFIG_PATH`, the in-memory cache, the Gin
+  binding validators, then `cosy.InitDB` on the existing core database. The
+  core models are registered **after** `cosy.InitDB` returns, so its
+  auto-migration loop sees an empty model set and the artifact applies no schema
+  change. The ACME account and DNS credential providers are then registered
+  through new `InitializeWithoutMigration` / `InitializeDnsCredentialsWithoutMigration`
+  entry points on a broker owned by the artifact process, so list/get use the
+  production provider path (filters, pagination, secret encoding) without
+  migrating. `TestServerServesTheAcmeAPI` pins the schema and the redaction
+  behavior.
+- The core owns the ACME account and DNS credential storage providers now.
+  `acme.Bootstrap` runs from `kernel.InitAfterDatabase` next to
+  `certstore.Bootstrap`, so issuance and the runtime-node fallback keep reading
+  the stores when the management artifact is disabled or removed. The compiled
+  acme builtin is gone from `internal/builtinmodules`; `internal/modules/acme`
+  keeps only the handlers, the issuance WebSocket and the bootstrap.
+- `router/routers.go` registers every ACME HTTP route explicitly on the
+  authenticated proxy group with the pre-migration `RequireSecureSession` gates
+  and the `RejectInDemo` gates on registration and rotation. An
+  `acmeRouteHandler(runtimeFallback, artifact)` wrapper keeps a runtime
+  (minimal-agent) node on the core handler, which dispatches registration,
+  rotation and creation to the node's `acme-node` module; every other request
+  dispatches to the artifact.
+- Certificate issuance (`GET /api/domain/:name/cert`) stays core-owned on the
+  WebSocket group with `RequireSecureSession` and `RejectInDemo`, because it
+  talks to a real ACME CA and a runtime node keeps the agent-issued path. It
+  survives an artifact uninstall.
+- Manifest: `http`; provides `acme`; capabilities `dns` and `settings` scoped
+  `local`; legacy prefixes `/api/acme_users`, `/api/dns_credentials`,
+  `/api/certificate/dns_providers` and the singular
+  `/api/certificate/dns_provider` the catalog detail route lives under. The
+  installer exports the core config path and reinstalls when it changes; the
+  controller catalog can reinstall a removed artifact.
+- Router matrix: account and DNS credential list/detail payloads, the DNS
+  provider catalog, anonymous and invalid-token rejection, the runtime-node
+  fallback surviving the artifact removal, the core-owned issuance WebSocket
+  before and after removal, manifest and navigation attribution, the route gate
+  audit, disable/enable, remove, remove + purge, reinstall and the post-removal
+  404.
+- `.github/scripts/build-modules.sh` and the router fixture build this artifact
+  with `CGO_ENABLED=1`, like cert-store, because it opens the SQLite database
+  through gorm's CGO driver.
+
+Limitations: the artifact shares the core SQLite file (busy timeout only
+prevents hard lock errors, and a concurrent core write can be lost), it links
+the core handler package (`internal/modules/acme`, `internal/cert`,
+`internal/nodemodule`, `query`) as a transitional bridge rather than reading
+through the storage contract alone, and it needs CGO. The runtime-node branches
+inside the linked handlers are dead code in the artifact process: the core
+wrapper intercepts runtime nodes before dispatch, and the artifact process has
+no selected-node context.
+
 ## Shared infrastructure follow-ups — done
 
 - CI builds every artifact under `cmd/plugins/` and includes the directory in
@@ -383,10 +452,21 @@ suite.
   through the generic GORM layer, bypassing the versioned certificate provider.
   Concurrent core issuance and an artifact management write can lose an
   update; the busy timeout only prevents hard lock errors.
-- The cert-store artifact is the only controller artifact that requires CGO.
-  Release builds use the musl cross compiler and static linker flags the core
-  build job already installs; a non-Linux developer build needs a working C
-  toolchain for that artifact.
+- The cert-store and acme-controller artifacts require CGO because they open
+  the core SQLite database through gorm's driver. Release builds use the musl
+  cross compiler and static linker flags the core build job already installs; a
+  non-Linux developer build needs a working C toolchain for those artifacts.
+- The acme-controller artifact shares the core SQLite database and writes
+  accounts and DNS credentials through the generic GORM layer. Concurrent core
+  issuance and an artifact management write can lose an update; the busy
+  timeout only prevents hard lock errors.
+- The acme-controller artifact links the core handler package as a transitional
+  bridge. The runtime-node branches inside it never run in the artifact
+  process: the core wrapper intercepts a runtime node before dispatch and the
+  artifact has no selected-node context. The account and DNS credential reads
+  go through the unversioned storage providers the artifact registers on its
+  own broker, so the version field stays 1 and a concurrent core write is not
+  detected by optimistic concurrency.
 - A module-level feature flag (code completion disabled) cannot reject a
   WebSocket handshake before the gateway upgrades the connection. The artifact
   closes the upgraded connection instead. Uninstalled or disabled modules are

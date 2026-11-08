@@ -27,11 +27,23 @@ type DnsCredentialProvider struct {
 
 // NewDnsCredentialProvider returns a provider over DNS credentials.
 func NewDnsCredentialProvider(db *gorm.DB) (*DnsCredentialProvider, error) {
-	if db == nil {
-		return nil, errors.New("database is required")
+	provider, err := NewDnsCredentialProviderWithoutMigration(db)
+	if err != nil {
+		return nil, err
 	}
 	if err := db.AutoMigrate(&model.DnsCredential{}); err != nil {
 		return nil, err
+	}
+	return provider, nil
+}
+
+// NewDnsCredentialProviderWithoutMigration returns a provider over a database
+// the caller has already migrated. An artifact that shares the core database
+// must not apply a schema change from its own process, so it uses this
+// constructor.
+func NewDnsCredentialProviderWithoutMigration(db *gorm.DB) (*DnsCredentialProvider, error) {
+	if db == nil {
+		return nil, errors.New("database is required")
 	}
 	return &DnsCredentialProvider{db: db}, nil
 }
@@ -224,6 +236,18 @@ var (
 
 // InitializeDnsCredentials registers the provider and installs the read client.
 func InitializeDnsCredentials(db *gorm.DB, target *storage.Broker) error {
+	return initializeDnsCredentials(db, target, true)
+}
+
+// InitializeDnsCredentialsWithoutMigration registers the provider on a database
+// the core has already migrated. The acme controller artifact opens the core
+// database from its own process and must not run a migration, so it uses this
+// entry point.
+func InitializeDnsCredentialsWithoutMigration(db *gorm.DB, target *storage.Broker) error {
+	return initializeDnsCredentials(db, target, false)
+}
+
+func initializeDnsCredentials(db *gorm.DB, target *storage.Broker, migrate bool) error {
 	dnsStateMu.Lock()
 	defer dnsStateMu.Unlock()
 	if dnsProvider != nil && dnsBroker == target && dnsClient != nil {
@@ -232,7 +256,13 @@ func InitializeDnsCredentials(db *gorm.DB, target *storage.Broker) error {
 	if dnsProvider != nil && dnsBroker != nil {
 		dnsBroker.Unregister(dnsProvider)
 	}
-	instance, err := NewDnsCredentialProvider(db)
+	var instance *DnsCredentialProvider
+	var err error
+	if migrate {
+		instance, err = NewDnsCredentialProvider(db)
+	} else {
+		instance, err = NewDnsCredentialProviderWithoutMigration(db)
+	}
 	if err != nil {
 		return err
 	}

@@ -25,6 +25,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/ingress"
 	"github.com/0xJacky/Nginx-UI/internal/mcp"
+	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	aistore "github.com/0xJacky/Nginx-UI/internal/modules/ai/store"
 	auditmodule "github.com/0xJacky/Nginx-UI/internal/modules/audit"
 	logstore "github.com/0xJacky/Nginx-UI/internal/modules/logstore"
@@ -109,6 +110,14 @@ func InitAfterDatabase(ctx context.Context) {
 		func(context.Context) {
 			if err := notifystore.Bootstrap(); err != nil {
 				logger.Warnf("Notification storage bootstrap: %v", err)
+			}
+		},
+		// ACME account and DNS credential storage are core services: issuance
+		// and the runtime-node fallback read through them even when the acme
+		// management module is disabled or removed.
+		func(context.Context) {
+			if err := acme.Bootstrap(); err != nil {
+				logger.Warnf("ACME storage bootstrap: %v", err)
 			}
 		},
 		// Certificate records are a core service: acme issuance writes through

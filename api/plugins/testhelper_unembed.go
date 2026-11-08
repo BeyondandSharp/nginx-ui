@@ -16,3 +16,11 @@ func UninstallArtifactModuleForTest(name string) ([]string, error) {
 	}
 	return h.Uninstall(name, false)
 }
+
+// ResetHostForTest drops the process-wide local module host. The router
+// artifact fixture uses it after a test bound the builtin storage providers to
+// a throwaway database, so the next test rebuilds the host against its own
+// database and settings instead of inheriting the previous test's handles.
+func ResetHostForTest() {
+	resetHostForTest()
+}

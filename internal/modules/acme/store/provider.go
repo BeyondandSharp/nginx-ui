@@ -35,11 +35,22 @@ type Provider struct {
 
 // NewProvider returns a provider over ACME accounts.
 func NewProvider(db *gorm.DB) (*Provider, error) {
-	if db == nil {
-		return nil, errors.New("database is required")
+	provider, err := NewProviderWithoutMigration(db)
+	if err != nil {
+		return nil, err
 	}
 	if err := db.AutoMigrate(&model.AcmeUser{}); err != nil {
 		return nil, err
+	}
+	return provider, nil
+}
+
+// NewProviderWithoutMigration returns a provider over a database the caller has
+// already migrated. An artifact that shares the core database must not apply a
+// schema change from its own process, so it uses this constructor.
+func NewProviderWithoutMigration(db *gorm.DB) (*Provider, error) {
+	if db == nil {
+		return nil, errors.New("database is required")
 	}
 	return &Provider{db: db}, nil
 }
@@ -265,6 +276,17 @@ var (
 
 // Initialize registers the provider and installs the read client.
 func Initialize(db *gorm.DB, target *storage.Broker) error {
+	return initialize(db, target, true)
+}
+
+// InitializeWithoutMigration registers the provider on a database the core has
+// already migrated. The acme controller artifact opens the core database from
+// its own process and must not run a migration, so it uses this entry point.
+func InitializeWithoutMigration(db *gorm.DB, target *storage.Broker) error {
+	return initialize(db, target, false)
+}
+
+func initialize(db *gorm.DB, target *storage.Broker, migrate bool) error {
 	stateMu.Lock()
 	defer stateMu.Unlock()
 	if provider != nil && broker == target && client != nil {
@@ -273,7 +295,13 @@ func Initialize(db *gorm.DB, target *storage.Broker) error {
 	if provider != nil && broker != nil {
 		broker.Unregister(provider)
 	}
-	instance, err := NewProvider(db)
+	var instance *Provider
+	var err error
+	if migrate {
+		instance, err = NewProvider(db)
+	} else {
+		instance, err = NewProviderWithoutMigration(db)
+	}
 	if err != nil {
 		return err
 	}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	acmecontrollerapi "github.com/0xJacky/Nginx-UI/internal/modules/acme/moduleapi"
 	certstoremoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/certstore/moduleapi"
 	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
 	"github.com/0xJacky/Nginx-UI/internal/modules/upgrade/moduleapi"
@@ -38,6 +39,7 @@ func EnsureBundledControllerModules() error {
 	_ = installTerminalModule(host)
 	_ = installUpgradeModule(host)
 	_ = installCertStoreModule(host)
+	_ = installAcmeModule(host)
 	return nil
 }
 
@@ -407,6 +409,49 @@ func installCertStoreModule(host *coremodules.Host) error {
 			{Prefix: "/api/cert_parse_archive"},
 			{Prefix: "/api/cert_sync"},
 			{Prefix: "/api/self_signed_cert"},
+		},
+	}, artifact)
+	return err
+}
+
+// installAcmeModule installs the acme controller artifact. The artifact serves
+// the ACME account, DNS credential and DNS provider HTTP API from the same
+// app.ini and SQLite database as the core, so the installer exports the
+// configuration path and reinstalls when it changes. The core keeps the ACME
+// account and DNS credential storage providers (issuance and the runtime-node
+// fallback read through them), the runtime-node handlers and the certificate
+// issuance WebSocket, because it talks to a real ACME CA.
+func installAcmeModule(host *coremodules.Host) error {
+	const name, entry = "acme", "nginx-acme-controller-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	env := coreConfigPathEnv()
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		slices.Contains(state.Capabilities, "dns") &&
+		state.Env[acmecontrollerapi.ConfigPathEnv] == env[acmecontrollerapi.ConfigPathEnv] {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256:      hex.EncodeToString(sum[:]),
+		Permissions: []string{"http"},
+		Provides:    []string{"acme"},
+		// Issuance needs a DNS provider for DNS-01 and the settings interface
+		// for the CA directory; both are provided by this core.
+		Capabilities:     []string{"dns", "settings"},
+		CapabilityScopes: map[string]string{"dns": "local", "settings": "local"},
+		Env:              env,
+		LegacyRoutes: []agentapi.ModuleLegacyRoute{
+			{Prefix: "/api/acme_users"},
+			{Prefix: "/api/dns_credentials"},
+			{Prefix: "/api/certificate/dns_providers"},
+			// The catalog detail route lives under the singular prefix, which
+			// the plural entry above does not claim.
+			{Prefix: "/api/certificate/dns_provider"},
 		},
 	}, artifact)
 	return err

@@ -12,6 +12,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/system"
 	"github.com/0xJacky/Nginx-UI/internal/audit"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
@@ -69,6 +70,23 @@ func selfcheckRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.Handle
 // The artifact handler stays a parameter so a test can prove the runtime
 // branch never reaches it.
 func certStoreRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if nodecontext.IsRuntime(c) {
+			runtimeFallback(c)
+			return
+		}
+		artifact(c)
+	}
+}
+
+// acmeRouteHandler selects who serves an ACME management route. A runtime
+// (minimal-agent) node cannot host a controller artifact, and the ACME account
+// and DNS credential handlers dispatch registration and rotation to the node's
+// acme-node module, so the controller keeps the pre-migration handler for that
+// case. Every other request, including a local full core, dispatches to the
+// acme controller artifact. Certificate issuance is not part of this wrapper:
+// its WebSocket stays core-owned.
+func acmeRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if nodecontext.IsRuntime(c) {
 			runtimeFallback(c)
@@ -307,6 +325,59 @@ func InitRouter() {
 				middleware.RequireSecureSession(),
 				certStoreRouteHandler(certstore.ModifySelfSignedCert, modules.DispatchLegacy))
 
+			// The ACME management API moved into the acme controller artifact:
+			// account CRUD, registration and key rotation, DNS credentials and
+			// the DNS provider catalog. The routes are registered explicitly so
+			// the group middleware runs before the artifact dispatch, and every
+			// mutation keeps the secure-session step-up gate (registration and
+			// rotation also keep the demo refusal) it had as a builtin. A
+			// runtime node is served by the core handler because a minimal agent
+			// cannot host a controller artifact and the handlers dispatch to the
+			// node's acme-node module. Certificate issuance stays core-owned on
+			// the WebSocket group below.
+			migrated.GET("/certificate/dns_providers",
+				acmeRouteHandler(acme.GetDNSProvidersList, modules.DispatchLegacy))
+			migrated.GET("/certificate/dns_provider/:code",
+				acmeRouteHandler(acme.GetDNSProvider, modules.DispatchLegacy))
+			migrated.GET("/dns_credentials",
+				acmeRouteHandler(acme.GetDnsCredentialList, modules.DispatchLegacy))
+			migrated.GET("/dns_credentials/:id",
+				acmeRouteHandler(acme.GetDnsCredential, modules.DispatchLegacy))
+			migrated.POST("/dns_credentials",
+				middleware.RequireSecureSession(),
+				acmeRouteHandler(acme.AddDnsCredential, modules.DispatchLegacy))
+			migrated.POST("/dns_credentials/:id",
+				middleware.RequireSecureSession(),
+				acmeRouteHandler(acme.EditDnsCredential, modules.DispatchLegacy))
+			migrated.DELETE("/dns_credentials/:id",
+				middleware.RequireSecureSession(),
+				acmeRouteHandler(acme.DeleteDnsCredential, modules.DispatchLegacy))
+
+			migrated.GET("/acme_users",
+				acmeRouteHandler(acme.GetAcmeUserList, modules.DispatchLegacy))
+			migrated.GET("/acme_users/:id",
+				acmeRouteHandler(acme.GetAcmeUser, modules.DispatchLegacy))
+			migrated.POST("/acme_users",
+				middleware.RequireSecureSession(),
+				acmeRouteHandler(acme.CreateAcmeUser, modules.DispatchLegacy))
+			migrated.POST("/acme_users/:id",
+				middleware.RequireSecureSession(),
+				acmeRouteHandler(acme.ModifyAcmeUser, modules.DispatchLegacy))
+			// Registration creates an account on the upstream CA and rotation
+			// changes its key there, so both keep the demo refusal.
+			migrated.POST("/acme_users/:id/register",
+				middleware.RequireSecureSession(), middleware.RejectInDemo(),
+				acmeRouteHandler(acme.RegisterAcmeUser, modules.DispatchLegacy))
+			migrated.POST("/acme_users/:id/rotate",
+				middleware.RequireSecureSession(), middleware.RejectInDemo(),
+				acmeRouteHandler(acme.RotateAcmeUser, modules.DispatchLegacy))
+			migrated.DELETE("/acme_users/:id",
+				middleware.RequireSecureSession(),
+				acmeRouteHandler(acme.DestroyAcmeUser, modules.DispatchLegacy))
+			migrated.PATCH("/acme_users/:id",
+				middleware.RequireSecureSession(),
+				acmeRouteHandler(acme.RecoverAcmeUser, modules.DispatchLegacy))
+
 			// The upgrade discovery API moved into the upgrade artifact. The
 			// upgrade execution itself stays core-owned on the WebSocket group
 			// below, because it restarts this process. /api/upgrade is not a
@@ -363,6 +434,13 @@ func InitRouter() {
 			// controller-served feed.
 			w.GET("/certs/:id/revoke",
 				middleware.RequireSecureSession(), middleware.RejectInDemo(), certstore.RevokeCert)
+			// Certificate issuance stays in the core process: it talks to a
+			// real ACME CA and a minimal agent cannot host a controller
+			// artifact. The acme artifact claims the management HTTP prefixes
+			// only, so issuance keeps the secure-session and demo guards it had
+			// as a builtin, and a runtime node keeps the agent-issued path.
+			w.GET("/domain/:name/cert",
+				middleware.RequireSecureSession(), middleware.RejectInDemo(), acme.IssueCert)
 			// The upgrade execution stays in the core process: it runs
 			// internal/upgrader and restarts this process through risefront.
 			// The artifact claims the HTTP /api/upgrade prefix only, so this

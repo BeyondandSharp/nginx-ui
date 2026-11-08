@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
-	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
 	hostmode "github.com/0xJacky/Nginx-UI/internal/modules/hostmode"
@@ -32,7 +31,6 @@ var modules = []coremodules.Builtin{
 	logmanagement.New(),
 	logstore.New(),
 	logcollect.New(),
-	acme.New(),
 	backupmodule.New(),
 	hostmode.New(),
 	nodesmodule.New(),
