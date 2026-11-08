@@ -18,6 +18,29 @@ const inventoryOpen = ref(false)
 const inventoryLoading = ref(false)
 const inventorySummary = ref<Array<{ id: number, name: string, total: number, unmanaged: number, drifted: number, error?: string }>>([])
 
+const inventoryTotals = computed(() => inventorySummary.value.reduce(
+  (totals, node) => ({
+    unmanaged: totals.unmanaged + node.unmanaged,
+    drifted: totals.drifted + node.drifted,
+  }),
+  { unmanaged: 0, drifted: 0 },
+))
+
+const inventorySignature = computed(() => inventorySummary.value
+  .map(node => `${node.id}:${node.unmanaged}:${node.drifted}`)
+  .join('|'))
+const dismissedInventorySignature = ref(localStorage.getItem('node-inventory-dismissed') ?? '')
+
+function dismissInventoryAlert() {
+  dismissedInventorySignature.value = inventorySignature.value
+  localStorage.setItem('node-inventory-dismissed', inventorySignature.value)
+}
+
+const showInventoryAlert = computed(() =>
+  (inventoryTotals.value.unmanaged > 0 || inventoryTotals.value.drifted > 0)
+  && inventorySignature.value !== dismissedInventorySignature.value,
+)
+
 const inventoryColumns = [
   {
     title: $gettext('Name'),
@@ -42,14 +65,6 @@ const inventoryColumns = [
   },
 ]
 
-const inventoryTotals = computed(() => inventorySummary.value.reduce(
-  (totals, node) => ({
-    unmanaged: totals.unmanaged + node.unmanaged,
-    drifted: totals.drifted + node.drifted,
-  }),
-  { unmanaged: 0, drifted: 0 },
-))
-
 async function loadInventorySummary(refresh = false) {
   try {
     const response = await nodeApi.getInventorySummary(refresh)
@@ -71,8 +86,14 @@ async function openInventorySummary(refresh = false) {
   }
 }
 
+let inventoryRefreshTimer: ReturnType<typeof setInterval> | null = null
 onMounted(() => {
   void loadInventorySummary()
+  inventoryRefreshTimer = setInterval(() => void loadInventorySummary(), 60_000)
+})
+onBeforeUnmount(() => {
+  if (inventoryRefreshTimer)
+    clearInterval(inventoryRefreshTimer)
 })
 
 // Auto refresh logic
@@ -194,7 +215,7 @@ const inTrash = computed(() => {
 <template>
   <div>
     <AAlert
-      v-if="inventoryTotals.unmanaged || inventoryTotals.drifted"
+      v-if="showInventoryAlert"
       type="warning"
       show-icon
       class="mb-3"
@@ -206,6 +227,9 @@ const inTrash = computed(() => {
         }) }}
         <AButton size="small" type="link" @click="openInventorySummary()">
           {{ $gettext('View') }}
+        </AButton>
+        <AButton size="small" type="link" @click="dismissInventoryAlert">
+          {{ $gettext('Dismiss') }}
         </AButton>
       </template>
     </AAlert>
