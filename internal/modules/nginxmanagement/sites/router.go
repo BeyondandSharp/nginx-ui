@@ -1,64 +1,88 @@
 package sites
 
 import (
+	"net/http"
+
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/routereg"
 	"github.com/gin-gonic/gin"
 )
 
-func InitRouter(r *gin.RouterGroup) {
-	r.GET("sites", GetSiteList)
-	r.GET("sites/:name", GetSite)
-	r.GET("sites/:name/logs", GetSiteLogs)
-	r.GET("site_inventory", GetSiteInventory)
-	r.GET("node_inventory", GetNodeInventory)
+// httpRoutes is the site management HTTP surface. It is shared by the package
+// route init, the core dispatch registration and the controller artifact.
+var httpRoutes = []routereg.Route{
+	{Method: http.MethodGet, Path: "/sites", Handler: GetSiteList},
+	{Method: http.MethodGet, Path: "/sites/:name", Handler: GetSite},
+	{Method: http.MethodGet, Path: "/sites/:name/logs", Handler: GetSiteLogs},
+	{Method: http.MethodGet, Path: "/site_inventory", Handler: GetSiteInventory},
+	{Method: http.MethodGet, Path: "/node_inventory", Handler: GetNodeInventory},
 
-	// site navigation endpoints
-	r.GET("site_navigation", GetSiteNavigation)
-	r.GET("site_navigation/status", GetSiteNavigationStatus)
-	r.GET("site_navigation/health_check/:id", GetHealthCheck)
+	// Site navigation reads expose the core in-memory site-check state, so they
+	// stay core-owned. The mutations below write the configuration and can be
+	// served by the artifact.
+	{Method: http.MethodGet, Path: "/site_navigation", Handler: GetSiteNavigation, CoreOwned: true},
+	{Method: http.MethodGet, Path: "/site_navigation/status", Handler: GetSiteNavigationStatus, CoreOwned: true},
+	{Method: http.MethodGet, Path: "/site_navigation/health_check/:id", Handler: GetHealthCheck},
 	// The request body controls the outbound destination, so this is an
 	// arbitrary-fetch primitive. Demo visitors do not get one.
-	r.POST("site_navigation/test_health_check/:id", middleware.RequireSecureSession(), middleware.RejectInDemo(), TestHealthCheck)
+	{Method: http.MethodPost, Path: "/site_navigation/test_health_check/:id",
+		Handler: TestHealthCheck, Secure: true, Demo: true},
 
-	o := r.Group("", middleware.RequireSecureSession())
-	{
-		o.PUT("sites", BatchUpdateSites)
-		o.POST("site_import", ImportSite)
-		o.POST("snippet_import", ImportSnippet)
-		o.POST("access_list_import", ImportAccessList)
-		o.POST("stream_import", ImportStream)
-		o.POST("certificate_import", ImportCertificate)
-		o.POST("sites/:name/advance", DomainEditByAdvancedMode)
-		o.POST("auto_cert/:name", AddDomainToAutoCert)
-		o.DELETE("auto_cert/:name", RemoveDomainFromAutoCert)
-		o.POST("site_navigation/order", UpdateSiteOrder)
-		o.POST("site_navigation/health_check/:id", middleware.RejectInDemo(), UpdateHealthCheck)
-		o.PUT("site_navigation/health_check/sync", middleware.RejectInDemo(), SyncHealthCheck)
+	{Method: http.MethodPut, Path: "/sites", Handler: BatchUpdateSites, Secure: true},
+	{Method: http.MethodPost, Path: "/site_import", Handler: ImportSite, Secure: true},
+	{Method: http.MethodPost, Path: "/snippet_import", Handler: ImportSnippet, Secure: true},
+	{Method: http.MethodPost, Path: "/access_list_import", Handler: ImportAccessList, Secure: true},
+	{Method: http.MethodPost, Path: "/stream_import", Handler: ImportStream, Secure: true},
+	{Method: http.MethodPost, Path: "/certificate_import", Handler: ImportCertificate, Secure: true},
+	{Method: http.MethodPost, Path: "/sites/:name/advance", Handler: DomainEditByAdvancedMode, Secure: true},
+	{Method: http.MethodPost, Path: "/auto_cert/:name", Handler: AddDomainToAutoCert, Secure: true},
+	{Method: http.MethodDelete, Path: "/auto_cert/:name", Handler: RemoveDomainFromAutoCert, Secure: true},
+	{Method: http.MethodPost, Path: "/site_navigation/order", Handler: UpdateSiteOrder, Secure: true},
+	{Method: http.MethodPost, Path: "/site_navigation/health_check/:id",
+		Handler: UpdateHealthCheck, Secure: true, Demo: true},
+	{Method: http.MethodPut, Path: "/site_navigation/health_check/sync",
+		Handler: SyncHealthCheck, Secure: true, Demo: true},
 
-		// batch enable sites
-		o.POST("sites/batch/enable", BatchEnableSites)
-		// batch disable sites
-		o.POST("sites/batch/disable", BatchDisableSites)
-		// batch enable maintenance mode for sites
-		o.POST("sites/batch/maintenance", BatchEnableMaintenanceSites)
-		// rename site
-		o.POST("sites/:name/rename", RenameSite)
-		// enable site
-		o.POST("sites/:name/enable", EnableSite)
-		// disable site
-		o.POST("sites/:name/disable", DisableSite)
-		// save site
-		o.POST("sites/:name", SaveSite)
-		// delete site
-		o.DELETE("sites/:name", DeleteSite)
-		// duplicate site
-		o.POST("sites/:name/duplicate", DuplicateSite)
-		// enable maintenance mode for site
-		o.POST("sites/:name/maintenance", EnableMaintenanceSite)
-		// HTTPS onboarding pre-flight check. It probes the local challenge
-		// port and resolves DNS, so demo visitors do not get it.
-		o.POST("sites/:name/https/check", middleware.RejectInDemo(), CheckSiteHTTPS)
-	}
+	// batch enable sites
+	{Method: http.MethodPost, Path: "/sites/batch/enable", Handler: BatchEnableSites, Secure: true},
+	// batch disable sites
+	{Method: http.MethodPost, Path: "/sites/batch/disable", Handler: BatchDisableSites, Secure: true},
+	// batch enable maintenance mode for sites
+	{Method: http.MethodPost, Path: "/sites/batch/maintenance", Handler: BatchEnableMaintenanceSites, Secure: true},
+	// rename site
+	{Method: http.MethodPost, Path: "/sites/:name/rename", Handler: RenameSite, Secure: true},
+	// enable site
+	{Method: http.MethodPost, Path: "/sites/:name/enable", Handler: EnableSite, Secure: true},
+	// disable site
+	{Method: http.MethodPost, Path: "/sites/:name/disable", Handler: DisableSite, Secure: true},
+	// save site
+	{Method: http.MethodPost, Path: "/sites/:name", Handler: SaveSite, Secure: true},
+	// delete site
+	{Method: http.MethodDelete, Path: "/sites/:name", Handler: DeleteSite, Secure: true},
+	// duplicate site
+	{Method: http.MethodPost, Path: "/sites/:name/duplicate", Handler: DuplicateSite, Secure: true},
+	// enable maintenance mode for site
+	{Method: http.MethodPost, Path: "/sites/:name/maintenance", Handler: EnableMaintenanceSite, Secure: true},
+	// HTTPS onboarding pre-flight check. It probes the local challenge port
+	// and resolves DNS, so demo visitors do not get it.
+	{Method: http.MethodPost, Path: "/sites/:name/https/check",
+		Handler: CheckSiteHTTPS, Secure: true, Demo: true},
+}
+
+// InitRouter registers the site routes with the builtin gates.
+func InitRouter(r *gin.RouterGroup) {
+	routereg.RegisterCore(r, httpRoutes, nil)
+}
+
+// RegisterCoreHTTP registers the site routes with the builtin gates for the
+// core router. wrap selects the artifact dispatch for a local full node.
+func RegisterCoreHTTP(r *gin.RouterGroup, wrap func(gin.HandlerFunc) gin.HandlerFunc) {
+	routereg.RegisterCore(r, httpRoutes, wrap)
+}
+
+// RegisterArtifactHTTP registers the routes the controller artifact serves.
+func RegisterArtifactHTTP(r *gin.RouterGroup) {
+	routereg.RegisterArtifact(r, httpRoutes)
 }
 
 // InitWebSocketRouter registers the site WebSocket endpoints (site navigation

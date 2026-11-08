@@ -14,7 +14,6 @@ import (
 	logcollect "github.com/0xJacky/Nginx-UI/internal/modules/logcollect"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement"
 	logstore "github.com/0xJacky/Nginx-UI/internal/modules/logstore"
-	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement"
 	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
 	"github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
@@ -27,7 +26,6 @@ var modules = []coremodules.Builtin{
 	settingsmodule.New(),
 	usersbase.New(),
 	usersext.New(),
-	nginxmanagement.New(),
 	logmanagement.New(),
 	logstore.New(),
 	logcollect.New(),

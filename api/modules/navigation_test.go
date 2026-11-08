@@ -53,24 +53,15 @@ func TestNavigationForLocalNode(t *testing.T) {
 	if payload.Pages == nil {
 		t.Fatal("pages must be an array")
 	}
-	// The dashboard page moved into the metrics-display artifact, so a core
-	// without the artifact no longer reports it.
+	// The dashboard and sites pages moved into controller artifacts, so a core
+	// without those artifacts no longer reports them. The router
+	// externalization matrix covers the installed case.
 	for i := range payload.Pages {
-		if payload.Pages[i].Path == "/dashboard" {
+		switch payload.Pages[i].Path {
+		case "/dashboard":
 			t.Fatalf("dashboard page is still reported by the core without the artifact: %+v", payload.Pages[i])
+		case "/sites":
+			t.Fatalf("sites page is still reported by the core without the artifact: %+v", payload.Pages[i])
 		}
-	}
-	// A page whose capability has no provider keeps its missing capabilities.
-	var sites *NavigationPage
-	for i := range payload.Pages {
-		if payload.Pages[i].Path == "/sites" {
-			sites = &payload.Pages[i]
-		}
-	}
-	if sites == nil {
-		t.Fatal("sites page is missing from the navigation")
-	}
-	if len(sites.MissingCapabilities) != 1 || sites.MissingCapabilities[0] != "files" {
-		t.Fatalf("sites missing capabilities = %v, want [files] with no files provider", sites.MissingCapabilities)
 	}
 }

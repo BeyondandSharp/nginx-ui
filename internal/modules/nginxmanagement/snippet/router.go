@@ -1,24 +1,37 @@
 package snippet
 
 import (
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"net/http"
+
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/routereg"
 	"github.com/gin-gonic/gin"
 )
 
-// InitRouter registers the snippet endpoints.
-func InitRouter(r *gin.RouterGroup) {
-	r.GET("snippets", GetSnippets)
-	r.GET("snippets/:file", GetSnippet)
-	r.GET("snippet_sync", GetSnippetSync)
-	r.POST("snippet_preview", PreviewSnippet)
-	r.GET("snippet_templates", GetBuiltinTemplates)
-	r.GET("snippet_templates/:name", GetBuiltinTemplate)
+// httpRoutes is the snippet management HTTP surface.
+var httpRoutes = []routereg.Route{
+	{Method: http.MethodGet, Path: "/snippets", Handler: GetSnippets},
+	{Method: http.MethodGet, Path: "/snippets/:file", Handler: GetSnippet},
+	{Method: http.MethodGet, Path: "/snippet_sync", Handler: GetSnippetSync},
+	{Method: http.MethodPost, Path: "/snippet_preview", Handler: PreviewSnippet},
+	{Method: http.MethodGet, Path: "/snippet_templates", Handler: GetBuiltinTemplates},
+	{Method: http.MethodGet, Path: "/snippet_templates/:name", Handler: GetBuiltinTemplate},
+	{Method: http.MethodPost, Path: "/snippets", Handler: CreateSnippet, Secure: true},
+	{Method: http.MethodPost, Path: "/snippets/:file", Handler: ModifySnippet, Secure: true},
+	{Method: http.MethodDelete, Path: "/snippets/:file", Handler: DeleteSnippet, Secure: true},
+	{Method: http.MethodPost, Path: "/snippet_sync", Handler: SaveSnippetSync, Secure: true},
+}
 
-	o := r.Group("", middleware.RequireSecureSession())
-	{
-		o.POST("snippets", CreateSnippet)
-		o.POST("snippets/:file", ModifySnippet)
-		o.DELETE("snippets/:file", DeleteSnippet)
-		o.POST("snippet_sync", SaveSnippetSync)
-	}
+// InitRouter registers the snippet routes with the builtin gates.
+func InitRouter(r *gin.RouterGroup) {
+	routereg.RegisterCore(r, httpRoutes, nil)
+}
+
+// RegisterCoreHTTP registers the snippet routes for the core router.
+func RegisterCoreHTTP(r *gin.RouterGroup, wrap func(gin.HandlerFunc) gin.HandlerFunc) {
+	routereg.RegisterCore(r, httpRoutes, wrap)
+}
+
+// RegisterArtifactHTTP registers the routes the controller artifact serves.
+func RegisterArtifactHTTP(r *gin.RouterGroup) {
+	routereg.RegisterArtifact(r, httpRoutes)
 }

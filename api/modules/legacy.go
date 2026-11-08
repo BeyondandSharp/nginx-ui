@@ -12,6 +12,7 @@ import (
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
+	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 )
 
@@ -161,6 +162,23 @@ func DispatchLegacy(c *gin.Context) {
 	c.Abort()
 }
 
+// currentUserID returns the authenticated caller id of the request. The module
+// worker cannot read the Gin context, and the management handlers resolve the
+// caller through middleware.CurrentUser for the author recorded on writes and
+// the identity used for node synchronization, so the dispatcher forwards the
+// id as action data.
+func currentUserID(c *gin.Context) uint64 {
+	value, ok := c.Get("user")
+	if !ok {
+		return 0
+	}
+	user, ok := value.(*model.User)
+	if !ok || user == nil {
+		return 0
+	}
+	return user.ID
+}
+
 // dispatchToModule finds the claiming module and invokes it with HTTP
 // semantics. It returns false when no module claims the request.
 func dispatchToModule(c *gin.Context, path string, legacy bool) bool {
@@ -200,10 +218,13 @@ func dispatchToModule(c *gin.Context, path string, legacy bool) bool {
 			"query": c.Request.URL.RawQuery, "body": string(body),
 			"legacy": legacy,
 			// An artifact handler cannot read the Gin context, so the
-			// dispatcher forwards the service-token rule as data. A read-only
-			// token must keep its secret redaction after the API moves into
-			// the module.
+			// dispatcher forwards the service-token rule and the authenticated
+			// caller as data. A read-only token must keep its secret
+			// redaction after the API moves into the module, and the
+			// management handlers resolve the caller for the history entries
+			// they write.
 			"read_only_token": internalmcp.IsReadOnlyServiceTokenRequest(c),
+			"user":            currentUserID(c),
 		})
 		if runErr != nil {
 			c.JSON(http.StatusBadGateway, gin.H{"message": runErr.Error()})
@@ -261,6 +282,7 @@ func DispatchLegacyStream(c *gin.Context) {
 				"query": c.Request.URL.RawQuery, "body": string(body),
 				"legacy":          true,
 				"read_only_token": internalmcp.IsReadOnlyServiceTokenRequest(c),
+				"user":            currentUserID(c),
 			},
 			func(start agentapi.ModuleStreamStart) error {
 				started = true
