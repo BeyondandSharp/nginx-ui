@@ -27,6 +27,7 @@ import (
 	auditmodule "github.com/0xJacky/Nginx-UI/internal/modules/audit"
 	logstore "github.com/0xJacky/Nginx-UI/internal/modules/logstore"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog"
+	metricstore "github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/store"
 	notifystore "github.com/0xJacky/Nginx-UI/internal/modules/notify/store"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/internal/passkey"
@@ -115,6 +116,13 @@ func InitAfterDatabase(ctx context.Context) {
 		func(context.Context) {
 			if err := auditmodule.Bootstrap(); err != nil {
 				logger.Warnf("Audit module bootstrap: %v", err)
+			}
+		},
+		// The metrics-display artifact reads the collector state, the analytics
+		// history and the node map through read-only collections the core owns.
+		func(context.Context) {
+			if err := metricstore.Bootstrap(); err != nil {
+				logger.Warnf("Metrics storage bootstrap: %v", err)
 			}
 		},
 	}
