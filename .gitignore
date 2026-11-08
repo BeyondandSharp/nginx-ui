@@ -31,7 +31,8 @@ log-index/
 GeoLite2-City.mmdb
 GeoLite2-City.mmdb.xz
 enterprise.mmdb
-nginx/
+# Root-only nginx build directory. Do not match api/nginx/, which holds source.
+/nginx/
 *.log
 .claude/settings.local.json
 
