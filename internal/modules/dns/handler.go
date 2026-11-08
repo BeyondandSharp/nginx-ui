@@ -196,30 +196,130 @@ func GetDomain(c *gin.Context) {
 	c.JSON(http.StatusOK, domain)
 }
 
+type domainPayload struct {
+	Domain          string `json:"domain" binding:"required"`
+	Description     string `json:"description"`
+	DnsCredentialID uint64 `json:"dns_credential_id" binding:"required"`
+}
+
 func CreateDomain(c *gin.Context) {
-	cosy.Core[model.DnsDomain](c).
-		SetValidRules(gin.H{
-			"domain":            "required",
-			"description":       "omitempty",
-			"dns_credential_id": "required",
-		}).
-		BeforeExecuteHook(domainMutationHook(dnsService.NewService(), false)).
-		Create()
+	var payload domainPayload
+	if !cosy.BindAndValid(c, &payload) {
+		return
+	}
+	domain, ok := prepareDomain(c, payload, 0)
+	if !ok {
+		return
+	}
+	created, err := dnsstore.PutDnsDomain(c.Request.Context(), domain)
+	if isDnsStorageUnavailable(err) {
+		db := model.UseDB()
+		if db == nil {
+			cosy.ErrHandler(c, errors.New("database is not initialized"))
+			return
+		}
+		if err := db.Create(domain).Error; err != nil {
+			cosy.ErrHandler(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, domain)
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, created)
 }
 
 func UpdateDomain(c *gin.Context) {
-	cosy.Core[model.DnsDomain](c).
-		SetValidRules(gin.H{
-			"domain":            "required",
-			"description":       "omitempty",
-			"dns_credential_id": "required",
-		}).
-		BeforeExecuteHook(domainMutationHook(dnsService.NewService(), true)).
-		Modify()
+	var payload domainPayload
+	if !cosy.BindAndValid(c, &payload) {
+		return
+	}
+	id := cast.ToUint64(c.Param("id"))
+	existing, err := dnsstore.Get(c.Request.Context(), id)
+	if isDnsStorageUnavailable(err) {
+		legacyUpdateDomain(c, id, payload)
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	prepared, ok := prepareDomain(c, payload, existing.ID)
+	if !ok {
+		return
+	}
+	existing.Domain = prepared.Domain
+	existing.Description = prepared.Description
+	existing.DnsCredentialID = prepared.DnsCredentialID
+	updated, err := dnsstore.PutDnsDomain(c.Request.Context(), existing)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, updated)
+}
+
+func prepareDomain(c *gin.Context, payload domainPayload, excludeID uint64) (*model.DnsDomain, bool) {
+	normalized, err := dnsService.NormalizeDomain(payload.Domain)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return nil, false
+	}
+	credential, err := dnsService.LoadCredential(c.Request.Context(), payload.DnsCredentialID)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return nil, false
+	}
+	if err := dnsService.EnsureDomainUnique(c.Request.Context(), normalized, credential.ID, excludeID); err != nil {
+		cosy.ErrHandler(c, err)
+		return nil, false
+	}
+	return &model.DnsDomain{
+		Domain: normalized, Description: strings.TrimSpace(payload.Description),
+		DnsCredentialID: credential.ID,
+	}, true
+}
+
+func legacyUpdateDomain(c *gin.Context, id uint64, payload domainPayload) {
+	prepared, ok := prepareDomain(c, payload, id)
+	if !ok {
+		return
+	}
+	db := model.UseDB()
+	if db == nil {
+		cosy.ErrHandler(c, errors.New("database is not initialized"))
+		return
+	}
+	var existing model.DnsDomain
+	if err := db.First(&existing, id).Error; err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	existing.Domain = prepared.Domain
+	existing.Description = prepared.Description
+	existing.DnsCredentialID = prepared.DnsCredentialID
+	if err := db.Save(&existing).Error; err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, &existing)
 }
 
 func DeleteDomain(c *gin.Context) {
-	cosy.Core[model.DnsDomain](c).Destroy()
+	id := cast.ToUint64(c.Param("id"))
+	err := dnsstore.DeleteDnsDomain(c.Request.Context(), id)
+	if isDnsStorageUnavailable(err) {
+		cosy.Core[model.DnsDomain](c).Destroy()
+		return
+	}
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func ListRecords(c *gin.Context) {

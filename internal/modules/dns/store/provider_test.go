@@ -107,3 +107,15 @@ func TestDomainVersionedWrites(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, record.Secrets)
 }
+
+func TestDomainDelete(t *testing.T) {
+	_, db := newStore(t)
+	credential := &model.DnsCredential{Name: "cf", Provider: "cloudflare", ProviderCode: "cloudflare"}
+	require.NoError(t, db.Create(credential).Error)
+	domain := &model.DnsDomain{Domain: "delete.example.com", DnsCredentialID: credential.ID}
+	require.NoError(t, db.Create(domain).Error)
+
+	require.NoError(t, dnsstore.DeleteDnsDomain(context.Background(), domain.ID))
+	_, err := dnsstore.Get(context.Background(), domain.ID)
+	require.Error(t, err)
+}

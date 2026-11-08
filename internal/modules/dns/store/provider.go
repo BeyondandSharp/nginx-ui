@@ -52,7 +52,7 @@ func (p *Provider) Collections() []storageapi.Collection {
 
 // Operations implements storageapi.Provider.
 func (p *Provider) Operations() []string {
-	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount, storageapi.OpPut}
+	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount, storageapi.OpPut, storageapi.OpDelete}
 }
 
 type credentialEntry struct {
@@ -143,6 +143,8 @@ func (p *Provider) Serve(_ context.Context, caller storageapi.Caller, req storag
 		return p.count(req)
 	case storageapi.OpPut:
 		return p.put(caller, req)
+	case storageapi.OpDelete:
+		return p.delete(req)
 	default:
 		return fail(storageapi.CodeUnsupported, "operation "+req.Op+" is not supported"), nil
 	}
@@ -320,6 +322,39 @@ func (p *Provider) put(caller storageapi.Caller, req storageapi.Request) (storag
 		ID: strconv.FormatUint(current.ID, 10), Collection: Collection, Version: update.Version,
 		Data: data, Secrets: secretData,
 	}}, nil
+}
+
+func (p *Provider) delete(req storageapi.Request) (storageapi.Response, error) {
+	if len(req.Mutations) != 1 {
+		return fail(storageapi.CodeUnsupported, "delete requires exactly one mutation"), nil
+	}
+	id, err := strconv.ParseUint(req.Mutations[0].ID, 10, 64)
+	if err != nil {
+		return fail(storageapi.CodeNotFound, "record not found"), nil
+	}
+	var domain model.DnsDomain
+	if err := p.db.First(&domain, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fail(storageapi.CodeNotFound, "record not found"), nil
+		}
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	if guard := req.Mutations[0].IfVersion; guard != nil && domain.Version != *guard {
+		return fail(storageapi.CodeConflict, "stale version"), nil
+	}
+	if err := p.db.Delete(&domain).Error; err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	return storageapi.Response{}, nil
+}
+
+// DeleteDnsDomain removes one domain record through the contract.
+func DeleteDnsDomain(ctx context.Context, id uint64) error {
+	read, err := readClient()
+	if err != nil {
+		return err
+	}
+	return read.Delete(ctx, Collection, strconv.FormatUint(id, 10), nil)
 }
 
 // PutDnsDomain writes one domain record through the contract.
