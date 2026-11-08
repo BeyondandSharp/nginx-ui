@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { StdCurd } from '@uozi-admin/curd'
 import notification from '@/api/notification'
+import { useStorageEvents } from '@/composables/useStorageEvents'
 import { useUserStore } from '@/pinia'
 import notificationColumns from './notificationColumns'
 
@@ -19,6 +20,11 @@ function clear() {
 watch(unreadCount, () => {
   curd.value?.refresh()
 })
+
+useStorageEvents(event => {
+  if (event.collection === 'notify/notifications')
+    curd.value?.refresh()
+}, event => event.schema === 'store.v1')
 </script>
 
 <template>
