@@ -388,3 +388,92 @@ func sameAccessList(existing, imported *model.AccessList) bool {
 	}
 	return true
 }
+
+type importStreamRequest struct {
+	Path        string `json:"path" binding:"required"`
+	NamespaceID uint64 `json:"namespace_id"`
+}
+
+// ImportStream adopts one stream file from the selected runtime node. It
+// creates the controller-side file and record once; later edits are pushed to
+// the node like any other stream.
+func ImportStream(c *gin.Context) {
+	var request importStreamRequest
+	if !cosy.BindAndValid(c, &request) {
+		return
+	}
+	node, client, err := nodemodule.Target(c)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if client == nil || node == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "select a runtime node before importing"})
+		return
+	}
+	inventory, err := client.Inventory(c.Request.Context())
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	var entry *nodeSiteEntry
+	for _, item := range inventory.Entries {
+		if item.Kind == "stream" && item.Path == request.Path {
+			entry = &nodeSiteEntry{Name: item.Name, Path: item.Path, Enabled: item.Enabled}
+			break
+		}
+	}
+	if entry == nil {
+		c.JSON(http.StatusNotFound, gin.H{"message": "file is not in the node inventory"})
+		return
+	}
+	payload, err := client.ReadNodeFile(c.Request.Context(), entry.Path)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	name := filepath.Base(entry.Name)
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid stream name"})
+		return
+	}
+	if request.NamespaceID != 0 {
+		if _, err := query.Namespace.Where(query.Namespace.ID.Eq(request.NamespaceID)).First(); err != nil {
+			cosy.ErrHandler(c, err)
+			return
+		}
+	}
+	availablePath := filepath.Join(nginx.GetConfPath("streams-available"), name)
+	enabledPath := filepath.Join(nginx.GetConfPath("streams-enabled"), name)
+	if existing, readErr := os.ReadFile(availablePath); readErr == nil && string(existing) != payload.Content {
+		c.JSON(http.StatusConflict, gin.H{"message": "a different stream file already exists in the controller"})
+		return
+	}
+	if err := nginx.WriteFile(availablePath, []byte(payload.Content), 0o644); err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	if entry.Enabled {
+		if _, statErr := os.Lstat(enabledPath); os.IsNotExist(statErr) {
+			_ = os.Symlink(availablePath, enabledPath)
+		}
+	}
+	record, err := query.Stream.Where(query.Stream.Path.Eq(availablePath)).First()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		record = &model.Stream{Path: availablePath}
+		if err := model.UseDB().Create(record).Error; err != nil {
+			cosy.ErrHandler(c, err)
+			return
+		}
+	} else if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	record.NamespaceID = request.NamespaceID
+	record.SyncNodeIDs = addNodeID(record.SyncNodeIDs, node.ID)
+	if err := model.UseDB().Save(record).Error; err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, record)
+}

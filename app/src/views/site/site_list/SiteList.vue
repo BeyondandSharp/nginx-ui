@@ -185,6 +185,17 @@ async function importNodeSite(entry: NodeSiteInventoryEntry) {
   }
 }
 
+async function importNodeStream(entry: NodeSiteInventoryEntry) {
+  try {
+    await site.importStreamFromNode(entry.path)
+    message.success($gettext('Stream imported'))
+    void refreshNodeInventoryState()
+  }
+  catch {
+    // The HTTP interceptor reports the error.
+  }
+}
+
 async function importNodeSnippet(entry: NodeSiteInventoryEntry) {
   try {
     await site.importSnippetFromNode(entry.path)
@@ -233,6 +244,8 @@ const nodeResourcesColumns = [
     render: (_value: unknown, entry: NodeSiteInventoryEntry) => {
       if (entry.kind === 'site')
         return <Button size="small" type="link" onClick={() => importNodeSite(entry)}>{$gettext('Import')}</Button>
+      if (entry.kind === 'stream')
+        return <Button size="small" type="link" onClick={() => importNodeStream(entry)}>{$gettext('Import')}</Button>
       if (entry.kind === 'snippet')
         return <Button size="small" type="link" onClick={() => importNodeSnippet(entry)}>{$gettext('Import')}</Button>
       if (entry.kind === 'access_list')
