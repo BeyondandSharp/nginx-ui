@@ -97,6 +97,7 @@ func getHost() (*coremodules.Host, error) {
 			_ = installAIModule(host)
 			_ = installSelfcheckModule(host)
 			_ = installTerminalModule(host)
+			_ = installUpgradeModule(host)
 		}
 	})
 	return host, hostErr

@@ -10,7 +10,6 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/api/system"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
-	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	nginxlogapi "github.com/0xJacky/Nginx-UI/internal/modules/logmanagement/logapi"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/sites"
@@ -83,7 +82,9 @@ func setupMaintenanceSecurityRouter(t *testing.T) (*gin.Engine, string, uint64) 
 	sites.InitRouter(group)
 	nginxlogapi.InitRouter(group)
 	websocket := router.Group("/api", middleware.AuthRequiredWS(), middleware.ProxyWs())
-	upgrademodule.New().Mount(coremodules.MountPoints{WebSocket: websocket})
+	// The upgrade execution is core-owned; mirror the explicit route in
+	// router/routers.go so the secure-session probes below keep covering it.
+	websocket.GET("/upgrade/perform", middleware.RequireSecureSession(), middleware.RejectInDemo(), upgrademodule.PerformCoreUpgrade)
 	// The self-check handlers stay in the core for the setup routes and the
 	// runtime-node fallback; router/routers.go registers them directly now that
 	// the regular API is a controller artifact.

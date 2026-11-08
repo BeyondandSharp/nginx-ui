@@ -17,6 +17,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/modules/notify/testmessage"
 	selfcheckmodule "github.com/0xJacky/Nginx-UI/internal/modules/selfcheck"
 	terminalmodule "github.com/0xJacky/Nginx-UI/internal/modules/terminal"
+	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
@@ -248,6 +249,16 @@ func InitRouter() {
 			migrated.GET("/audit/events/export", modules.DispatchLegacy)
 			migrated.GET("/audit/module-actions", modules.DispatchLegacy)
 
+			// The upgrade discovery API moved into the upgrade artifact. The
+			// upgrade execution itself stays core-owned on the WebSocket group
+			// below, because it restarts this process. /api/upgrade is not a
+			// runtime route prefix, so the Proxy middleware keeps answering
+			// 409 for a runtime node before the artifact is reached.
+			migrated.GET("/upgrade/release", modules.DispatchLegacy)
+			migrated.GET("/upgrade/current", modules.DispatchLegacy)
+			migrated.GET("/upgrade/channel", modules.DispatchLegacy)
+			migrated.POST("/upgrade/channel", modules.DispatchLegacy)
+
 			// The AI session API moved into the same artifact. The provider
 			// keeps the table; every route is an authenticated read or write
 			// with the caller gates the builtin session handlers had (none).
@@ -286,6 +297,12 @@ func InitRouter() {
 			// runtime node keeps the core handler because the minimal agent
 			// cannot host a controller artifact.
 			w.GET("/self_check/websocket", selfcheckRouteHandler(selfcheckmodule.CheckWebSocket, modules.DispatchLegacyWS))
+			// The upgrade execution stays in the core process: it runs
+			// internal/upgrader and restarts this process through risefront.
+			// The artifact claims the HTTP /api/upgrade prefix only, so this
+			// path keeps the secure-session and demo guards it had as a
+			// builtin.
+			w.GET("/upgrade/perform", middleware.RequireSecureSession(), middleware.RejectInDemo(), upgrademodule.PerformCoreUpgrade)
 		}
 
 		// Modules compiled into the core keep their public paths: their routes

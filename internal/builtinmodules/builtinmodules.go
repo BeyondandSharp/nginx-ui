@@ -19,7 +19,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement"
 	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
-	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
 	"github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
 	"github.com/0xJacky/Nginx-UI/internal/modules/usersext"
 )
@@ -36,7 +35,6 @@ var modules = []coremodules.Builtin{
 	logcollect.New(),
 	certstore.New(),
 	acme.New(),
-	upgrademodule.New(),
 	backupmodule.New(),
 	hostmode.New(),
 	nodesmodule.New(),

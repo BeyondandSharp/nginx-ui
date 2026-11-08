@@ -4,14 +4,19 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
+	"github.com/0xJacky/Nginx-UI/internal/modules/upgrade/moduleapi"
+	"github.com/0xJacky/Nginx-UI/internal/version"
 	cSettings "github.com/uozi-tech/cosy/settings"
 )
 
@@ -30,6 +35,7 @@ func EnsureBundledControllerModules() error {
 	_ = installMetricsDisplayModule(host)
 	_ = installSelfcheckModule(host)
 	_ = installTerminalModule(host)
+	_ = installUpgradeModule(host)
 	return nil
 }
 
@@ -305,6 +311,52 @@ func installTerminalModule(host *coremodules.Host) error {
 		CapabilityScopes: map[string]string{"auth": "local"},
 		Env:              env,
 		LegacyRoutes:     []agentapi.ModuleLegacyRoute{{Prefix: "/api/pty"}},
+	}, artifact)
+	return err
+}
+
+// installUpgradeModule installs the upgrade discovery artifact. The actual
+// upgrade execution stays in the core because it runs internal/upgrader and
+// restarts this process through risefront, so the artifact only serves release
+// metadata, the running version and the upgrade channel.
+//
+// The artifact reads the same app.ini the core uses. The running build and the
+// process instance id are exported too: the artifact is built separately from
+// the core, and the UI detects a successful upgrade by the instance id
+// changing after the restart.
+func installUpgradeModule(host *coremodules.Host) error {
+	const name, entry = "upgrade", "nginx-upgrade-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	info := version.GetVersionInfo()
+	env := map[string]string{
+		moduleapi.ConfigPathEnv: cSettings.ConfPath,
+		moduleapi.InstanceIDEnv: upgrademodule.InstanceID(),
+		moduleapi.VersionEnv:    info.Version,
+		moduleapi.BuildIDEnv:    strconv.Itoa(info.BuildId),
+		moduleapi.TotalBuildEnv: strconv.Itoa(info.TotalBuild),
+		moduleapi.ShortHashEnv:  info.ShortHash,
+	}
+	// A restart changes the instance id, so an installed artifact with stale
+	// metadata is reinstalled even when its version did not change.
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		maps.Equal(state.Env, env) {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256:      hex.EncodeToString(sum[:]),
+		Permissions: []string{"http"},
+		Provides:    []string{"upgrade"},
+		Pages:       []string{"/system/upgrade"},
+		Env:         env,
+		LegacyRoutes: []agentapi.ModuleLegacyRoute{
+			{Prefix: "/api/upgrade"},
+		},
 	}, artifact)
 	return err
 }

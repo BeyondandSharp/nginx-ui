@@ -31,6 +31,9 @@ func TestRuntimeRouteAllowed(t *testing.T) {
 		"/api/mcp",
 		"/api/llm",
 		"/api/license",
+		"/api/upgrade/release",
+		"/api/upgrade/current",
+		"/api/upgrade/channel",
 	}
 	for _, route := range refused {
 		if runtimeRouteAllowed(route) {

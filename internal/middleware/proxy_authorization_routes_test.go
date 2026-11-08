@@ -30,6 +30,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/upstream"
 	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
+	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
 	userapi "github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -112,6 +113,24 @@ func registerMigratedMetricsWebSocketRoutes(group *gin.RouterGroup) {
 	group.GET("self_check/websocket", modules.DispatchLegacyWS)
 }
 
+// registerMigratedUpgradeRoutes mirrors the upgrade discovery routes in
+// router/routers.go. The upgrade execution WebSocket is core-owned, so it is
+// not part of the artifact dispatch.
+func registerMigratedUpgradeRoutes(group *gin.RouterGroup) {
+	group.GET("upgrade/release", modules.DispatchLegacy)
+	group.GET("upgrade/current", modules.DispatchLegacy)
+	group.GET("upgrade/channel", modules.DispatchLegacy)
+	group.POST("upgrade/channel", modules.DispatchLegacy)
+}
+
+// registerCoreUpgradeWebSocketRoute mirrors the core-owned upgrade execution
+// route in router/routers.go, including its pre-dispatch secure-session and
+// demo guards.
+func registerCoreUpgradeWebSocketRoute(group *gin.RouterGroup) {
+	group.GET("upgrade/perform",
+		middleware.RequireSecureSession(), middleware.RejectInDemo(), upgrademodule.PerformCoreUpgrade)
+}
+
 // Handler names are inspected only in this registration audit. Runtime proxy
 // authorization uses explicit method/full-path policy, never function names.
 func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
@@ -142,14 +161,14 @@ func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
 		}
 		group := router.Group("/api", probe, proxy)
 		if ws {
-			for _, register := range []func(*gin.RouterGroup){acme.InitIssuanceWebSocketRouter, certstore.InitWebSocketRouter, event.InitRouter, nginx_log.InitWebSocketRouter, sites.InitWebSocketRouter, upstream.InitWebSocketRouter, nginx.InitWebSocketRouter, nodesmodule.InitWebSocketRouter, registerMigratedMetricsWebSocketRoutes} {
+			for _, register := range []func(*gin.RouterGroup){acme.InitIssuanceWebSocketRouter, certstore.InitWebSocketRouter, event.InitRouter, nginx_log.InitWebSocketRouter, sites.InitWebSocketRouter, upstream.InitWebSocketRouter, nginx.InitWebSocketRouter, nodesmodule.InitWebSocketRouter, registerMigratedMetricsWebSocketRoutes, registerCoreUpgradeWebSocketRoute} {
 				register(group)
 			}
 		} else {
 			settingsmodule.InitRouter(group)
 			certstore.InitRouter(group)
 			acme.InitRouter(group)
-			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, hostmode.InitRouter, registerMigratedNotifyRoutes, registerMigratedMetricsRoutes, registerMigratedSelfCheckRoutes, registerMigratedAIRoutes, backupmodule.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
+			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, hostmode.InitRouter, registerMigratedNotifyRoutes, registerMigratedMetricsRoutes, registerMigratedSelfCheckRoutes, registerMigratedAIRoutes, registerMigratedUpgradeRoutes, backupmodule.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
 				register(group)
 			}
 		}
