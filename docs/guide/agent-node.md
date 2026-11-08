@@ -57,6 +57,27 @@ controller:
   original Nginx UI, where the cluster replicates content outward and peers
   keep their own state.
 
+## Module responsibilities
+
+The shell primitives are the transport; modules are the features. A module may
+call the primitives, but it must not bypass them to write arbitrary paths or to
+run nginx directly.
+
+| Module | Provides | Uses |
+| --- | --- | --- |
+| `files` | transactional file writes, symlinks, renames and removals | apply endpoint, allowlisted roots |
+| `control` | nginx test, reload, restart and status operations | nginx control primitives |
+| `collector` | host metrics and per-site statistics | bounded host reads |
+| `log-display` | raw log listing and tailing | bounded log readers |
+| `terminal` | interactive shell sessions | explicit terminal session API |
+| `acme` | node-side ACME issuance | node-side challenge material |
+
+The controller installs and signs modules; the shell verifies the signed
+artifact, runs it with the agent's privileges and exposes only the declared
+module actions. Disabling a module removes its feature from the node without
+changing the controller records; the core apply endpoint stays available for
+compatibility and diagnostics, not as a substitute for the feature modules.
+
 ## What the local store holds
 
 The shell's local store is deliberately small. It is not the controller schema
