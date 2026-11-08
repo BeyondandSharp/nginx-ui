@@ -517,6 +517,30 @@ The router packages build each artifact once per test package and install it
 through the same path production uses, so a broken bundle or manifest fails the
 suite.
 
+## Phase 11: log-store — pending (service runtime)
+
+`log-store` is not a request/response API module: its deliverable is the
+long-lived nginx log indexer, searcher and analytics service started by the
+module lifecycle. The module host currently has three runtimes: `worker` starts
+one process per action, `duplex` one per WebSocket, and `builtin` runs in the
+core. None of them supervises a long-lived service.
+
+Externalizing `log-store` therefore needs a new supervised daemon runtime:
+
+- start/stop/restart/health for a long-lived process, with action RPC for
+  index, search and analytics requests;
+- move `internal/modules/logstore/nginxlog` (parser, indexer, searcher,
+  analytics, task scheduler) into that process;
+- move the `log-management` query, search and analytics routes onto daemon
+  actions (or a storage contract) instead of in-process calls;
+- move the incremental-indexing cron trigger onto a daemon action;
+- keep `log-store` as the local `logs` capability provider and keep the
+  `log-collect` soft capability dependency.
+
+Until the daemon runtime and those seams exist, `log-store` stays builtin. It
+is already independently disableable and `log-collect` no longer hard-depends on
+it, so the current boundary is safe; only real artifact uninstall is pending.
+
 ## Known limitations
 
 - A controller artifact is installed by a full core. A runtime (minimal-agent)
