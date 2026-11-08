@@ -324,6 +324,18 @@ the pipe has no line buffering.
 The process also inherits the core's own environment. Treat any inherited value
 as available to the module; do not rely on it for isolation.
 
+### Artifacts that link core settings
+
+An artifact that runs code which reads the core `settings` package cannot resolve
+those values on its own. The installer exports the core configuration path as a
+manifest `Env` entry, for example `NGINX_UI_CONFIG_PATH: <settings.ConfPath>`
+(the `selfcheck` controller artifact uses this for `internal/self_check`). The
+artifact should call `settings.Init(path)` once at startup, only when the path
+names a readable file, and fall back to the zero-value settings when it does
+not: a missing configuration must degrade the feature, not kill the process.
+Because the module process starts in the artifact directory, the installer
+should export an absolute path.
+
 ## Settings
 
 A module can declare values the operator edits from the module manager:

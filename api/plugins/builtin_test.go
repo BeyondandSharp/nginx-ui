@@ -11,6 +11,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	cSettings "github.com/uozi-tech/cosy/settings"
 )
 
 // writeBundledControllerArtifacts writes placeholder executables for the
@@ -25,6 +26,7 @@ func writeBundledControllerArtifacts(t *testing.T) {
 	for _, entry := range []string{
 		"nginx-license-module", "nginx-geoip-module", "nginx-notify-module",
 		"nginx-metrics-display-module", "nginx-audit-module", "nginx-ai-module",
+		"nginx-selfcheck-controller-module",
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(target, entry), []byte("#!/bin/sh\nexit 0\n"), 0o755))
 	}
@@ -69,7 +71,6 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/nodes"], "nodes did not mount the node list")
 	require.True(t, mounted["GET /api/dns/domains"], "dns did not mount the domain list")
 	require.True(t, mounted["GET /api/pty"], "terminal did not mount the PTY endpoint")
-	require.True(t, mounted["GET /api/self_check"], "selfcheck did not mount the check route")
 
 	requirements := LocalModuleRequirements()
 	require.Equal(t, "node", requirements["nginx-management"].Scopes["files"])
@@ -137,12 +138,20 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, host.CapabilityAvailable("acme"))
 	require.True(t, host.CapabilityAvailable("dns"), "the built-in dns module provides the dns capability")
 
+	// The self-check API is an artifact now. The setup routes and the
+	// runtime-node fallback stay in the core and are registered by
+	// router/routers.go, so the builtin mount no longer owns them.
 	selfcheckModule, ok := host.Status("selfcheck")
-	require.True(t, ok)
-	require.True(t, selfcheckModule.Builtin)
+	require.True(t, ok, "the selfcheck artifact was not installed")
+	require.False(t, selfcheckModule.Builtin, "selfcheck is still compiled into the core")
+	require.True(t, selfcheckModule.Installed)
+	require.True(t, selfcheckModule.Enabled)
 	require.Equal(t, []string{"selfcheck"}, selfcheckModule.Provides)
 	require.Equal(t, []string{"settings"}, selfcheckModule.Capabilities)
+	require.Equal(t, "local", selfcheckModule.CapabilityScopes["settings"])
 	require.Equal(t, []string{"selfcheck"}, selfcheckModule.Features)
+	require.Equal(t, []string{"/system/self_check"}, selfcheckModule.Pages)
+	require.Contains(t, selfcheckModule.Permissions, "websocket")
 
 	terminalModule, ok := host.Status("terminal")
 	require.True(t, ok)
@@ -218,11 +227,33 @@ func TestLocalUIFeatureStateTracksDisplayModules(t *testing.T) {
 
 	state := LocalUIFeatureState()
 	require.True(t, state["dashboard"], "the display artifact should enable the dashboard feature")
+	require.True(t, state["selfcheck"], "the selfcheck artifact should enable the self-check feature")
 
 	host, err := getHost()
 	require.NoError(t, err)
 	require.NoError(t, host.SetEnabled("metrics-display", false))
 	require.False(t, LocalUIFeatureState()["dashboard"], "a disabled display module must hide the dashboard")
+}
+
+// TestSelfcheckInstallerExportsCoreConfigPath pins the module environment the
+// artifact needs to load the core settings before it runs the in-process
+// checks. A relative -config value is resolved against the core working
+// directory because the module process starts in the modules directory.
+func TestSelfcheckInstallerExportsCoreConfigPath(t *testing.T) {
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+	writeBundledControllerArtifacts(t)
+
+	previousConfPath := cSettings.ConfPath
+	t.Cleanup(func() { cSettings.ConfPath = previousConfPath })
+	cSettings.ConfPath = filepath.Join(t.TempDir(), "app.ini")
+
+	host, err := getHost()
+	require.NoError(t, err)
+	state, ok := host.Status("selfcheck")
+	require.True(t, ok, "the selfcheck artifact was not installed")
+	require.Equal(t, cSettings.ConfPath, state.Env["NGINX_UI_CONFIG_PATH"])
 }
 
 func TestLocalPagesExposeModuleRoutes(t *testing.T) {

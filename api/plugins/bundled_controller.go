@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+	cSettings "github.com/uozi-tech/cosy/settings"
 )
 
 // EnsureBundledControllerModules installs optional controller modules shipped
@@ -26,6 +28,7 @@ func EnsureBundledControllerModules() error {
 	_ = installAIModule(host)
 	_ = installAuditModule(host)
 	_ = installMetricsDisplayModule(host)
+	_ = installSelfcheckModule(host)
 	return nil
 }
 
@@ -142,6 +145,60 @@ func installMetricsDisplayModule(host *coremodules.Host) error {
 		LegacyRoutes:     []agentapi.ModuleLegacyRoute{{Prefix: "/api/analytic"}},
 	}, artifact)
 	return err
+}
+
+// installSelfcheckModule installs the selfcheck controller artifact. The core
+// keeps the setup-time routes and the runtime-node fallback, so the artifact
+// only serves the regular API on a full node. internal/self_check reads the
+// core settings (nginx paths, log indexing), so the installer exports the core
+// configuration path and reinstalls when it changes.
+func installSelfcheckModule(host *coremodules.Host) error {
+	const name, entry = "selfcheck", "nginx-selfcheck-controller-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	env := selfcheckConfigEnv()
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		slices.Contains(state.Capabilities, "settings") &&
+		state.Env["NGINX_UI_CONFIG_PATH"] == env["NGINX_UI_CONFIG_PATH"] {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256: hex.EncodeToString(sum[:]),
+		// The ui permission keeps the self-check page authoritative while a
+		// runtime node is selected: the page is controller-rendered and the
+		// checks are dispatched by this core.
+		Permissions: []string{"http", "websocket", "ui"},
+		Features:    []string{"selfcheck"},
+		Pages:       []string{"/system/self_check"},
+		Provides:    []string{"selfcheck"},
+		Capabilities: []string{
+			"settings",
+		},
+		CapabilityScopes: map[string]string{"settings": "local"},
+		Env:              env,
+		LegacyRoutes:     []agentapi.ModuleLegacyRoute{{Prefix: "/api/self_check"}},
+	}, artifact)
+	return err
+}
+
+// selfcheckConfigEnv exports the core configuration path to the selfcheck
+// artifact. The module process starts in the modules directory, so a relative
+// -config value is resolved against the core working directory before it is
+// handed over.
+func selfcheckConfigEnv() map[string]string {
+	path := strings.TrimSpace(cSettings.ConfPath)
+	if path == "" {
+		return nil
+	}
+	if absolute, err := filepath.Abs(path); err == nil {
+		path = absolute
+	}
+	return map[string]string{"NGINX_UI_CONFIG_PATH": path}
 }
 
 // installAuditModule installs the audit controller artifact. The core keeps

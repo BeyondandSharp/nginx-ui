@@ -52,8 +52,10 @@ func pluginFromState(state agentapi.ModuleState) Plugin {
 			Kind: state.Kind, Runtime: state.Runtime, Routes: state.Routes,
 			LegacyRoutes: state.LegacyRoutes, Menu: state.Menu, Permissions: state.Permissions,
 			Features: state.Features, Dependencies: state.Dependencies,
-			Provides: state.Provides, Capabilities: state.Capabilities, SHA256: state.SHA256,
-			Entry: state.Entry, Env: state.Env,
+			Provides: state.Provides, Capabilities: state.Capabilities,
+			CapabilityScopes: state.CapabilityScopes, Pages: state.Pages,
+			SHA256: state.SHA256,
+			Entry:  state.Entry, Env: state.Env,
 		},
 		Enabled: state.Enabled,
 		Health:  state.Health,
@@ -93,6 +95,7 @@ func getHost() (*coremodules.Host, error) {
 			_ = installAuditModule(host)
 			_ = installMetricsDisplayModule(host)
 			_ = installAIModule(host)
+			_ = installSelfcheckModule(host)
 		}
 	})
 	return host, hostErr

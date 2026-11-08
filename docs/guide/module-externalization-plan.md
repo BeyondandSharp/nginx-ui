@@ -13,6 +13,7 @@ exposes it through least-privilege storage grants.
 | `metrics-display` | `nginx-metrics-display-module` | collector, analytics history, node map, `GET /api/node`, runtime-node fallback | 2 |
 | `audit` | `nginx-audit-module` | recording, JSONL file, rotation, retention, module-action entries | 3 |
 | `ai` | `nginx-ai-module` | authentication, service tokens, MCP transport, session/config providers | 4 |
+| `selfcheck` | `nginx-selfcheck-controller-module` | setup routes, runtime-node fallback | 5 |
 
 ## Common pattern
 
@@ -151,6 +152,46 @@ Delivered:
   scopes and revocation, module lifecycle and unrelated authentication after
   removal.
 
+## Phase 5: selfcheck — done
+
+Why last: it mixes two surfaces that cannot move into an artifact. The setup
+routes run before the instance is configured, and a runtime (minimal-agent)
+node serves its checks from the `selfcheck-node` module, which a controller
+artifact cannot host.
+
+Delivered:
+
+- `cmd/plugins/selfcheck-controller` and
+  `internal/modules/selfcheck/moduleapi`: `GET /api/self_check`,
+  `GET /api/self_check/timeout`, `POST /api/self_check/:name/fix` and the
+  `/api/self_check/websocket` probe, all backed by the in-process task set in
+  `internal/self_check`. The error shape of a fix keeps the cosy scope and code
+  (`self_check`, `40400`, status 500) and the success answer is 204.
+- The artifact loads the core settings once before it answers: the installer
+  exports `NGINX_UI_CONFIG_PATH` in the manifest `Env` with the core
+  `settings.ConfPath`, and the artifact calls `settings.Init` only when that
+  path is a readable file. A missing path degrades to the zero-value settings
+  so the report still renders. The task list is initialized in the same step.
+- The setup routes `/api/setup/self_check*` stay core-owned and are registered
+  directly in `router/routers.go` on the setup group with the same `Proxy` and
+  `ProxyWs` middleware, so they work before any module host is available.
+- `GET /api/self_check` keeps the core handler for runtime nodes: the wrapper
+  calls `selfcheckmodule.SelfCheck`, which dispatches the agent's
+  `selfcheck-node` module through `nodemodule.Ensure`/`Run`. Fixes stay
+  rejected for runtime nodes (501). The WebSocket wrapper keeps the core probe
+  for runtime nodes as well.
+- Manifest: `http`, `websocket`, `ui`; pages `/system/self_check`; feature
+  `selfcheck`; provides `selfcheck`; capability `settings` scoped `local`;
+  legacy prefix `/api/self_check`. The page is attributed to the artifact and
+  disappears from navigation when the artifact is removed.
+- `internal/builtinmodules` no longer contains selfcheck. `internal/modules/selfcheck`
+  keeps only the core handlers.
+- Router matrix: report payload, fix error shape, anonymous and invalid-token
+  rejection, the WebSocket probe, the runtime-node fallback (HTTP, fix and
+  WebSocket), the artifact registry listing and page attribution, and
+  disable/enable/remove/purge/reinstall with the post-removal 404. A unit test
+  of the wrapper pins the runtime-versus-artifact selection.
+
 ## Shared infrastructure follow-ups — done
 
 - CI builds every artifact under `cmd/plugins/` and includes the directory in
@@ -190,12 +231,17 @@ suite.
 
 - A controller artifact is installed by a full core. A runtime (minimal-agent)
   node cannot host one, so a controller route that runtime nodes are allowed to
-  call needs a core fallback. Metrics-display has one; the other migrated APIs
-  were already rejected or hidden for runtime nodes before the migration.
+  call needs a core fallback. Metrics-display and selfcheck have one; the other
+  migrated APIs were already rejected or hidden for runtime nodes before the
+  migration.
 - Remote module streaming is not tunneled. `DispatchLegacyStream` answers 501
   when a remote node is selected; the AI streaming route is controller-local.
 - An artifact cannot read the core `AppSettings.PageSize`, so notify falls back
   to the cosy default (20) when a request omits `page_size`. The UI sends it.
+- The selfcheck artifact loads app.ini once when its worker starts, because the
+  manifest `Env` only carries the config path. An nginx-path or log-indexing
+  change made later in Preference reaches the checks after that worker is
+  restarted, for example with the module manager's restart action.
 - A missing notify or channel record now answers 404 with the cosy error shape.
   Before the migration the provider path surfaced it as a 500; the direct-table
   fallback already answered 404.
