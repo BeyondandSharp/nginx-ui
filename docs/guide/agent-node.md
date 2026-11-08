@@ -18,11 +18,12 @@ Browser -> full core (nginx-ui) --signed HTTPS--> execution shell (nginx-ui-agen
 - **Full core**: owns the records, the web UI and the central services
   (authentication, settings, deployment targets, log indexing).
 - **Execution shell**: verifies Ed25519-signed requests, pairs with a full
-  core, enforces limits, and applies file/nginx primitives. It is stateless
-  with respect to site records.
+  core, enforces limits, and applies file/nginx primitives. It keeps a small
+  local store for applied state and local inventory, not a copy of the
+  controller's records.
 - **Runtime core**: the library behind the shell. It owns local nginx control
   primitives, allowlisted file transactions, bounded log reads and host
-  metrics. It has no database and no UI.
+  metrics. It has no UI and no controller database.
 
 A full core is the source of truth for the nodes it manages. It renders the
 pages and sends the resulting file/nginx operations to each node.
@@ -36,15 +37,35 @@ The target is a **thin shell around the host**, not a second controller:
 - the shell only exposes authenticated primitives: allowlisted file
   read/write/rename/remove/symlink, `nginx -t`, reload, restart, status, bounded
   log reads and host metrics;
-- the shell keeps no site database, no UI, no navigation and no authoring
-  logic;
+- the shell keeps no controller database, no UI, no navigation and no
+  authoring logic; it does keep a small local store for execution state and
+  local inventory (see below);
 - there is **no bidirectional sync**. The controller pushes desired state; the
-  shell applies it. Adopting a pre-existing file on a node is an explicit
-  one-time import, not continuous synchronization;
+  shell applies it and records the applied version/hash. Adopting a
+  pre-existing file on a node is an explicit one-time import, not continuous
+  synchronization;
+- a node-local record never flows back automatically. This mirrors the
+  original Nginx UI, where the cluster replicates content outward and peers
+  keep their own state;
 - modules are **optional extensions** on top of the primitives. They add
   features that need node-side logic (metrics collector, raw log reader,
   terminal, node-side ACME); they are not required for basic site deployment.
   When the module host is disabled the controller uses the core apply endpoint.
+
+## What the local store holds
+
+The shell's local store is deliberately small. It is not the controller schema
+and it is never merged back automatically.
+
+| Data | Purpose |
+| --- | --- |
+| Instance identity, trusted controller keys | Pairing and signed-request verification |
+| Applied-file journal: path, SHA-256, mode, time | Idempotency, drift detection, troubleshooting |
+| Local inventory: site/stream/snippet/access-list candidates and certificate metadata | Lets the controller offer an explicit import of files that already exist on the host |
+| Apply results and last known controller revision per resource | Avoid re-applying the same content and report what is current |
+
+It does **not** hold users, sessions, controller settings, logs, the controller
+database or a replicated copy of controller records.
 
 ## How the controller edits a node
 

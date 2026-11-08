@@ -102,9 +102,11 @@ The core is built from one source tree with two profiles:
 
 The profiles are a compile-time choice, not a role. Both expose the same
 runtime API and the same primitive operations. The headless profile's target is
-a thin, stateless execution shell that the controller drives; its module host
-is optional and only adds node-side features such as metrics, raw logs,
-terminal or node-side ACME. The profile exists because the agent size guard
+a thin execution shell that the controller drives, with only a small local
+store for applied state and local inventory; its module host is optional and
+only adds node-side features such as metrics, raw logs, terminal or node-side
+ACME. It does not replicate the controller database and does not sync back
+automatically. The profile exists because the agent size guard
 (25 MiB) cannot include the database and web framework stack.
 
 ## Building modules
