@@ -53,7 +53,7 @@ artifact only needs its directory and installer.
 
 | Field | Meaning |
 | --- | --- |
-| `runtime` | `""` one shot, `worker` JSON lines, `collect`, `duplex` |
+| `runtime` | `""`/`action` one shot, `worker` JSON lines, `collect` one-shot snapshot, `duplex` stdio transport, `daemon` resident service over a unix socket |
 | `permissions` | `action`, `http`, `secrets`, `websocket`, `collect`, `database`, `ui`, `*` |
 | `features` | Feature flags the frontend gates pages on |
 | `routes` | Routes under `/api/module-api/<name>/...` |
@@ -253,6 +253,51 @@ module that is started through the WebSocket gateway (`runtime: duplex` plus
 the `websocket` permission) has stdout relayed byte for byte, because PTY
 output is not line-framed; every other WebSocket artifact keeps the JSON-lines
 transport.
+
+### Daemon
+
+`runtime: daemon` starts one supervised process when the module is installed and
+enabled, and keeps it running until the module is disabled or uninstalled, or
+the host closes. A module that owns background work (a log indexer, a task
+scheduler, a connection pool) uses this runtime instead of the request-scoped
+protocols. The core exports the usual module environment, including the
+storage-gateway grants and settings, plus:
+
+| Variable | Meaning |
+| --- | --- |
+| `NGINX_UI_MODULE_DAEMON` | Always `1`; marks the process as the supervised daemon |
+| `NGINX_UI_MODULE_SOCKET` | Absolute path of the unix socket the daemon must serve |
+
+The daemon must listen on `NGINX_UI_MODULE_SOCKET` and serve HTTP over the unix
+socket; it must not write protocol frames to stdout, which the core discards.
+The core waits for the socket and the live process, bounded by `ExecTimeout`, so
+a daemon that never binds fails the install or enable. Stderr is teed to the
+core stderr and kept in a bounded buffer for failure messages.
+
+One action is one HTTP request:
+
+```text
+POST /action
+Content-Type: application/json
+
+{"action":"index.search","params":{"query":"..."}}
+```
+
+The response body is returned verbatim by `RunAction`; an HTTP error status
+becomes a Go error that carries the body. `InvokeHTTP` sends `action: "http"`
+with `method`, `path`, `query` and `body` params, exactly like the one-shot
+runtimes. Health is `healthy` while the process is alive and its socket exists,
+and `daemon-stopped` when it is gone.
+
+A crashed daemon is not restarted automatically in this runtime revision. Health
+turns false, and the next enable or reinstall starts a fresh process (the same
+is true after `Host.Close`). `RunActionStream` answers a
+clear "not supported" error for a daemon, because the plain HTTP action response
+is one complete body; streaming needs a framed socket endpoint first. Disable,
+uninstall and `Host.Close` send `SIGTERM`, wait a bounded time, fall back to
+`SIGKILL`, reap the process and remove the socket. The socket path is keyed by
+module name and version under the module data root, so a version change gets a
+new path and a stale path left by a crash is removed before start.
 
 ### WebSocket
 

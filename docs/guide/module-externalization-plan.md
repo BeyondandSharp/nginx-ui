@@ -517,29 +517,50 @@ The router packages build each artifact once per test package and install it
 through the same path production uses, so a broken bundle or manifest fails the
 suite.
 
-## Phase 11: log-store — pending (service runtime)
+## Phase 11: log-store — service runtime available, migration pending
 
 `log-store` is not a request/response API module: its deliverable is the
 long-lived nginx log indexer, searcher and analytics service started by the
-module lifecycle. The module host currently has three runtimes: `worker` starts
-one process per action, `duplex` one per WebSocket, and `builtin` runs in the
-core. None of them supervises a long-lived service.
+module lifecycle. The module host now has the supervised `daemon` runtime this
+migration needs:
 
-Externalizing `log-store` therefore needs a new supervised daemon runtime:
+- the host starts one resident process for an installed and enabled daemon
+  module, waits for its unix socket (bounded by `ExecTimeout`) and stops it on
+  disable, uninstall and `Host.Close` with `SIGTERM`, then `SIGKILL`;
+- `RunAction` and `InvokeHTTP` POST `{"action":..., "params":...}` to
+  `/action` on the socket and return the raw response body;
+- `Host.Health`, `List` and `Status` report `healthy` while the process is alive
+  and its socket exists, and `daemon-stopped` otherwise;
+- the daemon receives the same module environment as a request action,
+  including settings and storage-gateway grants, plus
+  `NGINX_UI_MODULE_DAEMON=1` and `NGINX_UI_MODULE_SOCKET`.
 
-- start/stop/restart/health for a long-lived process, with action RPC for
-  index, search and analytics requests;
-- move `internal/modules/logstore/nginxlog` (parser, indexer, searcher,
-  analytics, task scheduler) into that process;
-- move the `log-management` query, search and analytics routes onto daemon
-  actions (or a storage contract) instead of in-process calls;
-- move the incremental-indexing cron trigger onto a daemon action;
+Two limits are deliberate for this revision: a crashed daemon is not restarted
+automatically (health turns false and the next enable or reinstall starts it),
+and `RunActionStream` is not supported for a daemon. See
+[Module Development](module-development.md#daemon).
+
+The migration itself is still pending; these seams still have to move:
+
+- `internal/modules/logstore/nginxlog` (parser, indexer, searcher, analytics,
+  task scheduler) into the daemon process;
+- the `log-management` query, search, analytics, settings and index
+  administration routes onto daemon actions (or a storage contract) instead of
+  in-process calls;
+- the incremental-indexing cron trigger in `internal/modules/logcollect` onto a
+  daemon action or a schedule owned by the daemon;
+- the log streaming WebSocket in `internal/modules/logmanagement/logapi`, which
+  needs a framed daemon streaming endpoint because `RunActionStream` does not
+  apply to the plain HTTP action protocol;
+- the remaining core callers that import `nginxlog` directly
+  (`internal/kernel/boot.go`, `internal/site/logs.go`, `internal/demo`), which
+  must either move into the daemon or read through its actions;
 - keep `log-store` as the local `logs` capability provider and keep the
   `log-collect` soft capability dependency.
 
-Until the daemon runtime and those seams exist, `log-store` stays builtin. It
-is already independently disableable and `log-collect` no longer hard-depends on
-it, so the current boundary is safe; only real artifact uninstall is pending.
+Until those seams move, `log-store` stays builtin. It is already independently
+disableable and `log-collect` no longer hard-depends on it, so the current
+boundary is safe; only real artifact uninstall is pending.
 
 ## Known limitations
 
