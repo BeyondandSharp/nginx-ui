@@ -50,13 +50,22 @@ func installGeoIPModule(host *coremodules.Host) error {
 		return err
 	}
 	if state, ok := host.Status(name); ok && state.Installed && state.Enabled {
-		return nil
+		hasWS := false
+		for _, permission := range state.Permissions {
+			if permission == "websocket" {
+				hasWS = true
+				break
+			}
+		}
+		if hasWS {
+			return nil
+		}
 	}
 	sum := sha256.Sum256(artifact)
 	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
 		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
 		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
-		SHA256: hex.EncodeToString(sum[:]), Permissions: []string{"http"},
+		SHA256: hex.EncodeToString(sum[:]), Permissions: []string{"http", "websocket"},
 		Provides: []string{"geoip"}, LegacyRoutes: []agentapi.ModuleLegacyRoute{{Prefix: "/api/geolite"}},
 	}, artifact)
 	return err

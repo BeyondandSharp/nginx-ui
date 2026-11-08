@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	plugins "github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
@@ -206,4 +207,34 @@ func dispatchToModule(c *gin.Context, path string, legacy bool) bool {
 		return true
 	}
 	return false
+}
+
+// DispatchLegacyWS lets an enabled local duplex module take over a WebSocket
+// prefix. Remote duplex modules are not tunneled here yet.
+func DispatchLegacyWS(c *gin.Context) {
+	node, client, err := nodemodule.Target(c)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	if node != nil {
+		c.JSON(http.StatusNotImplemented, gin.H{"message": "remote module WebSocket is not supported"})
+		return
+	}
+	modules, err := nodemodule.List(c.Request.Context(), node, client)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	path := c.Request.URL.Path
+	for _, module := range modules {
+		if !module.Installed || !module.Enabled || !module.Active || module.Error != "" {
+			continue
+		}
+		if legacyClaim(module.LegacyRoutes, path) {
+			plugins.WebSocketForModule(c, module.Name)
+			return
+		}
+	}
+	c.JSON(http.StatusNotFound, gin.H{"message": "module route not found"})
 }

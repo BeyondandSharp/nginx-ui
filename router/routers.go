@@ -12,7 +12,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/system"
 	"github.com/0xJacky/Nginx-UI/internal/audit"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
-	"github.com/0xJacky/Nginx-UI/internal/modules/geoip"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/debug"
@@ -96,7 +95,7 @@ func InitRouter() {
 		{
 			event.InitRouter(w)
 			nginx.InitWebSocketRouter(w)
-			w.GET("/geolite/download", geoip.DownloadGeoLiteDB)
+			w.GET("/geolite/download", modules.DispatchLegacyWS)
 		}
 
 		// Modules compiled into the core keep their public paths: their routes

@@ -14,16 +14,21 @@ import (
 )
 
 func WebSocket(c *gin.Context) {
+	WebSocketForModule(c, c.Param("name"))
+}
+
+// WebSocketForModule upgrades the request and pipes it to the named module.
+func WebSocketForModule(c *gin.Context, name string) {
 	h, err := getHost()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
 		return
 	}
-	if !h.Permission(c.Param("name"), "websocket") {
+	if !h.Permission(name, "websocket") {
 		c.JSON(http.StatusForbidden, gin.H{"message": "plugin lacks the websocket permission"})
 		return
 	}
-	entry, err := h.Executable(c.Param("name"))
+	entry, err := h.Executable(name)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
 		return
@@ -38,7 +43,7 @@ func WebSocket(c *gin.Context) {
 	ctx, cancel := context.WithCancel(c.Request.Context())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, entry)
-	cmd.Env = append(os.Environ(), "NGINX_UI_PLUGIN="+c.Param("name"))
+	cmd.Env = append(os.Environ(), "NGINX_UI_PLUGIN="+name)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return

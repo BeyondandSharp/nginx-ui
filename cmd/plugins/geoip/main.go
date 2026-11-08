@@ -28,6 +28,10 @@ type status struct {
 }
 
 func main() {
+	if os.Getenv("NGINX_UI_PLUGIN") != "" {
+		runDownload()
+		return
+	}
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 0, 64<<10), 8<<20)
 	encoder := json.NewEncoder(os.Stdout)
@@ -49,4 +53,31 @@ func main() {
 		_ = encoder.Encode(payload)
 	}
 	_ = fmt.Sprint
+}
+
+func runDownload() {
+	encoder := json.NewEncoder(os.Stdout)
+	send := func(status, message string, progress float64) {
+		_ = encoder.Encode(map[string]any{"status": status, "progress": progress, "message": message})
+	}
+	if geolite.DBExists() {
+		send("info", "Database already exists, removing old version...", 0)
+	}
+	send("info", "Starting download...", 0)
+	progress := make(chan float64, 100)
+	done := make(chan error, 1)
+	go func() { done <- geolite.DownloadGeoLiteDB(progress) }()
+	for {
+		select {
+		case value := <-progress:
+			send("progress", "Downloading GeoLite2 database...", value*0.5)
+		case err := <-done:
+			if err != nil {
+				send("error", "Download failed: "+err.Error(), 0)
+				return
+			}
+			send("info", "Download complete", 100)
+			return
+		}
+	}
 }
