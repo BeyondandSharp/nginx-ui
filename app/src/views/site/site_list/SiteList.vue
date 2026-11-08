@@ -1,7 +1,9 @@
 <script setup lang="tsx">
+import type { Namespace } from '@/api/namespace'
 import type { MaintenancePayload, NodeSiteInventoryEntry, Site } from '@/api/site'
 import { StdCurd } from '@uozi-admin/curd'
 import { message, Modal, Tag } from 'antdv-next'
+import namespaceApi from '@/api/namespace'
 import nginxLog from '@/api/nginx_log'
 import site from '@/api/site'
 import { BatchAccessModal } from '@/components/AccessControl'
@@ -96,6 +98,8 @@ const nodeImportOpen = ref(false)
 const nodeImportLoading = ref(false)
 const nodeInventory = ref<NodeSiteInventoryEntry[]>([])
 const selectedNodeSitePath = ref('')
+const nodeImportNamespaceId = ref<number | undefined>()
+const nodeImportNamespaces = ref<Namespace[]>([])
 const nodeImportDescription = ref('')
 
 async function openNodeResources() {
@@ -124,6 +128,10 @@ function nodeStateLabel(entry: NodeSiteInventoryEntry) {
 async function openNodeImport() {
   nodeImportLoading.value = true
   try {
+    if (!nodeImportNamespaces.value.length) {
+      const namespaces = await namespaceApi.getList({ page: 1 })
+      nodeImportNamespaces.value = namespaces.data ?? []
+    }
     const response = await site.getNodeInventory()
     nodeInventory.value = response.entries ?? []
     selectedNodeSitePath.value = ''
@@ -150,6 +158,7 @@ async function importSelectedNodeSite() {
     await site.importFromNode({
       path: selectedNodeSitePath.value,
       description: nodeImportDescription.value,
+      namespace_id: nodeImportNamespaceId.value,
     })
     nodeImportOpen.value = false
     curd.value?.refresh()

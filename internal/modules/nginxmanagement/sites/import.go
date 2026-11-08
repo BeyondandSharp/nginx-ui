@@ -138,6 +138,7 @@ type importSiteRequest struct {
 	Name        string `json:"name"`
 	Path        string `json:"path" binding:"required"`
 	Description string `json:"description"`
+	NamespaceID uint64 `json:"namespace_id"`
 }
 
 // ImportSite adopts one file from the selected runtime node into the controller.
@@ -223,6 +224,13 @@ func ImportSite(c *gin.Context) {
 			return
 		}
 	}
+	if request.NamespaceID != 0 {
+		if _, err := query.Namespace.Where(query.Namespace.ID.Eq(request.NamespaceID)).First(); err != nil {
+			cosy.ErrHandler(c, err)
+			return
+		}
+	}
+	record.NamespaceID = request.NamespaceID
 	record.Description = strings.TrimSpace(request.Description)
 	record.SyncNodeIDs = addNodeID(record.SyncNodeIDs, node.ID)
 	if err := model.UseDB().Save(record).Error; err != nil {
