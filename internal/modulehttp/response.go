@@ -11,11 +11,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// Envelope carries an optional set of response headers, for example a
+// Content-Disposition on a module-generated export.
 type Envelope struct {
-	Status      int    `json:"status"`
-	ContentType string `json:"content_type"`
-	Body        string `json:"body"`
-	Base64      bool   `json:"base64,omitempty"`
+	Status      int               `json:"status"`
+	ContentType string            `json:"content_type"`
+	Headers     map[string]string `json:"headers,omitempty"`
+	Body        string            `json:"body"`
+	Base64      bool              `json:"base64,omitempty"`
 }
 
 // Write writes either a typed module response or the raw payload.
@@ -31,6 +34,9 @@ func Write(c *gin.Context, raw []byte) {
 			if decoded, err := base64.StdEncoding.DecodeString(envelope.Body); err == nil {
 				body = decoded
 			}
+		}
+		for name, value := range envelope.Headers {
+			c.Header(name, value)
 		}
 		c.Data(status, envelope.ContentType, body)
 		return

@@ -12,6 +12,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/system"
 	"github.com/0xJacky/Nginx-UI/internal/audit"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/modules/notify/testmessage"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
@@ -98,6 +99,10 @@ func InitRouter() {
 			g.Any("/licenses", modules.DispatchLegacy)
 			g.Any("/licenses/*path", modules.DispatchLegacy)
 			g.Any("/geolite/status", modules.DispatchLegacy)
+			// The node card stays core-owned: a full-node peer exchanges it with
+			// GET /api/node and a runtime agent is answered from its versioned
+			// API. It is not part of the dashboard prefix the artifact claims.
+			g.GET("/node", analytic.GetNode)
 		}
 
 		// Migrated controller APIs get their own authenticated proxy group
@@ -109,6 +114,11 @@ func InitRouter() {
 		// the builtin policy (any authenticated caller, no step-up gate).
 		migrated := root.Group("/", middleware.AuthRequired(), middleware.Proxy())
 		{
+			// The dashboard analytics API moved into the metrics-display
+			// artifact. The read-only prefix has no extra gates; the artifact
+			// forwards the core-owned analytics payloads.
+			migrated.GET("/analytic/init", modules.DispatchLegacy)
+
 			migrated.GET("/notifications", modules.DispatchLegacy)
 			migrated.GET("/notifications/:id", modules.DispatchLegacy)
 			migrated.DELETE("/notifications/:id", modules.DispatchLegacy)
@@ -121,6 +131,14 @@ func InitRouter() {
 			migrated.PUT("/external_notifies/:id", notifyMutation(modules.DispatchLegacy)...)
 			migrated.PATCH("/external_notifies/:id", notifyMutation(modules.DispatchLegacy)...)
 			migrated.DELETE("/external_notifies/:id", notifyMutation(modules.DispatchLegacy)...)
+
+			// The audit read API is a controller artifact. Recording, the
+			// audit file, rotation and retention stay in the core, and all
+			// three routes are authenticated reads, so the group already
+			// carries every guard they need.
+			migrated.GET("/audit/events", modules.DispatchLegacy)
+			migrated.GET("/audit/events/export", modules.DispatchLegacy)
+			migrated.GET("/audit/module-actions", modules.DispatchLegacy)
 
 			// The test message is notification delivery, which stays in the
 			// core. Registering it on this group keeps it away from the
@@ -137,6 +155,12 @@ func InitRouter() {
 			event.InitRouter(w)
 			nginx.InitWebSocketRouter(w)
 			w.GET("/geolite/download", modules.DispatchLegacyWS)
+			// The dashboard analytics streams moved into the metrics-display
+			// artifact. One process per upgrade serves all three endpoints; the
+			// original path travels in NGINX_UI_PLUGIN_PATH.
+			w.GET("/analytic", modules.DispatchLegacyWS)
+			w.GET("/analytic/intro", modules.DispatchLegacyWS)
+			w.GET("/analytic/nodes", modules.DispatchLegacyWS)
 		}
 
 		// Modules compiled into the core keep their public paths: their routes

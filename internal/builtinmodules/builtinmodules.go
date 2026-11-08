@@ -10,7 +10,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	aimodule "github.com/0xJacky/Nginx-UI/internal/modules/ai"
-	auditmodule "github.com/0xJacky/Nginx-UI/internal/modules/audit"
 	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
@@ -18,7 +17,6 @@ import (
 	logcollect "github.com/0xJacky/Nginx-UI/internal/modules/logcollect"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement"
 	logstore "github.com/0xJacky/Nginx-UI/internal/modules/logstore"
-	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement"
 	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
 	selfcheckmodule "github.com/0xJacky/Nginx-UI/internal/modules/selfcheck"
@@ -36,7 +34,6 @@ var modules = []coremodules.Builtin{
 	usersbase.New(),
 	usersext.New(),
 	nginxmanagement.New(),
-	metricsdisplay.New(),
 	logmanagement.New(),
 	logstore.New(),
 	logcollect.New(),
@@ -48,7 +45,6 @@ var modules = []coremodules.Builtin{
 	hostmode.New(),
 	nodesmodule.New(),
 	dnsmodule.New(),
-	auditmodule.New(),
 	terminalmodule.New(),
 	selfcheckmodule.New(),
 }

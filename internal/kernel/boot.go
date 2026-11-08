@@ -25,8 +25,10 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/ingress"
 	"github.com/0xJacky/Nginx-UI/internal/mcp"
 	aistore "github.com/0xJacky/Nginx-UI/internal/modules/ai/store"
+	auditmodule "github.com/0xJacky/Nginx-UI/internal/modules/audit"
 	logstore "github.com/0xJacky/Nginx-UI/internal/modules/logstore"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog"
+	metricstore "github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/store"
 	notifystore "github.com/0xJacky/Nginx-UI/internal/modules/notify/store"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/internal/passkey"
@@ -108,9 +110,25 @@ func InitAfterDatabase(ctx context.Context) {
 				logger.Warnf("Notification storage bootstrap: %v", err)
 			}
 		},
+		// Audit recording and its read-only storage provider are core-owned:
+		// they must start before the router and must not depend on the audit
+		// controller artifact, so the trail keeps recording when the artifact
+		// is disabled or removed.
 		func(context.Context) {
-			// The AI artifact reads sessions and provider configuration
-			// through this provider; the core keeps both tables.
+			if err := auditmodule.Bootstrap(); err != nil {
+				logger.Warnf("Audit module bootstrap: %v", err)
+			}
+		},
+		// The metrics-display artifact reads the collector state, the analytics
+		// history and the node map through read-only collections the core owns.
+		func(context.Context) {
+			if err := metricstore.Bootstrap(); err != nil {
+				logger.Warnf("Metrics storage bootstrap: %v", err)
+			}
+		},
+		// The AI artifact reads sessions and provider configuration through
+		// this provider; the core keeps both tables.
+		func(context.Context) {
 			if err := aistore.Bootstrap(); err != nil {
 				logger.Warnf("AI storage bootstrap: %v", err)
 			}

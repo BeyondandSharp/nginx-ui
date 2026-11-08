@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,10 @@ var (
 	hostOnce sync.Once
 	host     *coremodules.Host
 	hostErr  error
+	// hostStorage owns the storage gateway and the module providers. The
+	// WebSocket gateway starts a module outside the host action path, so it
+	// reads the manager here to export the same grants.
+	hostStorage *storagehost.Manager
 )
 
 // Plugin is the controller-facing view of a local module.
@@ -60,6 +65,7 @@ func resetHostForTest() {
 	hostOnce = sync.Once{}
 	host = nil
 	hostErr = nil
+	hostStorage = nil
 }
 
 func getHost() (*coremodules.Host, error) {
@@ -70,6 +76,7 @@ func getHost() (*coremodules.Host, error) {
 			dataRoot = "/etc/nginx-ui/module-data"
 		}
 		storageManager := storagehost.New(dataRoot)
+		hostStorage = storageManager
 		host, hostErr = coremodules.New(coremodules.Config{
 			Root: root, DataRoot: dataRoot, Builtins: builtinmodules.All(),
 			ExtraEnv: storageManager.EnvFor,
@@ -83,9 +90,40 @@ func getHost() (*coremodules.Host, error) {
 			_ = installLicenseModule(host)
 			_ = installGeoIPModule(host)
 			_ = installNotifyModule(host)
+			_ = installAuditModule(host)
+			_ = installMetricsDisplayModule(host)
 		}
 	})
 	return host, hostErr
+}
+
+// moduleStorageEnv returns the storage gateway environment of one module. An
+// HTTP action receives these variables through the host's ExtraEnv; a WebSocket
+// process is started by the gateway directly, so it builds them here from the
+// same module state.
+func moduleStorageEnv(name string) []string {
+	h, err := getHost()
+	if err != nil || h == nil || hostStorage == nil {
+		return nil
+	}
+	state, ok := h.Status(name)
+	if !ok || !state.Installed || !state.Enabled {
+		return nil
+	}
+	extra, err := hostStorage.EnvFor(pluginFromState(state).Manifest)
+	if err != nil || len(extra) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(extra))
+	for key := range extra {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	env := make([]string, 0, len(keys))
+	for _, key := range keys {
+		env = append(env, key+"="+extra[key])
+	}
+	return env
 }
 
 func InitRouter(r *gin.RouterGroup) {

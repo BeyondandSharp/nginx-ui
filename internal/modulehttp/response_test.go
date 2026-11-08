@@ -21,6 +21,11 @@ func TestWriteEnvelopeAndLegacyJSON(t *testing.T) {
 		t.Fatalf("status=%d body=%q", recorder.Code, recorder.Body.String())
 	}
 	c, recorder = route()
+	Write(c, []byte(`{"status":200,"content_type":"text/csv; charset=utf-8","headers":{"Content-Disposition":"attachment; filename=\"audit.csv\""},"body":"time,path\n"}`))
+	if recorder.Code != http.StatusOK || recorder.Header().Get("Content-Disposition") != `attachment; filename="audit.csv"` {
+		t.Fatalf("headers status=%d disposition=%q", recorder.Code, recorder.Header().Get("Content-Disposition"))
+	}
+	c, recorder = route()
 	Write(c, []byte(`{"ok":true}`))
 	if recorder.Code != http.StatusOK || recorder.Header().Get("Content-Type") != "application/json; charset=utf-8" {
 		t.Fatalf("legacy response status=%d type=%q", recorder.Code, recorder.Header().Get("Content-Type"))

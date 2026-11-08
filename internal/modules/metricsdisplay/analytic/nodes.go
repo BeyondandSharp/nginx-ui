@@ -1,139 +1,51 @@
 package analytic
 
 import (
-	"time"
-
 	"github.com/0xJacky/Nginx-UI/internal/analytic"
-	"github.com/0xJacky/Nginx-UI/internal/helper"
-	"github.com/0xJacky/Nginx-UI/internal/kernel"
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/version"
-	"github.com/gin-gonic/gin"
-	"github.com/gorilla/websocket"
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/uozi-tech/cosy/logger"
 )
 
-func GetNodeStat(c *gin.Context) {
-	var upGrader = websocket.Upgrader{
-		CheckOrigin: middleware.CheckWebSocketOrigin,
+// NodeStatPayload returns one /api/analytic/intro stat-only frame. The payload
+// is the same shape the removed streaming handler sent between full updates.
+func NodeStatPayload() analytic.NodeStat {
+	return analytic.GetNodeStat()
+}
+
+// NodeIntroPayload returns the /api/analytic/intro frame the streaming handler
+// sent every sixth tick: the complete node information together with the stat.
+// When the runtime information is unavailable it falls back to a stat-only
+// frame, exactly like the removed handler.
+func NodeIntroPayload(full bool) any {
+	if !full {
+		return analytic.GetNodeStat()
 	}
-	// upgrade http to websocket
-	ws, err := upGrader.Upgrade(c.Writer, c.Request, nil)
+
+	runtimeInfo, err := version.GetRuntimeInfo()
 	if err != nil {
-		logger.Error(err)
-		return
+		logger.Error("Failed to get runtime info:", err)
+		return analytic.GetNodeStat()
 	}
+	cpuInfo, _ := cpu.Info()
+	memory, _ := analytic.GetMemoryStat()
+	ver := version.GetVersionInfo()
+	diskUsage, _ := analytic.GetDiskStat()
 
-	defer ws.Close()
-
-	keepalive := helper.StartWebSocketKeepaliveReader(ws)
-	defer keepalive.Stop()
-	peerGone := keepalive.Done()
-
-	// Counter to track iterations for periodic full info update
-	counter := 0
-	const fullInfoInterval = 6 // Send full info every 6 iterations (every minute if interval is 10s)
-
-	for {
-		var data interface{}
-
-		// Every fullInfoInterval iterations, send complete node information including version
-		if counter%fullInfoInterval == 0 {
-			// Get complete node information including version
-			runtimeInfo, err := version.GetRuntimeInfo()
-			if err != nil {
-				logger.Error("Failed to get runtime info:", err)
-				// Fallback to stat only
-				data = analytic.GetNodeStat()
-			} else {
-				cpuInfo, _ := cpu.Info()
-				memory, _ := analytic.GetMemoryStat()
-				ver := version.GetVersionInfo()
-				diskUsage, _ := analytic.GetDiskStat()
-
-				nodeInfo := analytic.NodeInfo{
-					NodeRuntimeInfo: runtimeInfo,
-					CPUNum:          len(cpuInfo),
-					MemoryTotal:     memory.Total,
-					DiskTotal:       diskUsage.Total,
-					Version:         ver.Version,
-				}
-
-				stat := analytic.GetNodeStat()
-
-				// Send complete node information
-				data = analytic.Node{
-					NodeInfo: nodeInfo,
-					NodeStat: stat,
-				}
-			}
-		} else {
-			// Send only stat information for performance
-			data = analytic.GetNodeStat()
-		}
-
-		// write
-		_ = ws.SetWriteDeadline(time.Now().Add(helper.WebSocketWriteWait))
-		err = ws.WriteJSON(data)
-		if err != nil {
-			if helper.IsUnexpectedWebsocketError(err) {
-				logger.Error(err)
-			}
-			break
-		}
-
-		counter++
-
-		select {
-		case <-kernel.Context.Done():
-			logger.Debug("GetNodeStat: Context cancelled, closing WebSocket")
-			return
-		case <-peerGone:
-			logger.Debug("GetNodeStat: peer disconnected, closing WebSocket")
-			return
-		case <-time.After(10 * time.Second):
-		}
+	return analytic.Node{
+		NodeInfo: analytic.NodeInfo{
+			NodeRuntimeInfo: runtimeInfo,
+			CPUNum:          len(cpuInfo),
+			MemoryTotal:     memory.Total,
+			DiskTotal:       diskUsage.Total,
+			Version:         ver.Version,
+		},
+		NodeStat: analytic.GetNodeStat(),
 	}
 }
 
-func GetNodesAnalytic(c *gin.Context) {
-	var upGrader = websocket.Upgrader{
-		CheckOrigin: middleware.CheckWebSocketOrigin,
-	}
-	// upgrade http to websocket
-	ws, err := upGrader.Upgrade(c.Writer, c.Request, nil)
-	if err != nil {
-		logger.Error(err)
-		return
-	}
-
-	defer ws.Close()
-
-	keepalive := helper.StartWebSocketKeepaliveReader(ws)
-	defer keepalive.Stop()
-	peerGone := keepalive.Done()
-
-	for {
-		// Send snapshot of NodeMap data to client to avoid concurrent access
-		nodeSnapshot := analytic.SnapshotNodeMap()
-		_ = ws.SetWriteDeadline(time.Now().Add(helper.WebSocketWriteWait))
-		err = ws.WriteJSON(nodeSnapshot)
-		if err != nil {
-			if helper.IsUnexpectedWebsocketError(err) {
-				logger.Error(err)
-			}
-			break
-		}
-
-		select {
-		case <-kernel.Context.Done():
-			logger.Debug("GetNodesAnalytic: Context cancelled, closing WebSocket")
-			return
-		case <-peerGone:
-			logger.Debug("GetNodesAnalytic: peer disconnected, closing WebSocket")
-			return
-		case <-time.After(10 * time.Second):
-		}
-	}
+// NodesSnapshotPayload returns the /api/analytic/nodes frame: a consistent copy
+// of the node map the core keeps for every known node.
+func NodesSnapshotPayload() analytic.TNodeMap {
+	return analytic.SnapshotNodeMap()
 }

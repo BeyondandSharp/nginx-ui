@@ -12,6 +12,10 @@ import (
 
 func TestNavigationForLocalNode(t *testing.T) {
 	t.Setenv("NGINX_UI_PLUGINS_DIR", t.TempDir())
+	// The dashboard page belongs to the metrics-display artifact. Point the
+	// artifact directory at an empty root so no installed module contributes a
+	// page and the core-reported state is deterministic.
+	t.Setenv("NGINX_UI_MODULES_DIR", t.TempDir())
 	nodemodule.SetLocal(emptyRunner{})
 	t.Cleanup(func() { nodemodule.SetLocal(nil) })
 	gin.SetMode(gin.TestMode)
@@ -49,16 +53,24 @@ func TestNavigationForLocalNode(t *testing.T) {
 	if payload.Pages == nil {
 		t.Fatal("pages must be an array")
 	}
-	var dashboard *NavigationPage
+	// The dashboard page moved into the metrics-display artifact, so a core
+	// without the artifact no longer reports it.
 	for i := range payload.Pages {
 		if payload.Pages[i].Path == "/dashboard" {
-			dashboard = &payload.Pages[i]
+			t.Fatalf("dashboard page is still reported by the core without the artifact: %+v", payload.Pages[i])
 		}
 	}
-	if dashboard == nil {
-		t.Fatal("dashboard page is missing from the navigation")
+	// A page whose capability has no provider keeps its missing capabilities.
+	var sites *NavigationPage
+	for i := range payload.Pages {
+		if payload.Pages[i].Path == "/sites" {
+			sites = &payload.Pages[i]
+		}
 	}
-	if len(dashboard.MissingCapabilities) != 1 || dashboard.MissingCapabilities[0] != "metrics" {
-		t.Fatalf("dashboard missing capabilities = %v, want [metrics] with no collector installed", dashboard.MissingCapabilities)
+	if sites == nil {
+		t.Fatal("sites page is missing from the navigation")
+	}
+	if len(sites.MissingCapabilities) != 1 || sites.MissingCapabilities[0] != "files" {
+		t.Fatalf("sites missing capabilities = %v, want [files] with no files provider", sites.MissingCapabilities)
 	}
 }

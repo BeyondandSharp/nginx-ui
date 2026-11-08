@@ -24,6 +24,8 @@ func EnsureBundledControllerModules() error {
 	_ = installGeoIPModule(host)
 	_ = installNotifyModule(host)
 	_ = installAIModule(host)
+	_ = installAuditModule(host)
+	_ = installMetricsDisplayModule(host)
 	return nil
 }
 
@@ -103,18 +105,78 @@ func installNotifyModule(host *coremodules.Host) error {
 	return err
 }
 
-// installAIModule installs the AI controller artifact. It is intentionally
-// inert while the ai builtin is still registered: a host refuses an artifact
-// whose name belongs to a builtin, so the function returns early and the
-// compiled module keeps serving. Activating the artifact needs one change that
-// also removes ai from internal/builtinmodules, registers the migrated routes
-// in router/routers.go and adds a streaming transport for POST /api/llm, which
-// the buffered http action cannot serve today.
-func installAIModule(host *coremodules.Host) error {
-	const name, entry = "ai", "nginx-ai-module"
-	if state, ok := host.Status(name); ok && state.Builtin {
+// installMetricsDisplayModule installs the metrics-display controller
+// artifact. The core keeps the collector state, the analytics history and the
+// node map, so the artifact only needs read-only storage grants and never
+// depends on the in-process dashboard handlers. The dashboard page is reported
+// by the module registry and disappears when the artifact is removed.
+func installMetricsDisplayModule(host *coremodules.Host) error {
+	const name, entry = "metrics-display", "nginx-metrics-display-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		slices.Contains(state.Capabilities, "store:metrics/analytics") &&
+		slices.Contains(state.Permissions, "ui") {
 		return nil
 	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256: hex.EncodeToString(sum[:]),
+		// The ui permission keeps the dashboard feature authoritative while a
+		// runtime node is selected: the page is rendered by this core even
+		// though the analytics data belongs to the node.
+		Permissions: []string{"http", "websocket", "database", "ui"},
+		Capabilities: []string{
+			"store:metrics/analytics", "store:metrics/nodes", "metrics",
+		},
+		// The display needs a metrics provider at run time, local or remote.
+		// It is not a hard dependency: without a provider the page reports the
+		// capability as unavailable.
+		CapabilityScopes: map[string]string{"metrics": "node"},
+		Features:         []string{"dashboard"},
+		Pages:            []string{"/dashboard"},
+		LegacyRoutes:     []agentapi.ModuleLegacyRoute{{Prefix: "/api/analytic"}},
+	}, artifact)
+	return err
+}
+
+// installAuditModule installs the audit controller artifact. The core keeps
+// request recording, the JSONL audit file, rotation and retention, and exposes
+// the trail through the read-only audit/events and audit/module-actions
+// collections, so the artifact never writes an audit record.
+func installAuditModule(host *coremodules.Host) error {
+	const name, entry = "audit", "nginx-audit-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		slices.Contains(state.Capabilities, "store:audit/events") {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256:       hex.EncodeToString(sum[:]),
+		Permissions:  []string{"http", "database"},
+		Capabilities: []string{"store:audit/events", "store:audit/module-actions"},
+		LegacyRoutes: []agentapi.ModuleLegacyRoute{{Prefix: "/api/audit"}},
+	}, artifact)
+	return err
+}
+
+// installAIModule installs the AI controller artifact. The core keeps
+// authentication, the service-token verification, the MCP transport and the
+// ai/sessions and ai/config storage providers, so the artifact only needs the
+// storage and secrets grants. POST /api/llm is served by an artifact stream
+// through DispatchLegacyStream.
+func installAIModule(host *coremodules.Host) error {
+	const name, entry = "ai", "nginx-ai-module"
 	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
 	if err != nil {
 		return err

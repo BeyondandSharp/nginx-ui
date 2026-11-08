@@ -71,6 +71,23 @@ func registerMigratedNotifyRoutes(group *gin.RouterGroup) {
 	group.DELETE("external_notifies/:id", guarded(modules.DispatchLegacy)...)
 }
 
+// registerMigratedMetricsRoutes mirrors the explicit metric routes in
+// router/routers.go: GET /api/node stays core-owned and the analytics prefix is
+// served by the metrics-display artifact without extra caller gates.
+func registerMigratedMetricsRoutes(group *gin.RouterGroup) {
+	group.GET("node", analytic.GetNode)
+	group.GET("analytic/init", modules.DispatchLegacy)
+}
+
+// registerMigratedMetricsWebSocketRoutes mirrors the migrated analytics
+// WebSocket routes in router/routers.go. A WebSocket handshake cannot carry an
+// Authorization header, so the AuthRequiredWS group is the only gate.
+func registerMigratedMetricsWebSocketRoutes(group *gin.RouterGroup) {
+	group.GET("analytic", modules.DispatchLegacyWS)
+	group.GET("analytic/intro", modules.DispatchLegacyWS)
+	group.GET("analytic/nodes", modules.DispatchLegacyWS)
+}
+
 // Handler names are inspected only in this registration audit. Runtime proxy
 // authorization uses explicit method/full-path policy, never function names.
 func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
@@ -102,8 +119,7 @@ func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
 		group := router.Group("/api", probe, proxy)
 		if ws {
 			selfcheckmodule.New().Mount(coremodules.MountPoints{WebSocket: group})
-			analytic.InitWebSocketRouter(group)
-			for _, register := range []func(*gin.RouterGroup){acme.InitIssuanceWebSocketRouter, certstore.InitWebSocketRouter, event.InitRouter, nginx_log.InitWebSocketRouter, sites.InitWebSocketRouter, upstream.InitWebSocketRouter, nginx.InitWebSocketRouter, nodesmodule.InitWebSocketRouter} {
+			for _, register := range []func(*gin.RouterGroup){acme.InitIssuanceWebSocketRouter, certstore.InitWebSocketRouter, event.InitRouter, nginx_log.InitWebSocketRouter, sites.InitWebSocketRouter, upstream.InitWebSocketRouter, nginx.InitWebSocketRouter, nodesmodule.InitWebSocketRouter, registerMigratedMetricsWebSocketRoutes} {
 				register(group)
 			}
 		} else {
@@ -111,8 +127,7 @@ func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
 			settingsmodule.InitRouter(group)
 			certstore.InitRouter(group)
 			acme.InitRouter(group)
-			analytic.InitRouter(group)
-			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimodule.InitRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, hostmode.InitRouter, registerMigratedNotifyRoutes, backupmodule.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
+			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimodule.InitRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, hostmode.InitRouter, registerMigratedNotifyRoutes, registerMigratedMetricsRoutes, backupmodule.InitAutoBackupRouter, nginx_log.InitRouter, upstream.InitHTTPRouter, ingress.InitRouter} {
 				register(group)
 			}
 		}

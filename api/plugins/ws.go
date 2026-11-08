@@ -71,7 +71,9 @@ func WebSocketForModule(c *gin.Context, name string) {
 	ctx, cancel := context.WithCancel(c.Request.Context())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, entry)
-	cmd.Env = moduleWebSocketEnv(c, name)
+	// A WebSocket process gets the same storage grants an HTTP action receives
+	// through the host, plus the request context below.
+	cmd.Env = append(moduleWebSocketEnv(c, name), moduleStorageEnv(name)...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return

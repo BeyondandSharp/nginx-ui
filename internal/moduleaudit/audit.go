@@ -72,6 +72,16 @@ func List(limit int) []Entry {
 	if limit <= 0 || limit > 1000 {
 		limit = 100
 	}
+	entries := All()
+	if len(entries) > limit {
+		entries = entries[:limit]
+	}
+	return entries
+}
+
+// All returns every stored entry, newest first. The read-only audit storage
+// provider uses it to page and count the complete module-action trail.
+func All() []Entry {
 	mu.Lock()
 	defer mu.Unlock()
 	f, err := os.Open(path())
@@ -89,9 +99,6 @@ func List(limit int) []Entry {
 	}
 	for i, j := 0, len(entries)-1; i < j; i, j = i+1, j-1 {
 		entries[i], entries[j] = entries[j], entries[i]
-	}
-	if len(entries) > limit {
-		entries = entries[:limit]
 	}
 	return entries
 }
