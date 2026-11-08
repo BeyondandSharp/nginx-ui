@@ -139,7 +139,7 @@ At minimum:
 | Certificates | `cert-store/certificates` | Done | Partial (status, schedule, expiry, log, draft refresh, deployment state) | Material in Secrets; first draft row stays in core |
 | ACME accounts | `acme/accounts` | Done | Not yet | Key and EAB HMAC in Secrets |
 | DNS credentials | `acme/dns_credentials` | Done | Not yet | Provider config in Secrets |
-| DNS domains | `dns/domains` | Done | Not yet | Joined credential config in Secrets |
+| DNS domains | `dns/domains` | Done | Partial (DDNS config save/clear) | Joined credential config in Secrets |
 | Users | `users-base/users` | Done | Not yet | Credential material never exposed |
 | NGINX management | — | — | — | Adapter-only; file-tree source of truth |
 

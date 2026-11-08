@@ -9,4 +9,5 @@ type DnsDomain struct {
 	DnsCredentialID uint64         `json:"dns_credential_id" gorm:"not null;uniqueIndex:idx_dns_domain_credential"`
 	DnsCredential   *DnsCredential `json:"dns_credential,omitempty" gorm:"constraint:OnDelete:CASCADE;"`
 	DDNSConfig      *DDNSConfig    `json:"ddns_config,omitempty" gorm:"column:ddns_config;serializer:json"`
+	Version         uint64         `json:"-" gorm:"not null;default:1"`
 }

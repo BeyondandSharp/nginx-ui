@@ -77,3 +77,33 @@ func TestDomainProviderDisable(t *testing.T) {
 	_, _, err := dnsstore.List(context.Background(), 1, 10, dnsstore.Filters{})
 	require.ErrorIs(t, err, dnsstore.ErrDisabled)
 }
+
+func TestDomainVersionedWrites(t *testing.T) {
+	broker, db := newStore(t)
+	credential := &model.DnsCredential{Name: "cf", Provider: "cloudflare", ProviderCode: "cloudflare"}
+	require.NoError(t, db.Create(credential).Error)
+	domain := &model.DnsDomain{Domain: "example.com", Description: "primary", DnsCredentialID: credential.ID}
+	require.NoError(t, db.Create(domain).Error)
+
+	updated, err := dnsstore.UpdateDnsDomain(context.Background(), domain.ID, func(item *model.DnsDomain) {
+		item.DDNSConfig = &model.DDNSConfig{Enabled: true, IntervalSeconds: 300}
+	})
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), updated.Version)
+	require.NotNil(t, updated.DDNSConfig)
+	require.True(t, updated.DDNSConfig.Enabled)
+
+	cleared, err := dnsstore.UpdateDnsDomain(context.Background(), domain.ID, func(item *model.DnsDomain) {
+		item.DDNSConfig = nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, uint64(3), cleared.Version)
+	require.Nil(t, cleared.DDNSConfig)
+
+	broker.Grant("plain-writer", dnsstore.Collection)
+	plain, err := broker.Client("plain-writer", nil)
+	require.NoError(t, err)
+	record, err := plain.Get(context.Background(), dnsstore.Collection, strconv.FormatUint(domain.ID, 10))
+	require.NoError(t, err)
+	require.Nil(t, record.Secrets)
+}

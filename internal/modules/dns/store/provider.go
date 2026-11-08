@@ -52,7 +52,7 @@ func (p *Provider) Collections() []storageapi.Collection {
 
 // Operations implements storageapi.Provider.
 func (p *Provider) Operations() []string {
-	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount}
+	return []string{storageapi.OpGet, storageapi.OpList, storageapi.OpCount, storageapi.OpPut}
 }
 
 type credentialEntry struct {
@@ -112,6 +112,7 @@ func decode(record storageapi.Record, caller storageapi.Caller) (*model.DnsDomai
 		DnsCredentialID: item.DnsCredentialID, DDNSConfig: item.DDNSConfig,
 	}
 	domain.ID = id
+	domain.Version = record.Version
 	if item.Credential != nil {
 		domain.DnsCredential = &model.DnsCredential{
 			Name: item.Credential.Name, Provider: item.Credential.Provider,
@@ -140,6 +141,8 @@ func (p *Provider) Serve(_ context.Context, caller storageapi.Caller, req storag
 		return p.list(caller, req)
 	case storageapi.OpCount:
 		return p.count(req)
+	case storageapi.OpPut:
+		return p.put(caller, req)
 	default:
 		return fail(storageapi.CodeUnsupported, "operation "+req.Op+" is not supported"), nil
 	}
@@ -162,7 +165,7 @@ func (p *Provider) get(caller storageapi.Caller, req storageapi.Request) (storag
 		return fail(storageapi.CodeUnavailable, err.Error()), nil
 	}
 	return storageapi.Response{Record: &storageapi.Record{
-		ID: strconv.FormatUint(domain.ID, 10), Collection: Collection, Version: 1,
+		ID: strconv.FormatUint(domain.ID, 10), Collection: Collection, Version: domain.Version,
 		Data: data, Secrets: secretData,
 	}}, nil
 }
@@ -203,7 +206,7 @@ func (p *Provider) list(caller storageapi.Caller, req storageapi.Request) (stora
 			return fail(storageapi.CodeUnavailable, err.Error()), nil
 		}
 		records = append(records, storageapi.Record{
-			ID: strconv.FormatUint(row.ID, 10), Collection: Collection, Version: 1,
+			ID: strconv.FormatUint(row.ID, 10), Collection: Collection, Version: row.Version,
 			Data: data, Secrets: secretData,
 		})
 	}
@@ -250,6 +253,117 @@ func (p *Provider) filteredQuery(where json.RawMessage) (*gorm.DB, error) {
 		query = query.Where("("+group.String()+")", args...)
 	}
 	return query, nil
+}
+
+var domainColumns = []string{"domain", "description", "dns_credential_id", "ddns_config", "version"}
+
+func (p *Provider) put(caller storageapi.Caller, req storageapi.Request) (storageapi.Response, error) {
+	if len(req.Mutations) != 1 || req.Mutations[0].Record == nil {
+		return fail(storageapi.CodeUnsupported, "put requires exactly one record"), nil
+	}
+	mutation := req.Mutations[0]
+	var item entry
+	if err := json.Unmarshal(mutation.Record.Data, &item); err != nil {
+		return fail(storageapi.CodeUnsupported, "invalid domain payload"), nil
+	}
+	apply := func(domain *model.DnsDomain, version uint64) *model.DnsDomain {
+		domain.Domain = item.Domain
+		domain.Description = item.Description
+		domain.DnsCredentialID = item.DnsCredentialID
+		domain.DDNSConfig = item.DDNSConfig
+		domain.Version = version
+		return domain
+	}
+
+	if mutation.Record.ID == "" {
+		if mutation.IfVersion != nil {
+			return fail(storageapi.CodeUnsupported, "create does not take a version"), nil
+		}
+		domain := apply(&model.DnsDomain{}, 1)
+		if err := p.db.Select("*").Create(domain).Error; err != nil {
+			return fail(storageapi.CodeUnavailable, err.Error()), nil
+		}
+		data, secretData, err := encode(domain, false)
+		if err != nil {
+			return fail(storageapi.CodeUnavailable, err.Error()), nil
+		}
+		return storageapi.Response{Record: &storageapi.Record{
+			ID: strconv.FormatUint(domain.ID, 10), Collection: Collection, Version: domain.Version,
+			Data: data, Secrets: secretData,
+		}}, nil
+	}
+
+	id, err := strconv.ParseUint(mutation.Record.ID, 10, 64)
+	if err != nil {
+		return fail(storageapi.CodeNotFound, "record not found"), nil
+	}
+	var current model.DnsDomain
+	if err := p.db.First(&current, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fail(storageapi.CodeNotFound, "record not found"), nil
+		}
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	if mutation.IfVersion == nil || current.Version != *mutation.IfVersion {
+		return fail(storageapi.CodeConflict, "stale version"), nil
+	}
+	update := apply(&model.DnsDomain{}, current.Version+1)
+	if err := p.db.Model(&model.DnsDomain{}).Where("id = ?", current.ID).
+		Select(domainColumns).Updates(update).Error; err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	data, secretData, err := encode(update, false)
+	if err != nil {
+		return fail(storageapi.CodeUnavailable, err.Error()), nil
+	}
+	return storageapi.Response{Record: &storageapi.Record{
+		ID: strconv.FormatUint(current.ID, 10), Collection: Collection, Version: update.Version,
+		Data: data, Secrets: secretData,
+	}}, nil
+}
+
+// PutDnsDomain writes one domain record through the contract.
+func PutDnsDomain(ctx context.Context, domain *model.DnsDomain) (*model.DnsDomain, error) {
+	read, err := readClient()
+	if err != nil {
+		return nil, err
+	}
+	data, secretData, err := encode(domain, true)
+	if err != nil {
+		return nil, err
+	}
+	record := storageapi.Record{
+		Collection: Collection, Version: domain.Version, Data: data, Secrets: secretData,
+	}
+	if domain.ID != 0 {
+		record.ID = strconv.FormatUint(domain.ID, 10)
+	}
+	result, err := read.Put(ctx, record)
+	if err != nil {
+		return nil, err
+	}
+	return decode(result, storageapi.Caller{Secrets: true})
+}
+
+// UpdateDnsDomain applies mutate and writes the domain back; a version
+// conflict is retried once.
+func UpdateDnsDomain(ctx context.Context, id uint64, mutate func(*model.DnsDomain)) (*model.DnsDomain, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		domain, err := Get(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		mutate(domain)
+		updated, err := PutDnsDomain(ctx, domain)
+		if err == nil {
+			return updated, nil
+		}
+		var storageErr *storageapi.Error
+		if !errors.As(err, &storageErr) || storageErr.Code != storageapi.CodeConflict {
+			return nil, err
+		}
+	}
+	return nil, errors.New("domain update kept conflicting")
 }
 
 // Filters mirrors the domain list query parameters. DomainTerms already

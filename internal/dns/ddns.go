@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	dnsstore "github.com/0xJacky/Nginx-UI/internal/modules/dns/store"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/uozi-tech/cosy"
@@ -346,6 +347,13 @@ func (s *Service) DeleteDDNSConfig(ctx context.Context, domainID uint64) error {
 		return err
 	}
 
+	if _, err := dnsstore.UpdateDnsDomain(ctx, domainID, func(domain *model.DnsDomain) {
+		domain.DDNSConfig = nil
+	}); err == nil {
+		return nil
+	} else if !errors.Is(err, dnsstore.ErrUnavailable) && !errors.Is(err, dnsstore.ErrDisabled) {
+		return err
+	}
 	return model.UseDB().WithContext(ctx).
 		Model(&model.DnsDomain{}).
 		Where("id = ?", domainID).
@@ -982,6 +990,13 @@ func familyToTypeAndIP(family ipFamily, snap ipSnapshot) (string, string) {
 }
 
 func saveDDNSConfig(ctx context.Context, domainID uint64, cfg *model.DDNSConfig) error {
+	if _, err := dnsstore.UpdateDnsDomain(ctx, domainID, func(domain *model.DnsDomain) {
+		domain.DDNSConfig = cfg
+	}); err == nil {
+		return nil
+	} else if !errors.Is(err, dnsstore.ErrUnavailable) && !errors.Is(err, dnsstore.ErrDisabled) {
+		return err
+	}
 	return model.UseDB().WithContext(ctx).
 		Model(&model.DnsDomain{}).
 		Where("id = ?", domainID).
