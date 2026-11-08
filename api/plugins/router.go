@@ -353,6 +353,15 @@ func InstallBundled(c *gin.Context) {
 		return
 	}
 	if _, ok := localModuleSpecByName(name); !ok {
+		if IsControllerArtifact(name) {
+			if err := ensureControllerArtifact(name); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+				return
+			}
+			state, _ := h.Status(name)
+			c.JSON(http.StatusOK, pluginFromState(state))
+			return
+		}
 		c.JSON(http.StatusNotFound, gin.H{"message": "unknown bundled module"})
 		return
 	}

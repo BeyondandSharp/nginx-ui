@@ -1,0 +1,139 @@
+package plugins
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+
+	"github.com/0xJacky/Nginx-UI/internal/coremodules"
+)
+
+// controllerArtifactSpec describes one controller artifact for the module
+// manager's available list. The installer remains the source of truth for the
+// manifest; this table only lets the manager show an artifact before it is
+// installed and route a re-install request to the right installer.
+type controllerArtifactSpec struct {
+	Name     string
+	Entry    string
+	Artifact string
+	Version  string
+	Features []string
+	Pages    []string
+}
+
+var controllerArtifactSpecs = []controllerArtifactSpec{
+	{Name: "license", Entry: "nginx-license-module", Artifact: "nginx-license-module", Version: "1.0.0"},
+	{Name: "geoip", Entry: "nginx-geoip-module", Artifact: "nginx-geoip-module", Version: "1.0.0"},
+	{Name: "notify", Entry: "nginx-notify-module", Artifact: "nginx-notify-module", Version: "1.0.0",
+		Pages: []string{"/notifications"}},
+	{Name: "metrics-display", Entry: "nginx-metrics-display-module", Artifact: "nginx-metrics-display-module", Version: "1.0.0",
+		Features: []string{"dashboard"}, Pages: []string{"/dashboard"}},
+	{Name: "audit", Entry: "nginx-audit-module", Artifact: "nginx-audit-module", Version: "1.0.0"},
+	{Name: "ai", Entry: "nginx-ai-module", Artifact: "nginx-ai-module", Version: "1.0.0"},
+	{Name: "selfcheck", Entry: "nginx-selfcheck-controller-module", Artifact: "nginx-selfcheck-controller-module", Version: "1.0.0",
+		Features: []string{"selfcheck"}, Pages: []string{"/system/self_check"}},
+	{Name: "terminal", Entry: "nginx-terminal-controller-module", Artifact: "nginx-terminal-controller-module", Version: "1.0.0",
+		Features: []string{"terminal"}, Pages: []string{"/terminal"}},
+	{Name: "upgrade", Entry: "nginx-upgrade-module", Artifact: "nginx-upgrade-module", Version: "1.0.0",
+		Pages: []string{"/system/upgrade"}},
+}
+
+// controllerArtifactMu serializes re-installs triggered by the module manager.
+var controllerArtifactMu sync.Mutex
+
+func controllerSpecByName(name string) (controllerArtifactSpec, bool) {
+	for _, spec := range controllerArtifactSpecs {
+		if spec.Name == name {
+			return spec, true
+		}
+	}
+	return controllerArtifactSpec{}, false
+}
+
+// IsControllerArtifact reports whether name belongs to an artifact installed by
+// EnsureBundledControllerModules.
+func IsControllerArtifact(name string) bool {
+	_, ok := controllerSpecByName(name)
+	return ok
+}
+
+// ControllerArtifactModules returns the controller artifact catalog annotated
+// with install state. The module manager appends uninstalled entries so an
+// artifact removed from the manager can be installed again.
+func ControllerArtifactModules() []BundledModule {
+	host, _ := getHost()
+	modules := make([]BundledModule, 0, len(controllerArtifactSpecs))
+	for _, spec := range controllerArtifactSpecs {
+		item := BundledModule{
+			Name: spec.Name, Version: spec.Version, Entry: spec.Entry,
+			Artifact: spec.Artifact, Features: spec.Features, Pages: spec.Pages,
+		}
+		artifactPath := filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, spec.Artifact)
+		if info, err := os.Stat(artifactPath); err == nil && !info.IsDir() {
+			item.Available = true
+			item.Size = info.Size()
+		}
+		if host != nil {
+			if state, ok := host.Status(spec.Name); ok {
+				item.Installed = true
+				item.Enabled = state.Enabled
+				item.Health = state.Health
+				if state.Version != "" {
+					item.Version = state.Version
+				}
+			}
+		}
+		modules = append(modules, item)
+	}
+	return modules
+}
+
+// ensureControllerArtifact installs one controller artifact from the bundled
+// modules directory. It is the re-install path behind the module manager's
+// Install button after a real uninstall.
+func ensureControllerArtifact(name string) error {
+	spec, ok := controllerSpecByName(name)
+	if !ok {
+		return nil
+	}
+	controllerArtifactMu.Lock()
+	defer controllerArtifactMu.Unlock()
+	host, err := getHost()
+	if err != nil {
+		return err
+	}
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled {
+		return nil
+	}
+	artifactPath := filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, spec.Artifact)
+	if _, err := os.Stat(artifactPath); err != nil {
+		return err
+	}
+	return installControllerArtifact(host, name)
+}
+
+func installControllerArtifact(host *coremodules.Host, name string) error {
+	switch name {
+	case "license":
+		return installLicenseModule(host)
+	case "geoip":
+		return installGeoIPModule(host)
+	case "notify":
+		return installNotifyModule(host)
+	case "metrics-display":
+		return installMetricsDisplayModule(host)
+	case "audit":
+		return installAuditModule(host)
+	case "ai":
+		return installAIModule(host)
+	case "selfcheck":
+		return installSelfcheckModule(host)
+	case "terminal":
+		return installTerminalModule(host)
+	case "upgrade":
+		return installUpgradeModule(host)
+	default:
+		return nil
+	}
+}

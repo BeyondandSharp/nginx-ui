@@ -17,6 +17,7 @@ type BundledModule struct {
 	Entry     string                   `json:"entry"`
 	Artifact  string                   `json:"artifact"`
 	Features  []string                 `json:"features,omitempty"`
+	Pages     []string                 `json:"pages,omitempty"`
 	Settings  []agentapi.ModuleSetting `json:"settings,omitempty"`
 	Installed bool                     `json:"installed"`
 	Enabled   bool                     `json:"enabled"`

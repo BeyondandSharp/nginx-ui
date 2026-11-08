@@ -101,5 +101,18 @@ func Registry(c *gin.Context) {
 			Settings: bundled.Settings, Size: bundled.Size,
 		})
 	}
+	// Controller artifacts are removable now, so an uninstalled artifact must
+	// stay in the catalog like a bundled node module: the manager can install
+	// it again from the bundled modules directory.
+	for _, bundled := range plugins.ControllerArtifactModules() {
+		if installedLocal[bundled.Name] {
+			continue
+		}
+		entries = append(entries, registryEntry{
+			Scope: "local", Installed: false, Available: bundled.Available,
+			Name: bundled.Name, Version: bundled.Version, Features: bundled.Features,
+			Pages: bundled.Pages, Size: bundled.Size,
+		})
+	}
 	c.JSON(http.StatusOK, gin.H{"modules": entries})
 }

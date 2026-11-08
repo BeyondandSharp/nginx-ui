@@ -228,6 +228,17 @@ func ensureLocalModule(ctx context.Context, name string) error {
 	}
 	spec, ok := localModuleSpecByName(name)
 	if !ok {
+		// Controller artifacts are installed by their own installers rather
+		// than the node-module spec table. A module removed from the manager is
+		// reinstalled from the bundled artifact directory here.
+		if IsControllerArtifact(name) {
+			if err := ensureControllerArtifact(name); err != nil {
+				return err
+			}
+			if existing, ok := h.Status(name); ok && existing.Installed {
+				return nil
+			}
+		}
 		return fmt.Errorf("unknown local module %q", name)
 	}
 	desired := localModuleVersion()

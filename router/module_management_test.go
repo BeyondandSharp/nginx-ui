@@ -92,3 +92,44 @@ func TestModuleManagementOwnsArtifactInstallAndPurge(t *testing.T) {
 	response = notifyRequest(t, http.MethodGet, "/api/notifications", nil, env.token)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 }
+
+// TestControllerArtifactReinstallsFromTheModuleManager covers the reinstall
+// half of a real uninstall: a removed controller artifact stays in the
+// registry catalog and the module manager's Install action reinstalls it from
+// the bundled modules directory.
+func TestControllerArtifactReinstallsFromTheModuleManager(t *testing.T) {
+	env := setupNotifyExternalization(t)
+
+	response := notifyRequest(t, http.MethodDelete, "/api/modules/notify?purge=true", nil, env.token)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, http.StatusNotFound,
+		notifyRequest(t, http.MethodGet, "/api/notifications", nil, env.token).Code,
+		"the uninstalled module still serves its API")
+
+	response = notifyRequest(t, http.MethodGet, "/api/modules/registry", nil, env.token)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var registry struct {
+		Modules []struct {
+			Name      string `json:"name"`
+			Installed bool   `json:"installed"`
+			Available bool   `json:"available"`
+		} `json:"modules"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &registry))
+	found := false
+	for _, module := range registry.Modules {
+		if module.Name != "notify" {
+			continue
+		}
+		found = true
+		require.False(t, module.Installed, "notify is still installed after uninstall")
+		require.True(t, module.Available, "notify artifact is unavailable for reinstall")
+	}
+	require.True(t, found, "the registry dropped the uninstalled controller artifact")
+
+	response = notifyRequest(t, http.MethodPost, "/api/modules/notify/enable", nil, env.token)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, http.StatusOK,
+		notifyRequest(t, http.MethodGet, "/api/notifications", nil, env.token).Code,
+		"reinstalled module does not serve its API")
+}

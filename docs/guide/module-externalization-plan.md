@@ -282,6 +282,9 @@ Delivered:
 - The artifact path layout for offline installs is documented in
   [Module Development](./module-development.md): `<modules>/<goos>-<goarch>/`
   with `nginx-<dir>-module` for controller artifacts.
+- The module registry includes uninstalled controller artifacts from a
+  catalog, so a real uninstall removes the files and the manager can still
+  reinstall the artifact from the bundled modules directory.
 
 ## Testing
 
