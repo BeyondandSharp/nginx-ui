@@ -5,12 +5,18 @@ import type { DnsCredential } from '@/api/dns_credential'
 import { datetimeRender, StdCurd } from '@uozi-admin/curd'
 import auto_cert from '@/api/auto_cert'
 import dns_credential from '@/api/dns_credential'
+import { useStorageEvents } from '@/composables/useStorageEvents'
 import DNSChallenge from './components/DNSChallenge.vue'
 
 const { message } = App.useApp()
 
 const dnsProviders = ref<DNSProvider[]>([])
 const refCurd = useTemplateRef('refCurd')
+
+useStorageEvents(event => {
+  if (event.collection === 'acme/dns_credentials')
+    refCurd.value?.refresh()
+}, event => event.schema === 'store.v1')
 
 const editorVisible = ref(false)
 const editorSaving = ref(false)

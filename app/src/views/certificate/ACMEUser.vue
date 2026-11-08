@@ -6,9 +6,16 @@ import { Tag } from 'antdv-next'
 
 import acme_user from '@/api/acme_user'
 import { SensitiveInput } from '@/components/SensitiveString'
+import { useStorageEvents } from '@/composables/useStorageEvents'
 import { CA_SERVER_OPTIONS } from '@/constants/acme'
 
 const { message } = App.useApp()
+const refCurd = useTemplateRef('refCurd')
+
+useStorageEvents(event => {
+  if (event.collection === 'acme/accounts')
+    refCurd.value?.refresh()
+}, event => event.schema === 'store.v1')
 
 const columns: ComputedRef<StdTableColumn[]> = computed(() => [
   {
@@ -163,6 +170,7 @@ function rotate(id: number) {
 
 <template>
   <StdCurd
+    ref="refCurd"
     :title="$gettext('ACME User')"
     :columns="columns"
     disable-export
