@@ -2,7 +2,7 @@
 import type { Namespace } from '@/api/namespace'
 import type { MaintenancePayload, NodeSiteInventoryEntry, Site } from '@/api/site'
 import { StdCurd } from '@uozi-admin/curd'
-import { message, Modal, Tag } from 'antdv-next'
+import { Button, message, Modal, Tag } from 'antdv-next'
 import namespaceApi from '@/api/namespace'
 import nginxLog from '@/api/nginx_log'
 import site from '@/api/site'
@@ -173,6 +173,40 @@ async function importSelectedNodeSite() {
   }
 }
 
+async function importNodeSite(entry: NodeSiteInventoryEntry) {
+  try {
+    await site.importFromNode({ path: entry.path })
+    message.success($gettext('Site imported'))
+    curd.value?.refresh()
+    void refreshNodeInventoryState()
+  }
+  catch {
+    // The HTTP interceptor reports the error.
+  }
+}
+
+async function importNodeSnippet(entry: NodeSiteInventoryEntry) {
+  try {
+    await site.importSnippetFromNode(entry.path)
+    message.success($gettext('Snippet imported'))
+    void refreshNodeInventoryState()
+  }
+  catch {
+    // The HTTP interceptor reports the error.
+  }
+}
+
+async function importNodeAccessList(entry: NodeSiteInventoryEntry) {
+  try {
+    await site.importAccessListFromNode(entry.path)
+    message.success($gettext('Access list imported'))
+    void refreshNodeInventoryState()
+  }
+  catch {
+    // The HTTP interceptor reports the error.
+  }
+}
+
 const nodeResourcesColumns = [
   {
     title: $gettext('Kind'),
@@ -191,6 +225,20 @@ const nodeResourcesColumns = [
     title: $gettext('State'),
     dataIndex: 'drifted',
     render: (_value: unknown, entry: NodeSiteInventoryEntry) => nodeStateLabel(entry),
+  },
+  {
+    title: $gettext('Actions'),
+    dataIndex: 'path',
+    width: 90,
+    render: (_value: unknown, entry: NodeSiteInventoryEntry) => {
+      if (entry.kind === 'site')
+        return <Button size="small" type="link" onClick={() => importNodeSite(entry)}>{$gettext('Import')}</Button>
+      if (entry.kind === 'snippet')
+        return <Button size="small" type="link" onClick={() => importNodeSnippet(entry)}>{$gettext('Import')}</Button>
+      if (entry.kind === 'access_list')
+        return <Button size="small" type="link" onClick={() => importNodeAccessList(entry)}>{$gettext('Import')}</Button>
+      return null
+    },
   },
 ]
 
@@ -441,29 +489,29 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
           })"
         >
           {{ $gettext('Add') }}
-        </AButton>
-        <AButton
-          v-if="settingsStore.is_runtime_node"
-          type="link"
-          size="small"
-          :loading="nodeImportLoading"
-          @click="openNodeImport"
-        >
-          {{ $gettext('Import from node') }}<template v-if="unmanagedSiteCount">
-            ({{ unmanagedSiteCount }})
-          </template>
-        </AButton>
-        <AButton
-          v-if="settingsStore.is_runtime_node"
-          type="link"
-          size="small"
-          :loading="nodeResourcesLoading"
-          @click="openNodeResources"
-        >
-          {{ $gettext('Node files') }}<template v-if="unmanagedNodeCount">
-            ({{ unmanagedNodeCount }})
-          </template>
-        </AButton>
+          <AButton
+            v-if="settingsStore.is_runtime_node"
+            type="link"
+            size="small"
+            :loading="nodeImportLoading"
+            @click="openNodeImport"
+          >
+            {{ $gettext('Import from node') }}<template v-if="unmanagedSiteCount">
+              ({{ unmanagedSiteCount }})
+            </template>
+            <AButton
+              v-if="settingsStore.is_runtime_node"
+              type="link"
+              size="small"
+              :loading="nodeResourcesLoading"
+              @click="openNodeResources"
+            >
+              {{ $gettext('Node files') }}<template v-if="unmanagedNodeCount">
+                ({{ unmanagedNodeCount }})
+              </template>
+            </abutton>
+          </abutton>
+        </abutton>
       </template>
       <template #beforeCardBody>
         <InspectConfig ref="inspectConfig" :namespace-id="namespaceId" />
@@ -477,32 +525,32 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
           @click="handleClickAnalytics(record.name)"
         >
           {{ $gettext('Analytics') }}
-        </AButton>
-        <AButton
-          type="link"
-          size="small"
-          @click="handle_click_duplicate(record.name)"
-        >
-          {{ $gettext('Duplicate') }}
-        </AButton>
-        <APopconfirm
-          :cancel-text="$gettext('No')"
-          :ok-text="$gettext('OK')"
-          :title="$gettext('Are you sure you want to delete?')"
-          :disabled="record.status !== ConfigStatus.Disabled || !!managedIngressName(record.managed_by)"
-          @confirm="destroy(record.name)"
-        >
           <AButton
             type="link"
             size="small"
-            :disabled="record.status !== ConfigStatus.Disabled || !!managedIngressName(record.managed_by)"
-            :title="managedIngressName(record.managed_by)
-              ? $gettext('Managed by ingress %{name}', { name: managedIngressName(record.managed_by) })
-              : undefined"
+            @click="handle_click_duplicate(record.name)"
           >
-            {{ $gettext('Delete') }}
-          </AButton>
-        </APopconfirm>
+            {{ $gettext('Duplicate') }}
+            <APopconfirm
+              :cancel-text="$gettext('No')"
+              :ok-text="$gettext('OK')"
+              :title="$gettext('Are you sure you want to delete?')"
+              :disabled="record.status !== ConfigStatus.Disabled || !!managedIngressName(record.managed_by)"
+              @confirm="destroy(record.name)"
+            >
+              <AButton
+                type="link"
+                size="small"
+                :disabled="record.status !== ConfigStatus.Disabled || !!managedIngressName(record.managed_by)"
+                :title="managedIngressName(record.managed_by)
+                  ? $gettext('Managed by ingress %{name}', { name: managedIngressName(record.managed_by) })
+                  : undefined"
+              >
+                {{ $gettext('Delete') }}
+              </abutton>
+            </APopconfirm>
+          </abutton>
+        </abutton>
       </template>
     </StdCurd>
     <SiteDuplicate
@@ -547,34 +595,34 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
           @click="batchEnableSites"
         >
           {{ $gettext('Enable') }}
-        </AButton>
 
-        <AButton
-          :loading="loadingDisable"
-          :disabled="isBatchLocked"
-          danger
-          @click="batchDisableSites"
-        >
-          {{ $gettext('Disable') }}
-        </AButton>
+          <AButton
+            :loading="loadingDisable"
+            :disabled="isBatchLocked"
+            danger
+            @click="batchDisableSites"
+          >
+            {{ $gettext('Disable') }}
 
-        <AButton
-          :loading="loadingMaintenance"
-          :disabled="isBatchLocked"
-          type="primary"
-          :class="isBatchLocked ? undefined : '!bg-amber-500 !border-amber-500 hover:!bg-amber-600 hover:!border-amber-600'"
-          @click="batchEnableMaintenanceSites"
-        >
-          {{ $gettext('Maintenance') }}
-        </AButton>
+            <AButton
+              :loading="loadingMaintenance"
+              :disabled="isBatchLocked"
+              type="primary"
+              :class="isBatchLocked ? undefined : '!bg-amber-500 !border-amber-500 hover:!bg-amber-600 hover:!border-amber-600'"
+              @click="batchEnableMaintenanceSites"
+            >
+              {{ $gettext('Maintenance') }}
 
-        <AButton
-          data-testid="batch-access"
-          :disabled="isBatchLocked"
-          @click="isBatchAccessOpen = true"
-        >
-          {{ $gettext('Access') }}
-        </AButton>
+              <AButton
+                data-testid="batch-access"
+                :disabled="isBatchLocked"
+                @click="isBatchAccessOpen = true"
+              >
+                {{ $gettext('Access') }}
+              </abutton>
+            </abutton>
+          </abutton>
+        </abutton>
       </ASpace>
     </FooterToolBar>
 
