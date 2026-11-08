@@ -6,14 +6,17 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/builtinmodules"
 	metricsstore "github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/store"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	internaluser "github.com/0xJacky/Nginx-UI/internal/user"
 	"github.com/0xJacky/Nginx-UI/model"
+	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 	cosyRouter "github.com/uozi-tech/cosy/router"
@@ -47,6 +50,13 @@ func setupMetricsExternalization(t *testing.T) *metricsTestEnvironment {
 // handler cannot retain a pooled Gin context from an earlier request.
 func metricsRequest(t *testing.T, method, path string, body []byte, token string) *httptest.ResponseRecorder {
 	t.Helper()
+	return metricsNodeRequest(t, method, path, body, token, 0)
+}
+
+// metricsNodeRequest is metricsRequest for a request that selects a node by
+// X-Node-ID, which is how the browser scopes a proxy call.
+func metricsNodeRequest(t *testing.T, method, path string, body []byte, token string, nodeID uint64) *httptest.ResponseRecorder {
+	t.Helper()
 	cosyRouter.Init()
 	InitRouter()
 	request := httptest.NewRequest(method, path, strings.NewReader(string(body)))
@@ -56,9 +66,117 @@ func metricsRequest(t *testing.T, method, path string, body []byte, token string
 	if token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)
 	}
+	if nodeID != 0 {
+		request.Header.Set("X-Node-ID", strconv.FormatUint(nodeID, 10))
+	}
 	response := httptest.NewRecorder()
 	cosyRouter.GetEngine().ServeHTTP(response, request)
 	return response
+}
+
+// createRuntimeNode stores a minimal-agent node. It has no credential, so any
+// agent call fails fast instead of reaching the network.
+func createRuntimeNode(t *testing.T) *model.Node {
+	t.Helper()
+	node := &model.Node{
+		Name:    "runtime-agent",
+		URL:     "http://127.0.0.1:1",
+		Kind:    model.NodeKindRuntime,
+		Enabled: true,
+	}
+	require.NoError(t, model.UseDB().Create(node).Error)
+	return node
+}
+
+// TestAnalyticRouteHandlerSelectsWhoServes pins the wrapper selection: only a
+// runtime node uses the controller fallback, while a local full core and a
+// full-node context keep dispatching to the metrics-display artifact. The
+// artifact handler never runs for a runtime node.
+func TestAnalyticRouteHandlerSelectsWhoServes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tests := []struct {
+		name        string
+		node        *model.Node
+		wantRuntime bool
+	}{
+		{name: "local full core", node: nil, wantRuntime: false},
+		{name: "runtime node", node: &model.Node{Kind: model.NodeKindRuntime}, wantRuntime: true},
+		{name: "full node", node: &model.Node{Kind: model.NodeKindFull}, wantRuntime: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			runtimeServed, artifactServed := false, false
+			handler := analyticRouteHandler(
+				func(*gin.Context) { runtimeServed = true },
+				func(*gin.Context) { artifactServed = true },
+			)
+			context, _ := gin.CreateTestContext(httptest.NewRecorder())
+			context.Request = httptest.NewRequest(http.MethodGet, "/api/analytic/init", nil)
+			if test.node != nil {
+				nodecontext.Set(context, test.node)
+			}
+			handler(context)
+			require.Equal(t, test.wantRuntime, runtimeServed)
+			require.Equal(t, !test.wantRuntime, artifactServed)
+		})
+	}
+}
+
+// TestRuntimeNodeAnalyticInitSkipsArtifact proves a runtime node still gets the
+// controller-served analytics bootstrap instead of the artifact. The artifact
+// is installed, so an artifact dispatch would answer 200 with a host payload;
+// the controller fallback answers 502 because the test agent has no
+// credential. That failure is the proof the controller handler ran.
+func TestRuntimeNodeAnalyticInitSkipsArtifact(t *testing.T) {
+	env := setupMetricsExternalization(t)
+	node := createRuntimeNode(t)
+
+	response := metricsNodeRequest(t, http.MethodGet, "/api/analytic/init", nil, env.token, node.ID)
+	require.Equal(t, http.StatusBadGateway, response.Code, response.Body.String())
+	payload := metricsJSON(t, response)
+	require.Contains(t, payload, "message")
+	require.NotContains(t, payload, "ip_addresses", "the runtime request reached the metrics-display artifact")
+}
+
+// TestRuntimeNodeAnalyticWebSocketsReachController proves the two agent-backed
+// streams are handled by the controller for a runtime node instead of the
+// node's module host (which would answer 501). The intro feed keeps the
+// pre-migration refusal: the restored handler streams controller-local data,
+// so a runtime node must not be shown the controller's stats as its own.
+func TestRuntimeNodeAnalyticWebSocketsReachController(t *testing.T) {
+	env := setupMetricsExternalization(t)
+	node := createRuntimeNode(t)
+	for _, path := range []string{"/api/analytic", "/api/analytic/nodes"} {
+		t.Run(path, func(t *testing.T) {
+			request := newWebSocketUpgradeRequest(path+"?token="+env.queryToken, "http://example.com")
+			request.Header.Set("X-Node-ID", strconv.FormatUint(node.ID, 10))
+			recorder := serveMetricsWebSocketRequest(t, request)
+			require.True(t, recorder.hijacked,
+				"runtime WebSocket never reached a controller handler (status %d: %s)",
+				recorder.Code, recorder.Body.String())
+		})
+	}
+	t.Run("/api/analytic/intro", func(t *testing.T) {
+		request := newWebSocketUpgradeRequest("/api/analytic/intro?token="+env.queryToken, "http://example.com")
+		request.Header.Set("X-Node-ID", strconv.FormatUint(node.ID, 10))
+		recorder := serveMetricsWebSocketRequest(t, request)
+		require.False(t, recorder.hijacked, "runtime intro WebSocket reached a handler")
+		require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+		require.Contains(t, recorder.Body.String(), "not available on a runtime node")
+	})
+}
+
+// serveMetricsWebSocketRequest rebuilds the engine for every handshake, like
+// metricsRequest. Reusing one engine makes gin recycle the pooled context while
+// the audit logger still reads it on its own goroutine, a race the production
+// path cannot hit because every request has a fresh pooled entry.
+func serveMetricsWebSocketRequest(t *testing.T, request *http.Request) *hijackableRecorder {
+	t.Helper()
+	cosyRouter.Init()
+	InitRouter()
+	recorder := &hijackableRecorder{ResponseRecorder: httptest.NewRecorder()}
+	cosyRouter.GetEngine().ServeHTTP(recorder, request)
+	return recorder
 }
 
 func metricsJSON(t *testing.T, response *httptest.ResponseRecorder) map[string]any {
