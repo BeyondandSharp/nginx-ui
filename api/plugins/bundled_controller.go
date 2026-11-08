@@ -22,6 +22,7 @@ import (
 	nginxmanagementapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/moduleapi"
 	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
 	"github.com/0xJacky/Nginx-UI/internal/modules/upgrade/moduleapi"
+	usersextmoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/usersext/moduleapi"
 	"github.com/0xJacky/Nginx-UI/internal/version"
 	cSettings "github.com/uozi-tech/cosy/settings"
 )
@@ -48,6 +49,7 @@ func EnsureBundledControllerModules() error {
 	_ = installLogStoreModule(host)
 	_ = installBackupModule(host)
 	_ = installHostModeModule(host)
+	_ = installUsersExtModule(host)
 	return nil
 }
 
@@ -632,6 +634,49 @@ func installBackupModule(host *coremodules.Host) error {
 			// /api/setup/restore stay core-owned.
 			{Prefix: "/api/backup"},
 			{Prefix: "/api/auto_backup"},
+		},
+	}, artifact)
+	return err
+}
+
+// installUsersExtModule installs the users-ext controller artifact. The
+// artifact serves the five public OIDC and CASdoor routes from the same app.ini
+// and SQLite database as the core, so the installer exports the configuration
+// path and reinstalls when it changes. It keeps the hard dependency on
+// users-base because an external identity maps onto a local account and the
+// artifact reads the user, session and MFA records the builtin owns.
+//
+// The public login surface belongs to the artifact alone: disabling or removing
+// it answers 404, so OIDC and CASdoor sign-in depend on the artifact while
+// password sign-in (users-base) keeps working. The routes are public because an
+// identity provider redirects the browser back before a session exists, and
+// they are controller-local because the state cookie lives on this core.
+func installUsersExtModule(host *coremodules.Host) error {
+	const name, entry = "users-ext", "nginx-users-ext-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	env := coreConfigPathEnv()
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		slices.Contains(state.Dependencies, "users-base") &&
+		state.Env[usersextmoduleapi.ConfigPathEnv] == env[usersextmoduleapi.ConfigPathEnv] {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256:       hex.EncodeToString(sum[:]),
+		Permissions:  []string{"http"},
+		Dependencies: []string{"users-base"},
+		Env:          env,
+		LegacyRoutes: []agentapi.ModuleLegacyRoute{
+			{Prefix: "/api/casdoor_uri"},
+			{Prefix: "/api/casdoor_callback"},
+			{Prefix: "/api/oidc_uri"},
+			// GET and POST share the callback prefix.
+			{Prefix: "/api/oidc_callback"},
 		},
 	}, artifact)
 	return err

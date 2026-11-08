@@ -129,7 +129,7 @@ health.
 | --- | --- | --- | --- | --- | --- |
 | Store | `users-base` | Yes | — | — | Cannot be uninstalled |
 | Management | `users-base` | Yes | — | — | Cannot be uninstalled |
-| Remote interface | `users-ext` | No | `users-base` | — | External identity and remote user interface disappear; local users are unaffected |
+| External identity | `users-ext` (artifact) | No | `users-base` | — | OIDC and CASdoor sign-in disappear; local users and password sign-in are unaffected |
 
 `users-base` keeps only local user management: local accounts, sign-in,
 sessions, 2FA, passkeys, API tokens and sign-in protection. `users-ext` adds
@@ -258,7 +258,7 @@ Examples:
 | `reboot`, `files` | Existing modules, mostly aligned |
 | `cert-store` | Partial. The built-in module in `internal/modules/certstore` owns the certificate store and basic management (import, export, archive, revoke, self-signed, deployment). The certificate store service stays in the core |
 | `acme` | Partial. The built-in `acme` module owns ACME accounts, DNS credentials/providers, issuance and account key rotation; the node-side executor is `acme-node` (formerly `nginx-acme`). Automatic renewal and ARI are implemented in the core cert service; a node-issued certificate's renewal is dispatched to its origin node and synced to explicit `SyncNodeIds` replicas. Discovering referencing nodes, the node renewal spec and handover remain pending |
-| `users-base`, `users-ext` | API split into built-in modules. The account store and session service stay in the core so the authentication middleware and mandatory modules keep direct access |
+| `users-base`, `users-ext` | API split: `users-base` stays a mandatory builtin so the authentication middleware and the mandatory modules keep direct access; `users-ext` is a controller artifact that reads the builtin's user and session records |
 | `audit` | Partial. The built-in module owns a local JSONL trail of mutating requests (`GET /api/audit/events` with method/user/path/since filters, rotated at 8 MB, no bodies or headers), the sensitive module-action read API (`GET /api/audit/module-actions`) and the module-manager view of recent entries. The trail records only while the module is enabled, keeps 30 days by default (`NGINX_UI_AUDIT_RETENTION_DAYS`, 0 keeps indefinitely) and prunes on enable and rotation; the module manager filters and exports JSONL |
 
 ## Implementation status
@@ -269,7 +269,7 @@ Examples:
 | Core nginx basic | Done. `test`, `reload` and `restart` live in the core on both node kinds; the controller translates the remote restart operation id to the agent's |
 | `settings` | Done. Built-in mandatory module; the settings center API lives in `internal/modules/settings` and mounts on the authenticated API group |
 | `users-base` | Done. Built-in mandatory module in `internal/modules/usersbase`: local accounts, sign-in, sessions, 2FA, passkeys, recovery codes, API tokens, sign-in protection and user management |
-| `users-ext` | Done. Built-in optional module in `internal/modules/usersext`: OIDC and CASdoor sign-in, with a hard dependency on `users-base` |
+| `users-ext` | Done. Controller artifact `nginx-users-ext-module` in `cmd/plugins/users-ext`: the public OIDC and CASdoor routes, with a hard dependency on the `users-base` builtin. The handler package stays in `internal/modules/usersext`; removing the artifact answers 404 on the five public routes |
 | `files` | Done. One external module named `files` owns allowlisted reads and transactional writes on both node kinds; `nginx-files` and `nginx-apply` are gone, and their left-over registrations are retired on upgrade |
 | `nginx-management` | Partial. Built-in module in `internal/modules/nginxmanagement` owns the management API (sites, streams, snippets, access control, config, templates, upstreams, ingress), the WebSocket routes of sites and upstreams and the public maintenance page. The record stores remain core, and the management interface is not exposed remotely yet |
 | `metrics-collect` | Done. External collector module (formerly `nginx-performance`) provides the `metrics` capability and the remote interface |

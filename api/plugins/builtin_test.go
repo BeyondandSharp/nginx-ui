@@ -33,6 +33,7 @@ func writeBundledControllerArtifacts(t *testing.T) {
 		"nginx-log-store-module",
 		"nginx-backup-module",
 		"nginx-host-mode-module",
+		"nginx-users-ext-module",
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(target, entry), []byte("#!/bin/sh\nexit 0\n"), 0o755))
 	}
@@ -59,7 +60,10 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["POST /api/login"], "users-base did not mount the public sign-in route")
 	require.True(t, mounted["GET /api/user"], "users-base did not mount the local account route")
 	require.True(t, mounted["GET /api/users"], "users-base did not mount user management")
-	require.True(t, mounted["GET /api/oidc_uri"], "users-ext did not mount the identity route")
+	// The external identity API is an artifact now. router/routers.go registers
+	// its public routes explicitly, so the builtin mount no longer owns them.
+	require.False(t, mounted["GET /api/oidc_uri"], "users-ext is still mounted as a builtin")
+	require.False(t, mounted["GET /api/casdoor_uri"], "users-ext is still mounted as a builtin")
 	// The nginx management HTTP API is an artifact now. router/routers.go
 	// registers its routes explicitly, so the builtin mount no longer owns
 	// them.
@@ -135,11 +139,26 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.Equal(t, []string{"auth"}, users.Provides)
 	require.ErrorIs(t, host.Disable("users-base"), coremodules.ErrMandatory)
 
+	// The external identity surface is a controller artifact now. The artifact
+	// keeps the hard dependency on the users-base builtin.
 	ext, ok := host.Status("users-ext")
-	require.True(t, ok)
-	require.True(t, ext.Builtin)
+	require.True(t, ok, "the users-ext artifact was not installed")
+	require.False(t, ext.Builtin, "users-ext is still compiled into the core")
+	require.True(t, ext.Installed)
+	require.True(t, ext.Enabled)
 	require.False(t, ext.Mandatory)
 	require.Equal(t, []string{"users-base"}, ext.Dependencies)
+	require.Equal(t, []string{"http"}, ext.Permissions)
+	require.Empty(t, ext.Pages, "the users-ext artifact renders no page of its own")
+	require.Empty(t, ext.Features, "the users-ext artifact declares no feature flag")
+	extPrefixes := make([]string, 0, len(ext.LegacyRoutes))
+	for _, route := range ext.LegacyRoutes {
+		extPrefixes = append(extPrefixes, route.Prefix)
+	}
+	require.ElementsMatch(t,
+		[]string{"/api/casdoor_uri", "/api/casdoor_callback", "/api/oidc_uri", "/api/oidc_callback"},
+		extPrefixes,
+		"the artifact must claim exactly the five public identity routes")
 
 	// The nginx management API is an artifact now. The core keeps the
 	// WebSocket routes and the stateful reads, and router/routers.go registers
@@ -636,4 +655,28 @@ func TestLogCollectIsDecoupledFromLogStore(t *testing.T) {
 	require.True(t, ok)
 	require.True(t, collect.Installed, "log-collect was uninstalled with log-store")
 	require.True(t, collect.Enabled, "log-collect was disabled with log-store")
+}
+
+// TestUsersExtInstallerExportsCoreConfigPath pins the module environment the
+// users-ext artifact needs to load the same app.ini and database as the core.
+// The artifact reads the user and session tables the users-base builtin owns,
+// so the installer also declares the hard dependency.
+func TestUsersExtInstallerExportsCoreConfigPath(t *testing.T) {
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+	writeBundledControllerArtifacts(t)
+
+	previousConfPath := cSettings.ConfPath
+	t.Cleanup(func() { cSettings.ConfPath = previousConfPath })
+	confPath := filepath.Join(t.TempDir(), "app.ini")
+	require.NoError(t, os.WriteFile(confPath, []byte("[database]\nName = database\n"), 0o644))
+	cSettings.ConfPath = confPath
+
+	host, err := getHost()
+	require.NoError(t, err)
+	state, ok := host.Status("users-ext")
+	require.True(t, ok, "the users-ext artifact was not installed")
+	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
+	require.Equal(t, []string{"users-base"}, state.Dependencies)
 }

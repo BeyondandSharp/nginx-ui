@@ -14,7 +14,6 @@ import (
 	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
 	"github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
-	"github.com/0xJacky/Nginx-UI/internal/modules/usersext"
 )
 
 // modules is built once so the host and the router share the same module
@@ -22,7 +21,6 @@ import (
 var modules = []coremodules.Builtin{
 	settingsmodule.New(),
 	usersbase.New(),
-	usersext.New(),
 	logmanagement.New(),
 	logcollect.New(),
 	nodesmodule.New(),

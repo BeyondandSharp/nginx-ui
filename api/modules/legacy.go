@@ -163,6 +163,80 @@ func DispatchLegacy(c *gin.Context) {
 	c.Abort()
 }
 
+// publicForwardedHeaders are the caller headers a public controller callback
+// needs. The state cookie proves the callback belongs to a login the same
+// browser started, and Content-Type drives the request binding. Authorization
+// is deliberately absent: the public login surface is unauthenticated, and an
+// artifact must not receive credentials it never used.
+var publicForwardedHeaders = []string{
+	"Cookie", "Content-Type", "Accept", "User-Agent", "X-Forwarded-For", "X-Real-IP",
+}
+
+// publicRequestHeaders copies the forwarded headers of the caller without
+// sharing its map.
+func publicRequestHeaders(c *gin.Context) http.Header {
+	headers := make(http.Header)
+	for _, name := range publicForwardedHeaders {
+		if values := c.Request.Header.Values(name); len(values) > 0 {
+			headers[name] = append([]string(nil), values...)
+		}
+	}
+	return headers
+}
+
+// DispatchPublicLegacy serves a public controller-artifact route that the core
+// registers explicitly after moving its handler into the artifact. The route is
+// unauthenticated by design: an identity provider redirects the browser back
+// before a session exists, so the state cookie is the only credential.
+//
+// It is controller-local. A browser login callback belongs to the core that
+// issued the state cookie, so the selected node is intentionally ignored: a
+// runtime agent cannot host a controller artifact and tunneling the callback
+// would strand the cookie on another host. A missing or disabled artifact
+// answers 404; the core keeps no fallback handler for the public login surface.
+func DispatchPublicLegacy(c *gin.Context) {
+	path := c.Request.URL.Path
+	modules, err := nodemodule.List(c.Request.Context(), nil, nil)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	for _, module := range modules {
+		if !module.Installed || !module.Enabled || !module.Active || module.Error != "" {
+			continue
+		}
+		if !legacyClaim(module.LegacyRoutes, path) {
+			continue
+		}
+		allowed, permErr := nodemodule.Permission(c.Request.Context(), nil, nil, module.Name, "http")
+		if permErr != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": permErr.Error()})
+			return
+		}
+		if !allowed {
+			c.JSON(http.StatusForbidden, gin.H{"message": "module lacks the http permission"})
+			return
+		}
+		body, _ := io.ReadAll(io.LimitReader(c.Request.Body, 16<<20))
+		raw, runErr := nodemodule.Run(c.Request.Context(), nil, nil, module.Name, "http", map[string]any{
+			"method": c.Request.Method, "path": path,
+			"query": c.Request.URL.RawQuery, "body": string(body),
+			"legacy": true,
+			// The artifact rebuilds the Gin request, so the state cookie the
+			// browser sent has to travel with the action.
+			"headers": publicRequestHeaders(c),
+		})
+		if runErr != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"message": runErr.Error()})
+			return
+		}
+		modulehttp.Write(c, raw)
+		c.Abort()
+		return
+	}
+	c.JSON(http.StatusNotFound, gin.H{"message": "module route not found"})
+}
+
 // currentUserID returns the authenticated caller id of the request. The module
 // worker cannot read the Gin context, and the management handlers resolve the
 // caller through middleware.CurrentUser for the author recorded on writes and

@@ -164,7 +164,8 @@ migration order for one capability is:
   uninstall, and gates the routes of a disabled builtin.
 - `internal/builtinmodules` is the canonical list of modules compiled into a
   full node. `settings` and `users-base` are mandatory builtins; `users-ext`
-  is optional and declares a hard dependency on `users-base`.
+  ships as the optional `nginx-users-ext-module` controller artifact and
+  declares a hard dependency on `users-base`.
 - `internal/modules/notify` owns the notification and external-notification
   APIs; delivery services stay in the core.
 - `internal/modules/certstore` owns the certificate store, basic management
@@ -263,7 +264,7 @@ migration order for one capability is:
 | Sites, streams, snippets, config | `nginx-management` (builtin) | module | not available |
 | Certificate store and deployment | `cert-store` (builtin) | module | not available |
 | Settings center | `settings` (builtin) | module | not available |
-| Users and auth | `users-base`, `users-ext` (builtin) | module | not available |
+| Users and auth | `users-base` (builtin), `users-ext` (artifact) | module | not available |
 | Notifications | `notify` (builtin) | module | not available |
 | Audit records | `audit` (builtin) | module | not available |
 | License inventory | `license` (builtin) | module | not available |

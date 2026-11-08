@@ -316,6 +316,22 @@ func InitRouter() {
 
 		system.InitPublicRouter(root)
 
+		// The external identity callbacks moved into the users-ext controller
+		// artifact. They stay on the public group because an identity provider
+		// redirects the browser back before a session exists, so no
+		// RequireSecureSession gate applies. The routes are registered
+		// explicitly so a missing or disabled artifact answers 404 instead of
+		// falling back to a compiled-in handler: the operator loses OIDC and
+		// CASdoor sign-in until the artifact is installed again. They are
+		// controller-local; a browser login callback belongs to this core even
+		// when the UI manages a runtime node, because the runtime agent cannot
+		// host a controller artifact and the state cookie lives here.
+		root.GET("/casdoor_uri", modules.DispatchPublicLegacy)
+		root.POST("/casdoor_callback", modules.DispatchPublicLegacy)
+		root.GET("/oidc_uri", modules.DispatchPublicLegacy)
+		root.GET("/oidc_callback", modules.DispatchPublicLegacy)
+		root.POST("/oidc_callback", modules.DispatchPublicLegacy)
+
 		setup := root.Group("/setup", middleware.SetupAuthRequired())
 		{
 			system.InitSetupRouter(setup)
