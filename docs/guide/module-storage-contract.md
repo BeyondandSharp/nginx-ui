@@ -549,6 +549,26 @@ A module without `database` in its manifest does not receive these variables. A 
 | Encryption key unavailable | The provider refuses secret reads with `unavailable`; it never returns ciphertext as plaintext |
 | Headless node without a provider for a shared store | `unavailable`; the feature is disabled, not emulated with a local file |
 
+### Consuming change events
+
+The host forwards every committed write as `<owner>/<name>.changed` on the
+WebSocket event bus. Consumers subscribe to a collection or use the `*.changed`
+pattern:
+
+```ts
+const bus = useWebSocketEventBusStore()
+const id = bus.subscribe<StorageChangeEvent>('*.changed', (event) => {
+  if (event.schema !== 'store.v1') return
+  void reloadCollection(event.collection) // re-read; do not trust event.id
+})
+onBeforeUnmount(() => bus.unsubscribe(id))
+```
+
+The payload is `{schema, collection, id, operation, version}`. Treat events as
+refresh hints: a deleted record is gone, a put may already be superseded, and a
+batch of writes can arrive out of order. The module manager uses this to refresh
+its storage card when a provider writes.
+
 ## Migration plan
 
 ### Rules

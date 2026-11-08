@@ -33,11 +33,23 @@ export const useWebSocketEventBusStore = defineStore('websocketEventBus', () => 
   const isConnected = ref(false)
   const isConnecting = ref(false)
 
+  // A subscription is either an exact event name or a prefix/suffix pattern
+  // such as `*.changed` or `notify/*`.
+  function matchesSubscription(pattern: string, event: string): boolean {
+    if (pattern === event)
+      return true
+    if (pattern.startsWith('*.'))
+      return event.endsWith(pattern.slice(1))
+    if (pattern.endsWith('.*'))
+      return event.startsWith(pattern.slice(0, -1))
+    return false
+  }
+
   // Handle incoming WebSocket message
   function handleMessage(message: WebSocketMessage): void {
     // Find all subscriptions for this event
     subscriptions.value.forEach(subscription => {
-      if (subscription.event === message.event) {
+      if (matchesSubscription(subscription.event, message.event)) {
         try {
           subscription.handler(message.data)
         }

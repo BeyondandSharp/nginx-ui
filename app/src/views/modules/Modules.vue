@@ -3,6 +3,7 @@ import type { Dayjs } from 'dayjs'
 import type { AuditEvent, AuditEventFilter, CapabilityState, ModuleSetting, RegistryModule, StorageSnapshot } from '@/api/modules'
 import { message } from 'antdv-next'
 import modulesApi from '@/api/modules'
+import { useStorageEvents } from '@/composables/useStorageEvents'
 import { bytesToSize } from '@/lib/helper'
 import { refreshNavigation } from '@/lib/node/navigation'
 
@@ -33,6 +34,18 @@ const settingsSaving = ref(false)
 function moduleKey(module: RegistryModule): string {
   return `${module.scope}:${module.name}`
 }
+
+async function refreshStorage() {
+  const response = await modulesApi.storage().catch(() => null)
+  if (response)
+    storageSnapshot.value = response.storage ?? null
+}
+
+useStorageEvents(event => {
+  // The storage card only reflects committed writes; ignore other schemas.
+  if (event.schema === 'store.v1')
+    void refreshStorage()
+})
 
 async function load() {
   loading.value = true

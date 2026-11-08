@@ -52,6 +52,14 @@ export interface StorageSnapshot {
   publisher: boolean
 }
 
+export interface StorageChangeEvent {
+  schema: string
+  collection: string
+  id: string
+  operation: string
+  version: number
+}
+
 export interface AuditEventFilter {
   method?: string
   user_id?: string
