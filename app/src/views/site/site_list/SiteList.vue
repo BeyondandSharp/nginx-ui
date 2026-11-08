@@ -210,6 +210,7 @@ async function importNodeCertificate(entry: NodeSiteInventoryEntry) {
   try {
     await site.importCertificateFromNode(entry.path)
     message.success($gettext('Certificate imported'))
+    message.info($gettext('Auto-renewal is disabled for imported certificates. Configure renewal in Certificates before enabling it.'))
     void refreshNodeInventoryState()
   }
   catch {
