@@ -18,6 +18,7 @@ import (
 	"github.com/go-acme/lego/v5/certcrypto"
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/logger"
+	"gorm.io/gorm"
 )
 
 // maxCertificateDirNameLength is the file name limit (NAME_MAX) of common file
@@ -201,13 +202,24 @@ func (c *ConfigPayload) WriteFile(l *Logger) error {
 		LastRenewalInfoCheckAt:       nil,
 		AutoRenewScheduleFingerprint: "",
 	}
-	if err = db.Model(&model.Cert{}).Where("id = ?", c.CertID).
-		Select(
-			"ssl_certificate_path", "ssl_certificate_key_path", "fingerprint", "resource",
-			"profile", "next_auto_renew_at", "last_renewal_info_check_at",
-			"auto_renew_schedule_fingerprint",
-		).
-		Updates(updates).Error; err != nil {
+	if err = updateCertColumns(c.CertID, func(stored *model.Cert) {
+		stored.SSLCertificatePath = updates.SSLCertificatePath
+		stored.SSLCertificateKeyPath = updates.SSLCertificateKeyPath
+		stored.Fingerprint = updates.Fingerprint
+		stored.Resource = updates.Resource
+		stored.Profile = updates.Profile
+		stored.NextAutoRenewAt = nil
+		stored.LastRenewalInfoCheckAt = nil
+		stored.AutoRenewScheduleFingerprint = ""
+	}, func(tx *gorm.DB) error {
+		return tx.Model(&model.Cert{}).Where("id = ?", c.CertID).
+			Select(
+				"ssl_certificate_path", "ssl_certificate_key_path", "fingerprint", "resource",
+				"profile", "next_auto_renew_at", "last_renewal_info_check_at",
+				"auto_renew_schedule_fingerprint",
+			).
+			Updates(updates).Error
+	}); err != nil {
 		return cosy.WrapErrorWithParams(ErrPersistCertificateRecord, err.Error())
 	}
 

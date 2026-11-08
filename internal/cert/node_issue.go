@@ -15,6 +15,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/0xJacky/Nginx-UI/settings"
+	"gorm.io/gorm"
 )
 
 // nodeIssueTimeout bounds one issuance or inspection round trip to a node.
@@ -31,7 +32,11 @@ func IssueOnNode(ctx context.Context, node *model.Node, client *agentclient.Clie
 	// Record the origin: the material and challenge live on this node, so a
 	// later renewal must be resolved against it rather than run locally.
 	certModel.IssueNodeID = node.ID
-	if err := model.UseDB().Model(certModel).Update("issue_node_id", node.ID).Error; err != nil {
+	if err := updateCertColumns(certModel.ID, func(stored *model.Cert) {
+		stored.IssueNodeID = node.ID
+	}, func(db *gorm.DB) error {
+		return db.Model(certModel).Update("issue_node_id", node.ID).Error
+	}); err != nil {
 		MarkCertFailure(certModel.ID, ShortError(err))
 		return certModel, err
 	}
