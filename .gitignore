@@ -43,6 +43,7 @@ cloudflare/.wrangler/
 nginx-ui-linux-*/
 app/.env
 module-audit.jsonl
+audit.jsonl
 
 # `go build ./cmd/<name>` writes the binary into the working directory.
 /nginx-*-module
