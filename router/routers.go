@@ -1,6 +1,7 @@
 package router
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/0xJacky/Nginx-UI/api/crypto"
@@ -11,10 +12,12 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/public"
 	"github.com/0xJacky/Nginx-UI/api/system"
 	"github.com/0xJacky/Nginx-UI/internal/audit"
+	"github.com/0xJacky/Nginx-UI/internal/kernel"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
+	logapi "github.com/0xJacky/Nginx-UI/internal/modules/logmanagement/logapi"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
 	nginxaccesslist "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/access_list"
 	nginxconfig "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/config"
@@ -166,6 +169,58 @@ func registerNginxManagementHTTPRoutes(r *gin.RouterGroup) {
 	nginxingress.RegisterCoreHTTP(r, wrap)
 }
 
+// logStoreRouteHandler selects who serves one nginx log HTTP route. A runtime
+// (minimal-agent) node cannot host a controller artifact, so the controller
+// keeps the pre-migration handler, which reads the raw log through the node's
+// log-display module. Every other request, including a local full core,
+// dispatches to the log-store daemon artifact, which owns the indexer, the
+// searcher and the analytics service. The artifact handler stays a parameter so
+// a test can prove the runtime branch never reaches it.
+func logStoreRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if nodecontext.IsRuntime(c) {
+			runtimeFallback(c)
+			return
+		}
+		artifact(c)
+	}
+}
+
+// registerLogStoreHTTPRoutes mounts the log-management HTTP surface on the
+// authenticated proxy group. The log-management builtin keeps the page, the
+// feature flag, the public geo boundary route and the log streaming WebSocket,
+// so the HTTP routes are registered explicitly here: the group middleware runs
+// before the artifact dispatch, and the mutations keep the runtime-page refusal
+// and the secure-session step-up gate they had as builtin routes. The requests
+// are served by the log-store daemon on a full node and by the core handler on a
+// runtime node.
+func registerLogStoreHTTPRoutes(r *gin.RouterGroup) {
+	wrap := func(runtimeFallback gin.HandlerFunc) gin.HandlerFunc {
+		return logStoreRouteHandler(runtimeFallback, modules.DispatchLegacy)
+	}
+	r.GET("/nginx_logs", wrap(logapi.GetLogList))
+	// Legacy aliases kept for clients that still post to the bare path.
+	r.POST("/nginx_log", wrap(logapi.GetNginxLogPage))
+	r.POST("/nginx_log/page", wrap(logapi.GetNginxLogPage))
+	r.POST("/nginx_log/analytics", logapi.RuntimeLogPageOnly, wrap(logapi.GetLogAnalytics))
+	r.GET("/nginx_log/entries", wrap(logapi.GetLogEntries))
+	r.POST("/nginx_log/search", wrap(logapi.AdvancedSearchLogs))
+	r.GET("/nginx_log/preflight", wrap(logapi.GetLogPreflight))
+	r.POST("/nginx_log/dashboard", wrap(logapi.GetDashboardAnalytics))
+	r.POST("/nginx_log/geo/world", wrap(logapi.GetWorldMapData))
+	r.POST("/nginx_log/geo/china", wrap(logapi.GetChinaMapData))
+	r.POST("/nginx_log/geo/china/city", wrap(logapi.GetChinaCityMapData))
+	r.POST("/nginx_log/geo/stats", wrap(logapi.GetGeoStats))
+	r.POST("/nginx_log/index/rebuild",
+		logapi.RuntimeLogPageOnly, middleware.RequireSecureSession(), wrap(logapi.RebuildIndex))
+	r.POST("/nginx_log/settings/advanced_indexing/enable",
+		logapi.RuntimeLogPageOnly, middleware.RequireSecureSession(), wrap(logapi.EnableAdvancedIndexing))
+	r.POST("/nginx_log/settings/advanced_indexing/disable",
+		logapi.RuntimeLogPageOnly, middleware.RequireSecureSession(), wrap(logapi.DisableAdvancedIndexing))
+	r.GET("/nginx_log/settings/advanced_indexing/status", wrap(logapi.GetAdvancedIndexingStatus))
+	r.GET("/nginx_log/default_log_dir", wrap(logapi.GetDefaultLogDir))
+}
+
 // notifyMutation keeps the caller gates every migrated notify mutation
 // requires. Reads stay authenticated by the group.
 func notifyMutation(handlers ...gin.HandlerFunc) []gin.HandlerFunc {
@@ -178,6 +233,12 @@ func notifyMutation(handlers ...gin.HandlerFunc) []gin.HandlerFunc {
 }
 
 func InitRouter() {
+	// The advanced-indexing handler starts the log service. In the core that
+	// service must live under kernel.Context, not the request context, or it
+	// would stop when the enable request ended. The log-store daemon installs
+	// its own process context through the same seam.
+	logapi.SetServiceContextProvider(func(*gin.Context) context.Context { return kernel.Context })
+
 	r := cosy.GetEngine()
 
 	r.GET("/healthz", public.Healthz)
@@ -442,6 +503,16 @@ func InitRouter() {
 			// reads, the ingress mutations and the WebSocket routes stay
 			// core-owned.
 			registerNginxManagementHTTPRoutes(migrated)
+
+			// The nginx log HTTP API moved into the log-store daemon
+			// artifact together with the indexer, the searcher and the
+			// analytics service. The page, its feature flag, the public geo
+			// boundary route and the log streaming WebSocket stay core-owned.
+			// The routes are registered explicitly so the group middleware runs
+			// before the artifact dispatch and every mutation keeps its
+			// pre-migration gates. A runtime node is served by the core handler
+			// because a minimal agent cannot host a controller artifact.
+			registerLogStoreHTTPRoutes(migrated)
 
 			// The upgrade discovery API moved into the upgrade artifact. The
 			// upgrade execution itself stays core-owned on the WebSocket group

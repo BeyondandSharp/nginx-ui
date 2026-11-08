@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/0xJacky/Nginx-UI/internal/cert"
-	logcollectmodule "github.com/0xJacky/Nginx-UI/internal/modules/logcollect"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/go-co-op/gocron/v2"
@@ -87,11 +86,9 @@ func InitCronJobs(ctx context.Context) {
 		logger.Fatalf("UpstreamAvailability Err: %v\n", err)
 	}
 
-	// Initialize incremental log indexing job
-	_, err = logcollectmodule.SetupIncrementalIndexingJob(s)
-	if err != nil {
-		logger.Fatalf("IncrementalIndexing Err: %v\n", err)
-	}
+	// The incremental log indexing job belongs to the log-store daemon now:
+	// that process owns the indexer, so registering it here would run two
+	// schedulers against the same bleve index.
 
 	// Initialize automatic namespace replication job
 	_, err = setupNamespaceSyncJob(s)

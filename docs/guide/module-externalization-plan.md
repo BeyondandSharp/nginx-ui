@@ -517,50 +517,60 @@ The router packages build each artifact once per test package and install it
 through the same path production uses, so a broken bundle or manifest fails the
 suite.
 
-## Phase 11: log-store — service runtime available, migration pending
+## Phase 11: log-store — resident daemon artifact
 
 `log-store` is not a request/response API module: its deliverable is the
-long-lived nginx log indexer, searcher and analytics service started by the
-module lifecycle. The module host now has the supervised `daemon` runtime this
-migration needs:
+long-lived nginx log indexer, searcher and analytics service. It is the first
+artifact on the supervised `daemon` runtime
+(`cmd/plugins/log-store` -> `nginx-log-store-module`): the host starts one
+resident process when the module is installed and enabled, waits for its unix
+socket, and stops it on disable, uninstall and `Host.Close` with `SIGTERM`, then
+`SIGKILL`. A crashed daemon is not restarted automatically in this revision;
+health turns false and the next enable or reinstall starts it.
 
-- the host starts one resident process for an installed and enabled daemon
-  module, waits for its unix socket (bounded by `ExecTimeout`) and stops it on
-  disable, uninstall and `Host.Close` with `SIGTERM`, then `SIGKILL`;
-- `RunAction` and `InvokeHTTP` POST `{"action":..., "params":...}` to
-  `/action` on the socket and return the raw response body;
-- `Host.Health`, `List` and `Status` report `healthy` while the process is alive
-  and its socket exists, and `daemon-stopped` otherwise;
-- the daemon receives the same module environment as a request action,
-  including settings and storage-gateway grants, plus
-  `NGINX_UI_MODULE_DAEMON=1` and `NGINX_UI_MODULE_SOCKET`.
+The daemon owns the whole service and its schedule:
 
-Two limits are deliberate for this revision: a crashed daemon is not restarted
-automatically (health turns false and the next enable or reinstall starts it),
-and `RunActionStream` is not supported for a daemon. See
-[Module Development](module-development.md#daemon).
+- `internal/modules/logstore/moduleapi` initializes `settings` from
+  `NGINX_UI_CONFIG_PATH`, the in-memory cache, validation and the existing
+  SQLite database without registering the core models first, so no migration
+  runs, then calls `nginxlog.InitializeServices` with a process-scoped
+  cancelable context and stops it on SIGTERM;
+- it serves `GET /healthz` and `POST /action` over `NGINX_UI_MODULE_SOCKET`;
+  the `http` action runs the log-management handlers on a private Gin engine
+  and answers with the typed `status/content_type/body/base64` envelope the
+  worker artifacts use, so core `DispatchLegacy` is unchanged;
+- it creates its own gocron scheduler and registers
+  `logcollect.SetupIncrementalIndexingJob`; the core cron no longer registers
+  that job, so only one scheduler indexes a log file. It also runs the periodic
+  nginx config rescan, because the daemon process does not receive the core
+  scanner callbacks that used to populate the discovered log paths;
+- the installer exports `NGINX_UI_CONFIG_PATH`, declares `runtime: daemon`,
+  provides `logs`, requires `files` and `settings` on the local side, and claims
+  the `/api/nginx_log` and `/api/nginx_logs` legacy prefixes.
 
-The migration itself is still pending; these seams still have to move:
+The core changes that complete the migration:
 
-- `internal/modules/logstore/nginxlog` (parser, indexer, searcher, analytics,
-  task scheduler) into the daemon process;
-- the `log-management` query, search, analytics, settings and index
-  administration routes onto daemon actions (or a storage contract) instead of
-  in-process calls;
-- the incremental-indexing cron trigger in `internal/modules/logcollect` onto a
-  daemon action or a schedule owned by the daemon;
-- the log streaming WebSocket in `internal/modules/logmanagement/logapi`, which
-  needs a framed daemon streaming endpoint because `RunActionStream` does not
-  apply to the plain HTTP action protocol;
-- the remaining core callers that import `nginxlog` directly
-  (`internal/kernel/boot.go`, `internal/site/logs.go`, `internal/demo`), which
-  must either move into the daemon or read through its actions;
-- keep `log-store` as the local `logs` capability provider and keep the
-  `log-collect` soft capability dependency.
+- `log-store` is removed from `internal/builtinmodules` and its `module.go` is
+  deleted; the kernel boot gate that started the service no longer exists;
+- `log-management` stays a builtin page/feature module (`/nginx_log`,
+  `features: [nginx_log]`) but no longer mounts the HTTP router. Its public geo
+  boundary route and the log streaming WebSocket stay core-owned;
+- `router/routers.go` registers the log HTTP routes explicitly with
+  `logStoreRouteHandler(runtimeFallback, artifact)`: a local full core
+  dispatches to the daemon, a runtime node keeps the core handler, the indexing
+  and analytics mutations keep `RuntimeLogPageOnly`, and rebuild/enable/disable
+  keep `RequireSecureSession`;
+- `logapi.EnableAdvancedIndexing` takes its service context from a seam the
+  daemon installs, so the core keeps `kernel.Context` and a request-scoped
+  context can never stop the services;
+- uninstall is real: the host removes the artifact files, sends SIGTERM and
+  reaps the daemon, and removes its socket.
 
-Until those seams move, `log-store` stays builtin. It is already independently
-disableable and `log-collect` no longer hard-depends on it, so the current
-boundary is safe; only real artifact uninstall is pending.
+The log streaming WebSocket stays core-owned because it does not need the
+in-process services: it tails a whitelisted file through the core nginx file
+access layer (local or SFTP) and bridges the runtime-agent `log-display` module.
+The public geo boundary route stays core-owned because it is an unauthenticated
+static map download.
 
 ## Known limitations
 
@@ -584,10 +594,22 @@ boundary is safe; only real artifact uninstall is pending.
   through the generic GORM layer, bypassing the versioned certificate provider.
   Concurrent core issuance and an artifact management write can lose an
   update; the busy timeout only prevents hard lock errors.
-- The cert-store and acme-controller artifacts require CGO because they open
-  the core SQLite database through gorm's driver. Release builds use the musl
-  cross compiler and static linker flags the core build job already installs; a
-  non-Linux developer build needs a working C toolchain for those artifacts.
+- The cert-store, acme-controller, nginx-management and log-store artifacts
+  require CGO because they open the core SQLite database through gorm's driver.
+  Release builds use the musl cross compiler and static linker flags the core
+  build job already installs; a non-Linux developer build needs a working C
+  toolchain for those artifacts.
+- The log-store daemon discovers its own nginx log paths (initial scan plus a
+  five-minute rescan) and does not subscribe to the core scanner's file watcher.
+  A new site is discovered at the next rescan, not immediately after the config
+  write.
+- The demo providers are installed in the core process, so the demo's fabricated
+  GeoIP service and log fixtures do not reach the log-store daemon. The daemon
+  indexes the fixture files if the configured default log paths point at them,
+  but its geo enrichment uses the embedded database.
+- The daemon and the core both write `app.ini` when advanced indexing is switched
+  from the UI and settings change elsewhere at the same time; the settings
+  package only locks writers inside one process.
 - The acme-controller artifact shares the core SQLite database and writes
   accounts and DNS credentials through the generic GORM layer. Concurrent core
   issuance and an artifact management write can lose an update; the busy

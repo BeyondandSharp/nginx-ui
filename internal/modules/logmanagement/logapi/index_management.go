@@ -202,8 +202,14 @@ func performAsyncRebuild(modernIndexer interface{}, path string) {
 		},
 	}
 
-	// Store the progress config to access from rebuild functions
-	var globalMinTime, globalMaxTime *time.Time
+	// Store the progress config to access from rebuild functions. The
+	// completion callback may run on its own goroutine while the rebuild is
+	// still returning, so the time range is guarded by a mutex.
+	var (
+		timeRangeMu   sync.Mutex
+		globalMinTime *time.Time
+		globalMaxTime *time.Time
+	)
 
 	// Create a wrapper progress config that captures timing information
 	wrapperProgressConfig := &indexer.ProgressConfig{
@@ -219,15 +225,18 @@ func performAsyncRebuild(modernIndexer interface{}, path string) {
 			if completion.Success {
 				var startTimeUnix, endTimeUnix int64
 
-				// Use global timing if available, otherwise use current time
-				if globalMinTime != nil {
-					startTimeUnix = globalMinTime.Unix()
+				// Use global timing if available, otherwise use current time.
+				timeRangeMu.Lock()
+				minTime, maxTime := globalMinTime, globalMaxTime
+				timeRangeMu.Unlock()
+				if minTime != nil {
+					startTimeUnix = minTime.Unix()
 				} else {
 					startTimeUnix = time.Now().Unix()
 				}
 
-				if globalMaxTime != nil {
-					endTimeUnix = globalMaxTime.Unix()
+				if maxTime != nil {
+					endTimeUnix = maxTime.Unix()
 				} else {
 					endTimeUnix = time.Now().Unix()
 				}
@@ -249,11 +258,15 @@ func performAsyncRebuild(modernIndexer interface{}, path string) {
 	if path != "" {
 		// Rebuild specific file
 		minTime, maxTime := rebuildSingleFile(modernIndexer, path, logFileManager, wrapperProgressConfig)
+		timeRangeMu.Lock()
 		globalMinTime, globalMaxTime = minTime, maxTime
+		timeRangeMu.Unlock()
 	} else {
 		// Rebuild all indexes
 		minTime, maxTime := rebuildAllFiles(modernIndexer, logFileManager, wrapperProgressConfig)
+		timeRangeMu.Lock()
 		globalMinTime, globalMaxTime = minTime, maxTime
+		timeRangeMu.Unlock()
 	}
 }
 

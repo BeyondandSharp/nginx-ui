@@ -13,7 +13,6 @@ import (
 	hostmode "github.com/0xJacky/Nginx-UI/internal/modules/hostmode"
 	logcollect "github.com/0xJacky/Nginx-UI/internal/modules/logcollect"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement"
-	logstore "github.com/0xJacky/Nginx-UI/internal/modules/logstore"
 	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
 	"github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
@@ -27,7 +26,6 @@ var modules = []coremodules.Builtin{
 	usersbase.New(),
 	usersext.New(),
 	logmanagement.New(),
-	logstore.New(),
 	logcollect.New(),
 	backupmodule.New(),
 	hostmode.New(),

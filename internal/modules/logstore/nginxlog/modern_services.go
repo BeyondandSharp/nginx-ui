@@ -32,6 +32,12 @@ var (
 	shutdownCancel         context.CancelFunc
 	isShuttingDown         bool
 	lastShardUpdateAttempt int64
+
+	// servicesInitCount counts successful InitializeServices calls in this
+	// process. It lets the module host and its tests prove that exactly one
+	// resident process owns the service: the core keeps the count at zero while
+	// the log-store daemon reports one through its health endpoint.
+	servicesInitCount atomic.Int64
 )
 
 // configLogRegistry holds every log path discovered by scanning the nginx
@@ -96,6 +102,7 @@ func InitializeServices(ctx context.Context) {
 	servicesInitialized = true
 	servicesInitializing = false
 	servicesMutex.Unlock()
+	servicesInitCount.Add(1)
 
 	// Seed the brand-new manager with the log paths already discovered from the
 	// nginx configuration. The manager is created empty on every start, and the
@@ -269,6 +276,13 @@ func GetAnalytics() analytics.Service {
 	}
 
 	return globalAnalytics
+}
+
+// ServicesInitCount reports how many times InitializeServices successfully
+// started the services in this process. A resident daemon reports one; the core
+// reports zero because the daemon artifact owns the service.
+func ServicesInitCount() int64 {
+	return servicesInitCount.Load()
 }
 
 // GetIndexer returns the global indexer instance

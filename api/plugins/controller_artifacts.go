@@ -42,6 +42,10 @@ var controllerArtifactSpecs = []controllerArtifactSpec{
 	{Name: "acme", Entry: "nginx-acme-controller-module", Artifact: "nginx-acme-controller-module", Version: "1.0.0"},
 	{Name: "nginx-management", Entry: "nginx-nginx-management-module", Artifact: "nginx-nginx-management-module", Version: "1.0.0",
 		Pages: []string{"/sites", "/snippets", "/streams", "/access-lists", "/config", "/upstream", "/ingresses"}},
+	// The log-store artifact renders no page of its own: the /nginx_log page,
+	// its feature flag, the public geo boundary route and the log streaming
+	// WebSocket belong to the built-in log-management module.
+	{Name: "log-store", Entry: "nginx-log-store-module", Artifact: "nginx-log-store-module", Version: "1.0.0"},
 }
 
 // controllerArtifactMu serializes re-installs triggered by the module manager.
@@ -108,7 +112,11 @@ func ensureControllerArtifact(name string) error {
 	if err != nil {
 		return err
 	}
-	if state, ok := host.Status(name); ok && state.Installed && state.Enabled {
+	// A healthy installed module is already the desired state. A daemon that
+	// has stopped reports installed+enabled too, so health decides whether the
+	// reinstall is a real retry: the daemon runtime documents that the next
+	// enable or reinstall starts a fresh process.
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled && state.Health == "healthy" {
 		return nil
 	}
 	artifactPath := filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, spec.Artifact)
@@ -144,6 +152,8 @@ func installControllerArtifact(host *coremodules.Host, name string) error {
 		return installAcmeModule(host)
 	case "nginx-management":
 		return installNginxManagementModule(host)
+	case "log-store":
+		return installLogStoreModule(host)
 	default:
 		return nil
 	}

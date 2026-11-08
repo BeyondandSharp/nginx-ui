@@ -30,6 +30,7 @@ func writeBundledControllerArtifacts(t *testing.T) {
 		"nginx-cert-store-module",
 		"nginx-acme-controller-module",
 		"nginx-nginx-management-module",
+		"nginx-log-store-module",
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(target, entry), []byte("#!/bin/sh\nexit 0\n"), 0o755))
 	}
@@ -63,8 +64,14 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.False(t, mounted["GET /api/sites"], "nginx-management is still mounted as a builtin")
 	require.False(t, mounted["GET /api/streams"], "nginx-management is still mounted as a builtin")
 	require.False(t, mounted["GET /api/config"], "nginx-management is still mounted as a builtin")
-	require.True(t, mounted["GET /api/nginx_logs"], "log-management did not mount the log list")
-	require.True(t, mounted["POST /api/nginx_log"], "log-management did not keep the legacy log page route")
+	// The nginx log HTTP API moved into the log-store daemon artifact;
+	// router/routers.go registers its routes explicitly. The log-management
+	// builtin keeps the page, the public geo boundary route and the streaming
+	// WebSocket.
+	require.False(t, mounted["GET /api/nginx_logs"], "log-management still mounts the log HTTP API")
+	require.False(t, mounted["POST /api/nginx_log"], "log-management still mounts the log page route")
+	require.True(t, mounted["GET /api/nginx_log"], "the log streaming WebSocket must stay core-owned")
+	require.True(t, mounted["GET /api/nginx_log/geo/boundary/:filename"], "the public geo boundary route must stay core-owned")
 	// The certificate API is an artifact now. router/routers.go registers the
 	// certificate routes explicitly, so the builtin mount no longer owns them.
 	require.False(t, mounted["GET /api/certs"], "cert-store is still mounted as a builtin")
@@ -150,7 +157,33 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, logs.Builtin)
 	require.False(t, logs.Mandatory)
 	require.Equal(t, []string{"nginx_log"}, logs.Features)
+	require.Equal(t, []string{"/nginx_log"}, logs.Pages)
 	require.Equal(t, []string{"logs"}, logs.Capabilities)
+	require.Equal(t, []string{"http", "ui"}, logs.Permissions)
+
+	// The indexer, searcher and analytics service are the log-store daemon
+	// artifact now. It provides the logs capability the log-management page
+	// consumes; the page itself stays builtin.
+	store, ok := host.Status("log-store")
+	require.True(t, ok, "the log-store artifact was not installed")
+	require.False(t, store.Builtin, "log-store is still compiled into the core")
+	require.True(t, store.Installed)
+	require.True(t, store.Enabled)
+	require.Equal(t, "daemon", store.Runtime)
+	require.Equal(t, []string{"logs"}, store.Provides)
+	require.Equal(t, []string{"files", "settings"}, store.Capabilities)
+	require.Equal(t, "local", store.CapabilityScopes["files"])
+	require.Equal(t, "local", store.CapabilityScopes["settings"])
+	require.Contains(t, store.Permissions, "http")
+	require.NotContains(t, store.Permissions, "websocket",
+		"the log streaming WebSocket stays core-owned")
+	require.Empty(t, store.Features, "the log page feature belongs to log-management")
+	legacyPrefixes := make([]string, 0, len(store.LegacyRoutes))
+	for _, route := range store.LegacyRoutes {
+		legacyPrefixes = append(legacyPrefixes, route.Prefix)
+	}
+	require.Contains(t, legacyPrefixes, "/api/nginx_log")
+	require.Contains(t, legacyPrefixes, "/api/nginx_logs")
 
 	// The certificate API is an artifact now. The core keeps the certificate
 	// record provider, the runtime-node fallback and the revocation WebSocket.
@@ -392,6 +425,27 @@ func TestNginxManagementInstallerExportsCoreConfigPath(t *testing.T) {
 	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
 }
 
+// TestLogStoreInstallerExportsCoreConfigPath pins the module environment the
+// daemon needs to load the same app.ini, database and log settings as the core.
+func TestLogStoreInstallerExportsCoreConfigPath(t *testing.T) {
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+	writeBundledControllerArtifacts(t)
+
+	previousConfPath := cSettings.ConfPath
+	t.Cleanup(func() { cSettings.ConfPath = previousConfPath })
+	confPath := filepath.Join(t.TempDir(), "app.ini")
+	require.NoError(t, os.WriteFile(confPath, []byte("[database]\nName = database\n"), 0o644))
+	cSettings.ConfPath = confPath
+
+	host, err := getHost()
+	require.NoError(t, err)
+	state, ok := host.Status("log-store")
+	require.True(t, ok, "the log-store artifact was not installed")
+	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
+}
+
 func TestLocalPagesExposeModuleRoutes(t *testing.T) {
 	resetHostForTest()
 	t.Cleanup(resetHostForTest)
@@ -463,6 +517,7 @@ func TestLogCollectIsDecoupledFromLogStore(t *testing.T) {
 	resetHostForTest()
 	t.Cleanup(resetHostForTest)
 	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+	writeBundledControllerArtifacts(t)
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -473,19 +528,22 @@ func TestLogCollectIsDecoupledFromLogStore(t *testing.T) {
 	require.Equal(t, []string{"logs"}, collect.Capabilities)
 	require.Equal(t, "local", collect.CapabilityScopes["logs"])
 
-	// The store is a soft capability now: removing it no longer cascades into
-	// log-collect, and the indexing job skips while no local store is active.
-	require.NoError(t, host.Disable("log-store"))
+	// log-store is a real artifact now, so an uninstall removes its files and
+	// stops its process instead of only flipping a builtin registry bit.
 	store, ok := host.Status("log-store")
-	require.True(t, ok)
-	require.False(t, store.Installed)
+	require.True(t, ok, "the log-store artifact was not installed")
+	require.Equal(t, "daemon", store.Runtime)
+	artifactPath := filepath.Join(os.Getenv("NGINX_UI_PLUGINS_DIR"), "log-store", "1.0.0", "nginx-log-store-module")
+	require.FileExists(t, artifactPath)
+	require.NoError(t, host.Disable("log-store"))
+	_, ok = host.Status("log-store")
+	require.False(t, ok, "an uninstalled artifact must disappear from the registry")
+	require.NoFileExists(t, artifactPath, "an uninstall must remove the artifact files")
 
+	// The store is a soft capability: removing it does not cascade into
+	// log-collect, whose indexing job skips while no store is running.
 	collect, ok = host.Status("log-collect")
 	require.True(t, ok)
 	require.True(t, collect.Installed, "log-collect was uninstalled with log-store")
 	require.True(t, collect.Enabled, "log-collect was disabled with log-store")
-
-	require.NoError(t, host.SetEnabled("log-store", true))
-	store, _ = host.Status("log-store")
-	require.True(t, store.Installed)
 }

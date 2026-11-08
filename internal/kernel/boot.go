@@ -17,7 +17,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/cert"
 	certstore "github.com/0xJacky/Nginx-UI/internal/certstore"
 	"github.com/0xJacky/Nginx-UI/internal/cluster"
-	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/cron"
 	"github.com/0xJacky/Nginx-UI/internal/demo"
 	"github.com/0xJacky/Nginx-UI/internal/docker"
@@ -28,8 +27,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	aistore "github.com/0xJacky/Nginx-UI/internal/modules/ai/store"
 	auditmodule "github.com/0xJacky/Nginx-UI/internal/modules/audit"
-	logstore "github.com/0xJacky/Nginx-UI/internal/modules/logstore"
-	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog"
 	metricstore "github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/store"
 	notifystore "github.com/0xJacky/Nginx-UI/internal/modules/notify/store"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
@@ -162,13 +159,10 @@ func InitAfterDatabase(ctx context.Context) {
 		analytic.RetrieveNodesStatus,
 		passkey.Init,
 		mcp.Init,
-		func(ctx context.Context) {
-			if !coremodules.BuiltinEnabled(coremodules.DefaultRoot(), logstore.Name) {
-				logger.Info("log-store module is disabled; skipping log service initialization")
-				return
-			}
-			nginx_log.InitializeServices(ctx)
-		},
+		// The log indexer, searcher and analytics service live in the log-store
+		// daemon artifact. The core must not start the service in its own
+		// process: the daemon owns it, and a second start would compete for the
+		// bleve index and the incremental indexing job.
 		user.InitTokenCache,
 		ingress.Start,
 	}

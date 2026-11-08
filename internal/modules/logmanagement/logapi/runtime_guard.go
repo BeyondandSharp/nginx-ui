@@ -8,10 +8,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// runtimeLogPageOnly keeps the raw log page available on a runtime node while
+// RuntimeLogPageOnly keeps the raw log page available on a runtime node while
 // refusing controller-side indexing, analytics and settings routes that would
 // otherwise report the controller's own log data.
-func runtimeLogPageOnly(c *gin.Context) {
+func RuntimeLogPageOnly(c *gin.Context) {
 	if nodecontext.IsRuntime(c) {
 		c.AbortWithStatusJSON(http.StatusConflict, gin.H{
 			"code":    agentapi.CodeUnsupported,
