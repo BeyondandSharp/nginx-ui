@@ -157,15 +157,30 @@ func VerifiedSecureSession(c *gin.Context, message string) bool {
 // does. Rejecting it would surface as an opaque 503, because the proxy
 // rewrites 403 responses. Everyone else needs a verified two-factor session.
 func VerifiedTwoFactorOrProxy(c *gin.Context, message string) bool {
+	if CallerVerifiedTwoFactor(c) {
+		return true
+	}
 	if _, ok := c.Get(nodeauth.GinPrincipalKey); ok {
-		if nodeProxyVerifiedTwoFactor(c) {
-			return true
-		}
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"message": message})
 		return false
 	}
 
 	return VerifiedSecureSession(c, message)
+}
+
+// CallerVerifiedTwoFactor reports whether the caller already satisfies the
+// verified two-factor rule without aborting the request. The core forwards this
+// state to a migrated HTTP handler as action data, because the module process
+// rebuilds the Gin context and cannot read the marker RequireSecureSession set
+// or the proxy proof the controller signs. A node principal counts only when it
+// carries the proof field; a genuine node-originated operation has no field and
+// keeps its existing exemption.
+func CallerVerifiedTwoFactor(c *gin.Context) bool {
+	if _, ok := c.Get(nodeauth.GinPrincipalKey); ok {
+		return nodeProxyVerifiedTwoFactor(c)
+	}
+	verified, _ := c.Get(SecureSessionVerifiedKey)
+	return verified == true
 }
 
 // RequireVerifiedTwoFactorOrProxy is the middleware form of

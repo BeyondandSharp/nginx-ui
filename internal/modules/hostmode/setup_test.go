@@ -52,6 +52,34 @@ func performHostKeyRequest(t *testing.T, handler gin.HandlerFunc, body any) *htt
 	return recorder
 }
 
+// initSetupTestRouter mirrors the host setup route table in router/routers.go:
+// the wizard group keeps the demo refusal and the secure-session step-up, and
+// the mutations keep the verified two-factor gate. The handler package cannot
+// import the router package (the router imports it for the core fallback), so
+// the gates are repeated here; the router matrix and the middleware route audit
+// exercise the real registration.
+func initSetupTestRouter(router *gin.Engine) {
+	hostSetup := router.Group("/host/setup",
+		middleware.RejectInDemo(), middleware.RequireSecureSession())
+	hostSetup.GET("/preview", Preview)
+	hostSetup.POST("/preview", Preview)
+	hostSetup.GET("/publickey", GetPublicKey)
+
+	verified := hostSetup.Group("",
+		middleware.RequireVerifiedTwoFactorOrProxy(HostSetupTwoFactorMessage))
+	verified.POST("/keypair", GenerateKeypair)
+	verified.DELETE("/keypair", DeleteKeypair)
+	verified.GET("/ssh-targets", SSHTargets)
+	verified.POST("/connection", TestConnection)
+	verified.POST("/discover", Discover)
+	verified.POST("/diagnose", Diagnose)
+	verified.POST("/verify", Verify)
+	verified.POST("/host-key/scan", ScanHostKey)
+	verified.POST("/host-key/trust", TrustScannedHostKey)
+	verified.POST("/host-key/replace", ReplaceHostKey)
+	verified.DELETE("/host-key", DeleteHostKey)
+}
+
 func TestHostKeyChangesResetSSHClientOnlyAfterSuccessfulWrite(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -347,7 +375,7 @@ func TestSetupRoutesStayReachableForProxiedNodePrincipal(t *testing.T) {
 		})
 		c.Next()
 	})
-	InitRouter(router.Group("/"))
+	initSetupTestRouter(router)
 
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodDelete, "/host/setup/keypair", nil))
@@ -373,7 +401,7 @@ func TestSetupRoutesRequireASecureSession(t *testing.T) {
 		})
 		c.Next()
 	})
-	InitRouter(router.Group("/"))
+	initSetupTestRouter(router)
 
 	for _, tt := range []struct {
 		method string
@@ -476,7 +504,7 @@ func newInteractiveUserRouter(t *testing.T) *gin.Engine {
 		c.Set("user", &model.User{Model: model.Model{ID: 1}})
 		c.Next()
 	})
-	InitRouter(router.Group("/"))
+	initSetupTestRouter(router)
 	return router
 }
 

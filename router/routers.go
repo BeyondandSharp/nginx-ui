@@ -18,6 +18,7 @@ import (
 	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
 	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
+	"github.com/0xJacky/Nginx-UI/internal/modules/hostmode"
 	logapi "github.com/0xJacky/Nginx-UI/internal/modules/logmanagement/logapi"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
 	nginxaccesslist "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/access_list"
@@ -157,6 +158,29 @@ func nginxManagementRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.
 // full core, dispatches to the backup artifact. The artifact handler stays a
 // parameter so a test can prove the runtime branch never reaches it.
 func backupRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if nodecontext.IsRuntime(c) {
+			runtimeFallback(c)
+			return
+		}
+		artifact(c)
+	}
+}
+
+// hostModeRouteHandler selects who serves a host setup route. A runtime
+// (minimal-agent) node cannot host a controller artifact, so the controller
+// keeps the pre-migration handler: the wizard reads the local settings and SSH
+// material and opens SSH sessions from this process. Every other request,
+// including a local full core, dispatches to the host-mode artifact. The
+// artifact handler stays a parameter so a test can prove the runtime branch
+// never reaches it.
+//
+// A runtime node does not actually reach the runtime branch today: the Proxy
+// middleware rejects /api/host/setup before the route because the prefix is not
+// in runtimeRoutePrefixes, which is the pre-migration behavior as well (a
+// minimal agent has no nginx control target to configure over SSH). The core
+// handler is kept as the fallback for the case the prefix becomes reachable.
+func hostModeRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if nodecontext.IsRuntime(c) {
 			runtimeFallback(c)
@@ -449,6 +473,58 @@ func InitRouter() {
 			migrated.POST("/auto_backup/test_s3",
 				middleware.RequireSecureSession(), middleware.RejectInDemo(),
 				backupRouteHandler(backupmodule.TestS3Connection, modules.DispatchLegacy))
+
+			// The host setup wizard moved into the host-mode controller
+			// artifact. The routes are registered explicitly so the group
+			// middleware runs before the artifact dispatch, and they keep the
+			// exact gates the builtin mount applied: the whole surface refuses
+			// in demo mode and needs a secure session, and every mutation and
+			// every outbound SSH probe additionally needs a verified two-factor
+			// session (or a node principal's proxy proof). The read-only
+			// preview and the public-key reader keep the weaker secure-session
+			// gate; the reader applies its own stronger gate for an unmanaged
+			// key path inside the handler. Nothing here must work before the
+			// instance is configured or before the artifact is installed: the
+			// wizard prepares the SSH settings the operator saves afterwards,
+			// and the CLI (internal/cmd host-setup) remains the pre-host setup
+			// path. The SSH transport, the setup service, the nginx host runner
+			// state and the settings ownership stay core-owned.
+			hostSetup := migrated.Group("/host/setup",
+				middleware.RejectInDemo(), middleware.RequireSecureSession())
+			{
+				hostSetup.GET("/preview",
+					hostModeRouteHandler(hostmode.Preview, modules.DispatchLegacy))
+				hostSetup.POST("/preview",
+					hostModeRouteHandler(hostmode.Preview, modules.DispatchLegacy))
+				hostSetup.GET("/publickey",
+					hostModeRouteHandler(hostmode.GetPublicKey, modules.DispatchLegacy))
+			}
+			hostSetupVerified := hostSetup.Group("",
+				middleware.RequireVerifiedTwoFactorOrProxy(hostmode.HostSetupTwoFactorMessage))
+			{
+				hostSetupVerified.POST("/keypair",
+					hostModeRouteHandler(hostmode.GenerateKeypair, modules.DispatchLegacy))
+				hostSetupVerified.DELETE("/keypair",
+					hostModeRouteHandler(hostmode.DeleteKeypair, modules.DispatchLegacy))
+				hostSetupVerified.GET("/ssh-targets",
+					hostModeRouteHandler(hostmode.SSHTargets, modules.DispatchLegacy))
+				hostSetupVerified.POST("/connection",
+					hostModeRouteHandler(hostmode.TestConnection, modules.DispatchLegacy))
+				hostSetupVerified.POST("/discover",
+					hostModeRouteHandler(hostmode.Discover, modules.DispatchLegacy))
+				hostSetupVerified.POST("/diagnose",
+					hostModeRouteHandler(hostmode.Diagnose, modules.DispatchLegacy))
+				hostSetupVerified.POST("/verify",
+					hostModeRouteHandler(hostmode.Verify, modules.DispatchLegacy))
+				hostSetupVerified.POST("/host-key/scan",
+					hostModeRouteHandler(hostmode.ScanHostKey, modules.DispatchLegacy))
+				hostSetupVerified.POST("/host-key/trust",
+					hostModeRouteHandler(hostmode.TrustScannedHostKey, modules.DispatchLegacy))
+				hostSetupVerified.POST("/host-key/replace",
+					hostModeRouteHandler(hostmode.ReplaceHostKey, modules.DispatchLegacy))
+				hostSetupVerified.DELETE("/host-key",
+					hostModeRouteHandler(hostmode.DeleteHostKey, modules.DispatchLegacy))
+			}
 
 			migrated.GET("/notifications", modules.DispatchLegacy)
 			migrated.GET("/notifications/:id", modules.DispatchLegacy)

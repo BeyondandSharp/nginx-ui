@@ -52,6 +52,10 @@ var controllerArtifactSpecs = []controllerArtifactSpec{
 	// not.
 	{Name: "backup", Entry: "nginx-backup-module", Artifact: "nginx-backup-module", Version: "1.0.0",
 		Pages: []string{"/backup"}},
+	// The host-mode artifact owns the host setup wizard API; the SSH transport
+	// and the settings that save its result stay in the core.
+	{Name: "host-mode", Entry: "nginx-host-mode-module", Artifact: "nginx-host-mode-module", Version: "1.0.0",
+		Pages: []string{"/preference/nginx-host-setup"}},
 }
 
 // controllerArtifactMu serializes re-installs triggered by the module manager.
@@ -162,6 +166,8 @@ func installControllerArtifact(host *coremodules.Host, name string) error {
 		return installLogStoreModule(host)
 	case "backup":
 		return installBackupModule(host)
+	case "host-mode":
+		return installHostModeModule(host)
 	default:
 		return nil
 	}

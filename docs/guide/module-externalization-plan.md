@@ -21,6 +21,7 @@ exposes it through least-privilege storage grants.
 | `nginx-management` | `nginx-nginx-management-module` | site-navigation reads, upstream availability/socket snapshots, site/upstream WebSockets, ingress apply queue, public maintenance pages, runtime-node fallback | 10 |
 | `log-store` | `nginx-log-store-module` | daemon runtime, indexer/searcher/analytics ownership, page/feature/WebSocket/geo boundary routes | 11 |
 | `backup` | `nginx-backup-module` | archive service, restore routes (`/api/restore`, `/api/setup/restore`), auto-backup cron/runner and storage provider | 12 |
+| `host-mode` | `nginx-host-mode-module` | SSH transport (`internal/host/ssh`), setup rendering/verification (`internal/host/setup`), nginx host runner state, host settings ownership, CLI pre-host setup path, runtime-node refusal | 13 |
 
 ## Common pattern
 
@@ -615,6 +616,50 @@ into the artifact (`cmd/plugins/backup` -> `nginx-backup-module`).
   deleted; the handler packages stay for the restore routes and the runtime-node
   fallback.
 
+## Phase 13: host-mode — done
+
+The host-mode builtin owned the host setup wizard: SSH key generation and
+deletion, target discovery, the connection test, the verification pipeline and
+host key scan/trust/replace/delete. The SSH transport, the setup rendering and
+verification service, the nginx host runner state and the settings fields the
+wizard finally saves stay in the core, because the nginx control path and the
+settings module use them independently of the wizard.
+
+- `cmd/plugins/host-mode` -> `nginx-host-mode-module` is a worker artifact built
+  without CGO. `internal/modules/hostmode/moduleapi` loads `settings` from
+  `NGINX_UI_CONFIG_PATH`, the in-memory cache and the binding validators, and
+  deliberately does not open the controller database: no host setup handler
+  reads a database record, and the SQLite file named in app.ini is never
+  touched. The artifact serves the `http` worker action on a private Gin engine
+  under `/api` and mounts only the `/api/host/setup` surface.
+- The core route table in `router/routers.go` registers every moved route
+  explicitly on the explicit migrated group, with the exact builtin gates:
+  `RejectInDemo` and `RequireSecureSession` on the whole wizard, and
+  `RequireVerifiedTwoFactorOrProxy` on every mutation and every outbound SSH
+  probe. The read-only preview and the public-key reader keep the weaker
+  secure-session gate, and the reader keeps its own conditional verified-two-
+  factor check for an unmanaged key path.
+- `hostModeRouteHandler(runtimeFallback, artifact)` selects the handler: a local
+  full core dispatches to the artifact, while a runtime node keeps the core
+  handler. A runtime node does not reach that branch today because
+  `/api/host/setup` is not a runtime route prefix, so `Proxy` answers the
+  capability error exactly as before. The core handler stays as the fallback
+  should the prefix become reachable.
+- The dispatcher forwards the caller's verified two-factor state as action data
+  (`verified_two_factor`), because the artifact rebuilds the Gin context and
+  the public-key handler reads the marker `RequireSecureSession` sets. The value
+  is computed from the authenticated request; the proof query field the proxy
+  signs is validated by the core and cannot be supplied by a client.
+- The installer exports `NGINX_UI_CONFIG_PATH`, declares `runtime: worker`,
+  permissions `http` and `secrets`, provides `host-mode`, requires `files`
+  scoped `local`, claims the page `/preference/nginx-host-setup` and the single
+  legacy prefix `/api/host/setup`.
+- `host-mode` is removed from `internal/builtinmodules` and its `module.go` is
+  deleted. The handlers and the route surface definition
+  (`hostmode.InitArtifactRouter`) stay for the runtime fallback. The module
+  manager catalog, the bundled installer list, the artifact fixture and the
+  router and middleware route audits cover the new ownership.
+
 ## Known limitations
 
 - A controller artifact is installed by a full core. A runtime (minimal-agent)
@@ -630,6 +675,14 @@ into the artifact (`cmd/plugins/backup` -> `nginx-backup-module`).
   manifest `Env` only carries the config path. An nginx-path or log-indexing
   change made later in Preference reaches the checks after that worker is
   restarted, for example with the module manager's restart action.
+- The host-mode artifact loads app.ini once when its worker starts, so a host
+  private-key or known_hosts path saved later in Preference reaches the wizard
+  after that worker restarts, for example with the module manager's restart
+  action. The saved values still reach the core nginx control path immediately.
+- The host-mode runtime-node branch is unreachable: `Proxy` refuses
+  `/api/host/setup` for a runtime node before the wrapper runs, which is the
+  pre-migration behavior as well. The moved handlers stay in the core only as
+  the documented fallback.
 - A missing notify or channel record now answers 404 with the cosy error shape.
   Before the migration the provider path surfaced it as a 500; the direct-table
   fallback already answered 404.
