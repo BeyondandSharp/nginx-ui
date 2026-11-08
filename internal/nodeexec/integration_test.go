@@ -264,3 +264,22 @@ func TestRuntimeTargetCertificate(t *testing.T) {
 		t.Fatal("certificate push did not request a reload")
 	}
 }
+
+func TestRuntimeTargetSkipsExistingFilesThroughShellStat(t *testing.T) {
+	fixture := newTargetFixture(t)
+	existingPath := filepath.Join(fixture.layout.ConfigDir, "conf.d", "exists.conf")
+	fixture.core.existing[existingPath] = true
+
+	skipped, err := fixture.target.PushConfigFiles(context.Background(), []ConfigFile{{
+		BaseDir: "conf.d", Name: "exists.conf", Content: "server {}\n",
+	}}, false)
+	if err != nil {
+		t.Fatalf("push config files: %v", err)
+	}
+	if len(skipped) != 1 || skipped[0] != existingPath {
+		t.Fatalf("skipped = %+v", skipped)
+	}
+	if len(fixture.core.applied) != 0 {
+		t.Fatalf("applied = %d", len(fixture.core.applied))
+	}
+}
