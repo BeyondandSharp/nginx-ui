@@ -72,6 +72,16 @@ type Response struct {
 	Body        []byte
 }
 
+// StreamStart is the typed first line of a streaming action, matching
+// agentapi.ModuleStreamStart on the host side.
+type StreamStart struct {
+	Stream      bool              `json:"stream,omitempty"`
+	Status      int               `json:"status"`
+	ContentType string            `json:"content_type,omitempty"`
+	Headers     map[string]string `json:"headers,omitempty"`
+	Body        string            `json:"body,omitempty"`
+}
+
 // Server answers AI HTTP actions over a storage gateway client.
 type Server struct {
 	store storageapi.Store

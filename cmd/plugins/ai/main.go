@@ -66,7 +66,66 @@ func serveWorker() {
 			_ = encoder.Encode(envelopeOf(moduleapi.ErrorResponse(400, "invalid request")))
 			continue
 		}
+		// The streaming dispatcher starts a one-shot child and sends one
+		// http_stream request. The typed start line and the raw SSE bytes
+		// share stdout, so the response is written by hand and the process
+		// exits after the stream ends.
+		if strings.EqualFold(input.Action, "http_stream") {
+			serveStream(input.Params)
+			return
+		}
 		_ = encoder.Encode(envelopeOf(handle(input)))
+	}
+}
+
+// serveStream answers one http_stream request. The first stdout line is always
+// the typed start line; a stream start line is followed by raw SSE frames.
+func serveStream(params moduleapi.Params) {
+	writer := bufio.NewWriterSize(os.Stdout, 64<<10)
+	defer writer.Flush()
+	encoder := json.NewEncoder(writer)
+	module, err := moduleServer()
+	if err != nil {
+		_ = encoder.Encode(moduleapi.StreamStart{
+			Status: 503, ContentType: moduleapi.JSONContentType,
+			Body: "ai module storage is unavailable: " + err.Error(),
+		})
+		_ = writer.Flush()
+		return
+	}
+	response, frames, handled := module.StreamChat(context.Background(), params)
+	if !handled {
+		_ = encoder.Encode(moduleapi.StreamStart{
+			Status: 404, ContentType: moduleapi.JSONContentType,
+			Body: `{"code":404,"message":"not found"}`,
+		})
+		_ = writer.Flush()
+		return
+	}
+	if response != nil {
+		// A buffered answer (validation, unavailable configuration) travels in
+		// the start line and the core writes it with modulehttp.Write.
+		_ = encoder.Encode(moduleapi.StreamStart{
+			Status: response.Status, ContentType: response.ContentType,
+			Body: string(response.Body),
+		})
+		_ = writer.Flush()
+		return
+	}
+	_ = encoder.Encode(moduleapi.StreamStart{
+		Stream: true, Status: 200, ContentType: moduleapi.SSEContentType,
+		Headers: moduleapi.SSEHeaders(),
+	})
+	if err := writer.Flush(); err != nil {
+		return
+	}
+	for frame := range frames {
+		if _, err := writer.Write(frame); err != nil {
+			return
+		}
+		if err := writer.Flush(); err != nil {
+			return
+		}
 	}
 }
 

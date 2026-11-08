@@ -258,6 +258,19 @@ Because a module may serve several endpoints (`metrics-display` serves
 | `NGINX_UI_PLUGIN_PATH` | Original request path, for example `/api/analytic/nodes` |
 | `NGINX_UI_PLUGIN_QUERY` | Raw query string without `?`, for example `node_id=7&limit=5` |
 | `NGINX_UI_PLUGIN_READ_ONLY_TOKEN` | `1` when the caller used a read-only service token; unset otherwise |
+| `NGINX_UI_PLUGIN_USER_ID` | Authenticated user id of the caller, when the handshake carried a user |
+
+The gateway keeps the WebSocket alive for the module: it pings the peer every
+30 seconds, requires a pong or data message within 60 seconds and bounds every
+frame write by 10 seconds. A module process is started once per upgrade and is
+killed when the connection ends.
+
+A feature flag that would refuse the handshake cannot be checked through the
+gateway: the core upgrades the connection before it starts the process, so a
+module that is disabled at run time answers by closing the upgraded connection
+instead of returning an HTTP error. The difference is limited to that case; a
+module that is not installed or not enabled is rejected before the upgrade,
+because the route dispatch finds no claiming module.
 
 ## HTTP responses
 
@@ -274,6 +287,28 @@ service token that lacks write scope; the module must then keep hiding stored
 secrets exactly as the in-core handler did. An artifact cannot read the core's
 Gin context, so this flag is the only service-token signal it receives.
 
+### Streaming HTTP
+
+A route that streams (server-sent events) is dispatched through
+`modules.DispatchLegacyStream`, which runs the artifact as a one-shot child
+bound to the request context: when the client disconnects the context is
+cancelled and the process is killed, which cancels the upstream provider call.
+The action is `http_stream` and the params are the same as `http`.
+
+The artifact answers with one typed start line on stdout:
+
+```json
+{ "stream": true, "status": 200, "content_type": "text/event-stream",
+  "headers": { "Cache-Control": "no-cache" } }
+```
+
+The start line is followed by the raw body bytes until EOF. The core writes the
+status and headers, flushes every chunk it reads, and never buffers the body.
+Any start line without `"stream": true` is a complete buffered answer and is
+written like the `http` envelope, so a validation error can still answer with a
+status and a JSON body. A module must flush each chunk to stdout explicitly;
+the pipe has no line buffering.
+
 ## Environment
 
 | Variable | Meaning |
@@ -282,6 +317,7 @@ Gin context, so this flag is the only service-token signal it receives.
 | `NGINX_UI_MODULE_VERSION` | Installed version |
 | `NGINX_UI_MODULE_DATA_DIR` | Private data directory (see below) |
 | `NGINX_UI_MODULE_WORKER` | `1` when the process runs as a worker |
+| `NGINX_UI_STORAGE_ENDPOINT`, `NGINX_UI_STORAGE_TOKEN`, `NGINX_UI_STORAGE_REFRESH_TOKEN`, `NGINX_UI_STORAGE_COLLECTIONS` | Storage gateway grant (see [Module Storage Contract](./module-storage-contract.md)) |
 | `NGINX_CONF_PATH`, `NGINX_CONFIG_DIR`, `NGINX_SBIN_PATH` | nginx installation |
 | `NGINX_ACCESS_LOG_PATH`, `NGINX_ERROR_LOG_PATH`, `NGINX_LOG_DIRS` | logs |
 

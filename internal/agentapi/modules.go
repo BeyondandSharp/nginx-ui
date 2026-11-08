@@ -208,3 +208,16 @@ func SameContract(state ModuleState, manifest ModuleManifest) bool {
 		reflect.DeepEqual(state.CapabilityScopes, manifest.CapabilityScopes) &&
 		reflect.DeepEqual(state.Pages, manifest.Pages)
 }
+
+// ModuleStreamStart is the typed first line an artifact answers a streaming
+// action with. A start line with Stream true is followed by raw body bytes
+// until EOF; every other start line is a complete buffered answer whose body
+// the dispatcher writes like the http action envelope.
+type ModuleStreamStart struct {
+	Stream      bool              `json:"stream,omitempty"`
+	Status      int               `json:"status"`
+	ContentType string            `json:"content_type,omitempty"`
+	Headers     map[string]string `json:"headers,omitempty"`
+	Body        string            `json:"body,omitempty"`
+	Base64      bool              `json:"base64,omitempty"`
+}

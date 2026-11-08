@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/helper"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -46,6 +47,12 @@ func moduleWebSocketEnv(c *gin.Context, name string) []string {
 }
 
 // WebSocketForModule upgrades the request and pipes it to the named module.
+//
+// A module-level feature flag cannot reject the handshake: the connection is
+// already upgraded when the process starts. A module that refuses to serve
+// must close the connection without a frame, which is the documented
+// difference from an in-core handler; an uninstalled or disabled module is
+// rejected by the dispatcher before this function runs.
 func WebSocketForModule(c *gin.Context, name string) {
 	h, err := getHost()
 	if err != nil {
@@ -67,6 +74,14 @@ func WebSocketForModule(c *gin.Context, name string) {
 		return
 	}
 	defer ws.Close()
+
+	// The artifact cannot send pings through the raw pipe, so the gateway
+	// keeps the same keepalive the builtin WebSocket handlers used: a ping
+	// every 30s, a 60s pong wait and a read deadline refreshed by every pong
+	// and every message. A silent peer then ends the process instead of
+	// holding it forever.
+	keepalive := helper.StartWebSocketKeepalive(ws)
+	defer keepalive.Stop()
 
 	ctx, cancel := context.WithCancel(c.Request.Context())
 	defer cancel()
@@ -95,7 +110,7 @@ func WebSocketForModule(c *gin.Context, name string) {
 		scanner := bufio.NewScanner(stdout)
 		scanner.Buffer(make([]byte, 64<<10), 8<<20)
 		for scanner.Scan() {
-			_ = ws.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			_ = ws.SetWriteDeadline(time.Now().Add(helper.WebSocketWriteWait))
 			if err := ws.WriteMessage(websocket.TextMessage, scanner.Bytes()); err != nil {
 				cancel()
 				return
@@ -104,7 +119,7 @@ func WebSocketForModule(c *gin.Context, name string) {
 	}()
 
 	for {
-		_, message, err := ws.ReadMessage()
+		_, message, err := keepalive.ReadMessage()
 		if err != nil {
 			break
 		}

@@ -92,6 +92,7 @@ func getHost() (*coremodules.Host, error) {
 			_ = installNotifyModule(host)
 			_ = installAuditModule(host)
 			_ = installMetricsDisplayModule(host)
+			_ = installAIModule(host)
 		}
 	})
 	return host, hostErr

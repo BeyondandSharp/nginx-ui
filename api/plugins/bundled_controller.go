@@ -181,8 +181,10 @@ func installAIModule(host *coremodules.Host) error {
 	if err != nil {
 		return err
 	}
+	env := localNginxEnv()
 	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
-		slices.Contains(state.Capabilities, "store:ai/sessions") {
+		slices.Contains(state.Capabilities, "store:ai/sessions") &&
+		state.Env["NGINX_CONFIG_DIR"] == env["NGINX_CONFIG_DIR"] {
 		return nil
 	}
 	sum := sha256.Sum256(artifact)
@@ -196,6 +198,9 @@ func installAIModule(host *coremodules.Host) error {
 			"settings", "store:ai/sessions", "store:ai/config",
 		},
 		CapabilityScopes: map[string]string{"settings": "local"},
+		// The session API validates a configuration path against the nginx
+		// configuration directory; an artifact cannot resolve it itself.
+		Env: env,
 		LegacyRoutes: []agentapi.ModuleLegacyRoute{
 			{Prefix: "/api/llm"},
 			{Prefix: "/api/llm_sessions"},

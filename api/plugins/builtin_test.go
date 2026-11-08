@@ -24,7 +24,7 @@ func writeBundledControllerArtifacts(t *testing.T) {
 	require.NoError(t, os.MkdirAll(target, 0o755))
 	for _, entry := range []string{
 		"nginx-license-module", "nginx-geoip-module", "nginx-notify-module",
-		"nginx-metrics-display-module",
+		"nginx-metrics-display-module", "nginx-audit-module", "nginx-ai-module",
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(target, entry), []byte("#!/bin/sh\nexit 0\n"), 0o755))
 	}
@@ -65,9 +65,6 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, mounted["GET /api/auto_backup"], "backup did not mount the auto-backup list")
 	require.True(t, mounted["GET /api/backup"], "backup did not mount the backup route")
 	require.True(t, mounted["POST /api/setup/restore"], "backup did not mount the setup restore route")
-	require.True(t, mounted["GET /api/llm_sessions"], "ai did not mount the session list")
-	require.True(t, mounted["POST /api/llm"], "ai did not mount the local completion route")
-	require.True(t, mounted["GET /api/code_completion"], "ai did not mount the code completion stream")
 	require.True(t, mounted["GET /api/host/setup/publickey"], "host-mode did not mount the setup wizard")
 	require.True(t, mounted["GET /api/nodes"], "nodes did not mount the node list")
 	require.True(t, mounted["GET /api/dns/domains"], "dns did not mount the domain list")
@@ -81,8 +78,6 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	// artifact, not from a compiled module.
 	require.Equal(t, "node", requirements["metrics-display"].Scopes["metrics"])
 	require.True(t, mounted["GET /pages/maintenance"], "nginx-management did not mount the maintenance page")
-	require.True(t, mounted["GET /mcp"], "ai did not mount the MCP endpoint")
-	require.True(t, mounted["GET /api/service_tokens"], "ai did not mount the MCP token management")
 
 	host, err := getHost()
 	require.NoError(t, err)
@@ -175,11 +170,15 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.Equal(t, []string{"host-mode"}, hostMode.Provides)
 	require.Equal(t, []string{"files"}, hostMode.Capabilities)
 
+	// The AI surface is an artifact now. Its installer runs from getHost, and
+	// the MCP transport/managed service tokens moved to router/routers.go.
 	aiModule, ok := host.Status("ai")
-	require.True(t, ok)
-	require.True(t, aiModule.Builtin)
-	require.Equal(t, []string{"ai"}, aiModule.Provides)
-	require.Equal(t, []string{"settings"}, aiModule.Capabilities)
+	require.True(t, ok, "the ai artifact was not installed")
+	require.False(t, aiModule.Builtin, "ai is still compiled into the core")
+	require.True(t, aiModule.Installed)
+	require.True(t, aiModule.Enabled)
+	require.Contains(t, aiModule.Capabilities, "store:ai/sessions")
+	require.Contains(t, aiModule.Capabilities, "store:ai/config")
 	require.Contains(t, aiModule.Permissions, "secrets")
 
 	backupModule, ok := host.Status("backup")
