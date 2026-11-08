@@ -23,6 +23,7 @@ exposes it through least-privilege storage grants.
 | `backup` | `nginx-backup-module` | archive service, restore routes (`/api/restore`, `/api/setup/restore`), auto-backup cron/runner and storage provider | 12 |
 | `host-mode` | `nginx-host-mode-module` | SSH transport (`internal/host/ssh`), setup rendering/verification (`internal/host/setup`), nginx host runner state, host settings ownership, CLI pre-host setup path, runtime-node refusal | 13 |
 | `users-ext` | `nginx-users-ext-module` | password sign-in and the user/session store (`users-base`), authentication middleware, the controller-local browser session, runtime-node behavior | 14 |
+| `dns` | `nginx-dns-controller-module` | DNS domain storage provider bootstrap, DNS-01 challenge routes and the runtime `dns-node` executor, runtime-node fallback | 15 |
 
 ## Common pattern
 
@@ -704,6 +705,41 @@ between the SPA and the controller authentication path.
   is no core handler fallback. This is the explicit tradeoff the operator
   accepts by installing the artifact.
 
+## Phase 15: dns — done
+
+The dns builtin owned the DNS domain, record and DDNS management API plus the
+DNS-01 challenge actions.
+
+- `cmd/plugins/dns-controller` -> `nginx-dns-controller-module` is a CGO worker
+  artifact. `internal/modules/dns/moduleapi` loads `settings` from
+  `NGINX_UI_CONFIG_PATH`, the in-memory cache and the binding validators, then
+  opens the existing core SQLite database before the core models are registered,
+  so `cosy.InitDB` applies no migration. The DNS domain storage provider is
+  registered through `dnsstore.InitializeWithoutMigration`, then the artifact
+  mounts `dnsmodule.InitRouter` on a private Gin engine under `/api` and serves
+  the generic `http` worker action with the base64 envelope.
+- The core registers the domain, record and DDNS routes explicitly with their
+  original gates: reads stay authenticated by the group, every mutation keeps
+  `RequireSecureSession` and `RejectInDemo`, and a runtime node is served by the
+  core handler because a minimal agent cannot host a controller artifact.
+- The DNS-01 challenge actions (`POST /api/dns/challenge/present|cleanup|check`)
+  stay core-owned. They dispatch to the selected node's runtime `dns-node`
+  executor and keep `RequireSecureSession`; the artifact never mounts them and
+  the manifest claims `/api/dns/domains` and `/api/dns/ddns` instead of the whole
+  `/api/dns` tree.
+- The DNS domain storage provider bootstrap moves to the core
+  (`kernel.InitAfterDatabase` -> `dnsstore.Bootstrap`, like cert-store and
+  backup), so the challenge actions, the DDNS cron runner and the runtime-node
+  fallback keep reading the table after the builtin is removed.
+- `dns` leaves `internal/builtinmodules` and its `module.go` is deleted. The
+  handler and store packages stay, and the artifact reuses `dnsmodule.InitRouter`
+  as the single route-surface definition.
+- The installer exports `NGINX_UI_CONFIG_PATH`, declares `runtime: worker`,
+  permissions `http`, `ui` and `secrets`, pages `/dns`, feature `dns`, provides
+  `dns`, capability `settings` scoped `local` and the two CRUD legacy prefixes.
+  It is added to the catalog, `getHost`, the artifact fixture and the build
+  script (CGO_ENABLED=1).
+
 ## Known limitations
 
 - A controller artifact is installed by a full core. A runtime (minimal-agent)
@@ -734,9 +770,9 @@ between the SPA and the controller authentication path.
   through the generic GORM layer, bypassing the versioned certificate provider.
   Concurrent core issuance and an artifact management write can lose an
   update; the busy timeout only prevents hard lock errors.
-- The cert-store, acme-controller, nginx-management, log-store, backup and
-  users-ext artifacts require CGO because they open the core SQLite database
-  through gorm's driver.
+- The cert-store, acme-controller, nginx-management, log-store, backup,
+  users-ext and dns-controller artifacts require CGO because they open the core
+  SQLite database through gorm's driver.
   Release builds use the musl cross compiler and static linker flags the core
   build job already installs; a non-Linux developer build needs a working C
   toolchain for those artifacts.
@@ -797,6 +833,10 @@ between the SPA and the controller authentication path.
   artifact writes the token row through the generic GORM layer, while the core
   may write sessions concurrently; the busy timeout prevents hard lock errors,
   not lost updates.
+- The dns artifact persists DDNS configuration, but the resident scheduler that
+  runs the updates belongs to the core process. A DDNS change made through the
+  artifact is picked up by the core on its next restart; the same limitation
+  applies to the auto-backup artifact.
 
 ## Rollback
 

@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
-	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
 	logcollect "github.com/0xJacky/Nginx-UI/internal/modules/logcollect"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement"
 	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
@@ -24,7 +23,6 @@ var modules = []coremodules.Builtin{
 	logmanagement.New(),
 	logcollect.New(),
 	nodesmodule.New(),
-	dnsmodule.New(),
 }
 
 // All returns every module compiled into the core.

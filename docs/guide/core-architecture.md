@@ -165,7 +165,9 @@ migration order for one capability is:
 - `internal/builtinmodules` is the canonical list of modules compiled into a
   full node. `settings` and `users-base` are mandatory builtins; `users-ext`
   ships as the optional `nginx-users-ext-module` controller artifact and
-  declares a hard dependency on `users-base`.
+  declares a hard dependency on `users-base`. `dns` ships as the optional
+  `nginx-dns-controller-module` controller artifact; the core keeps its domain
+  storage provider, the DNS-01 challenge routes and the runtime-node fallback.
 - `internal/modules/notify` owns the notification and external-notification
   APIs; delivery services stay in the core.
 - `internal/modules/certstore` owns the certificate store, basic management
@@ -256,7 +258,7 @@ migration order for one capability is:
 | File reads and transactional writes | `files` | module hooks | module |
 | Raw log page | `log-display` | module, fallback | module |
 | Log management | `log-management` (builtin) | module | not available |
-| DNS records and challenges | `dns` (builtin) + `dns-node` | module, fallback | `dns-node` |
+| DNS management and challenges | `dns` (artifact) + `dns-node` | module, fallback | `dns-node` |
 | ACME accounts, issuance and key rotation | `acme` (builtin) | module, core pipeline | `acme-node` |
 | Log store | `log-store` (builtin) | module (lifecycle) | not available |
 | Log collection | `log-collect` (builtin) | module (cron runs it) | not available |

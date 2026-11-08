@@ -39,6 +39,10 @@ var controllerArtifactSpecs = []controllerArtifactSpec{
 		Pages: []string{"/system/upgrade"}},
 	{Name: "cert-store", Entry: "nginx-cert-store-module", Artifact: "nginx-cert-store-module", Version: "1.0.0",
 		Features: []string{"certificates"}, Pages: []string{"/certificates"}},
+	// The dns artifact owns the domain, record and DDNS API. The DNS-01
+	// challenge actions and the runtime-node fallback stay core-owned.
+	{Name: "dns", Entry: "nginx-dns-controller-module", Artifact: "nginx-dns-controller-module", Version: "1.0.0",
+		Features: []string{"dns"}, Pages: []string{"/dns"}},
 	{Name: "acme", Entry: "nginx-acme-controller-module", Artifact: "nginx-acme-controller-module", Version: "1.0.0"},
 	{Name: "nginx-management", Entry: "nginx-nginx-management-module", Artifact: "nginx-nginx-management-module", Version: "1.0.0",
 		Pages: []string{"/sites", "/snippets", "/streams", "/access-lists", "/config", "/upstream", "/ingresses"}},
@@ -162,6 +166,8 @@ func installControllerArtifact(host *coremodules.Host, name string) error {
 		return installUpgradeModule(host)
 	case "cert-store":
 		return installCertStoreModule(host)
+	case "dns":
+		return installDNSModule(host)
 	case "acme":
 		return installAcmeModule(host)
 	case "nginx-management":

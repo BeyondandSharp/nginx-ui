@@ -18,6 +18,7 @@ import (
 	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
 	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
+	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
 	"github.com/0xJacky/Nginx-UI/internal/modules/hostmode"
 	logapi "github.com/0xJacky/Nginx-UI/internal/modules/logmanagement/logapi"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
@@ -187,6 +188,73 @@ func hostModeRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.Handler
 			return
 		}
 		artifact(c)
+	}
+}
+
+// dnsRouteHandler selects who serves a DNS domain, record or DDNS route. A
+// runtime (minimal-agent) node cannot host a controller artifact, so the
+// controller keeps the pre-migration handler, which reads and writes the domain
+// table in this process. Every other request, including a local full core,
+// dispatches to the dns controller artifact. The artifact handler stays a
+// parameter so a test can prove the runtime branch never reaches it.
+func dnsRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if nodecontext.IsRuntime(c) {
+			runtimeFallback(c)
+			return
+		}
+		artifact(c)
+	}
+}
+
+// registerDNSHTTPRoutes mounts the DNS domain, record and DDNS HTTP surface on
+// the authenticated proxy group. The routes are registered explicitly so the
+// group middleware runs before the artifact dispatch, and every mutation keeps
+// the secure-session step-up and the demo refusal the builtin mount applied to
+// it; reads stay authenticated by the group. A runtime node is served by the
+// core handler because a minimal agent cannot host a controller artifact.
+//
+// The DNS-01 challenge actions (/api/dns/challenge/*) stay core-owned: they
+// dispatch to the selected node's runtime dns-node executor, so they must keep
+// working when the artifact is disabled or removed. They are registered here
+// with their original secure-session gate and are never dispatched to the
+// artifact.
+func registerDNSHTTPRoutes(r *gin.RouterGroup) {
+	wrap := func(handler gin.HandlerFunc) gin.HandlerFunc {
+		return dnsRouteHandler(handler, modules.DispatchLegacy)
+	}
+
+	r.GET("/dns/domains", wrap(dnsmodule.ListDomains))
+	r.GET("/dns/domains/:id", wrap(dnsmodule.GetDomain))
+	r.GET("/dns/domains/:id/records", wrap(dnsmodule.ListRecords))
+	r.GET("/dns/domains/:id/record-lines", wrap(dnsmodule.ListRecordLines))
+	r.GET("/dns/domains/:id/ddns", wrap(dnsmodule.GetDDNSConfig))
+	r.GET("/dns/ddns", wrap(dnsmodule.ListDDNSConfig))
+
+	// Every mutation here is relayed to a real DNS provider API with stored
+	// credentials, so none of it belongs on a public demo.
+	r.POST("/dns/domains",
+		middleware.RequireSecureSession(), middleware.RejectInDemo(), wrap(dnsmodule.CreateDomain))
+	r.POST("/dns/domains/:id",
+		middleware.RequireSecureSession(), middleware.RejectInDemo(), wrap(dnsmodule.UpdateDomain))
+	r.DELETE("/dns/domains/:id",
+		middleware.RequireSecureSession(), middleware.RejectInDemo(), wrap(dnsmodule.DeleteDomain))
+	r.POST("/dns/domains/:id/records",
+		middleware.RequireSecureSession(), middleware.RejectInDemo(), wrap(dnsmodule.CreateRecord))
+	r.PUT("/dns/domains/:id/records/:record_id",
+		middleware.RequireSecureSession(), middleware.RejectInDemo(), wrap(dnsmodule.UpdateRecord))
+	r.DELETE("/dns/domains/:id/records/:record_id",
+		middleware.RequireSecureSession(), middleware.RejectInDemo(), wrap(dnsmodule.DeleteRecord))
+	r.PUT("/dns/domains/:id/ddns",
+		middleware.RequireSecureSession(), middleware.RejectInDemo(), wrap(dnsmodule.UpdateDDNSConfig))
+	r.DELETE("/dns/domains/:id/ddns",
+		middleware.RequireSecureSession(), middleware.RejectInDemo(), wrap(dnsmodule.DeleteDDNSConfig))
+
+	challenge := r.Group("/dns/challenge", middleware.RequireSecureSession())
+	{
+		challenge.POST("/present", dnsmodule.PresentDNSChallenge)
+		challenge.POST("/cleanup", dnsmodule.CleanupDNSChallenge)
+		challenge.POST("/check", dnsmodule.CheckDNSChallenge)
 	}
 }
 
@@ -655,6 +723,16 @@ func InitRouter() {
 			migrated.PATCH("/acme_users/:id",
 				middleware.RequireSecureSession(),
 				acmeRouteHandler(acme.RecoverAcmeUser, modules.DispatchLegacy))
+
+			// The DNS domain, record and DDNS management API moved into the
+			// dns controller artifact. The routes are registered explicitly so
+			// the group middleware runs before the artifact dispatch, the
+			// mutations keep the secure-session and demo gates they had as
+			// builtin routes, and reads stay authenticated by the group. A
+			// runtime node is served by the core handler because a minimal
+			// agent cannot host a controller artifact. The DNS-01 challenge
+			// actions stay core-owned in the same registration.
+			registerDNSHTTPRoutes(migrated)
 
 			// The nginx management HTTP API moved into the nginx-management
 			// controller artifact: sites, streams, snippets, access lists,
