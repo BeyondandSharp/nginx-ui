@@ -3,15 +3,22 @@ package modules
 import (
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	plugins "github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/agentclient"
+	"github.com/0xJacky/Nginx-UI/internal/analytic"
+	"github.com/0xJacky/Nginx-UI/internal/audit"
+	"github.com/0xJacky/Nginx-UI/internal/cache"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
+	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
+	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
@@ -231,6 +238,7 @@ func DispatchPublicLegacy(c *gin.Context) {
 			return
 		}
 		modulehttp.Write(c, raw)
+		markModuleAuditSensitivity(c, raw)
 		c.Abort()
 		return
 	}
@@ -262,6 +270,62 @@ func dispatchToModule(c *gin.Context, path string, legacy bool) bool {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return true
 	}
+	return dispatchToModuleWith(c, path, legacy, node, client, nil)
+}
+
+// nodeAuthParams forwards the verified node principal. A migrated handler that
+// reads it (the legacy pairing upgrade) must see the same identity the core
+// authenticated, including the replication marker only node authentication can
+// set.
+func nodeAuthParams(c *gin.Context) map[string]any {
+	value, ok := c.Get(nodeauth.GinPrincipalKey)
+	if !ok {
+		return nil
+	}
+	principal, ok := value.(*nodeauth.Principal)
+	if !ok || principal == nil {
+		return nil
+	}
+	return map[string]any{
+		"node_auth_method":            principal.AuthMethod,
+		"node_credential_id":          principal.CredentialID,
+		"node_controller_instance_id": principal.ControllerInstanceID,
+		"node_replicated_from":        principal.ReplicatedFrom,
+		"node_replicated":             principal.Replicated,
+	}
+}
+
+// runtimeNodeParams forwards the selected runtime node id. A controller-local
+// artifact answers node management locally, but a namespaces view scopes itself
+// to the runtime node the UI selected, so the id has to travel.
+func runtimeNodeParams(c *gin.Context) map[string]any {
+	node, ok := nodecontext.Node(c)
+	if !ok || node == nil {
+		return nil
+	}
+	return map[string]any{"runtime_node_id": node.ID}
+}
+
+// markModuleAuditSensitivity applies the audit redaction markers a migrated
+// handler returned. The handler runs in the module process while the audit
+// middleware records the request in this process, so without this step a node
+// secret revealed through the artifact would be copied into audit storage.
+func markModuleAuditSensitivity(c *gin.Context, raw []byte) {
+	sensitiveRequest, sensitiveResponse := modulehttp.Sensitivity(raw)
+	if sensitiveRequest {
+		audit.MarkSensitiveRequest(c)
+	}
+	if sensitiveResponse {
+		audit.MarkSensitiveResponse(c)
+	}
+}
+
+// dispatchToModuleWith runs the claiming module found through an explicit
+// target. A nil node is the controller-local module host, which the caller has
+// already decided serves the request. extra carries route-specific action data.
+func dispatchToModuleWith(c *gin.Context, path string, legacy bool,
+	node *model.Node, client *agentclient.Client, extra map[string]any,
+) bool {
 	modules, err := nodemodule.List(c.Request.Context(), node, client)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
@@ -288,30 +352,95 @@ func dispatchToModule(c *gin.Context, path string, legacy bool) bool {
 			return true
 		}
 		body, _ := io.ReadAll(io.LimitReader(c.Request.Body, 16<<20))
-		raw, runErr := nodemodule.Run(c.Request.Context(), node, client, module.Name, "http", map[string]any{
+		params := map[string]any{
 			"method": c.Request.Method, "path": path,
 			"query": c.Request.URL.RawQuery, "body": string(body),
 			"legacy": legacy,
 			// An artifact handler cannot read the Gin context, so the
 			// dispatcher forwards the service-token rule, the authenticated
-			// caller and the verified two-factor state as data. A read-only
-			// token must keep its secret redaction after the API moves into the
-			// module, the management handlers resolve the caller for the
-			// history entries they write, and a handler with its own
-			// conditional step-up gate (the host public-key reader) must see
-			// the same proof the core gate used.
+			// caller, the verified two-factor state and the node principal as
+			// data. A read-only token must keep its secret redaction after the
+			// API moves into the module, the management handlers resolve the
+			// caller for the history entries they write, a handler with its own
+			// conditional step-up gate (the host public-key reader) must see the
+			// same proof the core gate used, and the node artifact must see the
+			// principal a pairing upgrade was authenticated with.
 			"read_only_token":     internalmcp.IsReadOnlyServiceTokenRequest(c),
 			"verified_two_factor": middleware.CallerVerifiedTwoFactor(c),
 			"user":                currentUserID(c),
-		})
+		}
+		for key, value := range nodeAuthParams(c) {
+			params[key] = value
+		}
+		for key, value := range runtimeNodeParams(c) {
+			params[key] = value
+		}
+		for key, value := range extra {
+			params[key] = value
+		}
+		raw, runErr := nodemodule.Run(c.Request.Context(), node, client, module.Name, "http", params)
 		if runErr != nil {
 			c.JSON(http.StatusBadGateway, gin.H{"message": runErr.Error()})
 			return true
 		}
 		modulehttp.Write(c, raw)
+		markModuleAuditSensitivity(c, raw)
 		return true
 	}
 	return false
+}
+
+// DispatchNodesLegacy serves one migrated nodes management route from the
+// controller-local artifact. Node management is controller-local: a runtime
+// (minimal-agent) node cannot host a controller artifact, so the request is
+// never dispatched to the agent. A selected full node is proxied by the Proxy
+// middleware before this handler runs, exactly as the builtin mount behaved.
+//
+// The enabled-node WebSocket, node transport and the analytic status poller
+// stay in the core. The live status belongs to this process, so a snapshot
+// travels with the action. A node registry mutation also refreshes the core's
+// cache and poller: the artifact's own invalidation only clears the artifact
+// process cache, which the core never reads.
+func DispatchNodesLegacy(c *gin.Context) {
+	extra := map[string]any{"node_status": analytic.SnapshotNodeMap()}
+	matched := dispatchToModuleWith(c, c.Request.URL.Path, true, nil, nil, extra)
+	if matched && nodeRegistryMutation(c.Request.Method, c.Request.URL.Path) {
+		cache.InvalidateNodeCache()
+		analytic.ReloadNodesStatus()
+	}
+	if !matched {
+		c.JSON(http.StatusNotFound, gin.H{"message": "module route not found"})
+		return
+	}
+	c.Abort()
+}
+
+// nodeRegistryMutation reports whether a nodes management request changes the
+// enabled-node records the core's analytic poller and enabled-node feed read.
+// It mirrors the handlers that called refreshNodeState before the migration.
+func nodeRegistryMutation(method, path string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPatch, http.MethodDelete:
+	default:
+		return false
+	}
+	if path == "/api/nodes" || path == "/api/nodes/load_from_settings" {
+		return true
+	}
+	const prefix = "/api/nodes/"
+	if !strings.HasPrefix(path, prefix) {
+		return false
+	}
+	segments := strings.Split(strings.TrimPrefix(path, prefix), "/")
+	// POST /api/nodes/:id edits a record, PATCH /api/nodes/:id recovers it and
+	// DELETE /api/nodes/:id removes it. Deeper paths (and the named actions
+	// reload_nginx, restart_nginx and sync) do not change the set of enabled
+	// nodes, so only a numeric id segment counts.
+	if len(segments) != 1 || segments[0] == "" {
+		return false
+	}
+	_, err := strconv.ParseUint(segments[0], 10, 64)
+	return err == nil
 }
 
 // DispatchLegacyStream serves a migrated streaming HTTP endpoint. The route is
@@ -400,6 +529,7 @@ func DispatchLegacyStream(c *gin.Context) {
 		}
 		if buffered != nil {
 			modulehttp.Write(c, buffered)
+			markModuleAuditSensitivity(c, buffered)
 		}
 		c.Abort()
 		return

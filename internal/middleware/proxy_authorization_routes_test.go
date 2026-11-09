@@ -149,7 +149,55 @@ func registerMigratedAIRoutes(group *gin.RouterGroup) {
 	group.POST("llm_messages", modules.DispatchLegacy)
 }
 
+// registerMigratedNodesRoutes mirrors the explicit nodes and namespace routes
+// in router/routers.go. Pairing and the reads keep the group authentication,
+// the administrator surface keeps the interactive-user and secure-session
+// gates, and the remaining mutations keep the secure-session gate. The host
+// reboot control stays out of this generic route audit, exactly like the
+// builtin mount did, because its proxy policy is the handler's own runtime-node
+// check.
+func registerMigratedNodesRoutes(group *gin.RouterGroup) {
+	wrap := modules.DispatchNodesLegacy
+
+	group.POST("node/pair/upgrade", wrap)
+	group.GET("nodes", wrap)
+	group.GET("node_inventory_summary", wrap)
+	group.GET("nodes/:id", wrap)
+
+	admin := group.Group("", middleware.RequireInteractiveUser(), middleware.RequireSecureSession())
+	admin.POST("nodes", wrap)
+	admin.POST("nodes/:id", wrap)
+	admin.PATCH("nodes/:id", wrap)
+	admin.DELETE("nodes/:id", wrap)
+	admin.POST("nodes/load_from_settings", wrap)
+	admin.GET("nodes/:id/secret", wrap)
+	admin.GET("nodes/:id/credentials", wrap)
+	admin.POST("nodes/:id/credentials/rotate", wrap)
+	admin.POST("nodes/:id/auth-upgrade/retry", wrap)
+	admin.GET("node/credentials", wrap)
+	admin.DELETE("node/credentials/:credential_id", wrap)
+
+	group.POST("node/credentials/:credential_id/rotation", wrap)
+	group.POST("node/credentials/:credential_id/rotation/confirm", wrap)
+
+	mutations := group.Group("", middleware.RequireSecureSession())
+	mutations.POST("nodes/reload_nginx", wrap)
+	mutations.POST("nodes/restart_nginx", wrap)
+	mutations.POST("nodes/sync", wrap)
+	mutations.POST("namespace/sync", wrap)
+	mutations.POST("namespaces/:id/sync", wrap)
+	mutations.POST("namespaces", wrap)
+	mutations.POST("namespaces/:id", wrap)
+	mutations.DELETE("namespaces/:id", wrap)
+	mutations.POST("namespaces/:id/recover", wrap)
+	mutations.POST("namespaces/order", wrap)
+
+	group.GET("namespaces", wrap)
+	group.GET("namespaces/:id", wrap)
+}
+
 // registerMigratedMetricsWebSocketRoutes mirrors the migrated analytics and
+
 // selfcheck WebSocket routes in router/routers.go. A WebSocket handshake cannot
 // carry an Authorization header, so the AuthRequiredWS group is the only gate.
 func registerMigratedMetricsWebSocketRoutes(group *gin.RouterGroup) {
@@ -242,7 +290,7 @@ func TestProxyAuthorizationCoversRegisteredRouteGuards(t *testing.T) {
 			settingsmodule.InitRouter(group)
 			certstore.InitRouter(group)
 			acme.InitRouter(group)
-			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimcp.InitManagementRouter, nodesmodule.InitRouter, registerMigratedHostSetupRoutes, registerMigratedNotifyRoutes, registerMigratedMetricsRoutes, registerMigratedSelfCheckRoutes, registerMigratedAIRoutes, registerMigratedUpgradeRoutes, registerMigratedBackupRoutes, registerMigratedLogRoutes, upstream.InitHTTPRouter, ingress.InitRouter} {
+			for _, register := range []func(*gin.RouterGroup){userapi.InitManageUserRouter, nginx.InitRouter, sites.InitRouter, accesslist.InitRouter, snippet.InitRouter, streams.InitRouter, config.InitRouter, template.InitRouter, dnsmodule.InitRouter, system.InitPrivateRouter, aimcp.InitManagementRouter, registerMigratedNodesRoutes, registerMigratedHostSetupRoutes, registerMigratedNotifyRoutes, registerMigratedMetricsRoutes, registerMigratedSelfCheckRoutes, registerMigratedAIRoutes, registerMigratedUpgradeRoutes, registerMigratedBackupRoutes, registerMigratedLogRoutes, upstream.InitHTTPRouter, ingress.InitRouter} {
 				register(group)
 			}
 		}

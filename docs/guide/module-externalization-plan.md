@@ -24,6 +24,7 @@ exposes it through least-privilege storage grants.
 | `host-mode` | `nginx-host-mode-module` | SSH transport (`internal/host/ssh`), setup rendering/verification (`internal/host/setup`), nginx host runner state, host settings ownership, CLI pre-host setup path, runtime-node refusal | 13 |
 | `users-ext` | `nginx-users-ext-module` | password sign-in and the user/session store (`users-base`), authentication middleware, the controller-local browser session, runtime-node behavior | 14 |
 | `dns` | `nginx-dns-controller-module` | DNS domain storage provider bootstrap, DNS-01 challenge routes and the runtime `dns-node` executor, runtime-node fallback | 15 |
+| `nodes` | `nginx-nodes-module` | enabled-node WebSocket (`GET /api/nodes/enabled`), node transport and request authentication, credential crypto helpers, analytic node status poller and `GET /api/node` | 16 |
 
 ## Common pattern
 
@@ -740,6 +741,56 @@ DNS-01 challenge actions.
   It is added to the catalog, `getHost`, the artifact fixture and the build
   script (CGO_ENABLED=1).
 
+## Phase 16: nodes — done
+
+The nodes builtin owned node pairing, credentials, cluster sync, namespaces,
+reboot and the enabled-node WebSocket.
+
+- `cmd/plugins/nodes` -> `nginx-nodes-module` is a CGO worker artifact.
+  `internal/modules/nodes/moduleapi` loads `settings` from
+  `NGINX_UI_CONFIG_PATH`, the in-memory cache and the binding validators, then
+  opens the existing core SQLite database before the core models are registered,
+  so `cosy.InitDB` applies no migration. It mounts `nodesmodule.InitRouter` and
+  `nodesmodule.InitRebootRouter` on a private Gin engine under `/api` and serves
+  the generic `http` worker action with the base64 envelope. No storage provider
+  is needed: the handlers use the shared core tables directly.
+- The core keeps the enabled-node WebSocket: `router/routers.go` registers
+  `GET /api/nodes/enabled` on the WebSocket group with its original middleware,
+  and the artifact never claims it. The node card at `GET /api/node` also stays
+  core-owned, so the manifest claims `/api/node/pair` and `/api/node/credentials`
+  instead of the whole `/api/node` tree.
+- Node transport, request authentication and the credential crypto helpers
+  (`internal/nodeauth`) stay core libraries. Node credential migration likewise
+  stays in the core: the hourly maintenance job upgrades legacy nodes, and the
+  artifact's in-process queue is only a hint.
+- The core registers every moved HTTP route explicitly with its original gates:
+  pairing and the reads stay on the group authentication, the administrator
+  surface keeps `RequireInteractiveUser` + `RequireSecureSession`, and the
+  remaining mutations keep `RequireSecureSession`. Node management is
+  controller-local, so `DispatchNodesLegacy` serves a runtime node from the
+  controller (never the minimal agent); a path the pre-migration `Proxy`
+  refused for runtime nodes (for example `POST /api/namespace/sync`) keeps its
+  409.
+- The core dispatcher forwards the verified node principal (for the legacy
+  pairing upgrade), the selected runtime node id (for the namespace scope) and a
+  read-only snapshot of the analytic node status (for the list and detail
+  responses). It also invalidates its own node cache and poller after a node
+  registry mutation, because the artifact's invalidation only clears the
+  artifact process cache.
+- The artifact returns the audit redaction markers a handler set, so a node
+  secret revealed through the artifact is still redacted from the core audit
+  record. cosy's shared GORM logger is pointed at stderr before the database
+  opens, so a SQL log line can never be read as an action response on the
+  worker protocol pipe.
+- `nodes` leaves `internal/builtinmodules` and its `module.go` is deleted. The
+  handler and WebSocket packages stay, and the artifact reuses
+  `nodesmodule.InitRouter` as the single HTTP route-surface definition.
+- The installer exports `NGINX_UI_CONFIG_PATH`, declares `runtime: worker`,
+  permissions `http`, `websocket` and `secrets`, pages `/nodes` and
+  `/namespaces`, provides `nodes`, capabilities `files` and `certificates`
+  scoped `local`, and the HTTP legacy prefixes only. It is added to the catalog,
+  `getHost`, the artifact fixture and the build script (CGO_ENABLED=1).
+
 ## Known limitations
 
 - A controller artifact is installed by a full core. A runtime (minimal-agent)
@@ -837,6 +888,22 @@ DNS-01 challenge actions.
   runs the updates belongs to the core process. A DDNS change made through the
   artifact is picked up by the core on its next restart; the same limitation
   applies to the auto-backup artifact.
+- The nodes artifact enqueues an automatic legacy credential upgrade in its own
+  process, but the upgrade worker belongs to the core. The core's node
+  credential maintenance job upgrades a queued legacy node on its next run
+  (immediately at core start, then hourly), so the relationship is repaired
+  without operator action but not in the same request that added the node.
+- The nodes artifact recomputes no live node status: the analytic poller is
+  core-owned, so the core forwards a status snapshot with each dispatch. A node
+  status changed between the snapshot and the response is one poll interval
+  stale. The enabled-node WebSocket remains the core's live feed.
+- The nodes artifact shares the controller SQLite database and writes node,
+  credential and namespace rows through the generic GORM layer, while the core
+  writes the same tables (credential maintenance, analytic cache). The busy
+  timeout prevents hard lock errors, not lost updates.
+- The nodes artifact declares the `websocket` permission for contract parity
+  with the builtin it replaced, but it serves no WebSocket route: the enabled
+  node stream stays core-owned.
 
 ## Rollback
 

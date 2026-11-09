@@ -108,6 +108,20 @@ func SnapshotNodeMap() TNodeMap {
 	return snapshot
 }
 
+// ReplaceNodeMap installs a node status snapshot computed by another process.
+// The nodes controller artifact receives the core's live snapshot with each
+// dispatch because the analytic poller belongs to the core process; restoring
+// it keeps the node list and detail responses rendering the same live status
+// the in-core handlers produced.
+func ReplaceNodeMap(snapshot TNodeMap) {
+	nodeMapMu.Lock()
+	defer nodeMapMu.Unlock()
+	if snapshot == nil {
+		snapshot = make(TNodeMap)
+	}
+	NodeMap = snapshot
+}
+
 func GetNode(node *model.Node) (n *Node) {
 	if node == nil {
 		// this should never happen
