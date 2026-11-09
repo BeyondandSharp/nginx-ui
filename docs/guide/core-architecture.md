@@ -168,6 +168,9 @@ migration order for one capability is:
   declares a hard dependency on `users-base`. `dns` ships as the optional
   `nginx-dns-controller-module` controller artifact; the core keeps its domain
   storage provider, the DNS-01 challenge routes and the runtime-node fallback.
+  `nodes` ships as the optional `nginx-nodes-module` controller artifact; the
+  core keeps the enabled-node WebSocket, the node transport and credential
+  helpers, and the analytic node status poller.
 - `internal/modules/notify` owns the notification and external-notification
   APIs; delivery services stay in the core.
 - `internal/modules/certstore` owns the certificate store, basic management
@@ -275,7 +278,7 @@ migration order for one capability is:
 | Backup, restore and auto backup | `backup` (builtin) | module | not available |
 | LLM sessions and completions | `ai` (builtin) | module | not available |
 | Host setup over SSH | `host-mode` (builtin) | module | not available |
-| Nodes and clustering | `nodes` (builtin) | module | not available |
+| Nodes and clustering | `nodes` (artifact) | module, controller-local | not available |
 | MCP server and tokens | `ai` (builtin) | module | not available |
 
 The remaining core capabilities are either central services (authentication,
@@ -297,7 +300,7 @@ branch. The phases landed incrementally, each one building and testing clean.
 | 4 manifest-driven frontend | done | The frontend reads node kind, features, menus, page ownership and unsupported pages from the registry; no local copies of route/feature maps |
 | 5 build/release | done | Module build script, per-platform release jobs and Docker bundling |
 | 6 cleanup | partial | Permissions enforced on both node kinds, disable/uninstall separated, legacy dispatch unified, platform layer free of node-kind branches; feature handlers still carry capability gates |
-| 7 built-in modules | done | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode`, `nodes`, `dns`, `terminal`, `selfcheck`, `audit`, `log-store` and `log-collect` are builtins |
+| 7 built-in modules | done | Builtin module kind, mandatory modules, hard dependency rules and local capability resolution are in place; `settings`, `users-base`, `users-ext`, `nginx-management`, `metrics-display`, `log-management`, `cert-store`, `acme`, `notify`, `license`, `geoip`, `upgrade`, `backup`, `ai`, `host-mode`, `dns`, `terminal`, `selfcheck`, `audit`, `log-store` and `log-collect` are builtins |
 
 ### Verification
 
@@ -367,7 +370,7 @@ The implementation is concentrated in a few packages:
 | `internal/modules/backup/store` | Auto-backup per-domain storage provider (`backup/auto_backup`) |
 | `internal/modules/ai` | Built-in AI module: LLM sessions, completions, models, code completion WebSocket, MCP server and tokens |
 | `internal/modules/hostmode` | Built-in host-mode module: SSH setup wizard and host key trust |
-| `internal/modules/nodes` | Built-in nodes module: pairing, credentials, cluster sync, namespaces, reboot |
+| `internal/modules/nodes` | Node and namespace management handlers served by the `nginx-nodes-module` artifact; the enabled-node WebSocket handler stays core-owned |
 | `internal/modules/dns` | Built-in DNS module: domains, records, DDNS, ACME challenges |
 | `internal/modules/terminal` | Built-in terminal module: PTY endpoint and page feature |
 | `internal/modules/selfcheck` | Built-in self-check module: API, probe WebSocket and page feature |

@@ -31,6 +31,7 @@ import (
 	nginxstreams "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/streams"
 	nginxtemplate "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/template"
 	nginxupstream "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/upstream"
+	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
 	"github.com/0xJacky/Nginx-UI/internal/modules/notify/testmessage"
 	selfcheckmodule "github.com/0xJacky/Nginx-UI/internal/modules/selfcheck"
 	terminalmodule "github.com/0xJacky/Nginx-UI/internal/modules/terminal"
@@ -205,6 +206,82 @@ func dnsRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc 
 		}
 		artifact(c)
 	}
+}
+
+// nodesRouteHandler serves one nodes management route from the controller-local
+// artifact. Node management is controller-local: a runtime (minimal-agent) node
+// cannot host a controller artifact, so the request is never dispatched to the
+// agent. A selected full node is proxied by Proxy before the handler runs,
+// exactly as the builtin mount behaved. The proxy policy for the nodes routes
+// already refuses a runtime node whose path the pre-migration Proxy refused
+// (for example POST /api/namespace/sync), so that behavior is unchanged.
+func nodesRouteHandler(c *gin.Context) {
+	modules.DispatchNodesLegacy(c)
+}
+
+// registerNodesHTTPRoutes mounts the node and namespace management surface on
+// the authenticated proxy group. The routes are registered explicitly so the
+// group middleware runs before the artifact dispatch, and every route keeps the
+// gates the builtin mount applied: pairing and the reads stay on the group
+// authentication, the administrator surface keeps the interactive-user and
+// secure-session gates, and the remaining mutations keep the secure-session
+// step-up gate.
+//
+// The enabled-node WebSocket is not registered here or claimed by the
+// artifact: it stays core-owned on the WebSocket group below. The host reboot
+// control is registered with its original gates but kept separate from the
+// generic proxy route audit, exactly like the builtin mount did.
+func registerNodesHTTPRoutes(r *gin.RouterGroup) {
+	wrap := nodesRouteHandler
+
+	// The node secret is the only thing a relationship starts from, so an
+	// upgrade arrives already authenticated by the group middleware like any
+	// other node request. The node reads the builtin mount left ungated stay
+	// that way.
+	r.POST("/node/pair/upgrade", wrap)
+	r.GET("/nodes", wrap)
+	r.GET("/node_inventory_summary", wrap)
+	r.GET("/nodes/:id", wrap)
+
+	admin := r.Group("", middleware.RequireInteractiveUser(), middleware.RequireSecureSession())
+	{
+		admin.POST("/nodes", wrap)
+		admin.POST("/nodes/:id", wrap)
+		admin.PATCH("/nodes/:id", wrap)
+		admin.DELETE("/nodes/:id", wrap)
+		admin.POST("/nodes/load_from_settings", wrap)
+		admin.GET("/nodes/:id/secret", wrap)
+		admin.GET("/nodes/:id/credentials", wrap)
+		admin.POST("/nodes/:id/credentials/rotate", wrap)
+		admin.POST("/nodes/:id/auth-upgrade/retry", wrap)
+		admin.GET("/node/credentials", wrap)
+		admin.DELETE("/node/credentials/:credential_id", wrap)
+	}
+
+	// The controller credential rotation is authenticated by the node
+	// principal the handler validates, not by an interactive session.
+	r.POST("/node/credentials/:credential_id/rotation", wrap)
+	r.POST("/node/credentials/:credential_id/rotation/confirm", wrap)
+
+	mutations := r.Group("", middleware.RequireSecureSession())
+	{
+		mutations.POST("/nodes/reload_nginx", wrap)
+		mutations.POST("/nodes/restart_nginx", wrap)
+		mutations.POST("/nodes/sync", wrap)
+		mutations.POST("/namespace/sync", wrap)
+		mutations.POST("/namespaces/:id/sync", wrap)
+		mutations.POST("/namespaces", wrap)
+		mutations.POST("/namespaces/:id", wrap)
+		mutations.DELETE("/namespaces/:id", wrap)
+		mutations.POST("/namespaces/:id/recover", wrap)
+		mutations.POST("/namespaces/order", wrap)
+	}
+
+	r.GET("/namespaces", wrap)
+	r.GET("/namespaces/:id", wrap)
+
+	reboot := r.Group("", middleware.RequireInteractiveUser(), middleware.RequireSecureSession())
+	reboot.POST("/nodes/:id/reboot", wrap)
 }
 
 // registerDNSHTTPRoutes mounts the DNS domain, record and DDNS HTTP surface on
@@ -734,6 +811,18 @@ func InitRouter() {
 			// actions stay core-owned in the same registration.
 			registerDNSHTTPRoutes(migrated)
 
+			// The node and namespace management API moved into the nodes
+			// controller artifact. The routes are registered explicitly so the
+			// group middleware runs before the artifact dispatch, and every
+			// route keeps the gates the builtin mount applied: pairing and the
+			// reads stay on the group authentication, the administrator
+			// surface keeps the interactive-user and secure-session gates, and
+			// the remaining mutations keep the secure-session step-up gate. A
+			// runtime node is answered locally by the controller; the enabled
+			// node WebSocket, node transport and credential state stay
+			// core-owned.
+			registerNodesHTTPRoutes(migrated)
+
 			// The nginx management HTTP API moved into the nginx-management
 			// controller artifact: sites, streams, snippets, access lists,
 			// configuration, templates, the managed upstream API and the
@@ -792,6 +881,11 @@ func InitRouter() {
 		{
 			event.InitRouter(w)
 			nginx.InitWebSocketRouter(w)
+			// The enabled-node WebSocket stays core-owned: it pushes the
+			// in-process analytic node map and must keep working when the nodes
+			// artifact is disabled or removed. It is registered here with its
+			// original group middleware and is not claimed by the artifact.
+			nodesmodule.InitWebSocketRouter(w)
 			w.GET("/geolite/download", modules.DispatchLegacyWS)
 			// The dashboard analytics streams moved into the metrics-display
 			// artifact. One process per upgrade serves all three endpoints; the

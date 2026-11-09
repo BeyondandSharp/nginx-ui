@@ -25,6 +25,22 @@ type Envelope struct {
 	HeaderValues http.Header `json:"header_values,omitempty"`
 	Body         string      `json:"body"`
 	Base64       bool        `json:"base64,omitempty"`
+	// SensitiveRequest and SensitiveResponse report that a handler marked the
+	// request or response body as carrying credential material. The handler
+	// runs in the module process while the audit middleware records the
+	// request in the core process, so the marker travels as envelope data.
+	SensitiveRequest  bool `json:"sensitive_request,omitempty"`
+	SensitiveResponse bool `json:"sensitive_response,omitempty"`
+}
+
+// Sensitivity returns the audit redaction markers of an envelope response.
+// Plain JSON answers carry none.
+func Sensitivity(raw []byte) (sensitiveRequest, sensitiveResponse bool) {
+	var envelope Envelope
+	if json.Unmarshal(raw, &envelope) != nil {
+		return false, false
+	}
+	return envelope.SensitiveRequest, envelope.SensitiveResponse
 }
 
 // Write writes either a typed module response or the raw payload.

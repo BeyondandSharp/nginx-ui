@@ -21,6 +21,7 @@ import (
 	hostmodemoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/hostmode/moduleapi"
 	logstoremoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/logstore/moduleapi"
 	nginxmanagementapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/moduleapi"
+	nodescontrollerapi "github.com/0xJacky/Nginx-UI/internal/modules/nodes/moduleapi"
 	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
 	"github.com/0xJacky/Nginx-UI/internal/modules/upgrade/moduleapi"
 	usersextmoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/usersext/moduleapi"
@@ -52,6 +53,7 @@ func EnsureBundledControllerModules() error {
 	_ = installBackupModule(host)
 	_ = installHostModeModule(host)
 	_ = installUsersExtModule(host)
+	_ = installNodesModule(host)
 	return nil
 }
 
@@ -775,6 +777,62 @@ func installHostModeModule(host *coremodules.Host) error {
 		CapabilityScopes: map[string]string{"files": "local"},
 		Env:              env,
 		LegacyRoutes:     []agentapi.ModuleLegacyRoute{{Prefix: "/api/host/setup"}},
+	}, artifact)
+	return err
+}
+
+// installNodesModule installs the nodes controller artifact. The artifact
+// serves the node and namespace management HTTP API from the same app.ini and
+// SQLite database as the core, so the installer exports the configuration path
+// and reinstalls when it changes.
+//
+// The enabled-node WebSocket (GET /api/nodes/enabled) stays core-owned: it
+// pushes the core's in-process analytic node map and must keep working when the
+// artifact is disabled or removed. Node transport, request authentication, the
+// credential crypto helpers and the analytic status poller stay in the core.
+//
+// The artifact claims the HTTP surface only. The core-owned GET /api/node node
+// card is not claimed, so the pair upgrade and controller credential prefixes
+// are listed instead of the whole /api/node tree. The enabled-node WebSocket is
+// not claimed either, and the artifact serves no WebSocket route yet: the
+// websocket permission keeps the builtin contract the legacy node UI expects.
+func installNodesModule(host *coremodules.Host) error {
+	const name, entry = "nodes", "nginx-nodes-module"
+	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
+	if err != nil {
+		return err
+	}
+	env := coreConfigPathEnv()
+	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
+		slices.Contains(state.Provides, "nodes") &&
+		slices.Contains(state.Capabilities, "files") &&
+		state.Env[nodescontrollerapi.ConfigPathEnv] == env[nodescontrollerapi.ConfigPathEnv] {
+		return nil
+	}
+	sum := sha256.Sum256(artifact)
+	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
+		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
+		SHA256:      hex.EncodeToString(sum[:]),
+		Permissions: []string{"http", "websocket", "secrets"},
+		Pages:       []string{"/nodes", "/namespaces"},
+		Provides:    []string{"nodes"},
+		// Node and namespace records belong to the controller that owns the
+		// database; a runtime node only exposes the transport endpoints.
+		Capabilities:     []string{"files", "certificates"},
+		CapabilityScopes: map[string]string{"files": "local", "certificates": "local"},
+		Env:              env,
+		LegacyRoutes: []agentapi.ModuleLegacyRoute{
+			{Prefix: "/api/nodes"},
+			// The core keeps the node card at GET /api/node, so the two
+			// node-authenticated subtrees are claimed on their own.
+			{Prefix: "/api/node/pair"},
+			{Prefix: "/api/node/credentials"},
+			{Prefix: "/api/node_inventory_summary"},
+			{Prefix: "/api/namespaces"},
+			// The replication receiver posts to the singular prefix.
+			{Prefix: "/api/namespace"},
+		},
 	}, artifact)
 	return err
 }

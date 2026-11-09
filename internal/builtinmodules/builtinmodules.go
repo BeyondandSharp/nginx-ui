@@ -10,7 +10,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	logcollect "github.com/0xJacky/Nginx-UI/internal/modules/logcollect"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement"
-	nodesmodule "github.com/0xJacky/Nginx-UI/internal/modules/nodes"
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
 	"github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
 )
@@ -22,7 +21,6 @@ var modules = []coremodules.Builtin{
 	usersbase.New(),
 	logmanagement.New(),
 	logcollect.New(),
-	nodesmodule.New(),
 }
 
 // All returns every module compiled into the core.

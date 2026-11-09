@@ -167,7 +167,7 @@ table. They are still modules.
 | Capability | Module | Required | Capability dependency |
 | --- | --- | --- | --- |
 | Settings center | `settings` | Yes | — |
-| Nodes and clustering | `nodes` | No | File interface, certificate interface |
+| Nodes and clustering | `nodes` (artifact) | No | File interface, certificate interface (local) |
 | Backup, restore and auto backup | `backup` | No | File interface |
 | Upgrade, version and channel | `upgrade` | No | File interface |
 | Notifications and external notifications | `notify` | No | — |
@@ -282,7 +282,7 @@ Examples:
 | `backup` | Partial. Built-in module in `internal/modules/backup` owns backup, restore (including the setup-time restore), and auto backup; the archive service stays in the core |
 | `ai` | Partial. Built-in module in `internal/modules/ai` owns LLM sessions, chat completions, model listing, title generation, the code completion WebSocket and the MCP server and token management. The provider and MCP services stay in the core |
 | `host-mode` | Partial. Built-in module in `internal/modules/hostmode` owns the host setup wizard (SSH key management, discovery, connection test, host key trust); the SSH transport stays in the core |
-| `nodes` | Partial. Built-in module in `internal/modules/nodes` owns node and cluster management (pairing, credentials, reload/restart, namespace sync, reboot, enabled-node WebSocket); node transport stays in the core |
+| `nodes` | Done. Controller artifact `nginx-nodes-module` in `cmd/plugins/nodes` serves the node and namespace management HTTP API (pairing, credentials, reload/restart, sync, reboot, namespaces). The handler package stays in `internal/modules/nodes`; the core keeps the enabled-node WebSocket, node transport/authentication, credential crypto helpers and the analytic status poller. The routes are controller-local and are not dispatched to a runtime agent |
 | `dns` | Done. Controller artifact `nginx-dns-controller-module` in `cmd/plugins/dns-controller`: the domain, record and DDNS API. The handler package stays in `internal/modules/dns`; the core owns the DNS domain storage provider, the DNS-01 challenge actions and the runtime-node fallback. Removing the artifact answers 404 on the CRUD prefixes and keeps the challenge actions |
 | `terminal` | Partial. Built-in module in `internal/modules/terminal` owns the PTY endpoint and terminal page feature; the node executes the `terminal-node` duplex module, and the in-process PTY remains a fallback |
 | `selfcheck` | Partial. Built-in module in `internal/modules/selfcheck` owns the self-check API, probe WebSocket and page feature; the node executes the `selfcheck-node` task set, and the in-process checks remain a fallback |

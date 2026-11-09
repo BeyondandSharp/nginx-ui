@@ -26,7 +26,7 @@ Node modules keep the name of their `cmd/<name>` package
 `nginx-acme-controller-module`, `log-store` -> `nginx-log-store-module`,
 `backup` -> `nginx-backup-module`, `host-mode` -> `nginx-host-mode-module`,
 `users-ext` -> `nginx-users-ext-module`, `dns-controller` ->
-`nginx-dns-controller-module`. The
+`nginx-dns-controller-module`, `nodes` -> `nginx-nodes-module`. The
 installer in
 `api/plugins/bundled_controller.go` resolves the artifact by that name, and the
 build script enumerates every `cmd/plugins/*` directory, so a new controller

@@ -64,6 +64,11 @@ var controllerArtifactSpecs = []controllerArtifactSpec{
 	// no page of its own and keeps the hard dependency on the users-base
 	// builtin, which stays compiled into the core.
 	{Name: "users-ext", Entry: "nginx-users-ext-module", Artifact: "nginx-users-ext-module", Version: "1.0.0"},
+	// The nodes artifact owns the node and namespace management HTTP API. The
+	// enabled-node WebSocket, node transport, credential crypto and the
+	// analytic status poller stay core-owned.
+	{Name: "nodes", Entry: "nginx-nodes-module", Artifact: "nginx-nodes-module", Version: "1.0.0",
+		Pages: []string{"/nodes", "/namespaces"}},
 }
 
 // controllerArtifactMu serializes re-installs triggered by the module manager.
@@ -180,6 +185,8 @@ func installControllerArtifact(host *coremodules.Host, name string) error {
 		return installHostModeModule(host)
 	case "users-ext":
 		return installUsersExtModule(host)
+	case "nodes":
+		return installNodesModule(host)
 	default:
 		return nil
 	}

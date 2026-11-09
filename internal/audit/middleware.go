@@ -31,6 +31,30 @@ func MarkSensitiveResponse(c *gin.Context) {
 	c.Set(sensitiveResponseAuditKey, true)
 }
 
+// IsSensitiveRequest reports whether a handler marked the request body as
+// carrying credential material. A controller artifact runs the handler in its
+// own process and returns the marker with the answer, so the core applies the
+// same redaction the in-process audit middleware applied before.
+func IsSensitiveRequest(c *gin.Context) bool {
+	value, ok := c.Get(sensitiveRequestAuditKey)
+	if !ok {
+		return false
+	}
+	sensitive, valid := value.(bool)
+	return valid && sensitive
+}
+
+// IsSensitiveResponse reports whether a handler marked the response body as
+// carrying credential material.
+func IsSensitiveResponse(c *gin.Context) bool {
+	value, ok := c.Get(sensitiveResponseAuditKey)
+	if !ok {
+		return false
+	}
+	sensitive, valid := value.(bool)
+	return valid && sensitive
+}
+
 func LoggingMiddleware() gin.HandlerFunc {
 	return logger.AuditMiddleware(func(c *gin.Context, logMap map[string]string) {
 		var userId uint64

@@ -67,13 +67,13 @@ if ((${#controller_dirs[@]} > 0)); then
     cgo=0
     ldflags="-s -w"
     # The cert-store, acme-controller, nginx-management, log-store, backup,
-    # users-ext and dns-controller artifacts serve the core SQLite database
-    # from their own process, so gorm's
+    # users-ext, dns-controller and nodes artifacts serve the core SQLite
+    # database from their own process, so gorm's
     # CGO-backed SQLite driver must be linked. The release job installs a musl cross compiler and
     # exports CC plus static linker flags for the core; the same toolchain links
     # these artifacts, and the static link keeps them runnable inside the
     # Debian-based image. A developer build uses the ambient C compiler instead.
-    if [[ "$name" == "cert-store" || "$name" == "acme-controller" || "$name" == "nginx-management" || "$name" == "log-store" || "$name" == "backup" || "$name" == "users-ext" || "$name" == "dns-controller" ]]; then
+    if [[ "$name" == "cert-store" || "$name" == "acme-controller" || "$name" == "nginx-management" || "$name" == "log-store" || "$name" == "backup" || "$name" == "users-ext" || "$name" == "dns-controller" || "$name" == "nodes" ]]; then
       cgo=1
       if [[ "${CC:-}" == *musl* ]]; then
         ldflags="-s -w -extldflags '-static'"

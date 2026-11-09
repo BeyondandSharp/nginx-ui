@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/audit"
 	"github.com/0xJacky/Nginx-UI/internal/builtinmodules"
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
@@ -106,6 +107,7 @@ func getHost() (*coremodules.Host, error) {
 			_ = installBackupModule(host)
 			_ = installHostModeModule(host)
 			_ = installUsersExtModule(host)
+			_ = installNodesModule(host)
 		}
 	})
 	return host, hostErr
@@ -466,6 +468,16 @@ func Proxy(c *gin.Context) {
 		return
 	}
 	modulehttp.Write(c, result)
+	// The module handler runs in another process, so the audit redaction
+	// markers it set travel with the envelope.
+	if sensitiveRequest, sensitiveResponse := modulehttp.Sensitivity(result); sensitiveRequest || sensitiveResponse {
+		if sensitiveRequest {
+			audit.MarkSensitiveRequest(c)
+		}
+		if sensitiveResponse {
+			audit.MarkSensitiveResponse(c)
+		}
+	}
 }
 
 // CloseHost stops every resident module process (daemons and worker pools)

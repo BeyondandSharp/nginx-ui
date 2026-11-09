@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/0xJacky/Nginx-UI/internal/audit"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/modulehttp"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
@@ -51,4 +52,14 @@ func HTTPProxy(c *gin.Context) {
 		return
 	}
 	modulehttp.Write(c, result)
+	// The handler ran in another process, so the audit redaction markers it set
+	// travel with the envelope and are applied to this request.
+	if sensitiveRequest, sensitiveResponse := modulehttp.Sensitivity(result); sensitiveRequest || sensitiveResponse {
+		if sensitiveRequest {
+			audit.MarkSensitiveRequest(c)
+		}
+		if sensitiveResponse {
+			audit.MarkSensitiveResponse(c)
+		}
+	}
 }

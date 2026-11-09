@@ -35,6 +35,7 @@ func writeBundledControllerArtifacts(t *testing.T) {
 		"nginx-backup-module",
 		"nginx-host-mode-module",
 		"nginx-users-ext-module",
+		"nginx-nodes-module",
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(target, entry), []byte("#!/bin/sh\nexit 0\n"), 0o755))
 	}
@@ -101,7 +102,13 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	// them and removing the artifact really removes the wizard API.
 	require.False(t, mounted["GET /api/host/setup/publickey"], "host-mode is still mounted as a builtin")
 	require.False(t, mounted["POST /api/host/setup/preview"], "host-mode is still mounted as a builtin")
-	require.True(t, mounted["GET /api/nodes"], "nodes did not mount the node list")
+	// The node and namespace management API is an artifact now.
+	// router/routers.go registers its routes explicitly, and the enabled-node
+	// WebSocket stays core-owned there, so the builtin mount no longer owns the
+	// HTTP surface.
+	require.False(t, mounted["GET /api/nodes"], "nodes is still mounted as a builtin")
+	require.False(t, mounted["GET /api/namespaces"], "nodes is still mounted as a builtin")
+	require.False(t, mounted["GET /api/nodes/enabled"], "the enabled-node WebSocket must stay core-owned")
 	// The DNS domain, record and DDNS API is an artifact now.
 	// router/routers.go registers its routes explicitly, and the DNS-01
 	// challenge actions stay core-owned there, so the builtin mount no longer
@@ -315,11 +322,30 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 		"the artifact must claim the CRUD prefixes only; the challenge routes stay core-owned")
 	require.True(t, host.CapabilityAvailable("dns"), "the dns artifact should provide the dns capability")
 
+	// The node and namespace management API is an artifact now. The core keeps
+	// the enabled-node WebSocket, the node transport, the credential crypto
+	// helpers and the analytic node status poller.
 	nodesModule, ok := host.Status("nodes")
-	require.True(t, ok)
-	require.True(t, nodesModule.Builtin)
+	require.True(t, ok, "the nodes artifact was not installed")
+	require.False(t, nodesModule.Builtin, "nodes is still compiled into the core")
+	require.True(t, nodesModule.Installed)
+	require.True(t, nodesModule.Enabled)
 	require.Equal(t, []string{"nodes"}, nodesModule.Provides)
 	require.Equal(t, []string{"files", "certificates"}, nodesModule.Capabilities)
+	require.Equal(t, "local", nodesModule.CapabilityScopes["files"])
+	require.Equal(t, "local", nodesModule.CapabilityScopes["certificates"])
+	require.Equal(t, []string{"/nodes", "/namespaces"}, nodesModule.Pages)
+	require.Contains(t, nodesModule.Permissions, "http")
+	require.Contains(t, nodesModule.Permissions, "websocket")
+	require.Contains(t, nodesModule.Permissions, "secrets")
+	nodesPrefixes := make([]string, 0, len(nodesModule.LegacyRoutes))
+	for _, route := range nodesModule.LegacyRoutes {
+		nodesPrefixes = append(nodesPrefixes, route.Prefix)
+	}
+	require.ElementsMatch(t,
+		[]string{"/api/nodes", "/api/node/pair", "/api/node/credentials", "/api/node_inventory_summary", "/api/namespaces", "/api/namespace"},
+		nodesPrefixes,
+		"the artifact must claim the HTTP surface only and leave GET /api/node core-owned")
 
 	// The host setup wizard is an artifact now. The SSH transport, the setup
 	// service, the nginx host runner state and the settings ownership stay in
@@ -511,6 +537,28 @@ func TestDNSInstallerExportsCoreConfigPath(t *testing.T) {
 	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
 }
 
+// TestNodesInstallerExportsCoreConfigPath pins the module environment the nodes
+// artifact needs to load the same app.ini, node settings and database as the
+// core.
+func TestNodesInstallerExportsCoreConfigPath(t *testing.T) {
+	resetHostForTest()
+	t.Cleanup(resetHostForTest)
+	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
+	writeBundledControllerArtifacts(t)
+
+	previousConfPath := cSettings.ConfPath
+	t.Cleanup(func() { cSettings.ConfPath = previousConfPath })
+	confPath := filepath.Join(t.TempDir(), "app.ini")
+	require.NoError(t, os.WriteFile(confPath, []byte("[database]\nName = database\n"), 0o644))
+	cSettings.ConfPath = confPath
+
+	host, err := getHost()
+	require.NoError(t, err)
+	state, ok := host.Status("nodes")
+	require.True(t, ok, "the nodes artifact was not installed")
+	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
+}
+
 // TestNginxManagementInstallerExportsCoreConfigPath pins the module
 // environment the artifact needs to load the same app.ini, nginx paths and
 // database as the core.
@@ -623,6 +671,10 @@ func TestLocalPagesExposeModuleRoutes(t *testing.T) {
 	require.True(t, byPath["/backup"].Enabled)
 	require.Equal(t, "dns", byPath["/dns"].Module)
 	require.True(t, byPath["/dns"].Enabled)
+	require.Equal(t, "nodes", byPath["/nodes"].Module)
+	require.True(t, byPath["/nodes"].Enabled)
+	require.Equal(t, "nodes", byPath["/namespaces"].Module)
+	require.True(t, byPath["/namespaces"].Enabled)
 
 	host, err := getHost()
 	require.NoError(t, err)
