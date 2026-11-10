@@ -785,6 +785,20 @@ Phase 0 (contract foundation):
 | Pilot: auto backup | Partial. `internal/modules/backup/store` exposes `backup/auto_backup` read-only (get/list/count with name/type/enabled/storage/status filters); S3 credentials are Secrets gated by the secrets grant. The module lifecycle registers it; the list/get/create/modify/delete API uses it with the cosy page shape and versioned writes (the `version` column was added), validating before the write and reconciling cron after it. The cron runner stays on GORM for now |
 | Pilot: notifications | Partial. `internal/modules/notify/store` exposes `notify/notifications` over the existing `notifications` table (get/list/put/delete, newest-first cursor, type filter, immutable records). The kernel bootstrap registers the provider, core notification writes go through the contract, and the notify module lifecycle registers on enable and unregisters on disable; writes report `disabled` while it is off. The API get/delete/list/destroy-all paths use the contract (list uses the optional `count` operation; the auto-increment reset stays a local detail). External notification channels (`notify/channels`) now have a read-only provider: list/get/count, configuration exposed through Secrets and only readable with the secrets grant; the API read paths and the delivery loop use the provider (falling back only before bootstrap). `ExternalNotify` gained a `version` column, the provider supports versioned put/delete, and the API create/modify/delete paths use it (validation runs in the handler); the channel records now move entirely through the contract |
 
+### Node database work
+
+The per-node database migration is a separate effort from `store.v1`: it moves
+node-local records into a database owned by the node, while `store.v1` is the
+module-facing contract for records a module shares. The broker and provider work
+above is unaffected, and the controller database is not the node database.
+
+| Phase | Status |
+| --- | --- |
+| 0 Ownership, schema, rollback and operations | Done. [Ownership contract](./node-db-ownership.md), [Schema Snapshot (Phase 0)](./node-db-schema-snapshot.md) with SHA-256 `e4bd7b607cec36eaf02854c25305fd82855b06fe1d78b482df52645068413f55`, [Rollback runbook](./node-db-rollback.md) and [Operations](./node-db-operations.md) |
+| 1 `internal/nodedb` foundation | Done. Pure-Go SQLite, one database per node key, ordered per-module migrations with a checksum ledger, writer transactions, `VACUUM INTO` backups with a manifest and AES-256-GCM sealed values. Verified with `GOWORK=off go build ./...`, a CGO-free `CGO_ENABLED=0 go build ./internal/nodedb`, `GOWORK=off go test -tags=unembed -race -count=1 ./internal/nodedb/...` (24 tests, also `-count=3`), clean `go vet`/`gofmt` and 75.9% coverage |
+| 2-4 Shards and migration tooling | Partial. `internal/nodedb/nginxshard` (module `nginx-management`, v1-v4: sites, streams, access lists, upstream configs) and `internal/nodedb/certshard` (module `cert-store`, v1-v2: certificates, cert files, sealed material) provide stores, `storageapi.Provider` implementations (not yet registered with the controller broker) and idempotent import/verify; the `node-db-export/v1` export/import/verify-import tooling is landed. The controller adapters still route to the controller tables, the read-only transition is pending, and task dispatch, retry and offline handling are pending. `nginx-management` stays adapter-only under `store.v1`: the node database is its persistence, not a broker collection. See the [migration plan](./node-db-migration-plan.md) status table and known gaps |
+| 5 Cutover and cleanup | Pending. The controller table read-only window, table removal and the under-30-minute rollback drill follow the [migration plan](./node-db-migration-plan.md) and the [rollback runbook](./node-db-rollback.md) |
+
 ### Adapter-only modules
 
 `nginx-management` is config-file driven: sites, streams, upstreams, snippets,

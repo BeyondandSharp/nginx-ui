@@ -25,6 +25,14 @@ func TestLocalModuleSpecsMatchCmd(t *testing.T) {
 			built[entry.Name()] = true
 		}
 	}
+	remoteOnly := map[string]bool{
+		"nginx-agent-upgrade-module": true,
+		"nginx-backup-node-module":   true,
+		// The node-db module is a node-side action binary: it is not bundled by
+		// the controller build and reads its node key from the environment the
+		// node provides, so it has no entry in localModuleSpecs yet.
+		"nginx-nodedb-module": true,
+	}
 	seen := make(map[string]bool)
 	for _, spec := range localModuleSpecs {
 		if seen[spec.Name] {
@@ -38,8 +46,14 @@ func TestLocalModuleSpecsMatchCmd(t *testing.T) {
 			t.Errorf("module %q has an incomplete manifest", spec.Name)
 		}
 	}
-	if len(localModuleSpecs) != len(built) {
-		t.Errorf("module table has %d entries, cmd has %d nginx-* commands", len(localModuleSpecs), len(built))
+	expected := len(built)
+	for name := range remoteOnly {
+		if built[name] {
+			expected--
+		}
+	}
+	if len(localModuleSpecs) != expected {
+		t.Errorf("module table has %d entries, cmd has %d local nginx-* commands", len(localModuleSpecs), expected)
 	}
 }
 

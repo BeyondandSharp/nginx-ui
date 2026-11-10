@@ -52,6 +52,7 @@ func NewAppCmd() *cli.Command {
 			UpgradeDockerStep2Command,
 			HostSetupCommand,
 			DemoCommand,
+			NodeDBCommand,
 		},
 		Flags: []cli.Flag{
 			&cli.StringFlag{

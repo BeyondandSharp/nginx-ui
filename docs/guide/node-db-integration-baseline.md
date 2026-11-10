@@ -1,0 +1,831 @@
+# Node DB Integration Baseline
+
+Observed baseline for the integration environment used by the per-node database
+work ([node-db-migration-plan.md](./node-db-migration-plan.md), section 7).
+
+- Date: 2026-11-11, 02:33-02:45 Asia/Shanghai (UTC+8)
+- Worktree: `/root/nginx-ui/.agents/worktrees/core-unification`
+- Branch: `core-unification`
+- Commit: `f50f7859ed769f5f5660c7b27a29a3051bbf579d`
+- Environment scripts: [scripts/node-db/README.md](../../scripts/node-db/README.md)
+- Result: controller Docker environment, remote node access, agent
+  deployment, the real `nginx-ui node-db` lifecycle and the node-db module
+  protocol all verified (see sections 12 and 13). No container and no process
+  was left running at the end.
+
+## 1. Scope
+
+The baseline covers:
+
+1. local Docker availability and the controller image choice;
+2. cross-compilation of the linux/amd64 controller and the CGO-free agent;
+3. the remote node facts: ssh access, architecture, nginx presence, data dirs,
+   permissions and listening ports;
+4. the remote agent deployment path (copy, configure, start, health, stop);
+5. the `nginx-ui node-db` lifecycle, the node-db module protocol and the
+   legacy export/import/verify-import checks;
+6. the build baseline command and its result.
+
+It does not change Go sources, `go.mod`, `go.sum` or any other documentation.
+
+## 2. Local environment
+
+| Item | Observed |
+| --- | --- |
+| Docker client/server | 29.9.3 (Docker Engine - Community, containerd v2.4.2), API 1.56 |
+| Initial containers | none (no running or stopped containers) |
+| Initial images | none; the scripts pull `debian:bookworm-slim` on first use |
+| Base image used | `debian:bookworm-slim` (`sha256:734a72b3d614...`, 116 MB) |
+| Go toolchain | go1.27.3 linux/amd64 from the cached module toolchain; `GOTOOLCHAIN=local`, `GOWORK=off` |
+| C toolchain | gcc (Debian 14.2.0-19) 14.2.0, required by the controller CGO link |
+| Host | Linux x86_64, 4 vCPU, 16 GiB RAM, 126 GiB root filesystem (80 GiB free) |
+| Go cache | `GOCACHE=/cache/go` (disk-backed) |
+| Build temp | `/tmp` is a 16 GiB tmpfs shared with parallel agents; see section 8 |
+
+## 3. Build artifacts
+
+Command:
+
+```bash
+cd scripts/node-db
+./build-binaries.sh
+```
+
+The script sets the cached toolchain on `PATH`, then runs:
+
+```bash
+# controller (CGO required by mattn/go-sqlite3)
+CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build \
+  -trimpath -tags=unembed \
+  -ldflags "-s -w -X main.version=$VERSION" \
+  -o scripts/node-db/dist/nginx-ui-linux-amd64 .
+
+# agent (must be CGO-free, statically linked, below the 12 MiB cap)
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+  -trimpath -tags=unembed,agent \
+  -ldflags "-s -w -X main.version=$VERSION" \
+  -o scripts/node-db/dist/nginx-ui-agent-linux-amd64 ./cmd/agent
+```
+
+Observed output (version `v2.9.5-284-gf50f7859-dirty`; the worktree has
+unrelated uncommitted changes):
+
+| Artifact | Size | sha256 | Linkage | Build time |
+| --- | --- | --- | --- | --- |
+| `dist/nginx-ui-linux-amd64` | 117,781,064 bytes (112.3 MiB) | `f1eab65d0680018505f5abdd50618367d7e058756c09fb1f78c74dbc3e572b43` | dynamically linked glibc | 7 s warm, 89 s cold |
+| `dist/nginx-ui-agent-linux-amd64` | 9,470,112 bytes (9.03 MiB) | `0d1a9cbe552948e87a3fe5f568012699f942b4185a0aaec978282f683bc30108` | statically linked | about 1 s |
+
+Agent size guard:
+
+```text
+agent size: 9470112 bytes (limit 12582912 bytes)
+agent size guard passed
+```
+
+The controller must stay CGO because `mattn/go-sqlite3` is linked directly; the
+agent must stay `CGO_ENABLED=0` so it remains static and runnable on musl hosts
+such as the Alpine integration node. Hashes are a snapshot: a rebuild after
+further source changes will produce different values.
+
+## 4. Local controller in Docker
+
+Command:
+
+```bash
+cd scripts/node-db
+./controller-docker.sh up
+```
+
+Observed:
+
+```text
+[node-db] docker: 29.9.3 (image: debian:bookworm-slim)
+[node-db] starting container nginx-ui-node-db-controller
+
+[controller]
+  url:       http://127.0.0.1:19090/healthz
+  health:    {"status":"ok"}
+  container: nginx-ui-node-db-controller (image debian:bookworm-slim)
+  mapping:   127.0.0.1:19090 -> container 19090/tcp
+  data dir:  scripts/node-db/data/controller
+```
+
+Data directory layout after the first boot:
+
+```text
+scripts/node-db/data/controller/
+  .install_secret   65 bytes, mode 0600
+  app.ini           3634 bytes
+  database.db       471040 bytes
+  nginx-ui.sock
+```
+
+Checks:
+
+| Check | Result |
+| --- | --- |
+| `GET /healthz` from the host | HTTP 200, `{"status":"ok"}` |
+| `controller-docker.sh up` re-run | recognised the healthy container, changed nothing |
+| `controller-docker.sh status` | state `running`, mapping 19090, health 200, exit 0 |
+| `controller-docker.sh stop` | container removed, image kept, host port 19090 free |
+| `controller-docker.sh status` after stop | container absent, health 000, exit 1 |
+| Containers left behind | none |
+
+Image choice: the plain `debian:bookworm-slim` base runs the locally built
+controller binary through a read-only bind mount. The repository `Dockerfile`
+was not used for this loop because it pulls `nginx:latest` plus s6-overlay and
+copies the 751 MiB bundled module tree, while this controller artifact links
+glibc and therefore cannot run on Alpine. The release image can still be built
+separately with `docker build .`.
+
+## 5. Remote node facts
+
+Access:
+
+```bash
+ssh -o BatchMode=yes -o ConnectTimeout=10 root@192.168.2.30 'hostname; uname -m'
+# NginxUITest
+# x86_64
+```
+
+| Item | Observed |
+| --- | --- |
+| Hostname | `NginxUITest` |
+| Kernel / arch | Linux 6.17.9-1-pve, x86_64 |
+| Distribution | Alpine Linux 3.24.4 |
+| User | root (uid 0) |
+| CPUs | 1 |
+| Memory | 31,172 MiB total, 3,126 MiB free, 237 MiB available (host under memory pressure) |
+| Root filesystem | 1.9 GiB total, 253.3 MiB used, 1.5 GiB free |
+| nginx | `/usr/sbin/nginx`, nginx/1.30.6 (built with OpenSSL 3.5.9) |
+| nginx config directory | `/etc/nginx` exists with `conf.d`, `http.d`, `modules`, `sites-available`, `sites-enabled`, `streams-available`, `nginx.conf` |
+| Docker on remote | absent |
+| Port tooling | `ss` is **not installed**; `netstat` and `lsof` are available (the scripts use `netstat` and fall back to `lsof`) |
+
+Listening ports before the test (from `netstat -lntp`; also checked against
+`/proc/net/tcp`):
+
+| Port | Process |
+| --- | --- |
+| 22 | `sshd` |
+| 80 | `nginx` |
+| 51820 | `nginx` |
+| 8080 | `ntfy` |
+| 9001 | **existing** `/usr/local/bin/nginx-ui-agent --config /etc/nginx-ui-agent/agent.ini` (PID 105633) |
+
+Important: contrary to the original assumption that nothing is known to run on
+the remote, a production-like nginx-ui agent is already running on port 9001
+with config in `/etc/nginx-ui-agent` and data in `/var/lib/nginx-ui-agent`.
+It was left completely untouched. The integration environment uses a separate
+directory (`/opt/nginx-ui-test`) and port `19091`, which was free before the
+test (`netstat` and `/proc/net/tcp` both confirmed it).
+
+## 6. Remote agent deployment check
+
+Commands:
+
+```bash
+cd scripts/node-db
+./deploy-node.sh deploy
+./deploy-node.sh status
+./deploy-node.sh logs --lines 5
+./deploy-node.sh restart
+./deploy-node.sh stop
+```
+
+Deployment layout created on the node:
+
+```text
+/opt/nginx-ui-test/
+  bin/nginx-ui-agent   9470112 bytes, sha256 0d1a9cbe... (matches the local artifact)
+  etc/agent.ini        mode 0600, test-only config, port 19091, allow_insecure = true
+  data/                mode 0700: agent.db (32768 bytes), instance, module-data/, modules/
+  log/agent.log
+  run/agent.pid
+```
+
+Observed health response from the local host:
+
+```text
+GET http://192.168.2.30:19091/agent/v1/health
+HTTP 200
+{"data":{"status":"ok","version":"v2.9.5-284-gf50f7859-dirty"}}
+```
+
+Checks performed and observed:
+
+| Check | Result |
+| --- | --- |
+| ssh preflight | `NginxUITest`, x86_64, nginx `/usr/sbin/nginx`, docker absent |
+| port 19091 before start | free |
+| binary copy | remote sha256 equals local sha256 |
+| process | `./bin/nginx-ui-agent --config ./etc/agent.ini`, PID recorded in `run/agent.pid` |
+| health | HTTP 200 with `"status":"ok"` |
+| `status` | valid PID, HTTP 200, exit 0 |
+| `deploy` re-run | stopped the old PID, reinstalled, restarted, healthy |
+| `restart` | old PID stopped, port released, new PID healthy |
+| `stop` | SIGTERM, port 19091 released, PID file removed |
+| `stop` re-run | reported "not running", exit 0 |
+| final listener/process check | port 19091 free, no `/opt/nginx-ui-test` process, no PID file |
+| `/etc/nginx` | unchanged; the scripts never write it |
+| existing agent on 9001 | unchanged, still running with its original PID |
+
+The deployment directory and its data were left in place for the next run
+(nothing is running). Remove it only with
+`ssh root@192.168.2.30 'rm -rf /opt/nginx-ui-test'` after stopping the agent.
+
+## 7. Node-db smoke test placeholder (first pass, superseded)
+
+> This section records the first environment pass, before the `node-db` CLI
+> existed. The real checks are in section 12.
+
+Command and observed result:
+
+```bash
+cd scripts/node-db
+./node-db-smoke.sh
+# node-db command not available yet
+# ... command resolution, paths and planned sequence ...
+# Exit code: 0 (placeholder, nothing was changed)
+echo $?
+# 0
+```
+
+The script looks for the command in this order: `--command`/`NODE_DB_CMD`,
+`dist/node-db`, `dist/nginx-ui-linux-amd64` with a `node-db` subcommand, then
+`node-db` on `PATH`. None exists on this branch. The expected sequence is
+documented in [scripts/node-db/README.md](../../scripts/node-db/README.md); the
+provisional CLI contract is `init` / `migrate` / `backup` / `verify` /
+`restore` with `--data-dir`, `--node-key`, `--out` and `--backup`.
+The five-step flow was validated with a throw-away command stub so argument
+passing and evidence printing work; nothing in the repository depends on the
+stub.
+
+## 8. Build baseline
+
+Command for the full test suite (not run in this pass, see below):
+
+```bash
+export PATH=/root/.go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/bin:$PATH
+export GOTOOLCHAIN=local GOWORK=off
+GOWORK=off go test -tags=unembed -race -cover -count=1 ./...
+```
+
+Available build baseline:
+
+```bash
+CGO_ENABLED=1 go build ./...
+# exit 0, 45 s
+```
+
+First attempt and its cause: the same command failed after 70 s while linking
+`cmd/plugins/nginx-management` with `No space left on device`. `/tmp` is a
+16 GiB tmpfs shared with the other agents' builds and was at 89% (about 1.8 GiB
+free) at that moment. Re-running with a disk-backed build temp directory
+succeeded:
+
+```bash
+export TMPDIR=/cache/nginx-ui-go-tmp   # 68 GiB free; GOCACHE is already /cache/go
+CGO_ENABLED=1 go build ./...
+# exit 0, 45 s
+```
+
+The full race test suite was intentionally not run in this environment pass:
+other agents are actively editing packages, so a result would be a moving
+target, and the race suite needs the same disk-backed `TMPDIR` to avoid the
+tmpfs limit. Run it on a quiet branch before the integration validation using
+the command above.
+
+## 9. Commands executed
+
+```bash
+# local facts
+docker version
+docker info
+docker images
+docker ps -a
+go version                         # with the cached toolchain on PATH
+gcc --version
+git rev-parse --abbrev-ref HEAD
+git rev-parse HEAD
+
+# build
+cd scripts/node-db
+./build-binaries.sh
+file dist/nginx-ui-linux-amd64 dist/nginx-ui-agent-linux-amd64
+sha256sum dist/*
+bash ../.github/scripts/check-agent-size.sh dist/nginx-ui-agent-linux-amd64
+
+# controller
+./controller-docker.sh up
+./controller-docker.sh status
+./controller-docker.sh health
+./controller-docker.sh logs --lines 5
+./controller-docker.sh stop
+curl -s http://127.0.0.1:19090/healthz
+docker ps -a
+ls -la data/controller
+
+# remote facts
+ssh -o BatchMode=yes root@192.168.2.30 'hostname; uname -m; cat /etc/os-release'
+ssh root@192.168.2.30 'ls -la /etc/nginx; nginx -v'
+ssh root@192.168.2.30 'command -v docker; command -v ss; netstat -lntp'
+ssh root@192.168.2.30 'awk '\''NR > 1 && $4 == "0A" { print $2 }'\'' /proc/net/tcp'
+
+# remote agent
+./deploy-node.sh deploy
+./deploy-node.sh status
+./deploy-node.sh logs --lines 5
+./deploy-node.sh restart
+./deploy-node.sh stop
+curl -s http://192.168.2.30:19091/agent/v1/health
+ssh root@192.168.2.30 'ls -la /opt/nginx-ui-test; netstat -lntp | grep 19091'
+
+# node-db placeholder
+./node-db-smoke.sh
+
+# build baseline
+CGO_ENABLED=1 go build ./...                                   # failed on tmpfs full
+TMPDIR=/cache/nginx-ui-go-tmp CGO_ENABLED=1 go build ./...     # exit 0, 45 s
+```
+
+## 10. Observations and deviations
+
+1. The remote host is not empty: an nginx-ui agent, nginx and `ntfy` are
+   running. The environment keeps to `/opt/nginx-ui-test` and port 19091 and
+   never touches `/etc/nginx`, `/etc/nginx-ui-agent` or
+   `/var/lib/nginx-ui-agent`.
+2. `ss` is not installed on Alpine; the scripts use `netstat` and fall back to
+   `lsof`. The baseline also checked `/proc/net/tcp`.
+3. The controller artifact is a glibc binary because of the CGO SQLite driver.
+   The local container therefore uses `debian:bookworm-slim`, not Alpine. The
+   agent is static and runs fine on the Alpine node.
+4. The repository `Dockerfile` is not used for the fast integration loop; see
+   section 4.
+5. `/tmp` is a 16 GiB tmpfs shared with parallel agents. Large links need a
+   disk-backed `TMPDIR` (`/cache/nginx-ui-go-tmp`); the artifact builds are
+   small enough to succeed either way.
+6. The remote node has only about 237 MiB of available memory. The agent
+   itself uses roughly 10 MB RSS; heavier node modules should be sized
+   carefully there.
+7. The binaries report version `v2.9.5-284-gf50f7859-dirty` because the
+   worktree contains unrelated uncommitted changes. The artifact hashes in this
+   report are a snapshot of that state.
+8. At the time of this first pass `internal/nodedb` had no CLI, so the
+   node database smoke test was a placeholder. The CLI and the node-db module
+   have since landed; the executed checks, their evidence and the documentation
+   deviations found against `docs/guide/node-db-operations.md` are recorded in
+   section 12.
+
+## 11. Reproduce
+
+```bash
+cd /root/nginx-ui/.agents/worktrees/core-unification/scripts/node-db
+
+./build-binaries.sh
+./controller-docker.sh up
+./controller-docker.sh status
+
+ssh root@192.168.2.30 'netstat -lntp'      # confirm 19091 is still free
+./deploy-node.sh deploy
+./deploy-node.sh status
+
+./node-db-smoke.sh --reset                 # real node-db lifecycle, exit 0
+./remote-node-db-smoke.sh run --reset      # node-side module check, exit 0
+
+# cleanup (explicit; the scripts never remove anything on their own)
+./deploy-node.sh stop
+./controller-docker.sh stop
+# optional: remove the dedicated remote directory and local generated files
+ssh root@192.168.2.30 'rm -rf /opt/nginx-ui-test'
+rm -rf dist data
+```
+
+Cleanup is explicit: `./deploy-node.sh stop`, `./controller-docker.sh stop`,
+then optionally remove `/opt/nginx-ui-test`, `scripts/node-db/dist` and
+`scripts/node-db/data`. The image `debian:bookworm-slim` can be removed with
+`docker image rm debian:bookworm-slim`.
+
+## 12. Executed integration checks (real CLI and node module)
+
+- Date: 2026-11-11, 02:56-03:01 Asia/Shanghai (2026-11-10T18:56-19:01Z)
+- Branch/commit: `core-unification`, `f50f7859ed769f5f5660c7b27a29a3051bbf579d`
+- Environment scripts: [scripts/node-db/README.md](../../scripts/node-db/README.md)
+- Result: every lifecycle step exited 0 and every JSON response contained
+  `"ok": true`. No container and no process was left running. The registered
+  shard schema versions were `cert-store: 2` and `nginx-management: 4`.
+
+### 12.1 Artifacts
+
+Built with `TMPDIR=/cache/nginx-ui-go-tmp ./build-binaries.sh` (the tmpfs
+workaround from section 8):
+
+| Artifact | Size | sha256 | Linkage |
+| --- | --- | --- | --- |
+| `dist/nginx-ui-linux-amd64` (includes `nginx-ui node-db`) | 121,863,368 bytes (116.2 MiB) | `d6327b956e1996f9be9a71a819799facfae1be8413f1197c0420a145c69e7512` | dynamically linked glibc |
+| `dist/nginx-ui-agent-linux-amd64` | 9,470,112 bytes (9.03 MiB) | `0d1a9cbe552948e87a3fe5f568012699f942b4185a0aaec978282f683bc30108` | statically linked |
+| `dist/nginx-nodedb-module-linux-amd64` | 7,631,008 bytes (7.28 MiB) | `186bf42186a59d0e785b58d16c1fd451f2f41c36f8fcf1ea0d7dfc2cb0bccae8` | statically linked |
+
+Version stamped into the controller and agent:
+`v2.9.5-284-gf50f7859-dirty`.
+
+### 12.2 CLI contract observed
+
+`dist/nginx-ui-linux-amd64 node-db --help`:
+
+```text
+COMMANDS:
+   init     Create the node database and apply every registered migration; fails when the database already exists
+   migrate  Create the node database when absent and apply every pending migration
+   status   Print the path, node key, format version, schema versions, integrity and size
+   backup   Write a consistent snapshot of the node database and its manifest
+   restore  Replace the node database with a verified backup
+   verify   Verify a backup manifest, its SHA-256 and its integrity; also check the live database when --data-dir and --node-key are given
+```
+
+Flags: `--data-dir PATH` (required for init/migrate/status/backup/restore),
+`--node-key KEY` with `--node` as an alias, `--key-file FILE` (mode 0600; 32
+raw bytes or a base64-encoded key), `--json`; `backup --out FILE` (required;
+the destination and its manifest must not exist); `restore --backup FILE` plus
+`--allow-live-journal`; `verify --backup FILE` plus optional
+`--data-dir`/`--node-key` for the live database check.
+
+### 12.3 Local host CLI run
+
+```bash
+cd scripts/node-db
+./build-binaries.sh --controller-only
+./node-db-smoke.sh --reset
+echo $?   # 0
+```
+
+Observed sequence and highlights:
+
+| Step | Exit | Evidence |
+| --- | --- | --- |
+| init | 0 | `created: true`, 6 migrations applied (`cert-store` v1-v2, `nginx-management` v1-v4), `integrity: "ok"`, path `scripts/node-db/data/node-db-smoke/node-db/0/node.db` |
+| migrate | 0 | `created: false`, `applied: []` (idempotent) |
+| status | 0 | `size: 135168`, `integrity: "ok"`, modules `cert-store: 2`, `nginx-management: 4` |
+| backup | 0 | `node-db-backups/node.db.20261110T185858Z.backup`, 135168 bytes; the manifest `<backup>.manifest.json` is 260 bytes. The rerun took `...185905Z.backup`, sha256 `5780722d57d56475851ef7b55c29f87dd609d87346c957816c243238b4d5c3f0` |
+| verify | 0 | backup sha256 and size match the manifest; `live_checked: true`, `live_integrity: "ok"` |
+| restore | 0 | in-place restore, `integrity: "ok"`, manifest node key matches |
+| status | 0 | `size: 135168`, `integrity: "ok"`, same module versions |
+
+A second run without `--reset` also exited 0, recognized the existing database
+and used `migrate` instead of `init`; it wrote a fresh UTC-timestamped backup
+(`node.db.20261110T185905Z.backup`, sha256 `5780722d...`).
+
+### 12.4 Local controller container run
+
+```bash
+./controller-docker.sh up
+./node-db-smoke.sh --container nginx-ui-node-db-controller --reset
+echo $?   # 0
+```
+
+The CLI ran through `docker exec nginx-ui-node-db-controller
+/usr/local/bin/nginx-ui node-db ...` against the bind-mounted
+`data/controller` directory (container path `/data`). All seven steps exited 0:
+
+| Step | Evidence |
+| --- | --- |
+| init | `path: /data/node-db/0/node.db`, `created: true`, 6 migrations, `integrity: "ok"` |
+| migrate | `created: false`, `applied: []` |
+| status | `size: 135168`, `integrity: "ok"`, `cert-store: 2`, `nginx-management: 4` |
+| backup | `/data/node-db-backups/node.db.20261110T185909Z.backup`, 135168 bytes, sha256 `dcda71beafd7a7089bfb42574760a1497ca311220f8b878a64c5593b4c658379` |
+| verify | backup checks pass; `live_checked: true`, `live_path: /data/node-db/0/node.db`, `live_integrity: "ok"` |
+| restore | `integrity: "ok"`, same manifest |
+| status | `size: 135168`, `integrity: "ok"` |
+
+Host-side files after the run:
+
+```text
+data/controller/node-db/0/node.db                           0600  135168 bytes
+data/controller/node-db-backups/node.db.20261110T185909Z.backup          0600  135168 bytes
+data/controller/node-db-backups/node.db.20261110T185909Z.backup.manifest.json  0600  260 bytes
+```
+
+Database and backup sha256 both `dcda71be...` after the in-place restore; the
+manifest sha256 was `7619d61baa0d639a201351b551a68e5044ace56b560b2254604c11982413bdac`.
+The controller `/healthz` stayed HTTP 200 during the run.
+
+### 12.5 Remote node module run
+
+```bash
+cd scripts/node-db
+./remote-node-db-smoke.sh run --reset
+echo $?   # 0
+```
+
+The controller binary is CGO/glibc and cannot run on the Alpine node, so the
+static `nginx-nodedb-module` was deployed to
+`/opt/nginx-ui-test/bin/nginx-nodedb-module` (sha256
+`186bf42186a59d0e785b58d16c1fd451f2f41c36f8fcf1ea0d7dfc2cb0bccae8`) and
+driven over stdin JSON with `NGINX_UI_NODE_DB_ROOT`,
+`NGINX_UI_NODE_KEY=7` and `NGINX_UI_NODE_DB_KEY` (a generated base64 key,
+mode 0600). Each action is a one-shot process; no listener is opened.
+
+| Action | Response highlight |
+| --- | --- |
+| `db.init` | `{"ok":true,...,"node_key":"7","created":true,"modules":{"cert-store":2,"nginx-management":4}}` path `/opt/nginx-ui-test/module-data/7/node.db` |
+| `db.migrate` | `created:false`, `applied:[]` |
+| `db.status` | `size:135168`, `integrity:"ok"`, same modules |
+| `db.backup` | `/opt/nginx-ui-test/backups/node.db.20261110T185938Z.backup`, 135168 bytes, sha256 `22dc0556ca0a0b4f9538c279ce5203e3e48d2f644ba84d27490810e65f933304`; manifest `...185938Z.backup.manifest.json` (sha256 `d07e00b2164b3ea4c52cc1ab3319772291fc053c46b369a4cd54086eb1b5f009`) |
+| `db.verify` | manifest size/sha256 match, `"ok":true` |
+| `db.restore` | in-place restore succeeded without `allow_live_journal`, `integrity:"ok"`, `"ok":true` |
+| `db.status` | `size:135168`, `integrity:"ok"` |
+
+Remote file modes: `module-data/7/` `0700`, `node.db` `0600` (135168 bytes),
+backup and manifest `0600`, `bin/nginx-nodedb-module` `0755`,
+`bin/run-nodedb-module` `0700`, `etc/node-db.key` and `etc/node-key` `0600`.
+
+A second run without `--reset` also exited 0 (used `db.migrate`; new backup
+`node.db.20261110T185944Z.backup`, sha256
+`48e778b64d084463e4bba06f1a90ae2e12e57b852ad74f8b135e6c8c778f5dda`; the
+restored database then had the same sha256).
+
+The existing agent on port 9001 (PID 105633, `/etc/nginx-ui-agent`,
+`/var/lib/nginx-ui-agent`) was untouched and still listening. No
+`nginx-nodedb-module` process remained after the run and no new port was
+opened.
+
+### 12.6 Cleanup and final state
+
+- Controller: `./controller-docker.sh stop` stopped and removed
+  `nginx-ui-node-db-controller`; the `debian:bookworm-slim` image is kept; port
+  19090 is free.
+- Remote: the module is one-shot, so no process to stop; port 19091 is free and
+  no test agent process runs. Data kept for inspection:
+  `/opt/nginx-ui-test/module-data/7/node.db` and
+  `/opt/nginx-ui-test/backups/`.
+- Local generated data kept for inspection under `scripts/node-db/data/`
+  (gitignored).
+- Cleanup commands:
+  ```bash
+  ./controller-docker.sh stop
+  ssh root@192.168.2.30 'rm -rf /opt/nginx-ui-test/module-data/7; rm -f /opt/nginx-ui-test/backups/node.db.*.backup /opt/nginx-ui-test/backups/node.db.*.backup.manifest.json'
+  rm -rf scripts/node-db/dist scripts/node-db/data
+  ```
+
+### 12.7 Documentation and CLI deviations found
+
+1. **The CLI is no longer "a later item".**
+   [node-db-operations.md](./node-db-operations.md) still says the CLI wrapper
+   is future work and instructs operators to run library calls. The binary now
+   ships `nginx-ui node-db init|migrate|status|backup|restore|verify`; the
+   operations guide needs a CLI reference section and its opening note updated.
+2. **Node module environment contract is undocumented and unwired.**
+   The module requires `NGINX_UI_NODE_DB_ROOT`, `NGINX_UI_NODE_KEY` and
+   optional `NGINX_UI_NODE_DB_KEY`, while the module host exports
+   `NGINX_UI_MODULE_DATA_DIR` (`internal/coremodules/host.go`, `moduleEnv`)
+   and the operations guide names `NGINX_UI_MODULE_DATA_ROOT`. No manifest or
+   registration for `cmd/nginx-nodedb-module` was found that maps these
+   variables, so the module currently needs a manual wrapper (used by the
+   remote smoke script). This is an integration gap, not only a doc wording
+   issue.
+3. **No static node-side CLI.** `nginx-ui node-db` is linked only into the
+   CGO/glibc controller, which cannot run on the Alpine node (musl). The
+   operations guide should state that the node-side interface is the module
+   protocol, or a static CLI build should be added.
+4. **CLI flags and safety behavior are missing from the operations guide:**
+   `--node` alias for `--node-key`, `--json`, `--key-file` requiring mode
+   0600 (32 raw bytes or base64), `init` refusing an existing database,
+   `backup --out` refusing an existing destination and writing
+   `FILE.manifest.json`, `verify` optionally checking the live database, and
+   `restore --allow-live-journal`.
+5. **Module error semantics:** every failure is returned as
+   `{"ok":false,"error":"..."}` with process exit status 0. Automation must
+   inspect the JSON body. The operations guide currently describes only Go
+   error returns.
+6. **Schema versions observed:** `cert-store` 2 and `nginx-management` 4. The
+   operations guide says the restore verification compares
+   `manifest.modules`, but does not list the current expected versions; add
+   them so a drill can compare.
+7. **Backup location convention:** the guide recommends
+   `<data>/node-db-backups/<node-key>/node.db.<utc>.backup`; the scripts store
+   the backup directly under `<data>/node-db-backups/` without the
+   `<node-key>` level. The manifest still records the node key, so this is a
+   convention difference to align, not a functional issue.
+
+## 13. Executed migration checks
+
+- Date: 2026-11-11, 03:11-03:16 Asia/Shanghai (2026-11-10T19:11-19:16Z)
+- Branch/commit: `core-unification`, `f50f7859ed769f5f5660c7b27a29a3051bbf579d`
+- Environment scripts: [scripts/node-db/README.md](../../scripts/node-db/README.md)
+- Result: export, deterministic re-export, local import/verify, remote module
+  import/verify and the with-secrets variant all completed with exit 0 and
+  `"ok": true`. No container and no process was left running. The secrets
+  archive was removed after the remote check.
+
+### 13.1 Artifacts
+
+Built with `TMPDIR=/cache/nginx-ui-go-tmp ./build-binaries.sh`:
+
+| Artifact | Size | sha256 | Linkage |
+| --- | --- | --- | --- |
+| `dist/nginx-ui-linux-amd64` (lifecycle + export/import/verify-import CLI) | 122,187,496 bytes (116.5 MiB) | `0080f88fd447555058984a92f116b3028649b3d8d2ccad3fbb7e5757e6158e9a` | dynamically linked glibc |
+| `dist/nginx-ui-agent-linux-amd64` | 9,470,112 bytes (9.03 MiB) | `0d1a9cbe552948e87a3fe5f568012699f942b4185a0aaec978282f683bc30108` | statically linked |
+| `dist/nginx-nodedb-module-linux-amd64` (adds nginx.import/certs.import/nginx.verify/certs.verify) | 7,938,208 bytes (7.57 MiB) | `17ef81425a052ac0810d6b00500ca0435b7a86a602a4af1235414e1567a60ed2` | statically linked |
+
+### 13.2 Controller seed
+
+```bash
+cd scripts/node-db
+./seed-controller-db.sh
+# exit 0
+```
+
+The script starts the controller container once (database.db migrated,
+app.ini generated), stops it, then replaces the legacy rows through
+python3/sqlite3. It is idempotent and only writes
+`scripts/node-db/data/controller`.
+
+Observed rows:
+
+```text
+namespaces         1 row(s)   id=1 name=node-db-test sync_node_ids=[7]
+sites              2 row(s)   id=1 conf.d/synced-node7.conf sync=[7]
+                             id=2 conf.d/local-only.conf   sync=[]
+access_lists       1 row(s)   Seed ACL, two allow rules
+upstream_configs   1 row(s)   192.0.2.10:19091, enabled
+certs              1 row(s)   seed-node7-cert, sync=[7], resource_is_null=1
+```
+
+Controller database: 471,040 bytes, sha256
+`439de0a3a67f89cae9e773a211d5e01c1ba4ec7e4118c113519d389c8544ba25`,
+mode 0644 (the controller owns this file; the seed does not change its mode).
+
+### 13.3 Export and deterministic re-export
+
+```bash
+./migration-smoke.sh local
+# exit 0
+```
+
+Archives written below `data/exports` with mode 0600:
+
+| Archive | Size | sha256 | Options | Table counts |
+| --- | --- | --- | --- | --- |
+| `node7-metadata.json` | 2,195 B | `5fb2f06dd73e1c005205763050b19e62c8e37f717463f4d202b91fe8454ba35a` | metadata-only, no local | sites 1, certificates 1 |
+| `node7-metadata-2.json` | 2,195 B | `2ffd86d6c73d4ad2292ab4ff8d09f55999bbc2a8c141ccbb6a7b63577bc5708a` | metadata-only, no local | sites 1, certificates 1 |
+| `node7-local.json` | 3,202 B | `2f5afba09495dd18013cc4474ddbf6ead74a3dd35b1106c0828555eba0bc964c` | metadata-only, include local | sites 2, access_lists 1, upstream_configs 1, certificates 1 |
+| `node7-secrets.json` | 3,205 B | `24c7f5d615f9251773d2957b981eb5ff21091241fac8f07591f0377030d9fbca` | material-included, include local | same as above |
+
+The strict export excludes the local-only site (1 site instead of 2). The
+second strict export one second later produced a different archive sha256 only
+because `metadata.created_at` changed; the comparison inside the script
+reports:
+
+```text
+created_at: first=2026-11-10T19:15:23Z second=2026-11-10T19:15:24Z (expected to differ)
+manifest_equal: True
+uids_equal: True
+normalized_archive_equal: True
+site_uids: ['e58a2cc4-4d9c-5e75-8645-d747f2cb54a4']
+```
+
+The with-secrets archive records `secret_policy: material-included`, but the
+seeded certificate has `resource` NULL, so it carries no material records
+(see 13.8 item 4).
+
+### 13.4 Local import and verify-import
+
+`./migration-smoke.sh local` imports `node7-local.json` into
+`data/import-local/node-db/7/node.db` with the generated sealer key
+`data/keys/node7-sealer` (32 raw bytes, mode 0600), then repeats the import
+and verification:
+
+| Step | Exit | Report |
+| --- | --- | --- |
+| import #1 | 0 | `ok: true`, cert-store created 1, nginx-management created 4 (sites 2, access list 1, upstream 1); material `included: false`, reason "the archive was exported metadata-only" |
+| verify-import #1 | 0 | `ok: true`; tables sites 2/2, streams 0/0, access_lists 1/1, upstream_configs 1/1, certificates 1/1; files_checked 2, files_failed 0 |
+| import #2 | 0 | `ok: true`; cert-store created 0 updated 0 skipped 1; nginx-management created 0 updated 0 skipped 4 |
+| verify-import #2 | 0 | `ok: true`; same table counts; files_checked 2, files_failed 0 |
+
+All per-table aggregate hashes matched between the archive manifest and the
+node database (sites `71431df5b46110e3...`, access_lists
+`51b1e4839d6c678b...`, upstream_configs `2b1e9bbbcc10e91b...`,
+certificates `ca8be8671a7508d0...`).
+
+Certificate file entries are `status: "absent"`, `ok: true` because the
+archive records `/opt/nginx-ui-test/certs/node7.example.test.crt` and
+`.priv`, which do not exist on the local host; the import stored no
+fingerprint, so the absence is informational.
+
+Node database after the run: 135,168 bytes, mode 0600, sha256
+`5e66bab47dc79db2361fb74b61e8adfd2c00c82e0f8382fef9bbd86002313467`.
+
+### 13.5 Remote module import and verify
+
+```bash
+./remote-migration-smoke.sh run --reset
+# exit 0
+```
+
+The script copied the metadata-only archive `node7-local.json`
+(remote sha256 `2f5afba0...bc964c`) and the module binary
+(sha256 `17ef8142...a60ed2`) to `/opt/nginx-ui-test/migration`, generated a
+mode-0600 base64 sealer key and a wrapper for
+`NGINX_UI_NODE_DB_ROOT=/opt/nginx-ui-test/migration/module-data`,
+`NGINX_UI_NODE_KEY=7` and `NGINX_UI_NODE_DB_KEY`, then ran one-shot module
+actions over stdin JSON:
+
+| Action | Response highlight |
+| --- | --- |
+| `nginx.import` | `ok: true`; nginx-management created 4 (sites 2, access_lists 1, upstream_configs 1) |
+| `nginx.verify` | `ok: true`; sites 2/2, streams 0/0, access_lists 1/1, upstream_configs 1/1; hashes match |
+| `certs.import` | `ok: true`; cert-store created 1; material metadata-only |
+| `certs.verify` | `ok: true`; certificates 1/1; files_checked 2, files_failed 0; both files `absent` |
+| `nginx.import` (2nd) | `ok: true`; created 0, updated 0, skipped 4 |
+| `certs.import` (2nd) | `ok: true`; created 0, updated 0, skipped 1 |
+| `certs.import` (with-secrets archive) | `ok: true`; cert-store created 0 updated 0 skipped 1; material `included: true`, imported 0, skipped 0 |
+| `db.status` | `integrity: "ok"`, size 135168, modules `cert-store: 2`, `nginx-management: 4` |
+
+Remote node database: `/opt/nginx-ui-test/migration/module-data/7/node.db`,
+135,168 bytes, mode 0600, sha256
+`0472a25ebf2b7fb9655e035a0c41b16be340d50c53f17e70b56daa6871274a36`.
+
+### 13.6 Plaintext private-key check
+
+After importing the with-secrets variant, the remote database was scanned
+(with `grep -a`):
+
+```text
+PRIVATE KEY occurrences: 0
+BEGIN occurrences:       0
+cert metadata occurrences: 3
+[OK] no plaintext private-key material; certificate metadata present
+```
+
+The seeded certificate is metadata only, so the with-secrets archive contained
+no material to seal; the grep is still meaningful as a negative control (the
+certificate paths and metadata are present, no PEM material is). A true
+material round trip needs a controller certificate with a non-NULL encrypted
+`resource`; see 13.8 item 4.
+
+The local `verify-import` repeated against the same archive after the remote
+run returned `ok: true` (files_checked 2, files_failed 0). The with-secrets
+archive was deleted locally and remotely by the script.
+
+### 13.7 Cleanup and final state
+
+- Controller container: stopped and removed by `seed-controller-db.sh`; no
+  containers remain, port 19090 is free.
+- Remote: the module is one-shot, so no process remains; the existing agent on
+  port 9001 (PID 105633, `/etc/nginx-ui-agent`,
+  `/var/lib/nginx-ui-agent`) was untouched.
+- Retained for inspection: `/opt/nginx-ui-test/migration/` (module, wrapper,
+  sealer, archive, node DB) and local `scripts/node-db/data/` (gitignored).
+- Cleanup commands:
+  ```bash
+  ssh root@192.168.2.30 'rm -rf /opt/nginx-ui-test/migration'
+  rm -rf scripts/node-db/data/exports scripts/node-db/data/import-local scripts/node-db/data/keys
+  ```
+
+### 13.8 Documentation and CLI deviations found
+
+1. **Operations guide still calls export/import future work.** 
+   [node-db-operations.md](./node-db-operations.md) says the CLI wrapper is a
+   later item (opening note) and its node-replacement table says "an
+   export/import tool is a later item". Both commands now exist; the guide
+   needs an export/import/verify-import section and the replacement steps
+   should use the real commands.
+2. **CLI flags are undocumented:** export takes `--out` plus exactly one of
+   `--config`/`--database`, `--node-key`/`--node` (non-negative decimal),
+   `--with-secrets` (requires `--config`), `--include-local` and `--json`;
+   import takes `--in`, `--data-dir`, `--node-key`, `--key-file`;
+   verify-import takes `--in`, `--data-dir`, `--node-key` and exits non-zero
+   on any table, hash or file-fingerprint difference.
+3. **Archive handling is undocumented.** A with-secrets archive is plaintext
+   certificate material; the CLI writes archives mode 0600 and refuses to
+   overwrite, but the operations guide has no archive storage/rotation/removal
+   procedure and does not mention that `--database` exports are metadata-only
+   and `--with-secrets` requires `--config`.
+4. **With-secrets on a metadata-only certificate is ambiguous.** The archive
+   records `secret_policy: material-included` but carries no material; import
+   reports `included: true, imported: 0, skipped: 0` with no `reason`. Either
+   report "no material in archive" or document that material is optional per
+   certificate. The baseline seed used `resource` NULL per the environment
+   instructions, so a real material round trip is still untested.
+5. **Node module environment wiring gap remains.** `nginx.import`,
+   `certs.import`, `nginx.verify` and `certs.verify` need the same
+   `NGINX_UI_NODE_DB_ROOT`/`NGINX_UI_NODE_KEY`/`NGINX_UI_NODE_DB_KEY`
+   environment that the lifecycle actions need; the module host exports
+   `NGINX_UI_MODULE_DATA_DIR`, the guide names `NGINX_UI_MODULE_DATA_ROOT`,
+   and no node-db module manifest was found that maps them. The scripts use a
+   generated wrapper.
+6. **Node key constraint differs between interfaces.** `node-db export`
+   requires a non-negative decimal node id, while the node module and import
+   accept an opaque key. Document the numeric constraint for controller
+   exports and the opaque key for node databases.
+7. **Certificate file verification status.** `verify-import` and
+   `certs.verify` report missing files as `status: "absent"` with
+   `ok: true` and `files_failed: 0` when the stored fingerprint is empty.
+   The operations guide's verification table implies fingerprints always
+   compare; document the absent/unrecorded states.
+8. **Deterministic re-export evidence.** The manifest, uid set and per-record
+   hashes are stable, but the archive sha256 changes with
+   `metadata.created_at`. The guide should say that, so a drill does not treat
+   a timestamp difference as corruption.
+
+
