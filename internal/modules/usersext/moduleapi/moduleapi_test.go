@@ -203,7 +203,7 @@ func TestServerServesOIDCAndCasdoorIdentityRoutes(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(oidcURI.Body, &oidcPayload))
 	require.Contains(t, oidcPayload.URI, fixture.provider.URL+"/authorize")
-	oidcCookies := oidcURI.Headers.Values("Set-Cookie")
+	oidcCookies := oidcURI.HeaderValues.Values("Set-Cookie")
 	require.Len(t, oidcCookies, 1)
 	require.Contains(t, oidcCookies[0], "oidc_state=")
 
@@ -214,7 +214,7 @@ func TestServerServesOIDCAndCasdoorIdentityRoutes(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(casdoorURI.Body, &casdoorPayload))
 	require.Contains(t, casdoorPayload.URI, "https://casdoor.example.com/login/oauth/authorize")
-	casdoorCookies := casdoorURI.Headers.Values("Set-Cookie")
+	casdoorCookies := casdoorURI.HeaderValues.Values("Set-Cookie")
 	require.Len(t, casdoorCookies, 1)
 	require.Contains(t, casdoorCookies[0], "casdoor_state=")
 
@@ -246,14 +246,14 @@ func TestOIDCCallbackRelaysCookiesAndRedirect(t *testing.T) {
 	})
 	require.Equal(t, http.StatusFound, response.Status, string(response.Body))
 
-	location := response.Headers.Get("Location")
+	location := response.HeaderValues.Get("Location")
 	require.NotEmpty(t, location)
 	// The SPA login URL carries the token in the fragment.
 	require.Contains(t, location, "oidc_token=")
 
 	// The handler clears the state cookie and EnsureSecureSessionCookie adds
 	// the session-binding cookie. They must arrive as separate values.
-	cookies := response.Headers.Values("Set-Cookie")
+	cookies := response.HeaderValues.Values("Set-Cookie")
 	require.Len(t, cookies, 2, "%q", cookies)
 	require.Contains(t, cookies[0], "oidc_state=")
 	require.Contains(t, cookies[1], "secure_session")

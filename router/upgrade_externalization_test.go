@@ -28,6 +28,20 @@ import (
 	cSettings "github.com/uozi-tech/cosy/settings"
 )
 
+// createRuntimeNode stores a minimal-agent node. It has no credential, so any
+// agent call fails fast instead of reaching the network.
+func createRuntimeNode(t *testing.T) *model.Node {
+	t.Helper()
+	node := &model.Node{
+		Name:    "runtime-agent",
+		URL:     "http://127.0.0.1:1",
+		Kind:    model.NodeKindRuntime,
+		Enabled: true,
+	}
+	require.NoError(t, model.UseDB().Create(node).Error)
+	return node
+}
+
 // upgradeTestEnvironment bundles the database, the artifact and the temporary
 // configuration file the upgrade artifact reads.
 type upgradeTestEnvironment struct {

@@ -3,6 +3,7 @@ package azuredns
 import (
 	"context"
 	"fmt"
+	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"strings"
 	"sync"
 	"time"
@@ -38,7 +39,7 @@ var zoneCache sync.Map
 
 // resolveZone locates the Azure DNS zone hosting the given registered domain.
 func (p *provider) resolveZone(ctx context.Context, domain string) (zoneRef, error) {
-	name := normalizeZoneName(firstNonEmpty(p.zoneName, domain))
+	name := normalizeZoneName(helper.FirstNonEmpty(p.zoneName, domain))
 	if name == "" {
 		return zoneRef{}, fmt.Errorf("azuredns: resolve zone: empty domain")
 	}

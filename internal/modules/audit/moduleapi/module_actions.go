@@ -2,6 +2,7 @@ package moduleapi
 
 import (
 	"context"
+	"github.com/0xJacky/Nginx-UI/internal/modulekit"
 	"net/http"
 	"net/url"
 	"time"
@@ -24,5 +25,5 @@ func (s *Server) listModuleActions(ctx context.Context, values url.Values) Respo
 	if err != nil {
 		return storageErrorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, map[string]any{"audits": actions})
+	return modulekit.JSONResponse(http.StatusOK, map[string]any{"audits": actions})
 }

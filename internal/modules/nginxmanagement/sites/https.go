@@ -3,13 +3,13 @@ package sites
 import (
 	"context"
 	"errors"
+	wsutil "github.com/0xJacky/Nginx-UI/internal/websocket"
 	"strings"
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/acmehint"
 	"github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/site"
 	"github.com/0xJacky/Nginx-UI/internal/translation"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -55,10 +55,7 @@ func enableSiteHTTPS(c *gin.Context, requestReadTimeout time.Duration) {
 		return
 	}
 
-	upGrader := websocket.Upgrader{
-		CheckOrigin: middleware.CheckWebSocketOrigin,
-	}
-	ws, err := upGrader.Upgrade(c.Writer, c.Request, nil)
+	ws, err := wsutil.Upgrade(c)
 	if err != nil {
 		logger.Error(err)
 		return

@@ -22,10 +22,8 @@ package moduleapi
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
+	"github.com/0xJacky/Nginx-UI/internal/moduleapiserver"
 	"os"
 	"strings"
 
@@ -57,42 +55,17 @@ const verifiedTwoFactorHeader = "X-Nginx-UI-Module-Verified-Two-Factor"
 // dispatcher also carries a read-only service-token rule for the handlers that
 // hide stored secrets; no host setup handler reads a service token, so the
 // artifact does not decode or restore it.
-type Params struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	Query  string `json:"query"`
-	Body   string `json:"body"`
-	// Legacy reports that the request came through a claimed legacy prefix.
-	Legacy bool `json:"legacy"`
-	// VerifiedTwoFactor reports that the core already accepted the caller's
-	// verified secure session (or a node principal's proxy proof) for this
-	// request. The public-key handler applies a stronger gate to an unmanaged
-	// key path and reads the marker RequireSecureSession sets in the core
-	// process, so Serve restores it here. The value is computed by the core
-	// dispatcher from the authenticated request; a client cannot set it.
-	VerifiedTwoFactor bool `json:"verified_two_factor,omitempty"`
-	// User is the authenticated caller id. The controller has already applied
-	// authentication and the session gates, and no host setup handler reads the
-	// caller from the Gin context, so it is accepted for protocol parity only.
-	User uint64 `json:"user,omitempty"`
-}
+type Params = moduleapiserver.Params
 
 // Response is one HTTP result. The worker turns it into the typed envelope
 // modulehttp.Write understands.
-type Response struct {
-	Status      int
-	ContentType string
-	Headers     map[string]string
-	Body        []byte
-}
+type Response = moduleapiserver.Response
 
 // ErrorResponse builds the cosy-shaped error the in-core handlers returned.
+
+// ErrorResponse renders the cosy-shaped error the in-core handlers returned.
 func ErrorResponse(status int, message string) Response {
-	body, err := json.Marshal(map[string]string{"message": message})
-	if err != nil {
-		body = []byte(`{"message":"module error"}`)
-	}
-	return Response{Status: status, ContentType: JSONContentType, Body: body}
+	return moduleapiserver.ErrorResponse(status, message)
 }
 
 // Server answers the host setup HTTP action through a Gin engine.
@@ -168,56 +141,9 @@ func verifiedTwoFactorContext() gin.HandlerFunc {
 // answered by the engine's 404, and the result keeps the status, headers and
 // bytes the in-core handler produced.
 func (s *Server) Serve(ctx context.Context, params Params) Response {
-	method := strings.ToUpper(strings.TrimSpace(params.Method))
-	path := params.Path
-	if method == "" || path == "" {
-		return ErrorResponse(http.StatusBadRequest, "missing method or path")
-	}
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
-	}
-	target := path
-	if params.Query != "" {
-		target += "?" + params.Query
-	}
-	request := httptest.NewRequest(method, target, strings.NewReader(params.Body))
-	request = request.WithContext(ctx)
-	if params.Body != "" {
-		request.Header.Set("Content-Type", JSONContentType)
-	}
-	if params.VerifiedTwoFactor {
-		request.Header.Set(verifiedTwoFactorHeader, "1")
-	}
-
-	recorder := httptest.NewRecorder()
-	s.engine.ServeHTTP(recorder, request)
-	return responseFromRecorder(recorder)
+	return moduleapiserver.Serve(s.engine, ctx, params)
 }
 
 // responseFromRecorder copies one recorded Gin response into the artifact
 // envelope. Content-Type and Content-Length are derived from the envelope, so
 // they are not repeated in Headers.
-func responseFromRecorder(recorder *httptest.ResponseRecorder) Response {
-	contentType := recorder.Header().Get("Content-Type")
-	if contentType == "" {
-		contentType = JSONContentType
-	}
-	headers := make(map[string]string)
-	for name, values := range recorder.Header() {
-		switch http.CanonicalHeaderKey(name) {
-		case "Content-Type", "Content-Length":
-			continue
-		}
-		headers[name] = strings.Join(values, ", ")
-	}
-	status := recorder.Code
-	if status == 0 {
-		status = http.StatusOK
-	}
-	return Response{
-		Status:      status,
-		ContentType: contentType,
-		Headers:     headers,
-		Body:        recorder.Body.Bytes(),
-	}
-}

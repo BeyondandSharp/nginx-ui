@@ -45,18 +45,12 @@ func includeBasePath() string {
 
 // canonicalIncludePath returns the path with symlinks resolved when possible,
 // so one file reached through different paths is recognized as the same.
-func canonicalIncludePath(path string) string {
-	if resolved, err := nginx.EvalSymlinks(path); err == nil {
-		return filepath.Clean(resolved)
-	}
-	return filepath.Clean(path)
-}
 
 func (validator *configIncludeValidator) validate(path string, content []byte, depth int) error {
 	if depth > maxConfigIncludeDepth || validator.files >= maxConfigIncludeFiles || validator.bytes+len(content) > maxConfigIncludeBytes {
 		return fmt.Errorf("nginx include validation limit exceeded")
 	}
-	canonical := canonicalIncludePath(path)
+	canonical := nginx.CanonicalPath(path)
 	if validator.active[canonical] {
 		return fmt.Errorf("cyclic nginx include: %s", path)
 	}
@@ -130,7 +124,7 @@ func VisitStatementsWithIncludes(path string, content []byte, visit func(stateme
 
 func (walker *includeWalker) walk(path string, content []byte, depth int) {
 	if path != "" {
-		canonical := canonicalIncludePath(path)
+		canonical := nginx.CanonicalPath(path)
 		if walker.active[canonical] {
 			return
 		}

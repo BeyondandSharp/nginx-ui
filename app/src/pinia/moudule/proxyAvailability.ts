@@ -3,6 +3,7 @@ import type { UpstreamAvailabilityResponse, UpstreamStatus } from '@/api/upstrea
 import type { SubscriptionToken } from '@/lib/websocket/sharedConnection'
 import { useEventListener } from '@vueuse/core'
 import upstream from '@/api/upstream'
+import { formatSocketAddress } from '@/lib/helper'
 import { nodeScopeGeneration, onNodeScopeReset } from '@/lib/node/nodeScope'
 import { useStoreWebSocket } from '@/lib/websocket'
 import { createSharedConnection } from '@/lib/websocket/sharedConnection'
@@ -83,19 +84,6 @@ export const useProxyAvailabilityStore = defineStore('proxyAvailability', () => 
   })
 
   // Format socket address for target key (handles IPv6 addresses)
-  function formatSocketAddress(host: string, port: string): string {
-    // Check if this is an IPv6 address by looking for colons
-    if (host.includes(':')) {
-      // IPv6 address - check if it already has brackets
-      if (!host.startsWith('[')) {
-        return `[${host}]:${port}`
-      }
-      // Already has brackets, just append port
-      return `${host}:${port}`
-    }
-    // IPv4 address or hostname
-    return `${host}:${port}`
-  }
 
   function getTargetKey(target: ProxyTarget): string {
     return formatSocketAddress(target.host, target.port)

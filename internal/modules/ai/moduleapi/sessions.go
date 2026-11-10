@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/0xJacky/Nginx-UI/internal/modulekit"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -57,7 +58,7 @@ func (s *Server) listSessions(ctx context.Context, values url.Values) Response {
 	if err != nil {
 		return storageErrorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, sessions)
+	return modulekit.JSONResponse(http.StatusOK, sessions)
 }
 
 func (s *Server) getSession(ctx context.Context, id string) Response {
@@ -69,7 +70,7 @@ func (s *Server) getSession(ctx context.Context, id string) Response {
 	if err != nil {
 		return storageErrorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, item)
+	return modulekit.JSONResponse(http.StatusOK, item)
 }
 
 func (s *Server) createSession(ctx context.Context, body string) Response {
@@ -102,7 +103,7 @@ func (s *Server) createSession(ctx context.Context, body string) Response {
 	if err != nil {
 		return storageErrorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, item)
+	return modulekit.JSONResponse(http.StatusOK, item)
 }
 
 func (s *Server) updateSession(ctx context.Context, id string, body string) Response {
@@ -141,17 +142,17 @@ func (s *Server) updateSession(ctx context.Context, id string, body string) Resp
 	if err != nil {
 		return storageErrorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, result)
+	return modulekit.JSONResponse(http.StatusOK, result)
 }
 
 func (s *Server) deleteSession(ctx context.Context, id string) Response {
 	if err := s.store.Delete(ctx, SessionsCollection, id, nil); err != nil {
 		if storageNotFound(err) {
-			return jsonResponse(http.StatusNotFound, map[string]any{"message": "Session not found"})
+			return modulekit.JSONResponse(http.StatusNotFound, map[string]any{"message": "Session not found"})
 		}
 		return storageErrorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, map[string]any{"message": "Session deleted successfully"})
+	return modulekit.JSONResponse(http.StatusOK, map[string]any{"message": "Session deleted successfully"})
 }
 
 func (s *Server) duplicateSession(ctx context.Context, id string) Response {
@@ -177,7 +178,7 @@ func (s *Server) duplicateSession(ctx context.Context, id string) Response {
 	if err != nil {
 		return storageErrorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, item)
+	return modulekit.JSONResponse(http.StatusOK, item)
 }
 
 // getSessionByPath is the compatibility endpoint over the file-based session
@@ -195,7 +196,7 @@ func (s *Server) getSessionByPath(ctx context.Context, values url.Values) Respon
 	if err != nil {
 		return storageErrorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, map[string]any{
+	return modulekit.JSONResponse(http.StatusOK, map[string]any{
 		"name": item.Path, "content": item.Messages,
 	})
 }
@@ -241,7 +242,7 @@ func (s *Server) createOrUpdateSessionByPath(ctx context.Context, body string) R
 			return storageErrorResponse(err)
 		}
 	}
-	return jsonResponse(http.StatusOK, map[string]any{"message": "ok"})
+	return modulekit.JSONResponse(http.StatusOK, map[string]any{"message": "ok"})
 }
 
 // sessionByPath returns the first session of the path, creating a new one when

@@ -1,6 +1,7 @@
 package serverstate
 
 import (
+	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -292,7 +293,7 @@ func TestListReportsEveryUpstreamOnce(t *testing.T) {
 
 	assert.Equal(t, "site_pool", groups[1].Name)
 	assert.Equal(t, Source{Type: SourceSite, Name: "example.com"}, groups[1].Source)
-	assert.Equal(t, resolvePath(sitePath), groups[1].ConfigPath)
+	assert.Equal(t, nginx.CanonicalPath(sitePath), groups[1].ConfigPath)
 	second := serverByAddress(t, &groups[1], "127.0.0.1:8082")
 	assert.Equal(t, "127.0.0.1:8082", second.Socket)
 	assert.Equal(t, "max_fails=2", second.Params)

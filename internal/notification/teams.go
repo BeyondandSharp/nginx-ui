@@ -89,16 +89,7 @@ func init() {
 }
 
 func teamsHTTPClient() (*http.Client, error) {
-	if strings.TrimSpace(settings.HTTPSettings.HTTPProxy) == "" {
-		return http.DefaultClient, nil
-	}
-
-	httpTransport, err := transport.NewTransport(transport.WithProxy(settings.HTTPSettings.HTTPProxy))
-	if err != nil {
-		return nil, err
-	}
-
-	return &http.Client{Transport: httpTransport}, nil
+	return transport.NewHTTPClient(settings.HTTPSettings.HTTPProxy)
 }
 
 func buildTeamsWorkflowPayload(data ExternalMessageTemplateData, messageBody string) (map[string]any, error) {

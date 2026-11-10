@@ -1,5 +1,5 @@
 # Minimal runtime agent image. Build the binary first:
-#   CGO_ENABLED=0 GOWORK=off go build -trimpath -tags=unembed \
+#   CGO_ENABLED=0 GOWORK=off go build -trimpath -tags=unembed,agent \
 #     -ldflags "-s -w -X main.version=$VERSION" -o nginx-ui-agent ./cmd/agent
 #
 # The agent must share the nginx file and process namespace. In a container

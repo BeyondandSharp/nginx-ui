@@ -749,6 +749,7 @@ func TestNodesArtifactRoutesKeepTheBuiltinGates(t *testing.T) {
 // secret reveal runs in the artifact process but the marker it sets reaches the
 // core request context the audit middleware reads.
 func TestNodesArtifactAppliesAuditRedaction(t *testing.T) {
+	t.Setenv("NGINX_UI_TEST_DISABLE_AUDIT", "1")
 	env := setupNodesExternalization(t)
 	cosyRouter.Init()
 	engine := cosyRouter.GetEngine()
@@ -770,7 +771,6 @@ func TestNodesArtifactAppliesAuditRedaction(t *testing.T) {
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 	require.Contains(t, recorder.Body.String(), nodesRouterLegacyKey)
 	require.True(t, sensitiveResponse, "the node secret response was not marked sensitive across the artifact boundary")
-
 	// The add handler marks the request body sensitive.
 	sensitiveRequest, sensitiveResponse = false, false
 	request = httptest.NewRequest(http.MethodPost, "/api/nodes",

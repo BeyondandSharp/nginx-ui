@@ -56,21 +56,24 @@ type ModuleSetting struct {
 
 // ModuleManifest is the signed description of one module artifact.
 type ModuleManifest struct {
-	Name       string `json:"name"`
-	Version    string `json:"version"`
-	APIVersion string `json:"api_version"`
-	GOOS       string `json:"goos"`
-	GOARCH     string `json:"goarch"`
-	Entry      string `json:"entry"`
-	SHA256     string `json:"sha256"`
-	Kind       string `json:"kind,omitempty"`    // agent, controller, both
-	Runtime    string `json:"runtime,omitempty"` // action, collect, duplex, http, worker, daemon
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Description string `json:"description,omitempty"`
+	APIVersion  string `json:"api_version"`
+	GOOS        string `json:"goos"`
+	GOARCH      string `json:"goarch"`
+	Entry       string `json:"entry"`
+	SHA256      string `json:"sha256"`
+	Kind        string `json:"kind,omitempty"`    // agent, controller, both
+	Runtime     string `json:"runtime,omitempty"` // action, collect, duplex, http, worker, daemon
 	// Builtin marks a module compiled into the core instead of shipped as a
 	// signed artifact. A builtin runs in-process and has no entry executable.
 	Builtin bool `json:"builtin,omitempty"`
 	// Mandatory marks a module the operator cannot uninstall. Only a builtin
 	// module may be mandatory.
-	Mandatory    bool                `json:"mandatory,omitempty"`
+	Mandatory bool `json:"mandatory,omitempty"`
+	// Workers overrides the module worker pool size. Zero keeps the host default.
+	Workers      int                 `json:"workers,omitempty"`
 	Routes       []ModuleRoute       `json:"routes,omitempty"`
 	LegacyRoutes []ModuleLegacyRoute `json:"legacy_routes,omitempty"`
 	Menu         []ModuleMenu        `json:"menu,omitempty"`
@@ -100,6 +103,7 @@ type ModuleManifest struct {
 type ModuleState struct {
 	Name             string              `json:"name"`
 	Version          string              `json:"version,omitempty"`
+	Description      string              `json:"description,omitempty"`
 	APIVersion       string              `json:"api_version,omitempty"`
 	Installed        bool                `json:"installed"`
 	Enabled          bool                `json:"enabled"`
@@ -113,6 +117,7 @@ type ModuleState struct {
 	Runtime          string              `json:"runtime,omitempty"`
 	Builtin          bool                `json:"builtin,omitempty"`
 	Mandatory        bool                `json:"mandatory,omitempty"`
+	Workers          int                 `json:"workers,omitempty"`
 	Routes           []ModuleRoute       `json:"routes,omitempty"`
 	LegacyRoutes     []ModuleLegacyRoute `json:"legacy_routes,omitempty"`
 	Menu             []ModuleMenu        `json:"menu,omitempty"`
@@ -206,7 +211,8 @@ func SameContract(state ModuleState, manifest ModuleManifest) bool {
 		reflect.DeepEqual(state.Provides, manifest.Provides) &&
 		reflect.DeepEqual(state.Capabilities, manifest.Capabilities) &&
 		reflect.DeepEqual(state.CapabilityScopes, manifest.CapabilityScopes) &&
-		reflect.DeepEqual(state.Pages, manifest.Pages)
+		reflect.DeepEqual(state.Pages, manifest.Pages) &&
+		state.Workers == manifest.Workers
 }
 
 // ModuleStreamStart is the typed first line an artifact answers a streaming

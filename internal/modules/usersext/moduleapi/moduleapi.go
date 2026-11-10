@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/0xJacky/Nginx-UI/internal/modulekit"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -74,15 +75,7 @@ type Params struct {
 
 // Response is one HTTP result. The worker turns it into the typed envelope
 // modulehttp.Write understands.
-type Response struct {
-	Status      int
-	ContentType string
-	// Headers keeps every value of a header. A login callback answers with
-	// several Set-Cookie headers, so the values must not be joined into one
-	// string.
-	Headers http.Header
-	Body    []byte
-}
+type Response = modulekit.Response
 
 // ErrorResponse builds the cosy-shaped error the in-core handlers returned.
 func ErrorResponse(status int, message string) Response {
@@ -198,33 +191,9 @@ func (s *Server) Serve(ctx context.Context, params Params) Response {
 
 	recorder := httptest.NewRecorder()
 	s.engine.ServeHTTP(recorder, request)
-	return responseFromRecorder(recorder)
+	return modulekit.ResponseFromRecorder(recorder)
 }
 
 // responseFromRecorder copies one recorded Gin response into the artifact
 // envelope. Content-Type and Content-Length are derived from the envelope, so
 // they are not repeated in Headers; every other header keeps all of its values.
-func responseFromRecorder(recorder *httptest.ResponseRecorder) Response {
-	contentType := recorder.Header().Get("Content-Type")
-	if contentType == "" {
-		contentType = JSONContentType
-	}
-	headers := make(http.Header)
-	for name, values := range recorder.Header() {
-		switch http.CanonicalHeaderKey(name) {
-		case "Content-Type", "Content-Length":
-			continue
-		}
-		headers[http.CanonicalHeaderKey(name)] = append([]string(nil), values...)
-	}
-	status := recorder.Code
-	if status == 0 {
-		status = http.StatusOK
-	}
-	return Response{
-		Status:      status,
-		ContentType: contentType,
-		Headers:     headers,
-		Body:        recorder.Body.Bytes(),
-	}
-}

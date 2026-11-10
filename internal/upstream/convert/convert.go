@@ -242,21 +242,12 @@ func definedElsewhere(name, sitePath string) string {
 		if group.Name != name || group.Source.Type == serverstate.SourceStream {
 			continue
 		}
-		if samePath(group.ConfigPath, sitePath) {
+		if nginx.SamePath(group.ConfigPath, sitePath) {
 			continue
 		}
 		return group.ConfigPath
 	}
 	return ""
-}
-
-func samePath(a, b string) bool {
-	if filepath.Clean(a) == filepath.Clean(b) {
-		return true
-	}
-	ra, errA := nginx.EvalSymlinks(a)
-	rb, errB := nginx.EvalSymlinks(b)
-	return errA == nil && errB == nil && filepath.Clean(ra) == filepath.Clean(rb)
 }
 
 // plainValue reports whether value can be written without quotes or escapes.

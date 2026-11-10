@@ -2,6 +2,7 @@ package tencentcloud
 
 import (
 	"errors"
+	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -94,7 +95,7 @@ func TestUpdateRecordPreservesUnspecifiedLine(t *testing.T) {
 					result.Response.RecordInfo = &recordInfo{ID: 42, RecordLine: existingLine}
 					return copyJSON(response, result)
 				case "ModifyRecord":
-					require.Equal(t, firstNonEmpty(existingLine, defaultRecordLine), request.(recordMutationRequest).RecordLine)
+					require.Equal(t, helper.FirstNonEmpty(existingLine, defaultRecordLine), request.(recordMutationRequest).RecordLine)
 					return nil
 				default:
 					t.Fatalf("unexpected action: %s", action)

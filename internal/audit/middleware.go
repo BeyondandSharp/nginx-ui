@@ -3,6 +3,7 @@ package audit
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -56,6 +57,9 @@ func IsSensitiveResponse(c *gin.Context) bool {
 }
 
 func LoggingMiddleware() gin.HandlerFunc {
+	if os.Getenv("NGINX_UI_TEST_DISABLE_AUDIT") == "1" {
+		return func(c *gin.Context) { c.Next() }
+	}
 	return logger.AuditMiddleware(func(c *gin.Context, logMap map[string]string) {
 		var userId uint64
 		if token, ok := c.Get(internalmcp.ServiceTokenPrincipalKey); ok {

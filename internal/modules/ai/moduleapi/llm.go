@@ -2,6 +2,7 @@ package moduleapi
 
 import (
 	"context"
+	"github.com/0xJacky/Nginx-UI/internal/modulekit"
 	"net/http"
 	"net/url"
 	"slices"
@@ -41,16 +42,16 @@ func (s *Server) listModels(ctx context.Context, body string) Response {
 	if payload.Token == RedactedValue {
 		token, tokenErr := storedTokenFor(options, llmConfig(data, secrets))
 		if tokenErr != nil {
-			return jsonResponse(http.StatusBadRequest, tokenErr)
+			return modulekit.JSONResponse(http.StatusBadRequest, tokenErr)
 		}
 		options.Token = token
 	}
 
 	models, err := llmclient.ListModels(ctx, options)
 	if err != nil {
-		return jsonResponse(http.StatusBadRequest, err)
+		return modulekit.JSONResponse(http.StatusBadRequest, err)
 	}
-	return jsonResponse(http.StatusOK, map[string]any{"models": models})
+	return modulekit.JSONResponse(http.StatusOK, map[string]any{"models": models})
 }
 
 // storedTokenFor resolves the redacted token placeholder to the saved token.
@@ -75,7 +76,7 @@ func (s *Server) codeCompletionEnabled(ctx context.Context) Response {
 	if err != nil {
 		return storageErrorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, map[string]any{"enabled": data.EnableCodeCompletion})
+	return modulekit.JSONResponse(http.StatusOK, map[string]any{"enabled": data.EnableCodeCompletion})
 }
 
 type generateTitlePayload struct {
@@ -98,9 +99,9 @@ func (s *Server) generateTitle(ctx context.Context, body string) Response {
 	}
 	title, err := llmclient.GenerateSessionTitle(ctx, llmConfig(data, secrets), payload.Messages)
 	if err != nil {
-		return ErrorResponse(http.StatusInternalServerError, err.Error())
+		return modulekit.ErrorResponse(http.StatusInternalServerError, err.Error())
 	}
-	return jsonResponse(http.StatusOK, map[string]any{"title": title})
+	return modulekit.JSONResponse(http.StatusOK, map[string]any{"title": title})
 }
 
 // validateListModelsPayload mirrors the binding rules of the builtin payload:

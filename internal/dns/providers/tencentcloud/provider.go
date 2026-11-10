@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"net/url"
 	"strconv"
 	"strings"
@@ -111,11 +112,11 @@ func init() {
 }
 
 func newProvider(cred *dns.Credential) (dns.Provider, error) {
-	secretID := firstNonEmpty(
+	secretID := helper.FirstNonEmpty(
 		cred.Values["TENCENTCLOUD_SECRET_ID"],
 		cred.Values["QCLOUD_SECRET_ID"],
 	)
-	secretKey := firstNonEmpty(
+	secretKey := helper.FirstNonEmpty(
 		cred.Values["TENCENTCLOUD_SECRET_KEY"],
 		cred.Values["QCLOUD_SECRET_KEY"],
 	)
@@ -124,13 +125,13 @@ func newProvider(cred *dns.Credential) (dns.Provider, error) {
 	}
 
 	var credential common.CredentialIface
-	if token := firstNonEmpty(cred.Values["TENCENTCLOUD_SESSION_TOKEN"]); token != "" {
+	if token := helper.FirstNonEmpty(cred.Values["TENCENTCLOUD_SESSION_TOKEN"]); token != "" {
 		credential = common.NewTokenCredential(secretID, secretKey, token)
 	} else {
 		credential = common.NewCredential(secretID, secretKey)
 	}
 
-	endpoint := firstNonEmpty(cred.Additional["TENCENTCLOUD_ENDPOINT"], defaultTencentEndpoint)
+	endpoint := helper.FirstNonEmpty(cred.Additional["TENCENTCLOUD_ENDPOINT"], defaultTencentEndpoint)
 	parsed, err := parseEndpoint(endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("tencentcloud: invalid endpoint: %w", err)
@@ -244,7 +245,7 @@ func (p *provider) UpdateRecord(ctx context.Context, domain string, recordID str
 		if err != nil {
 			return dns.Record{}, fmt.Errorf("tencentcloud: preserve record line: %w", err)
 		}
-		request.RecordLine = firstNonEmpty(existing.Line, defaultRecordLine)
+		request.RecordLine = helper.FirstNonEmpty(existing.Line, defaultRecordLine)
 	}
 	if err := p.client.Call(ctx, "ModifyRecord", request, nil); err != nil {
 		return dns.Record{}, fmt.Errorf("tencentcloud: update record: %w", err)
@@ -347,7 +348,7 @@ func recordLine(line *string, fallback string) string {
 	if line == nil {
 		return fallback
 	}
-	return firstNonEmpty(*line, fallback)
+	return helper.FirstNonEmpty(*line, fallback)
 }
 
 func uint64Pointer(value *uint64) *int {
@@ -367,15 +368,6 @@ func max(a, b int) int {
 		return a
 	}
 	return b
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if trimmed := strings.TrimSpace(value); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
 }
 
 func isTencentNoDataError(err error) bool {

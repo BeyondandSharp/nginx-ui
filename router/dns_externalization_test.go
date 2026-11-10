@@ -422,7 +422,7 @@ func TestDNSRouteHandlerSelectsWhoServes(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			runtimeServed, artifactServed := false, false
-			handler := dnsRouteHandler(
+			handler := runtimeOrArtifact(
 				func(*gin.Context) { runtimeServed = true },
 				func(*gin.Context) { artifactServed = true },
 			)
@@ -484,7 +484,7 @@ func TestDNSChallengeRoutesStayCoreOwned(t *testing.T) {
 			handler := dnsRouteHandlerString(t, http.MethodPost, challenge.path)
 			require.Contains(t, handler, challenge.handler,
 				"%s must stay core-owned", challenge.path)
-			require.NotContains(t, handler, "dnsRouteHandler",
+			require.NotContains(t, handler, "runtimeOrArtifact",
 				"%s must not dispatch to the artifact", challenge.path)
 			require.NotContains(t, handler, "DispatchLegacy",
 				"%s must not dispatch to the artifact", challenge.path)
@@ -526,7 +526,7 @@ func TestDNSChallengeRoutesStayCoreOwned(t *testing.T) {
 		handler := dnsRouteHandlerString(t, http.MethodPost, challenge.path)
 		require.Contains(t, handler, challenge.handler,
 			"%s must survive an artifact uninstall", challenge.path)
-		require.NotContains(t, handler, "dnsRouteHandler")
+		require.NotContains(t, handler, "runtimeOrArtifact")
 	}
 	response := dnsRequest(t, http.MethodPost, "/api/dns/challenge/present",
 		[]byte(`{"domain":"router.example.com"}`), env.token)
@@ -613,7 +613,7 @@ func TestDNSArtifactRoutesKeepTheBuiltinGates(t *testing.T) {
 	}
 	for _, target := range reads {
 		names := dnsRouteHandlerNames(t, target.method, target.path, target.requestPath)
-		require.Contains(t, strings.Join(names, ","), "dnsRouteHandler",
+		require.Contains(t, strings.Join(names, ","), "runtimeOrArtifact",
 			"%s %s is not selected by the artifact wrapper", target.method, target.path)
 		require.NotContains(t, names, "github.com/0xJacky/Nginx-UI/internal/middleware.RequireSecureSession.func1",
 			"%s %s is a read and must keep only the group authentication", target.method, target.path)
@@ -641,7 +641,7 @@ func TestDNSArtifactRoutesKeepTheBuiltinGates(t *testing.T) {
 			"%s %s lost its secure-session gate", target.method, target.path)
 		require.Contains(t, names, "github.com/0xJacky/Nginx-UI/internal/middleware.RejectInDemo.func1",
 			"%s %s lost its demo refusal", target.method, target.path)
-		require.Contains(t, strings.Join(names, ","), "dnsRouteHandler",
+		require.Contains(t, strings.Join(names, ","), "runtimeOrArtifact",
 			"%s %s is not selected by the artifact wrapper", target.method, target.path)
 	}
 }

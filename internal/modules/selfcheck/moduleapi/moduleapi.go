@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/0xJacky/Nginx-UI/internal/modulekit"
 	"io"
 	"net/http"
 	"os"
@@ -51,26 +52,11 @@ const (
 )
 
 // Params is the HTTP action payload the core dispatches to the module.
-type Params struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	Query  string `json:"query"`
-	Body   string `json:"body"`
-	// Legacy reports that the request came through a claimed legacy prefix.
-	Legacy bool `json:"legacy"`
-	// ReadOnlyToken reports a service token without write scope. The
-	// self-check read routes do not change their answer for it; the fix route
-	// is gated by the core before it dispatches here.
-	ReadOnlyToken bool `json:"read_only_token"`
-}
+type Params = modulekit.Params
 
 // Response is one HTTP result. The artifact worker turns it into the typed
 // response envelope the core understands.
-type Response struct {
-	Status      int
-	ContentType string
-	Body        []byte
-}
+type Response = modulekit.Response
 
 // Server answers the self-check HTTP action. The timeout delay is a field so a
 // test does not have to wait a minute.
@@ -101,13 +87,13 @@ func (s *Server) Serve(ctx context.Context, params Params) Response {
 		case <-ctx.Done():
 			return errorResponse(ctx.Err())
 		case <-time.After(s.timeoutDelay):
-			return jsonResponse(http.StatusOK, map[string]any{"message": "ok"})
+			return modulekit.JSONResponse(http.StatusOK, map[string]any{"message": "ok"})
 		}
 	case method == http.MethodPost && strings.HasPrefix(path, FixPathPrefix) &&
 		strings.HasSuffix(path, FixPathSuffix):
 		name := strings.TrimSuffix(strings.TrimPrefix(path, FixPathPrefix), FixPathSuffix)
 		if name == "" || strings.Contains(name, "/") {
-			return notFoundResponse()
+			return modulekit.NotFoundResponse()
 		}
 		if err := self_check.AttemptFix(name); err != nil {
 			return errorResponse(err)
@@ -115,7 +101,7 @@ func (s *Server) Serve(ctx context.Context, params Params) Response {
 		// The in-core handler answered 204 No Content.
 		return Response{Status: http.StatusNoContent, ContentType: JSONContentType}
 	default:
-		return notFoundResponse()
+		return modulekit.NotFoundResponse()
 	}
 }
 
@@ -165,39 +151,17 @@ func initSettingsFromEnv() {
 }
 
 // jsonResponse renders one JSON payload with an explicit status.
-func jsonResponse(status int, payload any) Response {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return Response{
-			Status:      http.StatusInternalServerError,
-			ContentType: JSONContentType,
-			Body:        []byte(`{"code":500,"message":"failed to encode response"}`),
-		}
-	}
-	return Response{Status: status, ContentType: JSONContentType, Body: body}
-}
 
 // errorResponse mirrors cosy.ErrHandler: a cosy error keeps its scope and code
 // with a 500 status, and any other error answers the non-release shape.
 func errorResponse(err error) Response {
 	var cErr *cosy.Error
 	if errors.As(err, &cErr) {
-		return jsonResponse(http.StatusInternalServerError, cErr)
+		return modulekit.JSONResponse(http.StatusInternalServerError, cErr)
 	}
-	return jsonResponse(http.StatusInternalServerError, map[string]any{
+	return modulekit.JSONResponse(http.StatusInternalServerError, map[string]any{
 		"code": http.StatusInternalServerError, "message": err.Error(),
 	})
 }
 
 // ErrorResponse renders one error in the cosy shape with an explicit status.
-func ErrorResponse(status int, message string) Response {
-	return jsonResponse(status, map[string]any{
-		"code": status, "message": message,
-	})
-}
-
-func notFoundResponse() Response {
-	return jsonResponse(http.StatusNotFound, map[string]any{
-		"code": http.StatusNotFound, "message": "not found",
-	})
-}

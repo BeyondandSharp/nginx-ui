@@ -1,9 +1,8 @@
 // Package logmanagement is the built-in log-management page module. It owns the
 // /nginx_log page, the public geo boundary download and the log streaming
-// WebSocket. The HTTP API and the indexer, searcher and analytics service moved
-// into the log-store daemon artifact, so this module no longer mounts the HTTP
-// routes: router/routers.go registers them explicitly and dispatches them to the
-// artifact (or to the core handler for a runtime node).
+// WebSocket. The HTTP API is registered explicitly in router/routers.go.
+// Search and dashboard delegate to the node log-index module, so this core
+// keeps no log index of its own.
 package logmanagement
 
 import (
@@ -36,8 +35,8 @@ func (Module) Manifest() agentapi.ModuleManifest {
 		Permissions: []string{"http", "ui"},
 		Features:    []string{"nginx_log"},
 		// The management surface needs a log interface at run time, provided by
-		// the log-store daemon artifact (local) or by a remote node. It stays a
-		// soft capability: the page remains usable without a provider.
+		// a node. It stays a soft capability: the page remains usable without a
+		// provider.
 		Capabilities: []string{"logs"},
 	}
 }

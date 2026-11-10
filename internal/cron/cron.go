@@ -86,9 +86,8 @@ func InitCronJobs(ctx context.Context) {
 		logger.Fatalf("UpstreamAvailability Err: %v\n", err)
 	}
 
-	// The incremental log indexing job belongs to the log-store daemon now:
-	// that process owns the indexer, so registering it here would run two
-	// schedulers against the same bleve index.
+	// Log indexing runs on the node through its log-index module, so this
+	// scheduler no longer registers an incremental indexing job.
 
 	// Initialize automatic namespace replication job
 	_, err = setupNamespaceSyncJob(s)

@@ -8,9 +8,9 @@ import (
 	"slices"
 
 	"github.com/0xJacky/Nginx-UI/internal/coremodules"
-	logcollect "github.com/0xJacky/Nginx-UI/internal/modules/logcollect"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logmanagement"
 	settingsmodule "github.com/0xJacky/Nginx-UI/internal/modules/settings"
+	"github.com/0xJacky/Nginx-UI/internal/modules/sharedhelpers"
 	"github.com/0xJacky/Nginx-UI/internal/modules/usersbase"
 )
 
@@ -20,10 +20,10 @@ var modules = []coremodules.Builtin{
 	settingsmodule.New(),
 	usersbase.New(),
 	logmanagement.New(),
-	logcollect.New(),
 }
 
-// All returns every module compiled into the core.
+// All returns every module compiled into the core, including the shared
+// helper libraries, which exist so the module manager can list and toggle them.
 func All() []coremodules.Builtin {
-	return slices.Clone(modules)
+	return append(slices.Clone(modules), sharedhelpers.All()...)
 }

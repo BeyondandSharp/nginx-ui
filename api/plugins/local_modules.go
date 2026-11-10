@@ -25,7 +25,9 @@ type localModuleSpec struct {
 	Artifact     string
 	APIVersion   string
 	Runtime      string
+	Workers      int
 	Features     []string
+	Pages        []string
 	Settings     []agentapi.ModuleSetting
 	Dependencies []string
 	Permissions  []string
@@ -41,12 +43,16 @@ type localModuleSpec struct {
 var localModuleSpecs = []localModuleSpec{
 	{Name: "metrics-collect", Entry: "collector", Artifact: "nginx-performance-collector", APIVersion: "collect.v1", Runtime: "worker", Provides: []string{"metrics"}, Env: localCollectorEnv},
 	{Name: "log-display", Entry: "log", Artifact: "nginx-log-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"logs"}, Env: localNginxLogEnv},
-	{Name: "terminal-node", Entry: "terminal", Artifact: "nginx-terminal-module", APIVersion: "duplex.v1", Runtime: "duplex", Provides: []string{"terminal"}, Env: localTerminalEnv},
+	{Name: "log-index", Entry: "log-index", Artifact: "nginx-log-index-module", APIVersion: "action.v1", Runtime: "worker", Workers: 1, Provides: []string{"log-index"}, Env: localNginxLogEnv},
+	{Name: "terminal-node", Entry: "terminal", Artifact: "nginx-terminal-module", APIVersion: "duplex.v1", Runtime: "duplex", Features: []string{"terminal"}, Pages: []string{"/terminal"}, Provides: []string{"terminal"}, LegacyRoutes: []agentapi.ModuleLegacyRoute{{Prefix: "/api/pty"}}, Env: localTerminalEnv},
 	{Name: "dns-node", Entry: "dns", Artifact: "nginx-dns-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"dns"}, Settings: localDNSSettings, Env: localNginxEnv},
 	{Name: "acme-node", Entry: "acme", Artifact: "nginx-acme-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"acme"}, Env: localNginxEnv},
 	{Name: "nginx-reboot", Entry: "reboot", Artifact: "nginx-reboot-module", APIVersion: "action.v1", Env: localNginxEnv},
-	{Name: "selfcheck-node", Entry: "selfcheck", Artifact: "nginx-selfcheck-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"selfcheck"}, Env: localNginxEnv},
+	{Name: "selfcheck-node", Entry: "selfcheck", Artifact: "nginx-selfcheck-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"selfcheck"}, Pages: []string{"/system/self_check"}, Provides: []string{"selfcheck"}, Env: localNginxEnv},
 	{Name: "files", Entry: "files", Artifact: "nginx-files-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"files"}, Env: localFilesEnv},
+	{Name: "logrotate", Entry: "logrotate", Artifact: "nginx-logrotate-module", APIVersion: "action.v1", Runtime: "worker", Permissions: []string{"action"}},
+	{Name: "geolite", Entry: "geolite", Artifact: "nginx-geolite-module", APIVersion: "action.v1", Runtime: "worker", Permissions: []string{"action", "http", "websocket"}, Provides: []string{"geoip"}, LegacyRoutes: []agentapi.ModuleLegacyRoute{{Prefix: "/api/geolite"}}},
+	{Name: "metrics-history", Entry: "metrics-history", Artifact: "nginx-metrics-history-module", APIVersion: "action.v1", Runtime: "worker", Permissions: []string{"action"}, Provides: []string{"metrics-history"}},
 }
 
 func localModuleSpecByName(name string) (localModuleSpec, bool) {
@@ -262,13 +268,18 @@ func ensureLocalModule(ctx context.Context, name string) error {
 
 // localModuleManifest builds the manifest of a bundled module from its spec.
 func localModuleManifest(spec localModuleSpec, version, sha string) agentapi.ModuleManifest {
+	var env map[string]string
+	if spec.Env != nil {
+		env = spec.Env()
+	}
 	return agentapi.ModuleManifest{
 		Name: spec.Name, Version: version, APIVersion: spec.APIVersion,
 		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: spec.Entry,
-		Env: spec.Env(), Features: spec.Features, Runtime: spec.Runtime,
+		Env: env, Features: spec.Features, Runtime: spec.Runtime, Workers: spec.Workers,
 		Settings: spec.Settings, Dependencies: spec.Dependencies,
 		Permissions: spec.Permissions, Routes: spec.Routes,
 		LegacyRoutes: spec.LegacyRoutes, Menu: spec.Menu, SHA256: sha,
+		Pages:    spec.Pages,
 		Provides: spec.Provides, Capabilities: spec.Capabilities,
 	}
 }

@@ -1,6 +1,7 @@
 package cron
 
 import (
+	"context"
 	"errors"
 
 	"github.com/0xJacky/Nginx-UI/internal/logrotate"
@@ -27,7 +28,7 @@ func setupLogrotateJob(scheduler gocron.Scheduler) {
 	var err error
 	logrotateJobInstance, err = scheduler.NewJob(
 		gocron.DurationJob(settings.LogrotateSettings.GetInterval()),
-		gocron.NewTask(logrotate.Exec),
+		gocron.NewTask(func() { logrotate.ExecAll(context.Background()) }),
 		gocron.WithSingletonMode(gocron.LimitModeWait))
 	if err != nil {
 		logger.Errorf("LogRotate Job: Err: %v", err)

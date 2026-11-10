@@ -1,8 +1,5 @@
-type PlainObject = Record<string, unknown>
-
-function isPlainObject(value: unknown): value is PlainObject {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
+import type { PlainObject } from '@/lib/helper'
+import { isPlainObject } from '@/lib/helper'
 
 // Missing, null and empty string all mean "nothing entered" for a text field.
 function isBlank(value: unknown) {

@@ -5,17 +5,15 @@
 package selfcheckmodule
 
 import (
-	"net/http"
-	"time"
-
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/internal/self_check"
+	wsutil "github.com/0xJacky/Nginx-UI/internal/websocket"
 	"github.com/gin-gonic/gin"
-	"github.com/gorilla/websocket"
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/logger"
+	"net/http"
+	"time"
 )
 
 func SelfCheck(c *gin.Context) {
@@ -24,24 +22,16 @@ func SelfCheck(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	remote := nodemodule.IsRemote(node)
-	if ensureErr := nodemodule.Ensure(c.Request.Context(), node, client, "selfcheck-node"); ensureErr == nil {
-		raw, runErr := nodemodule.Run(c.Request.Context(), node, client, "selfcheck-node", "self_check.run", nil)
-		if runErr == nil {
-			c.Data(http.StatusOK, "application/json; charset=utf-8", raw)
-			return
-		}
-		if remote {
-			c.JSON(http.StatusBadGateway, gin.H{"message": runErr.Error()})
-			return
-		}
-	} else if remote {
-		c.JSON(http.StatusBadGateway, gin.H{"message": ensureErr.Error()})
+	if err := nodemodule.Ensure(c.Request.Context(), node, client, "selfcheck-node"); err != nil {
+		c.JSON(http.StatusConflict, gin.H{"message": "selfcheck-node module is not available: " + err.Error()})
 		return
 	}
-	// A source build without module artifacts keeps the in-process check.
-	report := self_check.Run()
-	c.JSON(http.StatusOK, report)
+	raw, err := nodemodule.Run(c.Request.Context(), node, client, "selfcheck-node", "self_check.run", nil)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
+		return
+	}
+	c.Data(http.StatusOK, "application/json; charset=utf-8", raw)
 }
 
 func SelfCheckFix(c *gin.Context) {
@@ -57,10 +47,7 @@ func SelfCheckFix(c *gin.Context) {
 }
 
 func CheckWebSocket(c *gin.Context) {
-	var upgrader = websocket.Upgrader{
-		CheckOrigin: middleware.CheckWebSocketOrigin,
-	}
-	ws, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	ws, err := wsutil.Upgrade(c)
 	if err != nil {
 		logger.Error(err)
 		return

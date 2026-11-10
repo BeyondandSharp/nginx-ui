@@ -3,13 +3,13 @@ package event
 import (
 	"context"
 	"encoding/json"
+	wsutil "github.com/0xJacky/Nginx-UI/internal/websocket"
 	"sync"
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/event"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/kernel"
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"github.com/uozi-tech/cosy/logger"
@@ -132,15 +132,10 @@ func (h *Hub) run() {
 }
 
 // WebSocket upgrader configuration
-var upgrader = websocket.Upgrader{
-	CheckOrigin:     middleware.CheckWebSocketOrigin,
-	ReadBufferSize:  1024,
-	WriteBufferSize: 1024,
-}
 
 // Bus handles the main WebSocket connection for the event bus
 func Bus(c *gin.Context) {
-	ws, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	ws, err := wsutil.Upgrade(c)
 	if err != nil {
 		logger.Error("Failed to upgrade connection:", err)
 		return

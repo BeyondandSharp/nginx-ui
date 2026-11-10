@@ -26,14 +26,12 @@ package moduleapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/0xJacky/Nginx-UI/internal/moduleapiserver"
 	"log"
 	"net/http"
-	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -55,7 +53,6 @@ import (
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/logger"
 	cModel "github.com/uozi-tech/cosy/model"
-	cSettings "github.com/uozi-tech/cosy/settings"
 	"gorm.io/driver/sqlite"
 )
 
@@ -87,39 +84,17 @@ const readOnlyTokenHeader = "X-Nginx-UI-Module-Read-Only"
 const userHeader = "X-Nginx-UI-Module-User"
 
 // Params is the HTTP action payload the core dispatches to the module.
-type Params struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	Query  string `json:"query"`
-	Body   string `json:"body"`
-	// Legacy reports that the request came through a claimed legacy prefix.
-	Legacy bool `json:"legacy"`
-	// ReadOnlyToken reports a service token without write scope. The handlers
-	// must keep hiding stored secrets, exactly like the in-core route.
-	ReadOnlyToken bool `json:"read_only_token"`
-	// User is the authenticated caller id. The controller has already applied
-	// authentication and the session gates, but the management handlers read
-	// the caller through middleware.CurrentUser, so the artifact restores the
-	// user record before the request runs.
-	User uint64 `json:"user,omitempty"`
-}
+type Params = moduleapiserver.Params
 
 // Response is one HTTP result. The worker turns it into the typed envelope
 // modulehttp.Write understands.
-type Response struct {
-	Status      int
-	ContentType string
-	Headers     map[string]string
-	Body        []byte
-}
+type Response = moduleapiserver.Response
 
 // ErrorResponse builds the cosy-shaped error the in-core handlers returned.
+
+// ErrorResponse renders the cosy-shaped error the in-core handlers returned.
 func ErrorResponse(status int, message string) Response {
-	body, err := json.Marshal(map[string]string{"message": message})
-	if err != nil {
-		body = []byte(`{"message":"module error"}`)
-	}
-	return Response{Status: status, ContentType: JSONContentType, Body: body}
+	return moduleapiserver.ErrorResponse(status, message)
 }
 
 // Server answers the management HTTP action through a Gin engine.
@@ -164,7 +139,7 @@ func New(configPath string) (*Server, error) {
 	// database, exactly where the other artifact logs belong.
 	logger.DefaultGormLogger.Writer = log.New(os.Stderr, "\r\n", log.LstdFlags)
 
-	databasePath, err := coreDatabasePath()
+	databasePath, err := moduleapiserver.CoreDatabasePath()
 	if err != nil {
 		return nil, err
 	}
@@ -213,17 +188,6 @@ func New(configPath string) (*Server, error) {
 
 // coreDatabasePath mirrors how the kernel resolves the database file: the
 // directory of app.ini plus the configured database name.
-func coreDatabasePath() (string, error) {
-	name := strings.TrimSpace(settings.DatabaseSettings.GetName())
-	if name == "" {
-		return "", errors.New("database name is empty")
-	}
-	configPath := cSettings.ConfPath
-	if strings.TrimSpace(configPath) == "" {
-		return "", errors.New("core configuration path is empty")
-	}
-	return filepath.Join(filepath.Dir(configPath), name+".db"), nil
-}
 
 // moduleContext restores the request-scoped state the core forwards as action
 // data: the service-token rule and the authenticated caller. A user id that no
@@ -257,59 +221,9 @@ func moduleContext() gin.HandlerFunc {
 // answered by the engine's 404, and the result keeps the status, headers and
 // bytes the in-core handler produced.
 func (s *Server) Serve(ctx context.Context, params Params) Response {
-	method := strings.ToUpper(strings.TrimSpace(params.Method))
-	path := params.Path
-	if method == "" || path == "" {
-		return ErrorResponse(http.StatusBadRequest, "missing method or path")
-	}
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
-	}
-	target := path
-	if params.Query != "" {
-		target += "?" + params.Query
-	}
-	request := httptest.NewRequest(method, target, strings.NewReader(params.Body))
-	request = request.WithContext(ctx)
-	if params.Body != "" {
-		request.Header.Set("Content-Type", JSONContentType)
-	}
-	if params.ReadOnlyToken {
-		request.Header.Set(readOnlyTokenHeader, "1")
-	}
-	if params.User != 0 {
-		request.Header.Set(userHeader, strconv.FormatUint(params.User, 10))
-	}
-
-	recorder := httptest.NewRecorder()
-	s.engine.ServeHTTP(recorder, request)
-	return responseFromRecorder(recorder)
+	return moduleapiserver.Serve(s.engine, ctx, params)
 }
 
 // responseFromRecorder copies one recorded Gin response into the artifact
 // envelope. Content-Type and Content-Length are derived from the envelope, so
 // they are not repeated in Headers.
-func responseFromRecorder(recorder *httptest.ResponseRecorder) Response {
-	contentType := recorder.Header().Get("Content-Type")
-	if contentType == "" {
-		contentType = JSONContentType
-	}
-	headers := make(map[string]string)
-	for name, values := range recorder.Header() {
-		switch http.CanonicalHeaderKey(name) {
-		case "Content-Type", "Content-Length":
-			continue
-		}
-		headers[name] = strings.Join(values, ", ")
-	}
-	status := recorder.Code
-	if status == 0 {
-		status = http.StatusOK
-	}
-	return Response{
-		Status:      status,
-		ContentType: contentType,
-		Headers:     headers,
-		Body:        recorder.Body.Bytes(),
-	}
-}

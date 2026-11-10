@@ -1,3 +1,5 @@
+import { encodeBase64Url } from './base64url'
+
 /**
  * Encode a filesystem path so a WAF does not read it as a traversal attempt.
  *
@@ -17,18 +19,7 @@ export const ENCODED_PATH_PREFIX = 'b64_'
 export function encodePathParam(path: string): string {
   // btoa operates on binary strings, so encode to UTF-8 bytes first — a path
   // containing non-ASCII characters would otherwise throw.
-  const bytes = new TextEncoder().encode(path)
-  let binary = ''
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte)
-  }
-
-  const base64 = btoa(binary)
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '')
-
-  return ENCODED_PATH_PREFIX + base64
+  return ENCODED_PATH_PREFIX + encodeBase64Url(path)
 }
 
 /**

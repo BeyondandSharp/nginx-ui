@@ -49,4 +49,25 @@ const namespace = extendCurdApi(useCurdApi<Namespace>(baseUrl), {
   },
 })
 
+/** Loads every namespace page and returns them in order. */
+export async function getAllNamespaces(): Promise<Namespace[]> {
+  const allNamespaces: Namespace[] = []
+  let page = 1
+  for (;;) {
+    try {
+      const response = await namespace.getList({ page })
+      allNamespaces.push(...response.data)
+      const pagination = response.pagination
+      if (!pagination || pagination.current_page >= pagination.total_pages)
+        break
+      page++
+    }
+    catch (error) {
+      console.error('Failed to load namespaces:', error)
+      break
+    }
+  }
+  return allNamespaces
+}
+
 export default namespace

@@ -8,6 +8,7 @@
 package serverstate
 
 import (
+	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"sort"
 	"strconv"
 	"strings"
@@ -32,10 +33,6 @@ type token struct {
 	end   int
 }
 
-func isSpace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\r' || c == '\n'
-}
-
 // tokenize splits content the way nginx reads a configuration file: words are
 // separated by whitespace, `;`, `{` and `}` stand on their own, `#` starts a
 // comment at the beginning of a word, quotes group a word and a backslash
@@ -47,7 +44,7 @@ func tokenize(content string) []token {
 	for i < n {
 		c := content[i]
 		switch {
-		case isSpace(c):
+		case helper.IsSpaceByte(c):
 			i++
 		case c == '#':
 			start := i
@@ -89,7 +86,7 @@ func tokenize(content string) []token {
 			var b strings.Builder
 			for i < n {
 				ch := content[i]
-				if isSpace(ch) || ch == ';' || ch == '}' {
+				if helper.IsSpaceByte(ch) || ch == ';' || ch == '}' {
 					break
 				}
 				if ch == '{' {
@@ -366,7 +363,7 @@ func serverEdits(content string, server ServerLine, down bool) []edit {
 		prevEnd := server.args[i-1].end
 		hasComment := strings.Contains(content[prevEnd:arg.start], "#")
 		start := arg.start
-		for start > prevEnd && isSpace(content[start-1]) {
+		for start > prevEnd && helper.IsSpaceByte(content[start-1]) {
 			if hasComment && (content[start-1] == '\n' || content[start-1] == '\r') {
 				break
 			}

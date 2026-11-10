@@ -4,6 +4,7 @@ import type { IssueHint } from './issueFailure'
 import type { AutoCertOptions } from '@/api/auto_cert'
 import type { CertificateResult } from '@/api/cert'
 import use2FAModal from '@/components/TwoFA/use2FAModal'
+import { appendLogLine, progressStrokeColor } from '@/composables/useProgressLog'
 import { useWebSocket } from '@/lib/websocket'
 import { useSiteEditorStore } from '../SiteEditor/store'
 import { issueFailureDetail, issueHintTitle } from './issueFailure'
@@ -23,16 +24,15 @@ const editorStore = useSiteEditorStore()
 const { issuingCert } = storeToRefs(editorStore)
 const otpModal = use2FAModal()
 
-const progressStrokeColor = {
-  from: '#108ee9',
-  to: '#87d068',
-}
-
 const progressPercent = ref(0)
 const progressStatus = ref('active') as Ref<'success' | 'active' | 'normal' | 'exception'>
 const failureDetail = ref('')
 
 const logContainer = useTemplateRef('logContainer')
+
+function log(msg: string) {
+  appendLogLine(logContainer.value, msg, { translate: localizeLogLine, scrollTop: 100000 })
+}
 
 const hint = ref<IssueHint>()
 const hintTitle = computed(() => issueHintTitle(hint.value))
@@ -135,16 +135,6 @@ function localizeLogLine(raw: string) {
 
   localized = applyKeywordLineBreaks(localized)
   return applyDomainListValueLineBreaks(localized)
-}
-
-function log(msg: string) {
-  const para = document.createElement('p')
-
-  para.appendChild(document.createTextNode(localizeLogLine(msg)))
-
-  logContainer.value!.appendChild(para)
-
-  logContainer.value?.scroll({ top: 100000, left: 0, behavior: 'smooth' })
 }
 
 async function issue_cert(config_name: string, server_name: string[], key_type: string) {

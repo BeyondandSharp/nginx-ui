@@ -32,7 +32,6 @@ func TestInstallReportsEveryOverride(t *testing.T) {
 	applied := Install()
 
 	require.Len(t, applied, len(overrides()))
-	assert.Contains(t, applied, "geoip")
 	assert.Contains(t, applied, "geolite-availability")
 }
 

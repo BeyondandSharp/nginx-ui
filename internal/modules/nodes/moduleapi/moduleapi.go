@@ -30,6 +30,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/0xJacky/Nginx-UI/internal/modulekit"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -118,17 +119,7 @@ type Params struct {
 
 // Response is one HTTP result. The worker turns it into the typed envelope
 // modulehttp.Write understands.
-type Response struct {
-	Status      int
-	ContentType string
-	Headers     map[string]string
-	Body        []byte
-	// SensitiveRequest and SensitiveResponse carry the audit redaction markers
-	// a handler set. The core audit middleware records the request in the core
-	// process, so the marker has to travel back with the answer.
-	SensitiveRequest  bool
-	SensitiveResponse bool
-}
+type Response = modulekit.Response
 
 // ErrorResponse builds the cosy-shaped error the in-core handlers returned.
 func ErrorResponse(status int, message string) Response {
@@ -325,7 +316,7 @@ func (s *Server) Serve(ctx context.Context, params Params) Response {
 
 	recorder := httptest.NewRecorder()
 	s.engine.ServeHTTP(recorder, request)
-	response := responseFromRecorder(recorder)
+	response := modulekit.ResponseFromRecorder(recorder)
 	response.SensitiveRequest = flags.request
 	response.SensitiveResponse = flags.response
 	return response
@@ -334,27 +325,3 @@ func (s *Server) Serve(ctx context.Context, params Params) Response {
 // responseFromRecorder copies one recorded Gin response into the artifact
 // envelope. Content-Type and Content-Length are derived from the envelope, so
 // they are not repeated in Headers.
-func responseFromRecorder(recorder *httptest.ResponseRecorder) Response {
-	contentType := recorder.Header().Get("Content-Type")
-	if contentType == "" {
-		contentType = JSONContentType
-	}
-	headers := make(map[string]string)
-	for name, values := range recorder.Header() {
-		switch http.CanonicalHeaderKey(name) {
-		case "Content-Type", "Content-Length":
-			continue
-		}
-		headers[name] = strings.Join(values, ", ")
-	}
-	status := recorder.Code
-	if status == 0 {
-		status = http.StatusOK
-	}
-	return Response{
-		Status:      status,
-		ContentType: contentType,
-		Headers:     headers,
-		Body:        recorder.Body.Bytes(),
-	}
-}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"net/url"
 	"strings"
 	"time"
@@ -79,11 +80,11 @@ func init() {
 }
 
 func newProvider(cred *dns.Credential) (dns.Provider, error) {
-	accessKey := firstNonEmpty(
+	accessKey := helper.FirstNonEmpty(
 		cred.Values["ALICLOUD_ACCESS_KEY"],
 		cred.Values["ALICLOUD_ACCESS_KEY_ID"],
 	)
-	secretKey := firstNonEmpty(
+	secretKey := helper.FirstNonEmpty(
 		cred.Values["ALICLOUD_SECRET_KEY"],
 		cred.Values["ALICLOUD_ACCESS_KEY_SECRET"],
 	)
@@ -91,12 +92,12 @@ func newProvider(cred *dns.Credential) (dns.Provider, error) {
 		return nil, fmt.Errorf("alidns: missing access key or secret")
 	}
 
-	region := firstNonEmpty(
+	region := helper.FirstNonEmpty(
 		cred.Values["ALICLOUD_REGION_ID"],
 		cred.Additional["ALICLOUD_REGION_ID"],
 		defaultRegion,
 	)
-	securityToken := firstNonEmpty(
+	securityToken := helper.FirstNonEmpty(
 		cred.Values["ALICLOUD_SECURITY_TOKEN"],
 		cred.Additional["ALICLOUD_SECURITY_TOKEN"],
 	)
@@ -314,7 +315,7 @@ func (p *provider) updateRecordLine(ctx context.Context, recordID string, reques
 	if err != nil {
 		return "", fmt.Errorf("alidns: preserve record line: %w", err)
 	}
-	return firstNonEmpty(strings.TrimSpace(record.Line), defaultLineName), nil
+	return helper.FirstNonEmpty(strings.TrimSpace(record.Line), defaultLineName), nil
 }
 
 func (r domainRecord) toDNSRecord() dns.Record {
@@ -370,7 +371,7 @@ func recordLine(line *string, fallback string) string {
 	if line == nil {
 		return fallback
 	}
-	return firstNonEmpty(strings.TrimSpace(*line), fallback)
+	return helper.FirstNonEmpty(strings.TrimSpace(*line), fallback)
 }
 
 func rrFromName(name string) string {
@@ -395,13 +396,4 @@ func nonZeroIntPointer(value *int) *int {
 	}
 	copy := *value
 	return &copy
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if trimmed := strings.TrimSpace(value); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
 }

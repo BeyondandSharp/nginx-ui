@@ -2,10 +2,10 @@ package certstore
 
 import (
 	"errors"
+	wsutil "github.com/0xJacky/Nginx-UI/internal/websocket"
 
 	"github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/translation"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/gin-gonic/gin"
@@ -53,12 +53,8 @@ func RevokeCert(c *gin.Context) {
 	id := cast.ToUint64(c.Param("id"))
 	deleteOnFailure := cast.ToBool(c.Query("delete_on_failure"))
 
-	var upGrader = websocket.Upgrader{
-		CheckOrigin: middleware.CheckWebSocketOrigin,
-	}
-
 	// upgrade http to websocket
-	ws, err := upGrader.Upgrade(c.Writer, c.Request, nil)
+	ws, err := wsutil.Upgrade(c)
 	if err != nil {
 		logger.Error(err)
 		return

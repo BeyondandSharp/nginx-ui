@@ -85,16 +85,7 @@ func getCustomDBPath() string {
 }
 
 func newHTTPClient() (*http.Client, error) {
-	if nginxSettings.HTTPSettings.HTTPProxy == "" {
-		return http.DefaultClient, nil
-	}
-
-	clientTransport, err := transport.NewTransport(transport.WithProxy(nginxSettings.HTTPSettings.HTTPProxy))
-	if err != nil {
-		return nil, err
-	}
-
-	return &http.Client{Transport: clientTransport}, nil
+	return transport.NewHTTPClient(nginxSettings.HTTPSettings.HTTPProxy)
 }
 
 // DownloadGeoLiteDB downloads the GeoLite2 database

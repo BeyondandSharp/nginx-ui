@@ -2,9 +2,8 @@ package geoip
 
 import (
 	"github.com/0xJacky/Nginx-UI/internal/geolite"
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
+	wsutil "github.com/0xJacky/Nginx-UI/internal/websocket"
 	"github.com/gin-gonic/gin"
-	"github.com/gorilla/websocket"
 	"github.com/uozi-tech/cosy/logger"
 )
 
@@ -21,12 +20,9 @@ type DownloadProgressResp struct {
 }
 
 func DownloadGeoLiteDB(c *gin.Context) {
-	var upgrader = websocket.Upgrader{
-		CheckOrigin: middleware.CheckWebSocketOrigin,
-	}
 
 	// Upgrade HTTP to WebSocket
-	ws, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	ws, err := wsutil.Upgrade(c)
 	if err != nil {
 		logger.Error(err)
 		return

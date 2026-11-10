@@ -1,7 +1,6 @@
 package router
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/0xJacky/Nginx-UI/api/crypto"
@@ -12,13 +11,14 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/public"
 	"github.com/0xJacky/Nginx-UI/api/system"
 	"github.com/0xJacky/Nginx-UI/internal/audit"
-	"github.com/0xJacky/Nginx-UI/internal/kernel"
+	"github.com/0xJacky/Nginx-UI/internal/metricsadapter"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/modules/acme"
 	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
 	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
+	geoliteapi "github.com/0xJacky/Nginx-UI/internal/modules/geoliteapi"
 	"github.com/0xJacky/Nginx-UI/internal/modules/hostmode"
 	logapi "github.com/0xJacky/Nginx-UI/internal/modules/logmanagement/logapi"
 	"github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/analytic"
@@ -36,93 +36,34 @@ import (
 	selfcheckmodule "github.com/0xJacky/Nginx-UI/internal/modules/selfcheck"
 	terminalmodule "github.com/0xJacky/Nginx-UI/internal/modules/terminal"
 	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
+	"github.com/0xJacky/Nginx-UI/internal/nodebackup"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
+	"github.com/0xJacky/Nginx-UI/internal/nodeupgrade"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/debug"
 	"github.com/uozi-tech/cosy/logger"
 )
 
-// analyticRouteHandler selects who serves one analytics route. A runtime
-// (minimal-agent) node runs only the minimal agent, which cannot host the
-// metrics-display controller artifact, so dispatching these paths to the
-// node's module host answers 404 for the HTTP endpoint and 501 for the
-// streams. Such a node keeps the pre-migration controller-served behavior
-// instead. Every other request, including a local full core, dispatches to the
-// artifact exactly as before. The artifact handler stays a parameter so a test
-// can prove the runtime branch never reaches it.
-func analyticRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if nodecontext.IsRuntime(c) {
-			runtimeFallback(c)
-			return
-		}
-		artifact(c)
+// geoliteDownloadHandler serves the download WebSocket through the local geo
+// module or proxies it to the runtime agent's geo module.
+func geoliteDownloadHandler(c *gin.Context) {
+	if nodecontext.IsRuntime(c) {
+		geoliteapi.ProxyDownload(c)
+		return
 	}
+	if err := nodemodule.Ensure(c.Request.Context(), nil, nil, "geolite"); err != nil {
+		c.JSON(http.StatusConflict, gin.H{"message": "geolite module is not available: " + err.Error()})
+		return
+	}
+	modules.DispatchLegacyWS(c)
 }
 
-// selfcheckRouteHandler selects who serves a self-check route. A runtime
-// (minimal-agent) node runs only the minimal agent, which cannot host the
-// selfcheck controller artifact, so the controller keeps the pre-migration
-// handler and the agent's selfcheck-node task set. Every other request,
-// including a local full core, dispatches to the artifact exactly as before.
-// The artifact handler stays a parameter so a test can prove the runtime branch
-// never reaches it.
-func selfcheckRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if nodecontext.IsRuntime(c) {
-			runtimeFallback(c)
-			return
-		}
-		artifact(c)
-	}
-}
-
-// certStoreRouteHandler selects who serves a certificate HTTP route. A
-// runtime (minimal-agent) node cannot host a controller artifact, so the
-// controller keeps the pre-migration handler, which scopes the certificate
-// view to the records synced to that node. Every other request, including a
-// local full core, dispatches to the certificate artifact exactly as before.
-// The artifact handler stays a parameter so a test can prove the runtime
-// branch never reaches it.
-func certStoreRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if nodecontext.IsRuntime(c) {
-			runtimeFallback(c)
-			return
-		}
-		artifact(c)
-	}
-}
-
-// acmeRouteHandler selects who serves an ACME management route. A runtime
-// (minimal-agent) node cannot host a controller artifact, and the ACME account
-// and DNS credential handlers dispatch registration and rotation to the node's
-// acme-node module, so the controller keeps the pre-migration handler for that
-// case. Every other request, including a local full core, dispatches to the
-// acme controller artifact. Certificate issuance is not part of this wrapper:
-// its WebSocket stays core-owned.
-func acmeRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if nodecontext.IsRuntime(c) {
-			runtimeFallback(c)
-			return
-		}
-		artifact(c)
-	}
-}
-
-// terminalRouteHandler selects who serves /api/pty. The controller-local PTY
-// moved into the terminal artifact, so every ordinary request is dispatched
-// through the local WebSocket gateway. A runtime (minimal-agent) node cannot
-// host a controller artifact, so its PTY is proxied to the agent's
-// terminal-node module by the core handler instead.
-//
-// The demo refusal stays before the upgrade: the gateway upgrades first and an
-// artifact can only close the connection, which the browser renders as an
-// opaque failure. A demo node exposes no PTY at all; its frontend renders a
-// simulated shell that never leaves the browser. The runtime branch keeps the
-// pre-migration order, where the agent proxy was selected before that refusal.
+// terminalRouteHandler selects who serves /api/pty. A runtime (minimal-agent)
+// node keeps the core agent proxy; every other request uses the local
+// terminal-node module, installed on demand. Demo mode refuses before the
+// module upgrades the connection.
 func terminalRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if nodecontext.IsRuntime(c) {
@@ -132,73 +73,20 @@ func terminalRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.Handler
 		if middleware.BlockInDemo(c) {
 			return
 		}
-		artifact(c)
-	}
-}
-
-// nginxManagementRouteHandler selects who serves an nginx-management HTTP
-// route. A runtime (minimal-agent) node cannot host a controller artifact, so
-// the controller keeps the pre-migration handler, which scopes the view to the
-// sites and streams deployed to that node. Every other request, including a
-// local full core, dispatches to the nginx-management artifact exactly as
-// before. The artifact handler stays a parameter so a test can prove the
-// runtime branch never reaches it.
-func nginxManagementRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if nodecontext.IsRuntime(c) {
-			runtimeFallback(c)
+		if err := nodemodule.Ensure(c.Request.Context(), nil, nil, "terminal-node"); err != nil {
+			c.JSON(http.StatusConflict, gin.H{"message": "terminal-node module is not available: " + err.Error()})
 			return
 		}
 		artifact(c)
 	}
 }
 
-// backupRouteHandler selects who serves a backup HTTP route. A runtime
-// (minimal-agent) node cannot host a controller artifact, so the controller
-// keeps the pre-migration handler: it creates the archive (or reads the
-// auto-backup table) in this process. Every other request, including a local
-// full core, dispatches to the backup artifact. The artifact handler stays a
-// parameter so a test can prove the runtime branch never reaches it.
-func backupRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if nodecontext.IsRuntime(c) {
-			runtimeFallback(c)
-			return
-		}
-		artifact(c)
-	}
-}
-
-// hostModeRouteHandler selects who serves a host setup route. A runtime
-// (minimal-agent) node cannot host a controller artifact, so the controller
-// keeps the pre-migration handler: the wizard reads the local settings and SSH
-// material and opens SSH sessions from this process. Every other request,
-// including a local full core, dispatches to the host-mode artifact. The
-// artifact handler stays a parameter so a test can prove the runtime branch
-// never reaches it.
-//
-// A runtime node does not actually reach the runtime branch today: the Proxy
-// middleware rejects /api/host/setup before the route because the prefix is not
-// in runtimeRoutePrefixes, which is the pre-migration behavior as well (a
-// minimal agent has no nginx control target to configure over SSH). The core
-// handler is kept as the fallback for the case the prefix becomes reachable.
-func hostModeRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if nodecontext.IsRuntime(c) {
-			runtimeFallback(c)
-			return
-		}
-		artifact(c)
-	}
-}
-
-// dnsRouteHandler selects who serves a DNS domain, record or DDNS route. A
-// runtime (minimal-agent) node cannot host a controller artifact, so the
-// controller keeps the pre-migration handler, which reads and writes the domain
-// table in this process. Every other request, including a local full core,
-// dispatches to the dns controller artifact. The artifact handler stays a
-// parameter so a test can prove the runtime branch never reaches it.
-func dnsRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
+// runtimeOrArtifact selects who serves a migrated HTTP route: a runtime
+// (minimal-agent) node keeps the pre-migration controller handler, because it
+// cannot host a controller artifact, and every other request dispatches to the
+// artifact that now owns the route. The fallback stays a parameter so a test
+// can prove the runtime branch never reaches the artifact.
+func runtimeOrArtifact(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if nodecontext.IsRuntime(c) {
 			runtimeFallback(c)
@@ -254,6 +142,8 @@ func registerNodesHTTPRoutes(r *gin.RouterGroup) {
 		admin.GET("/nodes/:id/credentials", wrap)
 		admin.POST("/nodes/:id/credentials/rotate", wrap)
 		admin.POST("/nodes/:id/auth-upgrade/retry", wrap)
+		admin.POST("/node_upgrade", nodeupgrade.Upgrade)
+		admin.POST("/node_backup", nodebackup.Execute)
 		admin.GET("/node/credentials", wrap)
 		admin.DELETE("/node/credentials/:credential_id", wrap)
 	}
@@ -298,7 +188,7 @@ func registerNodesHTTPRoutes(r *gin.RouterGroup) {
 // artifact.
 func registerDNSHTTPRoutes(r *gin.RouterGroup) {
 	wrap := func(handler gin.HandlerFunc) gin.HandlerFunc {
-		return dnsRouteHandler(handler, modules.DispatchLegacy)
+		return runtimeOrArtifact(handler, modules.DispatchLegacy)
 	}
 
 	r.GET("/dns/domains", wrap(dnsmodule.ListDomains))
@@ -343,7 +233,7 @@ func registerDNSHTTPRoutes(r *gin.RouterGroup) {
 // handler instead of dispatching to the artifact.
 func registerNginxManagementHTTPRoutes(r *gin.RouterGroup) {
 	wrap := func(handler gin.HandlerFunc) gin.HandlerFunc {
-		return nginxManagementRouteHandler(handler, modules.DispatchLegacy)
+		return runtimeOrArtifact(handler, modules.DispatchLegacy)
 	}
 	nginxsites.RegisterCoreHTTP(r, wrap)
 	nginxstreams.RegisterCoreHTTP(r, wrap)
@@ -355,56 +245,28 @@ func registerNginxManagementHTTPRoutes(r *gin.RouterGroup) {
 	nginxingress.RegisterCoreHTTP(r, wrap)
 }
 
-// logStoreRouteHandler selects who serves one nginx log HTTP route. A runtime
-// (minimal-agent) node cannot host a controller artifact, so the controller
-// keeps the pre-migration handler, which reads the raw log through the node's
-// log-display module. Every other request, including a local full core,
-// dispatches to the log-store daemon artifact, which owns the indexer, the
-// searcher and the analytics service. The artifact handler stays a parameter so
-// a test can prove the runtime branch never reaches it.
-func logStoreRouteHandler(runtimeFallback, artifact gin.HandlerFunc) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if nodecontext.IsRuntime(c) {
-			runtimeFallback(c)
-			return
-		}
-		artifact(c)
-	}
-}
-
-// registerLogStoreHTTPRoutes mounts the log-management HTTP surface on the
-// authenticated proxy group. The log-management builtin keeps the page, the
-// feature flag, the public geo boundary route and the log streaming WebSocket,
-// so the HTTP routes are registered explicitly here: the group middleware runs
-// before the artifact dispatch, and the mutations keep the runtime-page refusal
-// and the secure-session step-up gate they had as builtin routes. The requests
-// are served by the log-store daemon on a full node and by the core handler on a
-// runtime node.
+// registerLogStoreHTTPRoutes mounts the log HTTP surface. The controller keeps
+// raw local file access and the adapter that forwards search, dashboard and
+// index operations to the selected node's log-index module; no controller-side
+// index is started.
 func registerLogStoreHTTPRoutes(r *gin.RouterGroup) {
-	wrap := func(runtimeFallback gin.HandlerFunc) gin.HandlerFunc {
-		return logStoreRouteHandler(runtimeFallback, modules.DispatchLegacy)
-	}
-	r.GET("/nginx_logs", wrap(logapi.GetLogList))
-	// Legacy aliases kept for clients that still post to the bare path.
-	r.POST("/nginx_log", wrap(logapi.GetNginxLogPage))
-	r.POST("/nginx_log/page", wrap(logapi.GetNginxLogPage))
-	r.POST("/nginx_log/analytics", logapi.RuntimeLogPageOnly, wrap(logapi.GetLogAnalytics))
-	r.GET("/nginx_log/entries", wrap(logapi.GetLogEntries))
-	r.POST("/nginx_log/search", wrap(logapi.AdvancedSearchLogs))
-	r.GET("/nginx_log/preflight", wrap(logapi.GetLogPreflight))
-	r.POST("/nginx_log/dashboard", wrap(logapi.GetDashboardAnalytics))
-	r.POST("/nginx_log/geo/world", wrap(logapi.GetWorldMapData))
-	r.POST("/nginx_log/geo/china", wrap(logapi.GetChinaMapData))
-	r.POST("/nginx_log/geo/china/city", wrap(logapi.GetChinaCityMapData))
-	r.POST("/nginx_log/geo/stats", wrap(logapi.GetGeoStats))
-	r.POST("/nginx_log/index/rebuild",
-		logapi.RuntimeLogPageOnly, middleware.RequireSecureSession(), wrap(logapi.RebuildIndex))
-	r.POST("/nginx_log/settings/advanced_indexing/enable",
-		logapi.RuntimeLogPageOnly, middleware.RequireSecureSession(), wrap(logapi.EnableAdvancedIndexing))
-	r.POST("/nginx_log/settings/advanced_indexing/disable",
-		logapi.RuntimeLogPageOnly, middleware.RequireSecureSession(), wrap(logapi.DisableAdvancedIndexing))
-	r.GET("/nginx_log/settings/advanced_indexing/status", wrap(logapi.GetAdvancedIndexingStatus))
-	r.GET("/nginx_log/default_log_dir", wrap(logapi.GetDefaultLogDir))
+	r.GET("/nginx_logs", logapi.GetLogList)
+	r.POST("/nginx_log", logapi.GetNginxLogPage)
+	r.POST("/nginx_log/page", logapi.GetNginxLogPage)
+	r.POST("/nginx_log/search", logapi.AdvancedSearchLogs)
+	r.POST("/nginx_log/dashboard", logapi.GetDashboardAnalytics)
+	r.POST("/nginx_log/analytics", logapi.GetLogAnalytics)
+	r.GET("/nginx_log/entries", logapi.GetLogEntries)
+	r.GET("/nginx_log/preflight", logapi.GetLogPreflight)
+	r.POST("/nginx_log/geo/world", logapi.GetWorldMapData)
+	r.POST("/nginx_log/geo/china", logapi.GetChinaMapData)
+	r.POST("/nginx_log/geo/china/city", logapi.GetChinaCityMapData)
+	r.POST("/nginx_log/geo/stats", logapi.GetGeoStats)
+	r.POST("/nginx_log/index/rebuild", middleware.RequireSecureSession(), logapi.RebuildIndex)
+	r.POST("/nginx_log/settings/advanced_indexing/enable", middleware.RequireSecureSession(), logapi.EnableAdvancedIndexing)
+	r.POST("/nginx_log/settings/advanced_indexing/disable", middleware.RequireSecureSession(), logapi.DisableAdvancedIndexing)
+	r.GET("/nginx_log/settings/advanced_indexing/status", logapi.GetAdvancedIndexingStatus)
+	r.GET("/nginx_log/default_log_dir", logapi.GetDefaultLogDir)
 }
 
 // notifyMutation keeps the caller gates every migrated notify mutation
@@ -419,11 +281,6 @@ func notifyMutation(handlers ...gin.HandlerFunc) []gin.HandlerFunc {
 }
 
 func InitRouter() {
-	// The advanced-indexing handler starts the log service. In the core that
-	// service must live under kernel.Context, not the request context, or it
-	// would stop when the enable request ended. The log-store daemon installs
-	// its own process context through the same seam.
-	logapi.SetServiceContextProvider(func(*gin.Context) context.Context { return kernel.Context })
 
 	r := cosy.GetEngine()
 
@@ -564,7 +421,7 @@ func InitRouter() {
 			// (including LegacyDispatch) runs before Gin returns 404.
 			g.Any("/licenses", modules.DispatchLegacy)
 			g.Any("/licenses/*path", modules.DispatchLegacy)
-			g.Any("/geolite/status", modules.DispatchLegacy)
+			g.GET("/geolite/status", geoliteapi.Status)
 			// The node card stays core-owned: a full-node peer exchanges it with
 			// GET /api/node and a runtime agent is answered from its versioned
 			// API. It is not part of the dashboard prefix the artifact claims.
@@ -584,18 +441,17 @@ func InitRouter() {
 			// artifact. The read-only prefix has no extra gates; the artifact
 			// forwards the core-owned analytics payloads. A runtime node does
 			// not host the artifact, so it is served by the controller.
-			migrated.GET("/analytic/init", analyticRouteHandler(analytic.GetAnalyticInit, modules.DispatchLegacy))
+			migrated.GET("/analytic/init", metricsadapter.Init)
 
 			// The self-check API moved into the selfcheck controller artifact.
 			// A runtime node does not host the artifact, so it is served by the
 			// core handler (which dispatches the agent's selfcheck-node task
 			// set) instead. The fix route keeps the secure-session step-up gate
 			// ahead of the dispatch.
-			migrated.GET("/self_check", selfcheckRouteHandler(selfcheckmodule.SelfCheck, modules.DispatchLegacy))
-			migrated.GET("/self_check/timeout", selfcheckRouteHandler(selfcheckmodule.TimeoutCheck, modules.DispatchLegacy))
+			migrated.GET("/self_check", selfcheckmodule.SelfCheck)
+			migrated.GET("/self_check/timeout", selfcheckmodule.TimeoutCheck)
 			migrated.POST("/self_check/:name/fix",
-				middleware.RequireSecureSession(),
-				selfcheckRouteHandler(selfcheckmodule.SelfCheckFix, modules.DispatchLegacy))
+				middleware.RequireSecureSession(), selfcheckmodule.SelfCheckFix)
 
 			// The backup archive download and the auto-backup configuration
 			// API moved into the backup controller artifact. The routes are
@@ -609,31 +465,31 @@ func InitRouter() {
 			// restore route stays on the setup group.
 			migrated.GET("/backup",
 				middleware.RequireSecureSession(), middleware.RejectInDemo(),
-				backupRouteHandler(backupmodule.CreateBackup, modules.DispatchLegacy))
+				runtimeOrArtifact(backupmodule.CreateBackup, modules.DispatchLegacy))
 			migrated.GET("/auto_backup",
-				backupRouteHandler(backupmodule.GetAutoBackupList, modules.DispatchLegacy))
+				runtimeOrArtifact(backupmodule.GetAutoBackupList, modules.DispatchLegacy))
 			migrated.GET("/auto_backup/:id",
-				backupRouteHandler(backupmodule.GetAutoBackup, modules.DispatchLegacy))
+				runtimeOrArtifact(backupmodule.GetAutoBackup, modules.DispatchLegacy))
 			migrated.POST("/auto_backup",
 				middleware.RequireSecureSession(),
-				backupRouteHandler(backupmodule.CreateAutoBackup, modules.DispatchLegacy))
+				runtimeOrArtifact(backupmodule.CreateAutoBackup, modules.DispatchLegacy))
 			migrated.POST("/auto_backup/:id",
 				middleware.RequireSecureSession(),
-				backupRouteHandler(backupmodule.ModifyAutoBackup, modules.DispatchLegacy))
+				runtimeOrArtifact(backupmodule.ModifyAutoBackup, modules.DispatchLegacy))
 			migrated.DELETE("/auto_backup/:id",
 				middleware.RequireSecureSession(),
-				backupRouteHandler(backupmodule.DestroyAutoBackup, modules.DispatchLegacy))
+				runtimeOrArtifact(backupmodule.DestroyAutoBackup, modules.DispatchLegacy))
 			// PATCH only un-deletes a soft-deleted auto-backup configuration;
 			// it does not replace application data or restart the process.
 			migrated.PATCH("/auto_backup/:id",
 				middleware.RequireSecureSession(), middleware.RejectInDemo(),
-				backupRouteHandler(backupmodule.RestoreAutoBackup, modules.DispatchLegacy))
+				runtimeOrArtifact(backupmodule.RestoreAutoBackup, modules.DispatchLegacy))
 			migrated.POST("/auto_backup/:id/run",
 				middleware.RequireSecureSession(), middleware.RejectInDemo(),
-				backupRouteHandler(backupmodule.RunAutoBackup, modules.DispatchLegacy))
+				runtimeOrArtifact(backupmodule.RunAutoBackup, modules.DispatchLegacy))
 			migrated.POST("/auto_backup/test_s3",
 				middleware.RequireSecureSession(), middleware.RejectInDemo(),
-				backupRouteHandler(backupmodule.TestS3Connection, modules.DispatchLegacy))
+				runtimeOrArtifact(backupmodule.TestS3Connection, modules.DispatchLegacy))
 
 			// The host setup wizard moved into the host-mode controller
 			// artifact. The routes are registered explicitly so the group
@@ -654,37 +510,37 @@ func InitRouter() {
 				middleware.RejectInDemo(), middleware.RequireSecureSession())
 			{
 				hostSetup.GET("/preview",
-					hostModeRouteHandler(hostmode.Preview, modules.DispatchLegacy))
+					runtimeOrArtifact(hostmode.Preview, modules.DispatchLegacy))
 				hostSetup.POST("/preview",
-					hostModeRouteHandler(hostmode.Preview, modules.DispatchLegacy))
+					runtimeOrArtifact(hostmode.Preview, modules.DispatchLegacy))
 				hostSetup.GET("/publickey",
-					hostModeRouteHandler(hostmode.GetPublicKey, modules.DispatchLegacy))
+					runtimeOrArtifact(hostmode.GetPublicKey, modules.DispatchLegacy))
 			}
 			hostSetupVerified := hostSetup.Group("",
 				middleware.RequireVerifiedTwoFactorOrProxy(hostmode.HostSetupTwoFactorMessage))
 			{
 				hostSetupVerified.POST("/keypair",
-					hostModeRouteHandler(hostmode.GenerateKeypair, modules.DispatchLegacy))
+					runtimeOrArtifact(hostmode.GenerateKeypair, modules.DispatchLegacy))
 				hostSetupVerified.DELETE("/keypair",
-					hostModeRouteHandler(hostmode.DeleteKeypair, modules.DispatchLegacy))
+					runtimeOrArtifact(hostmode.DeleteKeypair, modules.DispatchLegacy))
 				hostSetupVerified.GET("/ssh-targets",
-					hostModeRouteHandler(hostmode.SSHTargets, modules.DispatchLegacy))
+					runtimeOrArtifact(hostmode.SSHTargets, modules.DispatchLegacy))
 				hostSetupVerified.POST("/connection",
-					hostModeRouteHandler(hostmode.TestConnection, modules.DispatchLegacy))
+					runtimeOrArtifact(hostmode.TestConnection, modules.DispatchLegacy))
 				hostSetupVerified.POST("/discover",
-					hostModeRouteHandler(hostmode.Discover, modules.DispatchLegacy))
+					runtimeOrArtifact(hostmode.Discover, modules.DispatchLegacy))
 				hostSetupVerified.POST("/diagnose",
-					hostModeRouteHandler(hostmode.Diagnose, modules.DispatchLegacy))
+					runtimeOrArtifact(hostmode.Diagnose, modules.DispatchLegacy))
 				hostSetupVerified.POST("/verify",
-					hostModeRouteHandler(hostmode.Verify, modules.DispatchLegacy))
+					runtimeOrArtifact(hostmode.Verify, modules.DispatchLegacy))
 				hostSetupVerified.POST("/host-key/scan",
-					hostModeRouteHandler(hostmode.ScanHostKey, modules.DispatchLegacy))
+					runtimeOrArtifact(hostmode.ScanHostKey, modules.DispatchLegacy))
 				hostSetupVerified.POST("/host-key/trust",
-					hostModeRouteHandler(hostmode.TrustScannedHostKey, modules.DispatchLegacy))
+					runtimeOrArtifact(hostmode.TrustScannedHostKey, modules.DispatchLegacy))
 				hostSetupVerified.POST("/host-key/replace",
-					hostModeRouteHandler(hostmode.ReplaceHostKey, modules.DispatchLegacy))
+					runtimeOrArtifact(hostmode.ReplaceHostKey, modules.DispatchLegacy))
 				hostSetupVerified.DELETE("/host-key",
-					hostModeRouteHandler(hostmode.DeleteHostKey, modules.DispatchLegacy))
+					runtimeOrArtifact(hostmode.DeleteHostKey, modules.DispatchLegacy))
 			}
 
 			migrated.GET("/notifications", modules.DispatchLegacy)
@@ -716,37 +572,37 @@ func InitRouter() {
 			// node is served by the core handler because a minimal agent cannot
 			// host a controller artifact. The revocation WebSocket stays
 			// core-owned on the WebSocket group below.
-			migrated.GET("/certs", certStoreRouteHandler(certstore.GetCertList, modules.DispatchLegacy))
-			migrated.GET("/certs/:id", certStoreRouteHandler(certstore.GetCert, modules.DispatchLegacy))
-			migrated.POST("/certs/:id/download", certStoreRouteHandler(certstore.DownloadCert, modules.DispatchLegacy))
-			migrated.POST("/cert_recommendation", certStoreRouteHandler(certstore.RecommendCert, modules.DispatchLegacy))
+			migrated.GET("/certs", runtimeOrArtifact(certstore.GetCertList, modules.DispatchLegacy))
+			migrated.GET("/certs/:id", runtimeOrArtifact(certstore.GetCert, modules.DispatchLegacy))
+			migrated.POST("/certs/:id/download", runtimeOrArtifact(certstore.DownloadCert, modules.DispatchLegacy))
+			migrated.POST("/cert_recommendation", runtimeOrArtifact(certstore.RecommendCert, modules.DispatchLegacy))
 			migrated.POST("/certs",
 				middleware.RequireSecureSession(),
-				certStoreRouteHandler(certstore.AddCert, modules.DispatchLegacy))
+				runtimeOrArtifact(certstore.AddCert, modules.DispatchLegacy))
 			migrated.POST("/certs/:id",
 				middleware.RequireSecureSession(),
-				certStoreRouteHandler(certstore.ModifyCert, modules.DispatchLegacy))
+				runtimeOrArtifact(certstore.ModifyCert, modules.DispatchLegacy))
 			migrated.DELETE("/certs/:id",
 				middleware.RequireSecureSession(),
-				certStoreRouteHandler(certstore.RemoveCert, modules.DispatchLegacy))
+				runtimeOrArtifact(certstore.RemoveCert, modules.DispatchLegacy))
 			migrated.POST("/cert_import",
 				middleware.RequireSecureSession(),
-				certStoreRouteHandler(certstore.ImportExistingCert, modules.DispatchLegacy))
+				runtimeOrArtifact(certstore.ImportExistingCert, modules.DispatchLegacy))
 			migrated.POST("/cert_discover_new",
 				middleware.RequireSecureSession(),
-				certStoreRouteHandler(certstore.DiscoverNewCerts, modules.DispatchLegacy))
+				runtimeOrArtifact(certstore.DiscoverNewCerts, modules.DispatchLegacy))
 			migrated.POST("/cert_parse_archive",
 				middleware.RequireSecureSession(),
-				certStoreRouteHandler(certstore.ParseCertificateArchive, modules.DispatchLegacy))
+				runtimeOrArtifact(certstore.ParseCertificateArchive, modules.DispatchLegacy))
 			migrated.PUT("/cert_sync",
 				middleware.RequireSecureSession(),
-				certStoreRouteHandler(certstore.SyncCertificate, modules.DispatchLegacy))
+				runtimeOrArtifact(certstore.SyncCertificate, modules.DispatchLegacy))
 			migrated.POST("/self_signed_cert",
 				middleware.RequireSecureSession(),
-				certStoreRouteHandler(certstore.GenerateSelfSignedCert, modules.DispatchLegacy))
+				runtimeOrArtifact(certstore.GenerateSelfSignedCert, modules.DispatchLegacy))
 			migrated.POST("/self_signed_cert/:id",
 				middleware.RequireSecureSession(),
-				certStoreRouteHandler(certstore.ModifySelfSignedCert, modules.DispatchLegacy))
+				runtimeOrArtifact(certstore.ModifySelfSignedCert, modules.DispatchLegacy))
 
 			// The ACME management API moved into the acme controller artifact:
 			// account CRUD, registration and key rotation, DNS credentials and
@@ -759,47 +615,47 @@ func InitRouter() {
 			// node's acme-node module. Certificate issuance stays core-owned on
 			// the WebSocket group below.
 			migrated.GET("/certificate/dns_providers",
-				acmeRouteHandler(acme.GetDNSProvidersList, modules.DispatchLegacy))
+				runtimeOrArtifact(acme.GetDNSProvidersList, modules.DispatchLegacy))
 			migrated.GET("/certificate/dns_provider/:code",
-				acmeRouteHandler(acme.GetDNSProvider, modules.DispatchLegacy))
+				runtimeOrArtifact(acme.GetDNSProvider, modules.DispatchLegacy))
 			migrated.GET("/dns_credentials",
-				acmeRouteHandler(acme.GetDnsCredentialList, modules.DispatchLegacy))
+				runtimeOrArtifact(acme.GetDnsCredentialList, modules.DispatchLegacy))
 			migrated.GET("/dns_credentials/:id",
-				acmeRouteHandler(acme.GetDnsCredential, modules.DispatchLegacy))
+				runtimeOrArtifact(acme.GetDnsCredential, modules.DispatchLegacy))
 			migrated.POST("/dns_credentials",
 				middleware.RequireSecureSession(),
-				acmeRouteHandler(acme.AddDnsCredential, modules.DispatchLegacy))
+				runtimeOrArtifact(acme.AddDnsCredential, modules.DispatchLegacy))
 			migrated.POST("/dns_credentials/:id",
 				middleware.RequireSecureSession(),
-				acmeRouteHandler(acme.EditDnsCredential, modules.DispatchLegacy))
+				runtimeOrArtifact(acme.EditDnsCredential, modules.DispatchLegacy))
 			migrated.DELETE("/dns_credentials/:id",
 				middleware.RequireSecureSession(),
-				acmeRouteHandler(acme.DeleteDnsCredential, modules.DispatchLegacy))
+				runtimeOrArtifact(acme.DeleteDnsCredential, modules.DispatchLegacy))
 
 			migrated.GET("/acme_users",
-				acmeRouteHandler(acme.GetAcmeUserList, modules.DispatchLegacy))
+				runtimeOrArtifact(acme.GetAcmeUserList, modules.DispatchLegacy))
 			migrated.GET("/acme_users/:id",
-				acmeRouteHandler(acme.GetAcmeUser, modules.DispatchLegacy))
+				runtimeOrArtifact(acme.GetAcmeUser, modules.DispatchLegacy))
 			migrated.POST("/acme_users",
 				middleware.RequireSecureSession(),
-				acmeRouteHandler(acme.CreateAcmeUser, modules.DispatchLegacy))
+				runtimeOrArtifact(acme.CreateAcmeUser, modules.DispatchLegacy))
 			migrated.POST("/acme_users/:id",
 				middleware.RequireSecureSession(),
-				acmeRouteHandler(acme.ModifyAcmeUser, modules.DispatchLegacy))
+				runtimeOrArtifact(acme.ModifyAcmeUser, modules.DispatchLegacy))
 			// Registration creates an account on the upstream CA and rotation
 			// changes its key there, so both keep the demo refusal.
 			migrated.POST("/acme_users/:id/register",
 				middleware.RequireSecureSession(), middleware.RejectInDemo(),
-				acmeRouteHandler(acme.RegisterAcmeUser, modules.DispatchLegacy))
+				runtimeOrArtifact(acme.RegisterAcmeUser, modules.DispatchLegacy))
 			migrated.POST("/acme_users/:id/rotate",
 				middleware.RequireSecureSession(), middleware.RejectInDemo(),
-				acmeRouteHandler(acme.RotateAcmeUser, modules.DispatchLegacy))
+				runtimeOrArtifact(acme.RotateAcmeUser, modules.DispatchLegacy))
 			migrated.DELETE("/acme_users/:id",
 				middleware.RequireSecureSession(),
-				acmeRouteHandler(acme.DestroyAcmeUser, modules.DispatchLegacy))
+				runtimeOrArtifact(acme.DestroyAcmeUser, modules.DispatchLegacy))
 			migrated.PATCH("/acme_users/:id",
 				middleware.RequireSecureSession(),
-				acmeRouteHandler(acme.RecoverAcmeUser, modules.DispatchLegacy))
+				runtimeOrArtifact(acme.RecoverAcmeUser, modules.DispatchLegacy))
 
 			// The DNS domain, record and DDNS management API moved into the
 			// dns controller artifact. The routes are registered explicitly so
@@ -836,13 +692,10 @@ func InitRouter() {
 			// core-owned.
 			registerNginxManagementHTTPRoutes(migrated)
 
-			// The nginx log HTTP API moved into the log-store daemon
-			// artifact together with the indexer, the searcher and the
-			// analytics service. The page, its feature flag, the public geo
-			// boundary route and the log streaming WebSocket stay core-owned.
-			// The routes are registered explicitly so the group middleware runs
-			// before the artifact dispatch and every mutation keeps its
-			// pre-migration gates. A runtime node is served by the core handler
+			// The log HTTP API stays controller-owned but no longer indexes.
+			// Search and dashboard are forwarded to the selected node's
+			// log-index module; the page, public geo boundary route and log
+			// streaming WebSocket stay core-owned.
 			// because a minimal agent cannot host a controller artifact.
 			registerLogStoreHTTPRoutes(migrated)
 
@@ -886,19 +739,19 @@ func InitRouter() {
 			// artifact is disabled or removed. It is registered here with its
 			// original group middleware and is not claimed by the artifact.
 			nodesmodule.InitWebSocketRouter(w)
-			w.GET("/geolite/download", modules.DispatchLegacyWS)
+			w.GET("/geolite/download", geoliteDownloadHandler)
 			// The dashboard analytics streams moved into the metrics-display
 			// artifact. One process per upgrade serves all three endpoints; the
 			// original path travels in NGINX_UI_PLUGIN_PATH. A runtime node
 			// does not host the artifact, so its streams are served by the
 			// controller from the agent.
-			w.GET("/analytic", analyticRouteHandler(analytic.Analytic, modules.DispatchLegacyWS))
-			w.GET("/analytic/intro", analyticRouteHandler(analytic.GetNodeStat, modules.DispatchLegacyWS))
-			w.GET("/analytic/nodes", analyticRouteHandler(analytic.GetNodesAnalytic, modules.DispatchLegacyWS))
+			w.GET("/analytic", metricsadapter.Stream)
+			w.GET("/analytic/intro", metricsadapter.Intro)
+			w.GET("/analytic/nodes", runtimeOrArtifact(analytic.GetNodesAnalytic, modules.DispatchLegacyWS))
 			// The self-check probe moved into the selfcheck artifact. A
 			// runtime node keeps the core handler because the minimal agent
 			// cannot host a controller artifact.
-			w.GET("/self_check/websocket", selfcheckRouteHandler(selfcheckmodule.CheckWebSocket, modules.DispatchLegacyWS))
+			w.GET("/self_check/websocket", selfcheckmodule.CheckWebSocket)
 			// Certificate revocation stays in the core process: it talks to a
 			// real ACME CA and must run behind the secure-session step-up and
 			// the demo refusal. The artifact claims the HTTP certificate

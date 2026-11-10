@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	wsutil "github.com/0xJacky/Nginx-UI/internal/websocket"
 	"io"
 	"os"
 	"runtime"
@@ -12,8 +13,6 @@ import (
 	"fmt"
 	"github.com/0xJacky/Nginx-UI/internal/agentclient"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
-	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog"
 	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog/utils"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
@@ -36,7 +35,7 @@ func getLogPath(control *controlStruct) (logPath string, err error) {
 		logPath = control.Path
 		// Check if logPath is under one of the paths in LogDirWhiteList
 		if !utils.IsValidLogPath(logPath) {
-			return "", nginx_log.ErrLogPathIsNotUnderTheLogDirWhiteList
+			return "", ErrLogPathIsNotUnderTheLogDirWhiteList
 		}
 		return
 	}
@@ -47,7 +46,7 @@ func getLogPath(control *controlStruct) (logPath string, err error) {
 		path := nginx.GetErrorLogPath()
 
 		if path == "" {
-			err = nginx_log.ErrErrorLogPathIsEmpty
+			err = ErrErrorLogPathIsEmpty
 			return
 		}
 
@@ -58,7 +57,7 @@ func getLogPath(control *controlStruct) (logPath string, err error) {
 		path := nginx.GetAccessLogPath()
 
 		if path == "" {
-			err = nginx_log.ErrAccessLogPathIsEmpty
+			err = ErrAccessLogPathIsEmpty
 			return
 		}
 
@@ -67,7 +66,7 @@ func getLogPath(control *controlStruct) (logPath string, err error) {
 
 	// check if logPath is under one of the paths in LogDirWhiteList
 	if !utils.IsValidLogPath(logPath) {
-		return "", nginx_log.ErrLogPathIsNotUnderTheLogDirWhiteList
+		return "", ErrLogPathIsNotUnderTheLogDirWhiteList
 	}
 	return
 }
@@ -148,7 +147,7 @@ func tailLocalNginxLog(done <-chan struct{}, writer *helper.SafeWebSocketWriter,
 
 		stat, err := nginx.Stat(logPath)
 		if os.IsNotExist(err) {
-			reportLogError(errChan, cosy.WrapErrorWithParams(nginx_log.ErrLogFileNotExists, logPath))
+			reportLogError(errChan, cosy.WrapErrorWithParams(ErrLogFileNotExists, logPath))
 			return
 		}
 		if err != nil {
@@ -157,7 +156,7 @@ func tailLocalNginxLog(done <-chan struct{}, writer *helper.SafeWebSocketWriter,
 		}
 
 		if !stat.Mode().IsRegular() {
-			reportLogError(errChan, cosy.WrapErrorWithParams(nginx_log.ErrLogFileNotRegular, logPath))
+			reportLogError(errChan, cosy.WrapErrorWithParams(ErrLogFileNotRegular, logPath))
 			return
 		}
 
@@ -224,7 +223,7 @@ func tailSFTPNginxLog(done <-chan struct{}, writer *helper.SafeWebSocketWriter, 
 
 		stat, err := nginx.Stat(logPath)
 		if os.IsNotExist(err) {
-			reportLogError(errChan, cosy.WrapErrorWithParams(nginx_log.ErrLogFileNotExists, logPath))
+			reportLogError(errChan, cosy.WrapErrorWithParams(ErrLogFileNotExists, logPath))
 			return
 		}
 		if err != nil {
@@ -232,7 +231,7 @@ func tailSFTPNginxLog(done <-chan struct{}, writer *helper.SafeWebSocketWriter, 
 			return
 		}
 		if !stat.Mode().IsRegular() {
-			reportLogError(errChan, cosy.WrapErrorWithParams(nginx_log.ErrLogFileNotRegular, logPath))
+			reportLogError(errChan, cosy.WrapErrorWithParams(ErrLogFileNotRegular, logPath))
 			return
 		}
 
@@ -334,7 +333,7 @@ func handleLogControl(done <-chan struct{}, keepalive *helper.WebSocketKeepalive
 		}
 
 		if msgType != websocket.TextMessage {
-			reportLogError(errChan, nginx_log.ErrInvalidWebSocketMessageType)
+			reportLogError(errChan, ErrInvalidWebSocketMessageType)
 			return
 		}
 
@@ -355,11 +354,8 @@ func handleLogControl(done <-chan struct{}, keepalive *helper.WebSocketKeepalive
 
 // Log handles websocket connection for real-time log viewing
 func Log(c *gin.Context) {
-	var upGrader = websocket.Upgrader{
-		CheckOrigin: middleware.CheckWebSocketOrigin,
-	}
 	// upgrade http to websocket
-	ws, err := upGrader.Upgrade(c.Writer, c.Request, nil)
+	ws, err := wsutil.Upgrade(c)
 	if err != nil {
 		logger.Error(err)
 		return
@@ -447,7 +443,7 @@ func tailRuntimeNginxLog(done <-chan struct{}, writer *helper.SafeWebSocketWrite
 		}
 	}
 	if path == "" {
-		reportLogError(errChan, nginx_log.ErrLogFileNotExists)
+		reportLogError(errChan, ErrLogFileNotExists)
 		return
 	}
 	seen := 0

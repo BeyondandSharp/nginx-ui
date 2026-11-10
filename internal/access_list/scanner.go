@@ -1,6 +1,7 @@
 package access_list
 
 import (
+	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"strings"
 )
 
@@ -65,7 +66,7 @@ type token struct {
 }
 
 func (s *scanner) next() (token, error) {
-	for s.pos < len(s.src) && isSpace(s.src[s.pos]) {
+	for s.pos < len(s.src) && helper.IsSpaceByte(s.src[s.pos]) {
 		s.pos++
 	}
 	if s.pos >= len(s.src) {
@@ -99,7 +100,7 @@ func (s *scanner) next() (token, error) {
 	var b strings.Builder
 	for s.pos < len(s.src) {
 		c := s.src[s.pos]
-		if isSpace(c) || c == ';' || c == '{' || c == '}' {
+		if helper.IsSpaceByte(c) || c == ';' || c == '{' || c == '}' {
 			break
 		}
 		// ${name} is a variable, not a block.
@@ -169,10 +170,6 @@ func (s *scanner) skipRawBlock() (int, error) {
 		s.pos++
 	}
 	return 0, ErrConfigSyntax
-}
-
-func isSpace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
 }
 
 // parseStatements parses src into a statement tree. Offsets are relative to

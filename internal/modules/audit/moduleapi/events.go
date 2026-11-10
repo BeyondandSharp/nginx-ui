@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"github.com/0xJacky/Nginx-UI/internal/modulekit"
 	"net/http"
 	"net/url"
 	"time"
@@ -47,7 +48,7 @@ func eventQuery(values url.Values) (storageapi.Query, *Response) {
 	}
 	if since := values.Get("since"); since != "" {
 		if _, err := time.Parse(time.RFC3339, since); err != nil {
-			response := jsonResponse(http.StatusBadRequest, map[string]string{
+			response := modulekit.JSONResponse(http.StatusBadRequest, map[string]string{
 				"message": "since must be RFC 3339",
 			})
 			return query, &response
@@ -59,7 +60,7 @@ func eventQuery(values url.Values) (storageapi.Query, *Response) {
 	}
 	raw, err := json.Marshal(where)
 	if err != nil {
-		response := ErrorResponse(http.StatusInternalServerError, err.Error())
+		response := modulekit.ErrorResponse(http.StatusInternalServerError, err.Error())
 		return query, &response
 	}
 	query.Where = raw
@@ -76,7 +77,7 @@ func (s *Server) listEvents(ctx context.Context, values url.Values) Response {
 	if err != nil {
 		return storageErrorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, map[string]any{"events": events})
+	return modulekit.JSONResponse(http.StatusOK, map[string]any{"events": events})
 }
 
 // exportEvents downloads the matching entries as JSONL (default) or CSV, capped

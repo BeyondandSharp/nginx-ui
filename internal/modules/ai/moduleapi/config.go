@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/0xJacky/Nginx-UI/internal/modulekit"
 	"net/http"
 	"slices"
 	"strings"
@@ -103,7 +104,7 @@ func (s *Server) chatModels(ctx context.Context) Response {
 	if err != nil {
 		return storageErrorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, map[string]any{
+	return modulekit.JSONResponse(http.StatusOK, map[string]any{
 		"default_model": data.Model,
 		"models":        data.ChatModels,
 	})
@@ -134,7 +135,7 @@ func (s *Server) saveChatModels(ctx context.Context, body string) Response {
 			return validationError("Models", "Name is a required field")
 		}
 		if _, ok := seen[name]; ok {
-			return jsonResponse(http.StatusBadRequest, llmclient.ErrDuplicateChatModel)
+			return modulekit.JSONResponse(http.StatusBadRequest, llmclient.ErrDuplicateChatModel)
 		}
 		seen[name] = struct{}{}
 		preset := entry.ThinkingPreset
@@ -142,13 +143,13 @@ func (s *Server) saveChatModels(ctx context.Context, body string) Response {
 			preset = "none"
 		}
 		if !slices.Contains(llmclient.ThinkingPresets, preset) {
-			return jsonResponse(http.StatusBadRequest, &llmclient.Error{
+			return modulekit.JSONResponse(http.StatusBadRequest, &llmclient.Error{
 				Scope: "llm", Code: 40204, Message: "Unknown thinking preset: {0}", Params: []string{preset},
 			})
 		}
 		for level := range entry.ThinkingParams {
 			if !slices.Contains(llmclient.ThinkingLevels, level) {
-				return jsonResponse(http.StatusBadRequest, &llmclient.Error{
+				return modulekit.JSONResponse(http.StatusBadRequest, &llmclient.Error{
 					Scope: "llm", Code: 40205, Message: "Unknown thinking level: {0}", Params: []string{level},
 				})
 			}
@@ -178,7 +179,7 @@ func (s *Server) saveChatModels(ctx context.Context, body string) Response {
 	if stored.ChatModels == nil {
 		stored.ChatModels = []configChatModel{}
 	}
-	return jsonResponse(http.StatusOK, map[string]any{
+	return modulekit.JSONResponse(http.StatusOK, map[string]any{
 		"default_model": stored.Model,
 		"models":        stored.ChatModels,
 	})

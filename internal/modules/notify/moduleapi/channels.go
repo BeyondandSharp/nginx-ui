@@ -3,6 +3,7 @@ package moduleapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/0xJacky/Nginx-UI/internal/modulekit"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -116,7 +117,7 @@ func (s *Server) listChannels(ctx context.Context, values url.Values, readOnlyTo
 			channels[index].Config = redactConfig(channels[index].Config)
 		}
 	}
-	return jsonResponse(http.StatusOK, dataList{
+	return modulekit.JSONResponse(http.StatusOK, dataList{
 		Data: channels,
 		Pagination: paginationPayload{
 			Total: total, PerPage: pageSize, CurrentPage: page,
@@ -137,7 +138,7 @@ func (s *Server) getChannel(ctx context.Context, id string, readOnlyToken bool) 
 	if readOnlyToken {
 		item.Config = redactConfig(item.Config)
 	}
-	return jsonResponse(http.StatusOK, item)
+	return modulekit.JSONResponse(http.StatusOK, item)
 }
 
 // channelCreatePayload mirrors the binding rules of the builtin create handler:
@@ -202,7 +203,7 @@ func (s *Server) createChannel(ctx context.Context, body string) Response {
 	if err != nil {
 		return storageErrorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, item)
+	return modulekit.JSONResponse(http.StatusOK, item)
 }
 
 func (s *Server) updateChannel(ctx context.Context, id string, body string) Response {
@@ -258,14 +259,14 @@ func (s *Server) updateChannel(ctx context.Context, id string, body string) Resp
 	if err != nil {
 		return storageErrorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, item)
+	return modulekit.JSONResponse(http.StatusOK, item)
 }
 
 func (s *Server) deleteChannel(ctx context.Context, id string) Response {
 	if err := s.store.Delete(ctx, ChannelCollection, id, nil); err != nil {
 		return storageErrorResponse(err)
 	}
-	return noContentResponse()
+	return modulekit.NoContentResponse()
 }
 
 // bindChannelBody decodes the JSON action body. A malformed body answers the

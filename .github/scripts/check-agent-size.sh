@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fail when the agent binary exceeds the size budget. The default hard cap is
-# 25 MiB; the project target is 20 MiB for a stripped linux/amd64 build.
+# 12 MiB; the current stripped linux/amd64 build is about 9.1 MiB.
 set -euo pipefail
 
 binary="${1:-}"
@@ -9,7 +9,7 @@ if [[ -z "$binary" || ! -f "$binary" ]]; then
   exit 2
 fi
 
-limit="${AGENT_SIZE_LIMIT:-26214400}" # 25 MiB
+limit="${AGENT_SIZE_LIMIT:-12582912}" # 12 MiB
 size="$(stat -c%s "$binary")"
 
 printf 'agent size: %s bytes (limit %s bytes)\n' "$size" "$limit"

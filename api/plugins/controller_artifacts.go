@@ -24,17 +24,10 @@ type controllerArtifactSpec struct {
 
 var controllerArtifactSpecs = []controllerArtifactSpec{
 	{Name: "license", Entry: "nginx-license-module", Artifact: "nginx-license-module", Version: "1.0.0"},
-	{Name: "geoip", Entry: "nginx-geoip-module", Artifact: "nginx-geoip-module", Version: "1.0.0"},
 	{Name: "notify", Entry: "nginx-notify-module", Artifact: "nginx-notify-module", Version: "1.0.0",
 		Pages: []string{"/notifications"}},
-	{Name: "metrics-display", Entry: "nginx-metrics-display-module", Artifact: "nginx-metrics-display-module", Version: "1.0.0",
-		Features: []string{"dashboard"}, Pages: []string{"/dashboard"}},
 	{Name: "audit", Entry: "nginx-audit-module", Artifact: "nginx-audit-module", Version: "1.0.0"},
 	{Name: "ai", Entry: "nginx-ai-module", Artifact: "nginx-ai-module", Version: "1.0.0"},
-	{Name: "selfcheck", Entry: "nginx-selfcheck-controller-module", Artifact: "nginx-selfcheck-controller-module", Version: "1.0.0",
-		Features: []string{"selfcheck"}, Pages: []string{"/system/self_check"}},
-	{Name: "terminal", Entry: "nginx-terminal-controller-module", Artifact: "nginx-terminal-controller-module", Version: "1.0.0",
-		Features: []string{"terminal"}, Pages: []string{"/terminal"}},
 	{Name: "upgrade", Entry: "nginx-upgrade-module", Artifact: "nginx-upgrade-module", Version: "1.0.0",
 		Pages: []string{"/system/upgrade"}},
 	{Name: "cert-store", Entry: "nginx-cert-store-module", Artifact: "nginx-cert-store-module", Version: "1.0.0",
@@ -46,10 +39,6 @@ var controllerArtifactSpecs = []controllerArtifactSpec{
 	{Name: "acme", Entry: "nginx-acme-controller-module", Artifact: "nginx-acme-controller-module", Version: "1.0.0"},
 	{Name: "nginx-management", Entry: "nginx-nginx-management-module", Artifact: "nginx-nginx-management-module", Version: "1.0.0",
 		Pages: []string{"/sites", "/snippets", "/streams", "/access-lists", "/config", "/upstream", "/ingresses"}},
-	// The log-store artifact renders no page of its own: the /nginx_log page,
-	// its feature flag, the public geo boundary route and the log streaming
-	// WebSocket belong to the built-in log-management module.
-	{Name: "log-store", Entry: "nginx-log-store-module", Artifact: "nginx-log-store-module", Version: "1.0.0"},
 	// The backup artifact serves the archive download and the auto-backup
 	// configuration API. Restore and the auto-backup cron runner stay
 	// core-owned, so the page belongs to the artifact while the feature does
@@ -153,20 +142,12 @@ func installControllerArtifact(host *coremodules.Host, name string) error {
 	switch name {
 	case "license":
 		return installLicenseModule(host)
-	case "geoip":
-		return installGeoIPModule(host)
 	case "notify":
 		return installNotifyModule(host)
-	case "metrics-display":
-		return installMetricsDisplayModule(host)
 	case "audit":
 		return installAuditModule(host)
 	case "ai":
 		return installAIModule(host)
-	case "selfcheck":
-		return installSelfcheckModule(host)
-	case "terminal":
-		return installTerminalModule(host)
 	case "upgrade":
 		return installUpgradeModule(host)
 	case "cert-store":
@@ -177,8 +158,6 @@ func installControllerArtifact(host *coremodules.Host, name string) error {
 		return installAcmeModule(host)
 	case "nginx-management":
 		return installNginxManagementModule(host)
-	case "log-store":
-		return installLogStoreModule(host)
 	case "backup":
 		return installBackupModule(host)
 	case "host-mode":

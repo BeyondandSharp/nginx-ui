@@ -1,12 +1,12 @@
 package upstream
 
 import (
+	wsutil "github.com/0xJacky/Nginx-UI/internal/websocket"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/helper"
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/upstream"
 	"github.com/gin-gonic/gin"
@@ -62,12 +62,9 @@ func AvailabilityWebSocket(c *gin.Context) {
 		serveRuntimeAvailabilityWS(c)
 		return
 	}
-	var upGrader = websocket.Upgrader{
-		CheckOrigin: middleware.CheckWebSocketOrigin,
-	}
 
 	// Upgrade HTTP to WebSocket
-	ws, err := upGrader.Upgrade(c.Writer, c.Request, nil)
+	ws, err := wsutil.Upgrade(c)
 	if err != nil {
 		logger.Error(err)
 		return

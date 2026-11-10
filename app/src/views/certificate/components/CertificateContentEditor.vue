@@ -4,7 +4,7 @@ import { CopyOutlined, FileZipOutlined, InboxOutlined } from '@antdv-next/icons'
 import certApi from '@/api/cert'
 import config from '@/api/config'
 import CodeEditor from '@/components/CodeEditor'
-import { copyText } from '@/lib/helper'
+import { useCopyToClipboard } from '@/composables/useCopyToClipboard'
 import CertificateFileUpload from './CertificateFileUpload.vue'
 
 interface Props {
@@ -16,6 +16,7 @@ interface Props {
 defineProps<Props>()
 
 const { message } = App.useApp()
+const copyToClipboard = useCopyToClipboard()
 
 // Use defineModel for two-way binding
 const data = defineModel<Cert>('data', { required: true })
@@ -96,21 +97,6 @@ async function autoGeneratePaths(fileName: string, _type: 'certificate' | 'key')
   // Auto-fill key path if empty
   if (!data.value.ssl_certificate_key_path) {
     data.value.ssl_certificate_key_path = `${certDir}/private.key`
-  }
-}
-
-async function copyToClipboard(text: string, label: string) {
-  if (!text) {
-    message.warning($gettext('Nothing to copy'))
-    return
-  }
-  try {
-    await copyText(text)
-    message.success($gettext(`{label} copied to clipboard`).replace('{label}', label))
-  }
-  catch (error) {
-    console.error(error)
-    message.error($gettext('Failed to copy to clipboard'))
   }
 }
 

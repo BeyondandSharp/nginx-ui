@@ -86,6 +86,11 @@ export {
   urlJoin,
 }
 
+export { decodeBase64Url, encodeBase64Url } from './base64url'
 export { copyText } from './clipboard'
 export { clearFingerprintCache, getBrowserFingerprint } from './fingerprint'
+
+export { asRecord, isPlainObject, isRecord } from './guards'
+export type { PlainObject } from './guards'
 export { getBrowserLanguage } from './i18n'
+export { formatSocketAddress } from './socketAddress'

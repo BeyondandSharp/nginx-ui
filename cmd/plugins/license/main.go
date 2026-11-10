@@ -2,47 +2,29 @@
 package main
 
 import (
-	"bufio"
-	"encoding/json"
+	"context"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/license"
+	"github.com/0xJacky/Nginx-UI/internal/modulekit"
+	"github.com/0xJacky/Nginx-UI/internal/moduleworker"
 )
 
-type request struct {
-	Action string `json:"action"`
-	Params struct {
-		Method string `json:"method"`
-		Path   string `json:"path"`
-	} `json:"params"`
-}
-
 func main() {
-	scanner := bufio.NewScanner(os.Stdin)
-	scanner.Buffer(make([]byte, 0, 64<<10), 8<<20)
-	encoder := json.NewEncoder(os.Stdout)
-	for scanner.Scan() {
-		var input request
-		if err := json.Unmarshal(scanner.Bytes(), &input); err != nil {
-			_ = encoder.Encode(map[string]string{"error": "invalid request"})
-			continue
-		}
-		payload, err := handle(input)
+	moduleworker.Run[modulekit.Params](moduleworker.Options{
+		BufferSize: 8 << 20,
+	}, func(_ context.Context, params modulekit.Params) modulekit.Response {
+		payload, err := handlePath(params.Path)
 		if err != nil {
-			_ = encoder.Encode(map[string]any{"status": 500, "content_type": "application/json", "body": fmt.Sprintf(`{"message":%q}`, err.Error())})
-			continue
+			return modulekit.JSONResponse(500, map[string]string{"message": err.Error()})
 		}
-		_ = encoder.Encode(payload)
-	}
+		return modulekit.JSONResponse(200, payload)
+	})
 }
 
-func handle(input request) (any, error) {
-	if input.Action != "http" {
-		return nil, fmt.Errorf("unsupported action %q", input.Action)
-	}
-	switch strings.TrimSuffix(input.Params.Path, "/") {
+func handlePath(path string) (any, error) {
+	switch strings.TrimSuffix(path, "/") {
 	case "/api/licenses":
 		return license.GetLicenseInfo()
 	case "/api/licenses/backend":
@@ -52,5 +34,5 @@ func handle(input request) (any, error) {
 	case "/api/licenses/stats":
 		return license.GetLicenseStats()
 	}
-	return nil, fmt.Errorf("unknown path %q", input.Params.Path)
+	return nil, fmt.Errorf("unknown path %q", path)
 }

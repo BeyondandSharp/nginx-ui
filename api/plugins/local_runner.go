@@ -18,7 +18,7 @@ func (localRunner) Modules() []nodemodule.Module {
 	modules := make([]nodemodule.Module, 0, len(states))
 	for _, state := range states {
 		modules = append(modules, nodemodule.Module{
-			Scope: "local", Name: state.Name, Version: state.Version,
+			Scope: "local", Name: state.Name, Version: state.Version, Description: state.Description,
 			Installed: state.Installed, Enabled: state.Enabled, Active: state.Active,
 			Kind: state.Kind, Runtime: state.Runtime, Builtin: state.Builtin,
 			Mandatory: state.Mandatory, Routes: state.Routes,

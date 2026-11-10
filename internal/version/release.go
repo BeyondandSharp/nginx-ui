@@ -45,17 +45,9 @@ func (t *TRelease) GetAssetsMap() (m map[string]TReleaseAsset) {
 	return
 }
 
+// NewHTTPClient returns the HTTP client release lookups use.
 func NewHTTPClient() (*http.Client, error) {
-	if settings.HTTPSettings.HTTPProxy == "" {
-		return http.DefaultClient, nil
-	}
-
-	clientTransport, err := transport.NewTransport(transport.WithProxy(settings.HTTPSettings.HTTPProxy))
-	if err != nil {
-		return nil, err
-	}
-
-	return &http.Client{Transport: clientTransport}, nil
+	return transport.NewHTTPClient(settings.HTTPSettings.HTTPProxy)
 }
 
 func getLatestRelease() (data TRelease, err error) {

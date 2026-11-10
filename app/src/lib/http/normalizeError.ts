@@ -1,10 +1,5 @@
 import type { CosyError } from './types'
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined
-}
+import { asRecord } from '@/lib/helper'
 
 export function shouldLogoutOnAuthFailure(error: unknown, token: string): boolean {
   const failure = asRecord(error)

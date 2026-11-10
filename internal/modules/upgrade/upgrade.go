@@ -8,11 +8,10 @@ package upgrademodule
 
 import (
 	"github.com/0xJacky/Nginx-UI/internal/helper"
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/upgrader"
+	wsutil "github.com/0xJacky/Nginx-UI/internal/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/gorilla/websocket"
 	"github.com/uozi-tech/cosy/logger"
 )
 
@@ -42,11 +41,8 @@ type CoreUpgradeResp struct {
 // it explicitly with the secure-session and demo guards; the upgrade artifact
 // never claims this path.
 func PerformCoreUpgrade(c *gin.Context) {
-	var upGrader = websocket.Upgrader{
-		CheckOrigin: middleware.CheckWebSocketOrigin,
-	}
 	// upgrade http to websocket
-	ws, err := upGrader.Upgrade(c.Writer, c.Request, nil)
+	ws, err := wsutil.Upgrade(c)
 	if err != nil {
 		logger.Error(err)
 		return

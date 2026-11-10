@@ -2,8 +2,6 @@ package event
 
 import (
 	"sync"
-
-	"github.com/uozi-tech/cosy/logger"
 )
 
 // ProcessingStatusManager manages the global processing status
@@ -45,7 +43,7 @@ func (m *ProcessingStatusManager) UpdateIndexScanning(scanning bool) {
 
 	if m.status.IndexScanning != scanning {
 		m.status.IndexScanning = scanning
-		logger.Infof("Index scanning status changed to: %t", scanning)
+		logInfof("Index scanning status changed to: %t", scanning)
 		m.publishStatus()
 	}
 }
@@ -57,7 +55,7 @@ func (m *ProcessingStatusManager) UpdateAutoCertProcessing(processing bool) {
 
 	if m.status.AutoCertProcessing != processing {
 		m.status.AutoCertProcessing = processing
-		logger.Infof("Auto cert processing status changed to: %t", processing)
+		logInfof("Auto cert processing status changed to: %t", processing)
 		m.publishStatus()
 	}
 }
@@ -69,7 +67,7 @@ func (m *ProcessingStatusManager) UpdateNginxLogIndexing(indexing bool) {
 
 	if m.status.NginxLogIndexing != indexing {
 		m.status.NginxLogIndexing = indexing
-		logger.Infof("Nginx log indexing status changed to: %t", indexing)
+		logInfof("Nginx log indexing status changed to: %t", indexing)
 		m.publishStatus()
 
 		// Also publish legacy nginx_log_status for backward compatibility
@@ -95,7 +93,7 @@ func (m *ProcessingStatusManager) BroadcastCurrentStatus() {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	logger.Debug("Broadcasting current processing status to new client")
+	logDebug("Broadcasting current processing status to new client")
 	Publish(Event{
 		Type: TypeProcessingStatus,
 		Data: m.status,

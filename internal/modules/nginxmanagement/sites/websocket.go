@@ -2,12 +2,12 @@ package sites
 
 import (
 	"errors"
+	wsutil "github.com/0xJacky/Nginx-UI/internal/websocket"
 	"sync"
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nodescope"
 	"github.com/0xJacky/Nginx-UI/internal/sitecheck"
 	"github.com/gin-gonic/gin"
@@ -38,10 +38,6 @@ type ServerMessage struct {
 // PongMessage represents a pong response
 type PongMessage struct {
 	Type string `json:"type"`
-}
-
-var upgrader = websocket.Upgrader{
-	CheckOrigin: middleware.CheckWebSocketOrigin,
 }
 
 // WSManager WebSocket connection manager
@@ -184,7 +180,7 @@ func InitWebSocketNotifications() {
 
 // SiteNavigationWebSocket handles WebSocket connections for real-time site status updates
 func SiteNavigationWebSocket(c *gin.Context) {
-	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	conn, err := wsutil.Upgrade(c)
 	if err != nil {
 		logger.Error("WebSocket upgrade failed:", err)
 		return

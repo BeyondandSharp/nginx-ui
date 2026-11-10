@@ -2,12 +2,12 @@ package nginx
 
 import (
 	"context"
+	wsutil "github.com/0xJacky/Nginx-UI/internal/websocket"
 	"sync"
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/kernel"
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/performance"
 	"github.com/gin-gonic/gin"
@@ -188,11 +188,6 @@ func (h *PerformanceHub) broadcastPerformanceData() {
 }
 
 // WebSocket upgrader configuration
-var nginxPerformanceUpgrader = websocket.Upgrader{
-	CheckOrigin:     middleware.CheckWebSocketOrigin,
-	ReadBufferSize:  1024,
-	WriteBufferSize: 1024,
-}
 
 // StreamDetailStatusWS handles WebSocket connection for Nginx performance monitoring
 func StreamDetailStatusWS(c *gin.Context) {
@@ -200,7 +195,7 @@ func StreamDetailStatusWS(c *gin.Context) {
 		serveRuntimeDetailStatusWS(c)
 		return
 	}
-	ws, err := nginxPerformanceUpgrader.Upgrade(c.Writer, c.Request, nil)
+	ws, err := wsutil.Upgrade(c)
 	if err != nil {
 		logger.Error("Failed to upgrade connection:", err)
 		return

@@ -83,12 +83,12 @@ func InstallArtifactModule(t *testing.T, dir string) {
 		// artifact the image ships.
 		cmd := exec.Command("go", "build", "-tags=unembed", "-o", artifact, "./cmd/plugins/"+dir)
 		cmd.Dir = ".."
-		// The cert-store, acme-controller, nginx-management, log-store, backup,
+		// The cert-store, acme-controller, nginx-management, backup,
 		// users-ext, dns-controller and nodes artifacts open the core SQLite
 		// database from their own process, so gorm's CGO-backed SQLite driver
 		// must be linked. Every other artifact stays on the CGO-free build.
 		cgo := "0"
-		if dir == "cert-store" || dir == "acme-controller" || dir == "nginx-management" || dir == "log-store" || dir == "backup" || dir == "users-ext" || dir == "dns-controller" || dir == "nodes" {
+		if dir == "cert-store" || dir == "acme-controller" || dir == "nginx-management" || dir == "backup" || dir == "users-ext" || dir == "dns-controller" || dir == "nodes" {
 			cgo = "1"
 		}
 		cmd.Env = append(os.Environ(), "CGO_ENABLED="+cgo, "GOWORK=off")
@@ -109,9 +109,7 @@ func UninstallArtifactModule(t *testing.T, name string) {
 	require.NoError(t, err)
 }
 
-// TestMain stops every resident artifact the package started. The controller
-// artifacts are request-scoped workers, but the log-store module is a daemon:
-// without this close its process would outlive the test binary.
+// TestMain stops every resident artifact the package started.
 func TestMain(m *testing.M) {
 	code := m.Run()
 	plugins.CloseHostForTest()

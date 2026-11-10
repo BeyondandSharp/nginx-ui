@@ -227,9 +227,11 @@ func (h *Host) stateLocked(item *module) agentapi.ModuleState {
 	state := agentapi.ModuleState{
 		Name:             item.manifest.Name,
 		Version:          item.manifest.Version,
+		Description:      item.manifest.Description,
 		APIVersion:       item.manifest.APIVersion,
 		Builtin:          item.builtin,
 		Mandatory:        item.manifest.Mandatory,
+		Workers:          item.manifest.Workers,
 		Installed:        item.installed,
 		Enabled:          item.enabled && item.installed,
 		Active:           item.enabled && item.installed,
@@ -1168,7 +1170,7 @@ func (h *Host) runWorker(ctx context.Context, name, entry string, env []string, 
 }
 
 func (h *Host) runWorkerOnce(ctx context.Context, name, entry string, env []string, request []byte) ([]byte, error) {
-	worker, err := h.workerFor(name, entry, env)
+	worker, err := h.workerFor(name, entry, env, h.workerLimit(name))
 	if err != nil {
 		return nil, err
 	}
@@ -1203,10 +1205,21 @@ func (h *Host) runWorkerOnce(ctx context.Context, name, entry string, env []stri
 	}
 }
 
-func (h *Host) workerFor(name, entry string, env []string) (*worker, error) {
+// workerLimit returns the per-module worker pool size. Reading the manifest
+// happens before workerMu is taken so the two locks never nest.
+func (h *Host) workerLimit(name string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if item, ok := h.modules[name]; ok && item.manifest.Workers > 0 {
+		return item.manifest.Workers
+	}
+	return h.cfg.Workers
+}
+
+func (h *Host) workerFor(name, entry string, env []string, limit int) (*worker, error) {
 	h.workerMu.Lock()
 	defer h.workerMu.Unlock()
-	for len(h.workers[name]) < h.cfg.Workers {
+	for len(h.workers[name]) < limit {
 		item, err := startWorker(entry, env)
 		if err != nil {
 			if len(h.workers[name]) > 0 {

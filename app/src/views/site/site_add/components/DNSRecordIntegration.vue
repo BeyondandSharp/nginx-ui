@@ -3,6 +3,7 @@ import type { SelectProps } from 'antdv-next'
 import type { DNSDomain, DNSRecord } from '@/api/dns'
 import { isAllowedDnsProvider } from '@/constants/dns_providers'
 import { useDnsStore } from '@/pinia/moudule/dns'
+import { extractDomain, extractSubdomain } from '@/views/site/dnsName'
 
 const props = defineProps<{
   serverName: string
@@ -107,44 +108,6 @@ watch(() => props.serverName, newServerName => {
 }, { immediate: true })
 
 // Extract domain from server_name (e.g., "example.com" or "www.example.com")
-function extractDomain(serverName: string): string | null {
-  // Remove wildcard and trim
-  const cleaned = serverName.replace(/^\*\./, '').trim()
-
-  // Split by space (multiple domains)
-  const domains = cleaned.split(/\s+/)
-  if (domains.length === 0)
-    return null
-
-  // Get first domain
-  const firstDomain = domains[0]
-
-  // Extract base domain (handle subdomains)
-  const parts = firstDomain.split('.')
-  if (parts.length >= 2) {
-    // Return last two parts as base domain
-    return parts.slice(-2).join('.')
-  }
-
-  return firstDomain
-}
-
-// Extract subdomain from server_name
-function extractSubdomain(serverName: string, baseDomain: string): string {
-  const cleaned = serverName.replace(/^\*\./, '').trim()
-  const domains = cleaned.split(/\s+/)
-  if (domains.length === 0)
-    return '@'
-
-  const firstDomain = domains[0]
-
-  if (firstDomain === baseDomain)
-    return '@'
-
-  // Remove base domain to get subdomain
-  const subdomain = firstDomain.replace(`.${baseDomain}`, '')
-  return subdomain || '@'
-}
 
 // Load available DNS domains on mount
 onMounted(async () => {

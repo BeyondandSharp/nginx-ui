@@ -45,27 +45,11 @@ const (
 )
 
 // Params is the HTTP action payload the core dispatches to the module.
-type Params struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	Query  string `json:"query"`
-	Body   string `json:"body"`
-	// ReadOnlyToken reports a service token without write scope. The audit
-	// read API never returns secrets, so it needs no redaction, but the
-	// dispatcher always sends it.
-	ReadOnlyToken bool `json:"read_only_token"`
-	// Legacy reports that the request came through a claimed legacy prefix.
-	Legacy bool `json:"legacy"`
-}
+type Params = modulekit.Params
 
 // Response is one HTTP result. The artifact worker turns it into the typed
 // response envelope the core understands.
-type Response struct {
-	Status      int
-	ContentType string
-	Headers     map[string]string
-	Body        []byte
-}
+type Response = modulekit.Response
 
 // Server answers audit read actions over a storage gateway client.
 type Server struct {
@@ -97,7 +81,7 @@ func (s *Server) Serve(ctx context.Context, params Params) Response {
 	}
 
 	if method != http.MethodGet {
-		return notFoundResponse()
+		return modulekit.NotFoundResponse()
 	}
 	switch path {
 	case "/api/audit/events":
@@ -107,35 +91,10 @@ func (s *Server) Serve(ctx context.Context, params Params) Response {
 	case "/api/audit/module-actions":
 		return s.listModuleActions(ctx, values)
 	}
-	return notFoundResponse()
+	return modulekit.NotFoundResponse()
 }
 
 // ErrorResponse renders one error in the cosy shape with an explicit status.
-func ErrorResponse(status int, message string) Response {
-	return jsonResponse(status, map[string]any{
-		"code":    status,
-		"message": message,
-	})
-}
-
-func notFoundResponse() Response {
-	return jsonResponse(http.StatusNotFound, map[string]any{
-		"code":    http.StatusNotFound,
-		"message": "not found",
-	})
-}
-
-func jsonResponse(status int, payload any) Response {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return Response{
-			Status:      http.StatusInternalServerError,
-			ContentType: JSONContentType,
-			Body:        []byte(`{"code":500,"message":"failed to encode response"}`),
-		}
-	}
-	return Response{Status: status, ContentType: JSONContentType, Body: body}
-}
 
 // storageErrorResponse maps a storage contract error to the status and body
 // shape the current audit handlers produced. The read API never writes, so the
@@ -144,7 +103,7 @@ func jsonResponse(status int, payload any) Response {
 func storageErrorResponse(err error) Response {
 	var storageErr *storageapi.Error
 	if !errors.As(err, &storageErr) {
-		return ErrorResponse(http.StatusInternalServerError, err.Error())
+		return modulekit.ErrorResponse(http.StatusInternalServerError, err.Error())
 	}
 	switch storageErr.Code {
 	case storageapi.CodeNotFound:
@@ -152,14 +111,14 @@ func storageErrorResponse(err error) Response {
 		if message == "" {
 			message = "record not found"
 		}
-		return jsonResponse(http.StatusNotFound, map[string]any{
+		return modulekit.JSONResponse(http.StatusNotFound, map[string]any{
 			"code":    http.StatusNotFound,
 			"message": message,
 		})
 	case storageapi.CodeDenied:
-		return ErrorResponse(http.StatusForbidden, storageErr.Message)
+		return modulekit.ErrorResponse(http.StatusForbidden, storageErr.Message)
 	default:
-		return ErrorResponse(http.StatusInternalServerError, storageErr.Error())
+		return modulekit.ErrorResponse(http.StatusInternalServerError, storageErr.Error())
 	}
 }
 

@@ -29,7 +29,6 @@ import (
 	auditmodule "github.com/0xJacky/Nginx-UI/internal/modules/audit"
 	backupstore "github.com/0xJacky/Nginx-UI/internal/modules/backup/store"
 	dnsstore "github.com/0xJacky/Nginx-UI/internal/modules/dns/store"
-	metricstore "github.com/0xJacky/Nginx-UI/internal/modules/metricsdisplay/store"
 	notifystore "github.com/0xJacky/Nginx-UI/internal/modules/notify/store"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/internal/passkey"
@@ -135,13 +134,6 @@ func InitAfterDatabase(ctx context.Context) {
 				logger.Warnf("Audit module bootstrap: %v", err)
 			}
 		},
-		// The metrics-display artifact reads the collector state, the analytics
-		// history and the node map through read-only collections the core owns.
-		func(context.Context) {
-			if err := metricstore.Bootstrap(); err != nil {
-				logger.Warnf("Metrics storage bootstrap: %v", err)
-			}
-		},
 		// The AI artifact reads sessions and provider configuration through
 		// this provider; the core keeps both tables.
 		func(context.Context) {
@@ -178,10 +170,8 @@ func InitAfterDatabase(ctx context.Context) {
 		analytic.RetrieveNodesStatus,
 		passkey.Init,
 		mcp.Init,
-		// The log indexer, searcher and analytics service live in the log-store
-		// daemon artifact. The core must not start the service in its own
-		// process: the daemon owns it, and a second start would compete for the
-		// bleve index and the incremental indexing job.
+		// Log indexing now runs on the node through the log-index module; the
+		// core must not start an in-process indexer.
 		user.InitTokenCache,
 		ingress.Start,
 	}

@@ -3,10 +3,11 @@ import type { SelectProps } from 'antdv-next'
 import type { Ref } from 'vue'
 import type { ReleaseInfo } from '@/api/upgrade'
 import dayjs from 'dayjs'
-
 import { marked } from 'marked'
+
 import upgrade from '@/api/upgrade'
 import { TwoFACancelledError } from '@/components/TwoFA/use2FAModal'
+import { appendLogLine, progressStrokeColor } from '@/composables/useProgressLog'
 import { useUpgrade } from '@/composables/useUpgrade'
 import version from '@/version.json'
 
@@ -43,11 +44,6 @@ const channelOptions = computed<SelectProps['options']>(() => [
     value: 'dev',
   },
 ])
-
-const progressStrokeColor = {
-  from: '#108ee9',
-  to: '#87d068',
-}
 
 const modalVisible = ref(false)
 const progressPercent = ref(0)
@@ -129,13 +125,7 @@ const isCurrentChannelLatest = computed(() => {
 const logContainer = useTemplateRef('logContainer')
 
 function log(msg: string) {
-  const para = document.createElement('p')
-
-  para.appendChild(document.createTextNode($gettext(msg)))
-
-  logContainer.value!.appendChild(para)
-
-  logContainer.value!.scroll({ top: 320, left: 0, behavior: 'smooth' })
+  appendLogLine(logContainer.value, msg)
 }
 
 const dryRun = computed(() => {

@@ -3,7 +3,6 @@ package demo
 import (
 	"github.com/0xJacky/Nginx-UI/internal/geolite"
 	"github.com/0xJacky/Nginx-UI/internal/llm"
-	"github.com/0xJacky/Nginx-UI/internal/modules/logstore/nginxlog/indexer"
 	"github.com/0xJacky/Nginx-UI/internal/performance"
 	"github.com/0xJacky/Nginx-UI/internal/sitecheck"
 	"github.com/0xJacky/Nginx-UI/internal/upstream"
@@ -22,7 +21,6 @@ type override struct {
 // a fabricated subsystem means adding a line here and nowhere else.
 func overrides() []override {
 	return []override{
-		{"geoip", func() { indexer.SetGeoIPService(&geoService{}) }},
 		{"geolite-availability", func() { geolite.SetAvailabilityProvider(geoLiteAvailability{}) }},
 		{"upstream-prober", func() { upstream.SetProber(upstreamProber{}) }},
 		{"site-prober", func() { sitecheck.SetProber(siteProber{}) }},
@@ -33,10 +31,8 @@ func overrides() []override {
 		// last-write-wins and boot happens well after package init.
 		{"dns-providers", installDNSProviders},
 		{"llm-transport", func() { llm.SetHTTPDoer(llmDoer{}) }},
-		// The log fixtures are files on disk. The log-store daemon indexes them
-		// when the configured default log paths point at them; this override
-		// only writes the files, because the indexer lives in the artifact
-		// process now.
+		// The log fixtures are files on disk; node or controller index modules
+		// index them when the configured default log paths point at them.
 		{"log-fixtures", installLogFixtures},
 	}
 }

@@ -1,6 +1,7 @@
 // Composable for managing upstream status logic shared between components
 import type { Namespace } from '@/api/namespace'
 import type { ProxyTarget } from '@/api/site'
+import { formatSocketAddress } from '@/lib/helper'
 import { useNodeAvailabilityStore } from '@/pinia/moudule/nodeAvailability'
 import { useNodeGroupStore } from '@/pinia/moudule/nodeGroupStore'
 import { useProxyAvailability } from './useProxyAvailability'
@@ -79,19 +80,6 @@ export function useUpstreamStatus(namespaceId?: Ref<number | undefined>) {
   }
 
   // Format socket address for display (handles IPv6 addresses)
-  function formatSocketAddress(host: string, port: string): string {
-    // Check if this is an IPv6 address by looking for colons
-    if (host.includes(':')) {
-      // IPv6 address - check if it already has brackets
-      if (!host.startsWith('[')) {
-        return `[${host}]:${port}`
-      }
-      // Already has brackets, just append port
-      return `${host}:${port}`
-    }
-    // IPv4 address or hostname
-    return `${host}:${port}`
-  }
 
   // Get target display text
   function getTargetText(target: ProxyTarget): string {

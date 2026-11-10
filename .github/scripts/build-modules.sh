@@ -38,10 +38,16 @@ modules=(
   nginx-acme-module
   nginx-dns-module
   nginx-files-module
+  nginx-geolite-module
+  nginx-agent-upgrade-module
+  nginx-backup-node-module
+  nginx-metrics-history-module
   nginx-log-module
+  nginx-log-index-module
   nginx-performance-collector
   nginx-reboot-module
   nginx-selfcheck-module
+  nginx-logrotate-module
   nginx-terminal-module
 )
 
@@ -73,7 +79,7 @@ if ((${#controller_dirs[@]} > 0)); then
     # exports CC plus static linker flags for the core; the same toolchain links
     # these artifacts, and the static link keeps them runnable inside the
     # Debian-based image. A developer build uses the ambient C compiler instead.
-    if [[ "$name" == "cert-store" || "$name" == "acme-controller" || "$name" == "nginx-management" || "$name" == "log-store" || "$name" == "backup" || "$name" == "users-ext" || "$name" == "dns-controller" || "$name" == "nodes" ]]; then
+    if [[ "$name" == "cert-store" || "$name" == "acme-controller" || "$name" == "nginx-management" || "$name" == "backup" || "$name" == "users-ext" || "$name" == "dns-controller" || "$name" == "nodes" ]]; then
       cgo=1
       if [[ "${CC:-}" == *musl* ]]; then
         ldflags="-s -w -extldflags '-static'"

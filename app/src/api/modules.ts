@@ -20,6 +20,7 @@ export interface RuntimeModule {
   provides?: string[]
   capabilities?: string[]
   pages?: string[]
+  features?: string[]
   legacy_routes?: Array<{ prefix: string }>
   settings?: ModuleSetting[]
   error?: string

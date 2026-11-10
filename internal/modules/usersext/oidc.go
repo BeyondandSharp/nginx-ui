@@ -39,12 +39,10 @@ func newOIDCRequestContext(ctx context.Context) (context.Context, error) {
 		return ctx, nil
 	}
 
-	httpTransport, err := transport.NewTransport(transport.WithProxy(settings.HTTPSettings.HTTPProxy))
+	httpClient, err := transport.NewHTTPClient(settings.HTTPSettings.HTTPProxy)
 	if err != nil {
 		return nil, err
 	}
-
-	httpClient := &http.Client{Transport: httpTransport}
 
 	return context.WithValue(ctx, oauth2.HTTPClient, httpClient), nil
 }

@@ -51,16 +51,6 @@ type Group struct {
 
 // resolvePath follows symlinks so a site reached through sites-enabled and
 // sites-available is recognized as one file.
-func resolvePath(path string) string {
-	if resolved, err := nginx.EvalSymlinks(path); err == nil {
-		return filepath.Clean(resolved)
-	}
-	return filepath.Clean(path)
-}
-
-func samePath(a, b string) bool {
-	return filepath.Clean(a) == filepath.Clean(b) || resolvePath(a) == resolvePath(b)
-}
 
 // managedName reports the managed upstream stored at path, if any. A file that
 // only follows the naming scheme but was edited by hand is not managed.
@@ -71,7 +61,7 @@ func managedName(path string) (string, bool) {
 	}
 	name := strings.TrimSuffix(strings.TrimPrefix(base, "upstream-"), ".conf")
 	managedPath, err := managed.Path(name)
-	if err != nil || !samePath(managedPath, path) {
+	if err != nil || !nginx.SamePath(managedPath, path) {
 		return "", false
 	}
 	if _, _, _, err := managed.Read(name); err != nil {
@@ -84,14 +74,14 @@ func managedName(path string) (string, bool) {
 // save it through: sites and streams are always written in their *-available
 // directory, like their editors do.
 func classify(path string) (Source, string) {
-	resolved := resolvePath(path)
+	resolved := nginx.CanonicalPath(path)
 	dir := filepath.Dir(resolved)
 	base := filepath.Base(resolved)
 
-	if dir == resolvePath(nginx.GetConfPath("sites-available")) {
+	if dir == nginx.CanonicalPath(nginx.GetConfPath("sites-available")) {
 		return Source{Type: SourceSite, Name: base}, resolved
 	}
-	if dir == resolvePath(nginx.GetConfPath("streams-available")) {
+	if dir == nginx.CanonicalPath(nginx.GetConfPath("streams-available")) {
 		return Source{Type: SourceStream, Name: base}, resolved
 	}
 	if name, ok := managedName(path); ok {
@@ -164,7 +154,7 @@ func List() []Group {
 	seen := make(map[string]bool)
 	groups := make([]Group, 0)
 	for _, path := range upstream.GetUpstreamService().GetUpstreamConfigPaths() {
-		resolved := resolvePath(path)
+		resolved := nginx.CanonicalPath(path)
 		if seen[resolved] {
 			continue
 		}

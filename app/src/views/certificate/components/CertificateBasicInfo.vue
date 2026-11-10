@@ -2,7 +2,7 @@
 import type { Cert } from '@/api/cert'
 import { CopyOutlined } from '@antdv-next/icons'
 import NodeSelector from '@/components/NodeSelector'
-import { copyText } from '@/lib/helper'
+import { useCopyToClipboard } from '@/composables/useCopyToClipboard'
 
 interface Props {
   data: Cert
@@ -15,25 +15,10 @@ const props = withDefaults(defineProps<Props>(), {
   showNameField: true,
 })
 
-const { message } = App.useApp()
+const copyToClipboard = useCopyToClipboard()
 
 // Use defineModel for two-way binding
 const data = defineModel<Cert>('data', { required: true })
-
-async function copyToClipboard(text: string, label: string) {
-  if (!text) {
-    message.warning($gettext('Nothing to copy'))
-    return
-  }
-  try {
-    await copyText(text)
-    message.success($gettext(`{label} copied to clipboard`).replace('{label}', label))
-  }
-  catch (error) {
-    console.error(error)
-    message.error($gettext('Failed to copy to clipboard'))
-  }
-}
 </script>
 
 <template>

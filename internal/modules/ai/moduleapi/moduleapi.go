@@ -53,24 +53,11 @@ const (
 )
 
 // Params is the HTTP action payload the core dispatches to the module.
-type Params struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	Query  string `json:"query"`
-	Body   string `json:"body"`
-	// ReadOnlyToken reports a service token without write scope.
-	ReadOnlyToken bool `json:"read_only_token"`
-	// Legacy reports that the request came through a claimed legacy prefix.
-	Legacy bool `json:"legacy"`
-}
+type Params = modulekit.Params
 
 // Response is one HTTP result. The artifact worker turns it into the typed
 // response envelope the core understands.
-type Response struct {
-	Status      int
-	ContentType string
-	Body        []byte
-}
+type Response = modulekit.Response
 
 // StreamStart is the typed first line of a streaming action, matching
 // agentapi.ModuleStreamStart on the host side.
@@ -181,7 +168,7 @@ func (s *Server) Serve(ctx context.Context, params Params) Response {
 			return s.generateTitle(ctx, params.Body)
 		}
 	}
-	return notFoundResponse()
+	return modulekit.NotFoundResponse()
 }
 
 // validSessionID rejects a session id that carries another path segment.
@@ -190,43 +177,18 @@ func validSessionID(id string) bool {
 }
 
 // ErrorResponse renders one error in the cosy shape with an explicit status.
-func ErrorResponse(status int, message string) Response {
-	return jsonResponse(status, map[string]any{
-		"code":    status,
-		"message": message,
-	})
-}
 
 // messageResponse renders the plain {"message": ...} body the builtin
 // handlers used for a forbidden path.
 func messageResponse(status int, message string) Response {
-	return jsonResponse(status, map[string]any{"message": message})
-}
-
-func notFoundResponse() Response {
-	return jsonResponse(http.StatusNotFound, map[string]any{
-		"code":    http.StatusNotFound,
-		"message": "not found",
-	})
+	return modulekit.JSONResponse(status, map[string]any{"message": message})
 }
 
 func recordNotFoundResponse() Response {
-	return jsonResponse(http.StatusNotFound, map[string]any{
+	return modulekit.JSONResponse(http.StatusNotFound, map[string]any{
 		"code":    http.StatusNotFound,
 		"message": "record not found",
 	})
-}
-
-func jsonResponse(status int, payload any) Response {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return Response{
-			Status:      http.StatusInternalServerError,
-			ContentType: JSONContentType,
-			Body:        []byte(`{"code":500,"message":"failed to encode response"}`),
-		}
-	}
-	return Response{Status: status, ContentType: JSONContentType, Body: body}
 }
 
 // storageErrorResponse maps a storage contract error to the status and body
@@ -234,24 +196,24 @@ func jsonResponse(status int, payload any) Response {
 func storageErrorResponse(err error) Response {
 	var storageErr *storageapi.Error
 	if !errors.As(err, &storageErr) {
-		return ErrorResponse(http.StatusInternalServerError, err.Error())
+		return modulekit.ErrorResponse(http.StatusInternalServerError, err.Error())
 	}
 	switch storageErr.Code {
 	case storageapi.CodeNotFound:
 		return recordNotFoundResponse()
 	case storageapi.CodeConflict:
-		return ErrorResponse(http.StatusConflict, storageErr.Message)
+		return modulekit.ErrorResponse(http.StatusConflict, storageErr.Message)
 	case storageapi.CodeDenied:
-		return ErrorResponse(http.StatusForbidden, storageErr.Message)
+		return modulekit.ErrorResponse(http.StatusForbidden, storageErr.Message)
 	default:
-		return ErrorResponse(http.StatusInternalServerError, storageErr.Error())
+		return modulekit.ErrorResponse(http.StatusInternalServerError, storageErr.Error())
 	}
 }
 
 // validationError mirrors cosy's 406 ValidateError for a missing or malformed
 // request field.
 func validationError(field, message string) Response {
-	return jsonResponse(http.StatusNotAcceptable, map[string]any{
+	return modulekit.JSONResponse(http.StatusNotAcceptable, map[string]any{
 		"scope":   "validate",
 		"code":    http.StatusNotAcceptable,
 		"message": "Requested with wrong parameters",

@@ -3,79 +3,44 @@ package nginx_log
 import "github.com/0xJacky/Nginx-UI/internal/translation"
 
 const (
-	// PageSize defines the size of log chunks returned by the API
+	// PageSize defines the size of log chunks returned by the API.
 	PageSize = 128 * 1024
 )
 
-// controlStruct represents the request parameters for getting log content
+// controlStruct represents the request parameters for getting log content.
 type controlStruct struct {
-	Type string `json:"type"` // Type of log: "access" or "error"
-	Path string `json:"path"` // Path to the log file
+	Type string `json:"type"`
+	Path string `json:"path"`
 }
 
-// nginxLogPageResp represents the response format for log content
+// nginxLogPageResp represents the response format for log content.
 type nginxLogPageResp struct {
-	Content string                 `json:"content"`         // Log content
-	Page    int64                  `json:"page"`            // Current page number
-	Error   *translation.Container `json:"error,omitempty"` // Error message if any
+	Content string                 `json:"content"`
+	Page    int64                  `json:"page"`
+	Error   *translation.Container `json:"error,omitempty"`
 }
 
-// FileInfo represents basic file information
-type FileInfo struct {
-	Exists       bool  `json:"exists"`
-	Readable     bool  `json:"readable"`
-	Size         int64 `json:"size,omitempty"`
-	LastModified int64 `json:"last_modified,omitempty"`
+// LogEntry is one discovered log file. Index fields are filled only when the
+// node log-index module reports them.
+type LogEntry struct {
+	Path           string `json:"path"`
+	Type           string `json:"type"`
+	Name           string `json:"name"`
+	ConfigFile     string `json:"config_file,omitempty"`
+	IndexStatus    string `json:"index_status"`
+	LastModified   int64  `json:"last_modified,omitempty"`
+	LastSize       int64  `json:"last_size,omitempty"`
+	LastIndexed    int64  `json:"last_indexed,omitempty"`
+	IndexStartTime int64  `json:"index_start_time,omitempty"`
+	IndexDuration  int64  `json:"index_duration,omitempty"`
+	IsCompressed   bool   `json:"is_compressed"`
+	HasTimeRange   bool   `json:"has_timerange"`
+	TimeRangeStart int64  `json:"timerange_start,omitempty"`
+	TimeRangeEnd   int64  `json:"timerange_end,omitempty"`
+	DocumentCount  uint64 `json:"document_count,omitempty"`
 }
 
-// TimeRange represents a time range for log data
-type TimeRange struct {
-	Start int64 `json:"start"`
-	End   int64 `json:"end"`
-}
-
-// PreflightResponse represents the response from preflight checks
-type PreflightResponse struct {
-	Available   bool       `json:"available"`
-	IndexStatus string     `json:"index_status"`
-	Message     string     `json:"message,omitempty"`
-	TimeRange   *TimeRange `json:"time_range,omitempty"`
-	FileInfo    *FileInfo  `json:"file_info,omitempty"`
-}
-
-// AnalyticsResponse represents the response for analytics endpoints
-type AnalyticsResponse struct {
-	Entries []map[string]interface{} `json:"entries"`
-	Count   int                      `json:"count"`
-}
-
-// GeoDataResponse represents the response for geographic data
-type GeoDataResponse struct {
-	Data []GeoDataItem `json:"data"`
-}
-
-// GeoRegionResponse represents the response for geographic region data
-type GeoRegionResponse struct {
-	Data []GeoRegionItem `json:"data"`
-}
-
-// GeoStatsResponse represents the response for geographic statistics
-type GeoStatsResponse struct {
-	Stats []interface{} `json:"stats"`
-}
-
-// ErrorResponse represents a standard error response
-type ErrorResponse struct {
-	Error string `json:"error"`
-}
-
-// IndexRebuildResponse represents the response for index rebuild operations
-type IndexRebuildResponse struct {
-	Message string `json:"message"`
-	Status  string `json:"status"`
-}
-
-// LogListSummary represents summary statistics for log list
+// LogListSummary is the aggregate shown above the log list.
 type LogListSummary struct {
 	TotalFiles    int `json:"total_files"`
 	IndexedFiles  int `json:"indexed_files"`
@@ -83,8 +48,35 @@ type LogListSummary struct {
 	DocumentCount int `json:"document_count"`
 }
 
-// LogListResponse represents the response for log list endpoint
 type LogListResponse struct {
-	Data    interface{}    `json:"data"`
+	Data    []*LogEntry    `json:"data"`
 	Summary LogListSummary `json:"summary"`
+}
+
+// AdvancedSearchRequest mirrors the fields the node index module accepts.
+type AdvancedSearchRequest struct {
+	Query     string `json:"query" form:"query"`
+	LogPath   string `json:"log_path" form:"log_path"`
+	StartTime int64  `json:"start_time" form:"start_time"`
+	EndTime   int64  `json:"end_time" form:"end_time"`
+	IP        string `json:"ip" form:"ip"`
+	Method    string `json:"method" form:"method"`
+	Status    []int  `json:"status" form:"status"`
+	Path      string `json:"path" form:"path"`
+	UserAgent string `json:"user_agent" form:"user_agent"`
+	Referer   string `json:"referer" form:"referer"`
+	Browser   string `json:"browser" form:"browser"`
+	OS        string `json:"os" form:"os"`
+	Device    string `json:"device" form:"device"`
+	Limit     int    `json:"limit" form:"limit"`
+	Offset    int    `json:"offset" form:"offset"`
+	SortBy    string `json:"sort_by" form:"sort_by"`
+	SortOrder string `json:"sort_order" form:"sort_order"`
+}
+
+// DashboardRequest mirrors the node index dashboard request.
+type DashboardRequest struct {
+	LogPath   string `json:"log_path" form:"log_path"`
+	StartDate string `json:"start_date" form:"start_date"`
+	EndDate   string `json:"end_date" form:"end_date"`
 }

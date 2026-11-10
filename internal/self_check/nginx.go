@@ -5,28 +5,22 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 )
 
-// CheckConfigDir checks if the config directory exists
-func CheckConfigDir() error {
-	dir := nginx.GetConfPath()
-	if dir == "" {
-		return ErrConfigDirNotExist
-	}
-	if !helper.FileExists(dir) {
-		return ErrConfigDirNotExist
+// checkExistingPath reports notExistErr unless path names an existing entry.
+func checkExistingPath(path string, notExistErr error) error {
+	if path == "" || !helper.FileExists(path) {
+		return notExistErr
 	}
 	return nil
 }
 
+// CheckConfigDir checks if the config directory exists
+func CheckConfigDir() error {
+	return checkExistingPath(nginx.GetConfPath(), ErrConfigDirNotExist)
+}
+
 // CheckConfigEntryFile checks if the config entry file exists
 func CheckConfigEntryFile() error {
-	dir := nginx.GetConfPath()
-	if dir == "" {
-		return ErrConfigEntryFileNotExist
-	}
-	if !helper.FileExists(dir) {
-		return ErrConfigEntryFileNotExist
-	}
-	return nil
+	return checkExistingPath(nginx.GetConfEntryPath(), ErrConfigEntryFileNotExist)
 }
 
 // CheckPIDPath checks if the PID path exists
@@ -38,7 +32,7 @@ func CheckPIDPath() error {
 	return nil
 }
 
-// CheckSbinPath checks if the sbin path exists
+// CheckSbinPath checks if the Sbin path exists
 func CheckSbinPath() error {
 	path := nginx.GetSbinPath()
 	if path == "" {
@@ -49,24 +43,10 @@ func CheckSbinPath() error {
 
 // CheckAccessLogPath checks if the access log path exists
 func CheckAccessLogPath() error {
-	path := nginx.GetAccessLogPath()
-	if path == "" {
-		return ErrAccessLogPathNotExist
-	}
-	if !helper.FileExists(path) {
-		return ErrAccessLogPathNotExist
-	}
-	return nil
+	return checkExistingPath(nginx.GetAccessLogPath(), ErrAccessLogPathNotExist)
 }
 
 // CheckErrorLogPath checks if the error log path exists
 func CheckErrorLogPath() error {
-	path := nginx.GetErrorLogPath()
-	if path == "" {
-		return ErrErrorLogPathNotExist
-	}
-	if !helper.FileExists(path) {
-		return ErrErrorLogPathNotExist
-	}
-	return nil
+	return checkExistingPath(nginx.GetErrorLogPath(), ErrErrorLogPathNotExist)
 }

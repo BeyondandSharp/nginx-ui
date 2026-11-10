@@ -2,6 +2,7 @@ package geolite
 
 import (
 	"fmt"
+	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"net/netip"
 	"strings"
 	"sync"
@@ -127,19 +128,19 @@ func (s *Service) Search(ipStr string) (*IPLocation, error) {
 		loc.C3 = strings.TrimSpace(record.C3)
 		loc.C4 = strings.TrimSpace(record.C4)
 
-		provinceEN := firstNonEmpty(
+		provinceEN := helper.FirstNonEmpty(
 			record.Province.Name,
 			record.Province.Names.English,
 			firstSubdivisionValue(record.Subdivisions, false),
 		)
-		provinceZH := firstNonEmpty(
+		provinceZH := helper.FirstNonEmpty(
 			record.Province.NameZH,
 			record.Province.Names.SimplifiedChinese,
 			firstSubdivisionValue(record.Subdivisions, true),
 		)
 
-		cityEN := firstNonEmpty(record.City.Name, record.City.Names.English)
-		cityZH := firstNonEmpty(record.City.NameZH, record.City.Names.SimplifiedChinese)
+		cityEN := helper.FirstNonEmpty(record.City.Name, record.City.Names.English)
+		cityZH := helper.FirstNonEmpty(record.City.NameZH, record.City.Names.SimplifiedChinese)
 
 		loc.Province = provinceEN
 		loc.City = cityEN
@@ -197,25 +198,14 @@ func IsChineseRegion(regionCode string) bool {
 	return false
 }
 
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		trimmed := strings.TrimSpace(value)
-		if trimmed != "" {
-			return trimmed
-		}
-	}
-
-	return ""
-}
-
 func firstSubdivisionValue(subdivisions []mmdbProvince, chinese bool) string {
 	if len(subdivisions) == 0 {
 		return ""
 	}
 
 	if chinese {
-		return firstNonEmpty(subdivisions[0].NameZH, subdivisions[0].Names.SimplifiedChinese)
+		return helper.FirstNonEmpty(subdivisions[0].NameZH, subdivisions[0].Names.SimplifiedChinese)
 	}
 
-	return firstNonEmpty(subdivisions[0].Name, subdivisions[0].Names.English)
+	return helper.FirstNonEmpty(subdivisions[0].Name, subdivisions[0].Names.English)
 }

@@ -270,7 +270,7 @@ func TestAcmeRouteHandlerSelectsWhoServes(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			runtimeServed, artifactServed := false, false
-			handler := acmeRouteHandler(
+			handler := runtimeOrArtifact(
 				func(*gin.Context) { runtimeServed = true },
 				func(*gin.Context) { artifactServed = true },
 			)
@@ -412,7 +412,7 @@ func TestAcmeModuleIsListedAsAnExternalModule(t *testing.T) {
 		names := acmeRouteHandlerNames(t, target.method, target.path, target.requestPath)
 		require.Contains(t, names, "github.com/0xJacky/Nginx-UI/internal/middleware.RequireSecureSession.func1",
 			"%s %s lost its secure-session gate", target.method, target.path)
-		require.Contains(t, names, "github.com/0xJacky/Nginx-UI/router.acmeRouteHandler.func1",
+		require.Contains(t, names, "github.com/0xJacky/Nginx-UI/router.runtimeOrArtifact.func1",
 			"%s %s is not served by the acme wrapper", target.method, target.path)
 	}
 	for _, path := range []string{"register", "rotate"} {

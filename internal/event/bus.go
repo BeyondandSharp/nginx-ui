@@ -3,8 +3,6 @@ package event
 import (
 	"context"
 	"sync"
-
-	"github.com/uozi-tech/cosy/logger"
 )
 
 // WebSocketHub interface for broadcasting messages
@@ -42,7 +40,7 @@ func (eb *Bus) SetWebSocketHub(hub WebSocketHub) {
 	eb.wsMutex.Lock()
 	defer eb.wsMutex.Unlock()
 	eb.wsHub = hub
-	logger.Debug("WebSocket hub registered with event bus")
+	logDebug("WebSocket hub registered with event bus")
 }
 
 // Publish forwards an event directly to WebSocket clients
@@ -66,7 +64,7 @@ func (eb *Bus) Shutdown() {
 	defer eb.wsMutex.Unlock()
 
 	eb.wsHub = nil
-	logger.Debug("Event bus shutdown completed")
+	logDebug("Event bus shutdown completed")
 }
 
 // Context returns the event bus context

@@ -6,8 +6,31 @@ import modulesApi from '@/api/modules'
 import { useStorageEvents } from '@/composables/useStorageEvents'
 import { bytesToSize } from '@/lib/helper'
 import { refreshNavigation } from '@/lib/node/navigation'
+import { useSettingsStore } from '@/pinia'
 
 const modules = ref<RegistryModule[]>([])
+const route = useRoute()
+const settingsStore = useSettingsStore()
+
+// The controller list and the selected node's list are separate menus. Both
+// render this page; the route decides which half of the registry is shown and
+// keeps the controller-only panels out of the node page.
+const scope = computed<'local' | 'node'>(() => route.meta.moduleScope === 'node'
+  ? 'node'
+  : 'local')
+const isLocalScope = computed(() => scope.value === 'local')
+const pageTitle = computed(() => isLocalScope.value
+  ? $gettext('Module Management')
+  : $gettext('Node Modules'))
+const emptyDescription = computed(() => {
+  if (isLocalScope.value)
+    return $gettext('No modules installed')
+  return settingsStore.node.id
+    ? $gettext('No modules installed on this node')
+    : $gettext('Select a node to manage its modules')
+})
+const displayModules = computed(() => modules.value.filter(module => module.scope === scope.value))
+
 const capabilities = ref<Record<string, CapabilityState>>({})
 const storageSnapshot = ref<StorageSnapshot | null>(null)
 const auditEvents = ref<AuditEvent[]>([])
@@ -95,7 +118,7 @@ function wouldCreateCycle(key: string, parentKey: string, parentOf: Map<string, 
 }
 
 const moduleTree = computed<ModuleTreeNode[]>(() => {
-  const nodes = modules.value.map(module => ({
+  const nodes = displayModules.value.map(module => ({
     key: moduleKey(module),
     module,
     children: [] as ModuleTreeNode[],
@@ -156,8 +179,19 @@ useStorageEvents(event => {
 async function load() {
   loading.value = true
   try {
-    const [response, auditResponse, eventResponse, capabilityResponse, storageResponse, configResponse] = await Promise.all([
-      modulesApi.registry(),
+    const response = await modulesApi.registry()
+    modules.value = response.modules ?? []
+    if (!isLocalScope.value) {
+      // Capabilities, storage, audit and signed-install state belong to the
+      // controller, not to the selected node.
+      audits.value = []
+      auditEvents.value = []
+      capabilities.value = {}
+      storageSnapshot.value = null
+      signatureRequired.value = false
+      return
+    }
+    const [auditResponse, eventResponse, capabilityResponse, storageResponse, configResponse] = await Promise.all([
       // The audit and capability endpoints belong to optional modules; a
       // disabled module must not break the module manager itself.
       modulesApi.audits(20).catch(() => ({ audits: [] })),
@@ -166,7 +200,6 @@ async function load() {
       modulesApi.storage().catch(() => ({ storage: null })),
       modulesApi.config().catch(() => ({ signature_required: false })),
     ])
-    modules.value = response.modules ?? []
     audits.value = auditResponse.audits ?? []
     auditEvents.value = eventResponse.events ?? []
     capabilities.value = capabilityResponse.capabilities ?? {}
@@ -299,7 +332,7 @@ async function saveSettings() {
 }
 
 function dependentsOf(module: RegistryModule): RegistryModule[] {
-  return modules.value.filter(candidate =>
+  return displayModules.value.filter(candidate =>
     candidate.name !== module.name
     && candidate.installed !== false
     && (candidate.dependencies ?? []).includes(module.name),
@@ -406,13 +439,21 @@ async function restart(module: RegistryModule) {
   }
 }
 
+watch(scope, () => {
+  void load()
+})
+watch(() => settingsStore.node.id, () => {
+  if (!isLocalScope.value)
+    void load()
+})
+
 onMounted(load)
 </script>
 
 <template>
   <div class="p-6">
-    <ACard :title="$gettext('Module Management')" variant="borderless">
-      <div class="mb-4 flex flex-wrap items-center gap-3">
+    <ACard :title="pageTitle" variant="borderless">
+      <div v-if="isLocalScope" class="mb-4 flex flex-wrap items-center gap-3">
         <ATag :color="signatureRequired ? 'green' : 'orange'">
           {{ signatureRequired ? $gettext('Signed modules required') : $gettext('Local trusted mode') }}
         </ATag>
@@ -424,7 +465,7 @@ onMounted(load)
         </ACheckbox>
       </div>
       <ASpin :spinning="loading">
-        <AEmpty v-if="!modules.length" :description="$gettext('No modules installed')" />
+        <AEmpty v-if="!displayModules.length" :description="emptyDescription" />
         <div v-else class="module-tree">
           <div
             v-for="({ module, depth, key }) in moduleRows"
@@ -487,10 +528,14 @@ onMounted(load)
                   <div v-if="module.description" class="mt-1 text-sm op-60">
                     {{ module.description }}
                   </div>
+                  <div v-if="module.features?.length" class="mt-1 text-xs op-60">
+                    {{ $gettext('Features') }}:
+                    <span v-for="feature in module.features" :key="feature" class="mr-2">{{ feature }}</span>
+                  </div>
                   <div v-if="module.routes?.length" class="mt-1 text-xs op-60">
                     {{ $gettext('Routes') }}:
-                    <span v-for="route in module.routes" :key="route.method + route.path" class="mr-2">
-                      {{ route.method }} {{ route.path }}
+                    <span v-for="moduleRoute in module.routes" :key="moduleRoute.method + moduleRoute.path" class="mr-2">
+                      {{ moduleRoute.method }} {{ moduleRoute.path }}
                     </span>
                   </div>
                   <div v-if="module.menu?.length" class="mt-1 text-xs op-60">
@@ -546,7 +591,7 @@ onMounted(load)
         </div>
       </ASpin>
       <ACard
-        v-if="Object.keys(capabilities).length"
+        v-if="isLocalScope && Object.keys(capabilities).length"
         class="mt-4"
         :title="$gettext('Capability Resolution')"
         size="small"
@@ -573,7 +618,7 @@ onMounted(load)
         </div>
       </ACard>
       <ACard
-        v-if="storageSnapshot"
+        v-if="isLocalScope && storageSnapshot"
         class="mt-4"
         :title="$gettext('Module Storage')"
         size="small"
@@ -619,7 +664,7 @@ onMounted(load)
           :message="$gettext('Grants without a provider: %{grants}', { grants: storageSnapshot.missing_grants.join(', ') })"
         />
       </ACard>
-      <ACard v-if="auditEvents.length || auditMethod || auditPath || auditSince" class="mt-4" :title="$gettext('Request Audit')" size="small" variant="outlined">
+      <ACard v-if="isLocalScope && (auditEvents.length || auditMethod || auditPath || auditSince)" class="mt-4" :title="$gettext('Request Audit')" size="small" variant="outlined">
         <div class="mb-3 flex flex-wrap items-center gap-2">
           <ASelect
             v-model:value="auditMethod"
@@ -673,7 +718,7 @@ onMounted(load)
           <span v-if="event.user_id" class="op-60">{{ $gettext('User') }}: {{ event.user_id }}</span>
         </div>
       </ACard>
-      <ACard v-if="audits.length" class="mt-4" :title="$gettext('Sensitive Module Audit')" size="small" variant="outlined">
+      <ACard v-if="isLocalScope && audits.length" class="mt-4" :title="$gettext('Sensitive Module Audit')" size="small" variant="outlined">
         <div v-for="audit in audits" :key="audit.time + audit.module + audit.action" class="flex flex-wrap items-center gap-3 text-sm">
           <span class="op-60">{{ new Date(audit.time).toLocaleString() }}</span>
           <ATag>{{ audit.module }}</ATag>

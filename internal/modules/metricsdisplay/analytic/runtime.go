@@ -3,6 +3,7 @@ package analytic
 import (
 	"context"
 	"fmt"
+	wsutil "github.com/0xJacky/Nginx-UI/internal/websocket"
 	"math"
 	"net/http"
 	"time"
@@ -13,7 +14,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/collectorapi"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -224,10 +224,7 @@ func GetNodesAnalytic(c *gin.Context) {
 }
 
 func upgradeRuntimeWebSocket(c *gin.Context) (*websocket.Conn, bool) {
-	upGrader := websocket.Upgrader{
-		CheckOrigin: middleware.CheckWebSocketOrigin,
-	}
-	ws, err := upGrader.Upgrade(c.Writer, c.Request, nil)
+	ws, err := wsutil.Upgrade(c)
 	if err != nil {
 		logger.Error(err)
 		return nil, false

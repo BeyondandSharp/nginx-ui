@@ -13,7 +13,9 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
-	"sync"
+
+	"github.com/0xJacky/Nginx-UI/internal/modulekit"
+	"github.com/0xJacky/Nginx-UI/internal/moduleworker"
 
 	"github.com/0xJacky/Nginx-UI/internal/modules/ai/moduleapi"
 )
@@ -31,20 +33,7 @@ type envelope struct {
 	Body        string `json:"body"`
 }
 
-var (
-	serverOnce sync.Once
-	server     *moduleapi.Server
-	serverErr  error
-)
-
-// moduleServer connects to the storage gateway lazily. An artifact the host
-// started without a storage grant answers 503 instead of crashing.
-func moduleServer() (*moduleapi.Server, error) {
-	serverOnce.Do(func() {
-		server, serverErr = moduleapi.NewFromEnv()
-	})
-	return server, serverErr
-}
+var moduleServer = moduleworker.Lazy(moduleapi.NewFromEnv)
 
 func main() {
 	// A WebSocket process is started with the original request exported. The
@@ -57,25 +46,21 @@ func main() {
 }
 
 func serveWorker() {
-	scanner := bufio.NewScanner(os.Stdin)
-	scanner.Buffer(make([]byte, 0, 64<<10), 8<<20)
-	encoder := json.NewEncoder(os.Stdout)
-	for scanner.Scan() {
-		var input request
-		if err := json.Unmarshal(scanner.Bytes(), &input); err != nil {
-			_ = encoder.Encode(envelopeOf(moduleapi.ErrorResponse(400, "invalid request")))
-			continue
+	moduleworker.Run[moduleapi.Params](moduleworker.Options{
+		BufferSize: 8 << 20,
+	}, func(ctx context.Context, params moduleapi.Params) modulekit.Response {
+		module, err := moduleServer()
+		if err != nil {
+			return modulekit.ErrorResponse(503, "ai module storage is unavailable: "+err.Error())
 		}
-		// The streaming dispatcher starts a one-shot child and sends one
-		// http_stream request. The typed start line and the raw SSE bytes
-		// share stdout, so the response is written by hand and the process
-		// exits after the stream ends.
-		if strings.EqualFold(input.Action, "http_stream") {
-			serveStream(input.Params)
-			return
+		return module.Serve(ctx, params)
+	}, func(action string, params moduleapi.Params) bool {
+		if !strings.EqualFold(action, "http_stream") {
+			return false
 		}
-		_ = encoder.Encode(envelopeOf(handle(input)))
-	}
+		serveStream(params)
+		return true
+	})
 }
 
 // serveStream answers one http_stream request. The first stdout line is always
@@ -135,23 +120,4 @@ func serveWebSocket(path string) {
 		return
 	}
 	_, _ = module.ServeWS(context.Background(), path, os.Stdin, os.Stdout)
-}
-
-func handle(input request) moduleapi.Response {
-	if !strings.EqualFold(input.Action, "http") {
-		return moduleapi.ErrorResponse(400, "unsupported action "+input.Action)
-	}
-	module, err := moduleServer()
-	if err != nil {
-		return moduleapi.ErrorResponse(503, "ai module storage is unavailable: "+err.Error())
-	}
-	return module.Serve(context.Background(), input.Params)
-}
-
-func envelopeOf(response moduleapi.Response) envelope {
-	return envelope{
-		Status:      response.Status,
-		ContentType: response.ContentType,
-		Body:        string(response.Body),
-	}
 }

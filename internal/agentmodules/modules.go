@@ -30,6 +30,7 @@ const TerminalModuleVersion = "1.0.0"
 
 type moduleSpec struct {
 	Features     []string
+	Pages        []string
 	Settings     []agentapi.ModuleSetting
 	Dependencies []string
 	Provides     []string
@@ -39,6 +40,7 @@ type moduleSpec struct {
 	LegacyRoutes []agentapi.ModuleLegacyRoute
 	Menu         []agentapi.ModuleMenu
 	Runtime      string
+	Workers      int
 	Name         string
 	Version      string
 	APIVersion   string
@@ -56,6 +58,11 @@ var logSpec = moduleSpec{
 	Entry: "log", Artifact: "nginx-log-module", Provides: []string{"logs"},
 }
 
+var logIndexSpec = moduleSpec{
+	Runtime: "worker", Workers: 1, Name: "log-index", Version: "1.0.0", APIVersion: "action.v1",
+	Entry: "log-index", Artifact: "nginx-log-index-module", Provides: []string{"log-index"},
+}
+
 var acmeSpec = moduleSpec{
 	Runtime: "worker", Name: "acme-node", Version: "1.0.1", APIVersion: "action.v1",
 	Entry: "acme", Artifact: "nginx-acme-module", Provides: []string{"acme"},
@@ -71,6 +78,7 @@ var filesSpec = moduleSpec{
 var selfcheckSpec = moduleSpec{
 	Runtime: "worker", Name: "selfcheck-node", Version: "1.0.1", APIVersion: "action.v1",
 	Entry: "selfcheck", Artifact: "nginx-selfcheck-module", Provides: []string{"selfcheck"},
+	Features: []string{"selfcheck"}, Pages: []string{"/system/self_check"},
 }
 
 var rebootSpec = moduleSpec{
@@ -87,9 +95,39 @@ var dnsSpec = moduleSpec{
 	},
 }
 
+var metricsHistorySpec = moduleSpec{
+	Runtime: "worker", Name: "metrics-history", Version: "1.0.0", APIVersion: "action.v1",
+	Entry: "metrics-history", Artifact: "nginx-metrics-history-module", Permissions: []string{"action"},
+	Provides: []string{"metrics-history"},
+}
+
+var backupNodeSpec = moduleSpec{
+	Runtime: "worker", Name: "backup-node", Version: "1.0.0", APIVersion: "action.v1",
+	Entry: "backup-node", Artifact: "nginx-backup-node-module",
+	Permissions: []string{"action"},
+}
+
+var agentUpgradeSpec = moduleSpec{
+	Runtime: "worker", Name: "agent-upgrade", Version: "1.0.0", APIVersion: "action.v1",
+	Entry: "agent-upgrade", Artifact: "nginx-agent-upgrade-module",
+	Permissions: []string{"action"},
+}
+
+var geoliteSpec = moduleSpec{
+	Runtime: "worker", Name: "geolite", Version: "1.0.0", APIVersion: "action.v1",
+	Entry: "geolite", Artifact: "nginx-geolite-module", Provides: []string{"geoip"},
+	Permissions: []string{"action", "http", "websocket"},
+}
+
+var logrotateSpec = moduleSpec{
+	Runtime: "worker", Name: "logrotate", Version: "1.0.0", APIVersion: "action.v1",
+	Entry: "logrotate", Artifact: "nginx-logrotate-module", Permissions: []string{"action"},
+}
+
 var terminalSpec = moduleSpec{
 	Name: "terminal-node", Version: TerminalModuleVersion, APIVersion: "duplex.v1",
 	Entry: "terminal", Artifact: "nginx-terminal-module", Provides: []string{"terminal"},
+	Features: []string{"terminal"}, Pages: []string{"/terminal"},
 }
 
 // ArtifactPath returns the controller-side artifact for one agent platform.
@@ -146,7 +184,9 @@ func buildManifest(node *model.Node, client *agentclient.Client, ctx context.Con
 		GOARCH:       goarch,
 		Entry:        spec.Entry,
 		Runtime:      spec.Runtime,
+		Workers:      spec.Workers,
 		Features:     spec.Features,
+		Pages:        spec.Pages,
 		Settings:     spec.Settings,
 		Dependencies: spec.Dependencies,
 		Provides:     spec.Provides,

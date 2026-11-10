@@ -25,17 +25,13 @@ package moduleapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
+	"github.com/0xJacky/Nginx-UI/internal/moduleapiserver"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/cache"
-	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
 	dnsstore "github.com/0xJacky/Nginx-UI/internal/modules/dns/store"
 	"github.com/0xJacky/Nginx-UI/internal/storage"
@@ -46,7 +42,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
 	cModel "github.com/uozi-tech/cosy/model"
-	cSettings "github.com/uozi-tech/cosy/settings"
 	"gorm.io/driver/sqlite"
 )
 
@@ -65,47 +60,18 @@ const JSONContentType = "application/json; charset=utf-8"
 // file; without it a concurrent write would surface as "database is locked".
 const databaseBusyTimeout = 10_000
 
-// readOnlyTokenHeader is internal to the artifact: the worker action carries
-// the service-token rule as data, and Serve marks the reconstructed Gin
-// context with this header before the engine handles it.
-const readOnlyTokenHeader = "X-Nginx-UI-Module-Read-Only"
-
 // Params is the HTTP action payload the core dispatches to the module.
-type Params struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	Query  string `json:"query"`
-	Body   string `json:"body"`
-	// Legacy reports that the request came through a claimed legacy prefix.
-	Legacy bool `json:"legacy"`
-	// ReadOnlyToken reports a service token without write scope. The domain
-	// handlers hide the preloaded provider credential from such a token, and
-	// the secure-session gate on a write refuses it, exactly like the in-core
-	// route.
-	ReadOnlyToken bool `json:"read_only_token"`
-	// User is the authenticated caller id. The controller has already applied
-	// authentication and the session gates, and the DNS handlers do not read
-	// the caller from the Gin context, so it is accepted for protocol parity
-	// only.
-	User uint64 `json:"user,omitempty"`
-}
+type Params = moduleapiserver.Params
 
 // Response is one HTTP result. The worker turns it into the typed envelope
 // modulehttp.Write understands.
-type Response struct {
-	Status      int
-	ContentType string
-	Headers     map[string]string
-	Body        []byte
-}
+type Response = moduleapiserver.Response
 
 // ErrorResponse builds the cosy-shaped error the in-core handlers returned.
+
+// ErrorResponse renders the cosy-shaped error the in-core handlers returned.
 func ErrorResponse(status int, message string) Response {
-	body, err := json.Marshal(map[string]string{"message": message})
-	if err != nil {
-		body = []byte(`{"message":"module error"}`)
-	}
-	return Response{Status: status, ContentType: JSONContentType, Body: body}
+	return moduleapiserver.ErrorResponse(status, message)
 }
 
 // Server answers the DNS HTTP action through a Gin engine.
@@ -143,7 +109,7 @@ func New(configPath string) (*Server, error) {
 	cache.InitInMemoryCache()
 	validation.Init()
 
-	databasePath, err := coreDatabasePath()
+	databasePath, err := moduleapiserver.CoreDatabasePath()
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +140,7 @@ func New(configPath string) (*Server, error) {
 	// The core recovers a handler panic and answers 500; a worker that died on
 	// a panic would be restarted and lose the request instead.
 	engine.Use(gin.Recovery())
-	api := engine.Group("/api", readOnlyTokenContext())
+	api := engine.Group("/api", moduleapiserver.ReadOnlyTokenContext("dns"))
 	// InitRouter mounts only the domain, record and DDNS routes. The DNS-01
 	// challenge routes are registered by the core router and stay core-owned.
 	dnsmodule.InitRouter(api)
@@ -184,87 +150,19 @@ func New(configPath string) (*Server, error) {
 
 // coreDatabasePath mirrors how the kernel resolves the database file: the
 // directory of app.ini plus the configured database name.
-func coreDatabasePath() (string, error) {
-	name := strings.TrimSpace(settings.DatabaseSettings.GetName())
-	if name == "" {
-		return "", errors.New("database name is empty")
-	}
-	configPath := cSettings.ConfPath
-	if strings.TrimSpace(configPath) == "" {
-		return "", errors.New("core configuration path is empty")
-	}
-	return filepath.Join(filepath.Dir(configPath), name+".db"), nil
-}
 
 // readOnlyTokenContext restores the service-token rule the core forwards as
 // action data. The domain handlers call internalmcp.IsReadOnlyServiceTokenRequest
 // to decide whether a stored credential must be redacted, so the artifact has
 // to answer it without the core's Gin context.
-func readOnlyTokenContext() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if c.GetHeader(readOnlyTokenHeader) == "1" {
-			c.Set(internalmcp.ServiceTokenPrincipalKey, &internalmcp.ServiceTokenPrincipal{
-				Name: "dns", Scopes: []string{model.APITokenScopeRead},
-			})
-		}
-		c.Next()
-	}
-}
 
 // Serve routes one HTTP action through the private engine. Unknown paths are
 // answered by the engine's 404, and the result keeps the status, headers and
 // bytes the in-core handler produced.
 func (s *Server) Serve(ctx context.Context, params Params) Response {
-	method := strings.ToUpper(strings.TrimSpace(params.Method))
-	path := params.Path
-	if method == "" || path == "" {
-		return ErrorResponse(http.StatusBadRequest, "missing method or path")
-	}
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
-	}
-	target := path
-	if params.Query != "" {
-		target += "?" + params.Query
-	}
-	request := httptest.NewRequest(method, target, strings.NewReader(params.Body))
-	request = request.WithContext(ctx)
-	if params.Body != "" {
-		request.Header.Set("Content-Type", JSONContentType)
-	}
-	if params.ReadOnlyToken {
-		request.Header.Set(readOnlyTokenHeader, "1")
-	}
-
-	recorder := httptest.NewRecorder()
-	s.engine.ServeHTTP(recorder, request)
-	return responseFromRecorder(recorder)
+	return moduleapiserver.Serve(s.engine, ctx, params)
 }
 
 // responseFromRecorder copies one recorded Gin response into the artifact
 // envelope. Content-Type and Content-Length are derived from the envelope, so
 // they are not repeated in Headers.
-func responseFromRecorder(recorder *httptest.ResponseRecorder) Response {
-	contentType := recorder.Header().Get("Content-Type")
-	if contentType == "" {
-		contentType = JSONContentType
-	}
-	headers := make(map[string]string)
-	for name, values := range recorder.Header() {
-		switch http.CanonicalHeaderKey(name) {
-		case "Content-Type", "Content-Length":
-			continue
-		}
-		headers[name] = strings.Join(values, ", ")
-	}
-	status := recorder.Code
-	if status == 0 {
-		status = http.StatusOK
-	}
-	return Response{
-		Status:      status,
-		ContentType: contentType,
-		Headers:     headers,
-		Body:        recorder.Body.Bytes(),
-	}
-}

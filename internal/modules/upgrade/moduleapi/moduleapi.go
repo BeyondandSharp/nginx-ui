@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/0xJacky/Nginx-UI/internal/modulekit"
 	"net/http"
 	"net/url"
 	"os"
@@ -52,26 +53,11 @@ const (
 )
 
 // Params is the HTTP action payload the core dispatches to the artifact.
-type Params struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	Query  string `json:"query"`
-	Body   string `json:"body"`
-	// Legacy reports that the request came through a claimed legacy prefix.
-	Legacy bool `json:"legacy"`
-	// ReadOnlyToken reports a service token without write scope. The upgrade
-	// discovery API never returns secrets, so it has no redaction to apply.
-	ReadOnlyToken bool `json:"read_only_token"`
-}
+type Params = modulekit.Params
 
 // Response is one HTTP result. The artifact worker turns it into the typed
 // response envelope the core understands.
-type Response struct {
-	Status      int
-	ContentType string
-	Headers     map[string]string
-	Body        []byte
-}
+type Response = modulekit.Response
 
 // Server answers upgrade discovery actions. The release and runtime lookups
 // are fields so a test can replace them without reaching the network.
@@ -127,7 +113,7 @@ func (s *Server) Serve(params Params) Response {
 	case method == http.MethodPost && path == "/api/upgrade/channel":
 		return s.saveChannelResponse(params.Body)
 	default:
-		return notFoundResponse()
+		return modulekit.NotFoundResponse()
 	}
 }
 
@@ -167,7 +153,7 @@ func (s *Server) releaseResponse(channel string) Response {
 		version.TRelease
 		version.RuntimeInfo
 	}
-	return jsonResponse(http.StatusOK, releasePayload{data, runtimeInfo})
+	return modulekit.JSONResponse(http.StatusOK, releasePayload{data, runtimeInfo})
 }
 
 type currentVersionPayload struct {
@@ -176,7 +162,7 @@ type currentVersionPayload struct {
 }
 
 func (s *Server) currentVersionResponse() Response {
-	response := jsonResponse(http.StatusOK, currentVersionPayload{
+	response := modulekit.JSONResponse(http.StatusOK, currentVersionPayload{
 		Info:       currentVersionInfo(),
 		InstanceID: os.Getenv(InstanceIDEnv),
 	})
@@ -218,7 +204,7 @@ func (s *Server) channelResponse() Response {
 	if err := s.reloadSettings(); err != nil {
 		return unavailableResponse(err)
 	}
-	return jsonResponse(http.StatusOK, map[string]any{
+	return modulekit.JSONResponse(http.StatusOK, map[string]any{
 		"channel": normalizeUpgradeChannel(settings.NodeSettings.UpgradeChannel),
 	})
 }
@@ -240,7 +226,7 @@ func (s *Server) saveChannelResponse(body string) Response {
 	}); err != nil {
 		return errorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, map[string]any{"channel": payload.Channel})
+	return modulekit.JSONResponse(http.StatusOK, map[string]any{"channel": payload.Channel})
 }
 
 // decodeChannelPayload reproduces the cosy BindAndValid contract the builtin
@@ -278,7 +264,7 @@ func normalizeUpgradeChannel(channel string) string {
 }
 
 func validateErrorResponse(errorsMap map[string]any) Response {
-	return jsonResponse(http.StatusNotAcceptable, map[string]any{
+	return modulekit.JSONResponse(http.StatusNotAcceptable, map[string]any{
 		"scope":   "validate",
 		"code":    http.StatusNotAcceptable,
 		"message": "Requested with wrong parameters",
@@ -292,40 +278,21 @@ func validateErrorResponse(errorsMap map[string]any) Response {
 func errorResponse(err error) Response {
 	var cosyErr *cosy.Error
 	if errors.As(err, &cosyErr) {
-		return jsonResponse(http.StatusInternalServerError, cosyErr)
+		return modulekit.JSONResponse(http.StatusInternalServerError, cosyErr)
 	}
 	message := err.Error()
 	if cSettings.ServerSettings.RunMode == "release" {
 		message = "Server Error"
 	}
-	return jsonResponse(http.StatusInternalServerError, map[string]any{
+	return modulekit.JSONResponse(http.StatusInternalServerError, map[string]any{
 		"code":    http.StatusInternalServerError,
 		"message": message,
 	})
 }
 
 func unavailableResponse(err error) Response {
-	return jsonResponse(http.StatusServiceUnavailable, map[string]any{
+	return modulekit.JSONResponse(http.StatusServiceUnavailable, map[string]any{
 		"code":    http.StatusServiceUnavailable,
 		"message": "upgrade module configuration is unavailable: " + err.Error(),
 	})
-}
-
-func notFoundResponse() Response {
-	return jsonResponse(http.StatusNotFound, map[string]any{
-		"code":    http.StatusNotFound,
-		"message": notFoundPathMessage,
-	})
-}
-
-func jsonResponse(status int, payload any) Response {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return Response{
-			Status:      http.StatusInternalServerError,
-			ContentType: JSONContentType,
-			Body:        []byte(`{"code":500,"message":"failed to encode response"}`),
-		}
-	}
-	return Response{Status: status, ContentType: JSONContentType, Body: body}
 }

@@ -147,8 +147,8 @@ func Program(ctx context.Context, confPath string) func(l []net.Listener) error 
 
 //go:generate go generate ./cmd/...
 func main() {
-	// Stop resident module processes (the log-store daemon) when the core
-	// exits, including a graceful restart handover.
+	// Stop resident module processes when the core exits, including a graceful
+	// restart handover.
 	defer plugins.CloseHost()
 	appCmd := cmd.NewAppCmd()
 

@@ -3,6 +3,7 @@ package cloudflare
 import (
 	"context"
 	"fmt"
+	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"net/http"
 	"strings"
 	"sync"
@@ -37,20 +38,20 @@ func newProviderWithHTTPClient(cred *dns.Credential, httpClient *http.Client) (d
 		cfopt.WithEnvironmentProduction(),
 	}
 
-	if baseURL := firstNonEmpty(
+	if baseURL := helper.FirstNonEmpty(
 		cred.Additional["CLOUDFLARE_BASE_URL"],
 		cred.Additional["CF_BASE_URL"],
 	); baseURL != "" {
 		commonOpts = append(commonOpts, cfopt.WithBaseURL(baseURL))
 	}
 
-	dnsToken := firstNonEmpty(
+	dnsToken := helper.FirstNonEmpty(
 		cred.Values["CLOUDFLARE_DNS_API_TOKEN"],
 		cred.Values["CF_DNS_API_TOKEN"],
 		cred.Values["CLOUDFLARE_API_TOKEN"],
 		cred.Values["CF_API_TOKEN"],
 	)
-	zoneToken := firstNonEmpty(
+	zoneToken := helper.FirstNonEmpty(
 		cred.Values["CLOUDFLARE_ZONE_API_TOKEN"],
 		cred.Values["CF_ZONE_API_TOKEN"],
 		cred.Values["CLOUDFLARE_API_TOKEN"],
@@ -65,11 +66,11 @@ func newProviderWithHTTPClient(cred *dns.Credential, httpClient *http.Client) (d
 		recordOpts = append(recordOpts, cfopt.WithAPIToken(dnsToken))
 		zoneOpts = append(zoneOpts, cfopt.WithAPIToken(zoneToken))
 	} else {
-		email := firstNonEmpty(
+		email := helper.FirstNonEmpty(
 			cred.Values["CLOUDFLARE_EMAIL"],
 			cred.Values["CF_API_EMAIL"],
 		)
-		key := firstNonEmpty(
+		key := helper.FirstNonEmpty(
 			cred.Values["CLOUDFLARE_API_KEY"],
 			cred.Values["CF_API_KEY"],
 		)
@@ -277,15 +278,6 @@ func zoneNameCandidates(asciiName string) []string {
 		candidates = append(candidates, unicodeName)
 	}
 	return candidates
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return strings.TrimSpace(value)
-		}
-	}
-	return ""
 }
 
 func buildFQDN(domain, name string) string {

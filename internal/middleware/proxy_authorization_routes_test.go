@@ -107,28 +107,24 @@ func registerMigratedSelfCheckRoutes(group *gin.RouterGroup) {
 }
 
 // registerMigratedLogRoutes mirrors the explicit log HTTP routes in
-// router/routers.go. The log-store daemon serves them, the runtime-page refusal
-// stays on the indexing and analytics mutations, and the three index switches
-// keep their secure-session step-up gate ahead of the dispatch.
+// router/routers.go. The handlers themselves dispatch to the selected node's
+// index module; the controller no longer serves an index locally.
 func registerMigratedLogRoutes(group *gin.RouterGroup) {
 	group.GET("nginx_logs", modules.DispatchLegacy)
 	group.POST("nginx_log", modules.DispatchLegacy)
 	group.POST("nginx_log/page", modules.DispatchLegacy)
-	group.POST("nginx_log/analytics", nginx_log.RuntimeLogPageOnly, modules.DispatchLegacy)
-	group.GET("nginx_log/entries", modules.DispatchLegacy)
 	group.POST("nginx_log/search", modules.DispatchLegacy)
-	group.GET("nginx_log/preflight", modules.DispatchLegacy)
 	group.POST("nginx_log/dashboard", modules.DispatchLegacy)
+	group.POST("nginx_log/analytics", modules.DispatchLegacy)
+	group.GET("nginx_log/entries", modules.DispatchLegacy)
+	group.GET("nginx_log/preflight", modules.DispatchLegacy)
 	group.POST("nginx_log/geo/world", modules.DispatchLegacy)
 	group.POST("nginx_log/geo/china", modules.DispatchLegacy)
 	group.POST("nginx_log/geo/china/city", modules.DispatchLegacy)
 	group.POST("nginx_log/geo/stats", modules.DispatchLegacy)
-	group.POST("nginx_log/index/rebuild",
-		nginx_log.RuntimeLogPageOnly, middleware.RequireSecureSession(), modules.DispatchLegacy)
-	group.POST("nginx_log/settings/advanced_indexing/enable",
-		nginx_log.RuntimeLogPageOnly, middleware.RequireSecureSession(), modules.DispatchLegacy)
-	group.POST("nginx_log/settings/advanced_indexing/disable",
-		nginx_log.RuntimeLogPageOnly, middleware.RequireSecureSession(), modules.DispatchLegacy)
+	group.POST("nginx_log/index/rebuild", middleware.RequireSecureSession(), modules.DispatchLegacy)
+	group.POST("nginx_log/settings/advanced_indexing/enable", middleware.RequireSecureSession(), modules.DispatchLegacy)
+	group.POST("nginx_log/settings/advanced_indexing/disable", middleware.RequireSecureSession(), modules.DispatchLegacy)
 	group.GET("nginx_log/settings/advanced_indexing/status", modules.DispatchLegacy)
 	group.GET("nginx_log/default_log_dir", modules.DispatchLegacy)
 }

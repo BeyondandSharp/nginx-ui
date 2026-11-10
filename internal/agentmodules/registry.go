@@ -51,7 +51,7 @@ var moduleDescriptions = map[string]string{
 }
 
 func specs() []moduleSpec {
-	return []moduleSpec{collectorSpec, logSpec, terminalSpec, dnsSpec, acmeSpec, rebootSpec, selfcheckSpec, filesSpec}
+	return []moduleSpec{collectorSpec, logSpec, logIndexSpec, metricsHistorySpec, backupNodeSpec, agentUpgradeSpec, geoliteSpec, logrotateSpec, terminalSpec, dnsSpec, acmeSpec, rebootSpec, selfcheckSpec, filesSpec}
 }
 
 // List returns the state of every module the controller knows how to manage.

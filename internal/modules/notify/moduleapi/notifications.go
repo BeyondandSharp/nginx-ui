@@ -3,6 +3,7 @@ package moduleapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/0xJacky/Nginx-UI/internal/modulekit"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -86,7 +87,7 @@ func (s *Server) listNotifications(ctx context.Context, values url.Values) Respo
 	if err != nil {
 		return storageErrorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, dataList{
+	return modulekit.JSONResponse(http.StatusOK, dataList{
 		Data: notifications,
 		Pagination: paginationPayload{
 			Total: total, PerPage: pageSize, CurrentPage: page,
@@ -104,14 +105,14 @@ func (s *Server) getNotification(ctx context.Context, id string) Response {
 	if err != nil {
 		return storageErrorResponse(err)
 	}
-	return jsonResponse(http.StatusOK, item)
+	return modulekit.JSONResponse(http.StatusOK, item)
 }
 
 func (s *Server) deleteNotification(ctx context.Context, id string) Response {
 	if err := s.store.Delete(ctx, NotificationCollection, id, nil); err != nil {
 		return storageErrorResponse(err)
 	}
-	return noContentResponse()
+	return modulekit.NoContentResponse()
 }
 
 // deleteAllNotifications walks the provider pages and deletes every record,
@@ -124,7 +125,7 @@ func (s *Server) deleteAllNotifications(ctx context.Context) Response {
 			return storageErrorResponse(err)
 		}
 		if len(page.Records) == 0 {
-			return jsonResponse(http.StatusOK, map[string]string{"message": "ok"})
+			return modulekit.JSONResponse(http.StatusOK, map[string]string{"message": "ok"})
 		}
 		for _, record := range page.Records {
 			if err := s.store.Delete(ctx, NotificationCollection, record.ID, nil); err != nil {

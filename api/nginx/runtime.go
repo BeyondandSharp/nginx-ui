@@ -14,6 +14,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/internal/performance"
+	wsutil "github.com/0xJacky/Nginx-UI/internal/websocket"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy/logger"
@@ -131,7 +132,7 @@ func serveRuntimeDetailStatusWS(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"message": err.Error()})
 		return
 	}
-	ws, err := nginxPerformanceUpgrader.Upgrade(c.Writer, c.Request, nil)
+	ws, err := wsutil.Upgrade(c)
 	if err != nil {
 		logger.Error("Failed to upgrade connection:", err)
 		return

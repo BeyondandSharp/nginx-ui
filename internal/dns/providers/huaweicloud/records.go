@@ -2,6 +2,7 @@ package huaweicloud
 
 import (
 	"fmt"
+	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"strconv"
 	"strings"
 	"time"
@@ -29,7 +30,7 @@ func recordFromFields(fields recordFields) dns.Record {
 		Type:     recordType,
 		Content:  content,
 		TTL:      int(fields.ttl),
-		Line:     firstNonEmpty(fields.line, defaultRecordLine),
+		Line:     helper.FirstNonEmpty(fields.line, defaultRecordLine),
 		Priority: priority,
 	}
 	if recordType == "SRV" {
@@ -205,14 +206,14 @@ func recordLine(line *string, fallback string) string {
 	if line == nil {
 		return fallback
 	}
-	return firstNonEmpty(strings.TrimSpace(*line), fallback)
+	return helper.FirstNonEmpty(strings.TrimSpace(*line), fallback)
 }
 
 func lookupCredential(cred *dns.Credential, key string) string {
 	if cred == nil {
 		return ""
 	}
-	return firstNonEmpty(cred.Values[key], cred.Additional[key])
+	return helper.FirstNonEmpty(cred.Values[key], cred.Additional[key])
 }
 
 func defaultTimeout() time.Duration {
@@ -247,13 +248,4 @@ func int32Pointer(value int) *int32 {
 
 func pointer[T any](value T) *T {
 	return &value
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value = strings.TrimSpace(value); value != "" {
-			return value
-		}
-	}
-	return ""
 }

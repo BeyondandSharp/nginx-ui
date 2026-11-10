@@ -3,6 +3,7 @@ package huaweicloud
 import (
 	"context"
 	"fmt"
+	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"sort"
 	"strings"
 
@@ -243,7 +244,7 @@ func (p *provider) CreateRecord(ctx context.Context, domain string, input dns.Re
 	return recordFromFields(recordFields{
 		id:       stringValue(response.Id),
 		name:     stringValue(response.Name),
-		zoneName: firstNonEmpty(stringValue(response.ZoneName), domain),
+		zoneName: helper.FirstNonEmpty(stringValue(response.ZoneName), domain),
 		typeName: stringValue(response.Type),
 		ttl:      int32Value(response.Ttl),
 		values:   stringSliceValue(response.Records),
@@ -263,7 +264,7 @@ func (p *provider) UpdateRecord(ctx context.Context, domain string, recordID str
 		return dns.Record{}, err
 	}
 
-	existingLine := firstNonEmpty(stringValue(existing.Line), defaultRecordLine)
+	existingLine := helper.FirstNonEmpty(stringValue(existing.Line), defaultRecordLine)
 	if requestedLine := recordLine(input.Line, ""); requestedLine != "" && requestedLine != existingLine {
 		return dns.Record{}, fmt.Errorf("huaweicloud: changing a record resolution line is not supported; create a new record on line %q", requestedLine)
 	}
@@ -303,13 +304,13 @@ func (p *provider) UpdateRecord(ctx context.Context, domain string, recordID str
 	}
 
 	return recordFromFields(recordFields{
-		id:       firstNonEmpty(stringValue(response.Id), recordID),
+		id:       helper.FirstNonEmpty(stringValue(response.Id), recordID),
 		name:     stringValue(response.Name),
-		zoneName: firstNonEmpty(stringValue(response.ZoneName), domain),
+		zoneName: helper.FirstNonEmpty(stringValue(response.ZoneName), domain),
 		typeName: stringValue(response.Type),
 		ttl:      int32Value(response.Ttl),
 		values:   stringSliceValue(response.Records),
-		line:     firstNonEmpty(stringValue(response.Line), existingLine),
+		line:     helper.FirstNonEmpty(stringValue(response.Line), existingLine),
 		weight:   response.Weight,
 	}), nil
 }

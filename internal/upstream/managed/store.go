@@ -229,7 +229,7 @@ func Prepare(u *Upstream) (string, error) {
 // upstream names, so this turns a cryptic `nginx -t` failure into a clear one.
 func definedElsewhere(name, managedPath string) string {
 	def, ok := upstream.GetUpstreamService().GetUpstreamDefinition(name)
-	if !ok || def.ConfigPath == "" || samePath(def.ConfigPath, managedPath) {
+	if !ok || def.ConfigPath == "" || nginx.SamePath(def.ConfigPath, managedPath) {
 		return ""
 	}
 	// The scanner may still remember a file that was deleted since.
@@ -237,15 +237,6 @@ func definedElsewhere(name, managedPath string) string {
 		return ""
 	}
 	return def.ConfigPath
-}
-
-func samePath(a, b string) bool {
-	if filepath.Clean(a) == filepath.Clean(b) {
-		return true
-	}
-	ra, errA := nginx.EvalSymlinks(a)
-	rb, errB := nginx.EvalSymlinks(b)
-	return errA == nil && errB == nil && ra == rb
 }
 
 // Save writes the upstream, then tests and reloads nginx. A rejected
@@ -459,7 +450,7 @@ func (idx *referenceIndex) find(name, selfPath string) []Reference {
 	pattern := referencePattern(name)
 	refs := make([]Reference, 0)
 	for _, f := range idx.files {
-		if samePath(f.ref.Path, selfPath) {
+		if nginx.SamePath(f.ref.Path, selfPath) {
 			continue
 		}
 		if pattern.MatchString(f.content) {

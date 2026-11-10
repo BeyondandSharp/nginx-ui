@@ -1,5 +1,9 @@
 // Command agent runs the minimal nginx-ui edge: an authenticated HTTP endpoint
 // backed by the embedded runtime core. It has no database and no web UI.
+//
+// Build it with "-tags=unembed,agent": the agent tag selects the slim,
+// Gin-free variants of the shared packages and keeps controller-only router
+// and response helpers out of the binary.
 package main
 
 import (

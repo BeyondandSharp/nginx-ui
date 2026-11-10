@@ -30,11 +30,11 @@ type Request struct {
 // configuration files that really define upstream blocks can be written.
 func knownConfigPath(name, requested string) (string, bool) {
 	for _, path := range upstream.GetUpstreamService().GetUpstreamConfigPaths() {
-		if samePath(path, requested) {
+		if nginx.SamePath(path, requested) {
 			return path, true
 		}
 	}
-	if managedPath, err := managed.Path(name); err == nil && managed.Exists(name) && samePath(managedPath, requested) {
+	if managedPath, err := managed.Path(name); err == nil && managed.Exists(name) && nginx.SamePath(managedPath, requested) {
 		return managedPath, true
 	}
 	return "", false

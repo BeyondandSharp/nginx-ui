@@ -2,17 +2,16 @@ package upstream
 
 import (
 	"errors"
+	wsutil "github.com/0xJacky/Nginx-UI/internal/websocket"
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentmodules"
 	"github.com/0xJacky/Nginx-UI/internal/collectorapi"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	internalupstream "github.com/0xJacky/Nginx-UI/internal/upstream"
 	"github.com/gin-gonic/gin"
-	"github.com/gorilla/websocket"
 )
 
 // runtimeAvailability asks the agent's collector module to dial every proxy
@@ -58,8 +57,7 @@ func runtimeAvailability(c *gin.Context) (map[string]*internalupstream.Status, e
 }
 
 func serveRuntimeAvailabilityWS(c *gin.Context) {
-	upgrader := websocket.Upgrader{CheckOrigin: middleware.CheckWebSocketOrigin}
-	ws, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	ws, err := wsutil.Upgrade(c)
 	if err != nil {
 		return
 	}

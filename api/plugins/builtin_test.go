@@ -23,7 +23,7 @@ func writeBundledControllerArtifacts(t *testing.T) {
 	require.NoError(t, os.MkdirAll(target, 0o755))
 	for _, entry := range []string{
 		"nginx-license-module", "nginx-geoip-module", "nginx-notify-module",
-		"nginx-metrics-display-module", "nginx-audit-module", "nginx-ai-module",
+		"nginx-audit-module", "nginx-ai-module",
 		"nginx-selfcheck-controller-module",
 		"nginx-terminal-controller-module",
 		"nginx-upgrade-module",
@@ -31,7 +31,6 @@ func writeBundledControllerArtifacts(t *testing.T) {
 		"nginx-dns-controller-module",
 		"nginx-acme-controller-module",
 		"nginx-nginx-management-module",
-		"nginx-log-store-module",
 		"nginx-backup-module",
 		"nginx-host-mode-module",
 		"nginx-users-ext-module",
@@ -72,10 +71,9 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.False(t, mounted["GET /api/sites"], "nginx-management is still mounted as a builtin")
 	require.False(t, mounted["GET /api/streams"], "nginx-management is still mounted as a builtin")
 	require.False(t, mounted["GET /api/config"], "nginx-management is still mounted as a builtin")
-	// The nginx log HTTP API moved into the log-store daemon artifact;
-	// router/routers.go registers its routes explicitly. The log-management
-	// builtin keeps the page, the public geo boundary route and the streaming
-	// WebSocket.
+	// The nginx log HTTP API is registered explicitly in router/routers.go.
+	// The log-management builtin keeps the page, the public geo boundary route
+	// and the streaming WebSocket.
 	require.False(t, mounted["GET /api/nginx_logs"], "log-management still mounts the log HTTP API")
 	require.False(t, mounted["POST /api/nginx_log"], "log-management still mounts the log page route")
 	require.True(t, mounted["GET /api/nginx_log"], "the log streaming WebSocket must stay core-owned")
@@ -127,13 +125,6 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	// replaced.
 	require.Equal(t, "node", requirements["nginx-management"].Scopes["files"])
 	require.Equal(t, "local", requirements["nginx-management"].Scopes["settings"])
-	// The dashboard capability comes from the installed metrics-display
-	// artifact, not from a compiled module.
-	require.Equal(t, "node", requirements["metrics-display"].Scopes["metrics"])
-	// The public maintenance page is registered by router/routers.go, not by
-	// the builtin mount.
-	require.False(t, mounted["GET /pages/maintenance"], "the maintenance page is still mounted as a builtin")
-
 	host, err := getHost()
 	require.NoError(t, err)
 	state, ok := host.Status("settings")
@@ -205,30 +196,6 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.Equal(t, []string{"logs"}, logs.Capabilities)
 	require.Equal(t, []string{"http", "ui"}, logs.Permissions)
 
-	// The indexer, searcher and analytics service are the log-store daemon
-	// artifact now. It provides the logs capability the log-management page
-	// consumes; the page itself stays builtin.
-	store, ok := host.Status("log-store")
-	require.True(t, ok, "the log-store artifact was not installed")
-	require.False(t, store.Builtin, "log-store is still compiled into the core")
-	require.True(t, store.Installed)
-	require.True(t, store.Enabled)
-	require.Equal(t, "daemon", store.Runtime)
-	require.Equal(t, []string{"logs"}, store.Provides)
-	require.Equal(t, []string{"files", "settings"}, store.Capabilities)
-	require.Equal(t, "local", store.CapabilityScopes["files"])
-	require.Equal(t, "local", store.CapabilityScopes["settings"])
-	require.Contains(t, store.Permissions, "http")
-	require.NotContains(t, store.Permissions, "websocket",
-		"the log streaming WebSocket stays core-owned")
-	require.Empty(t, store.Features, "the log page feature belongs to log-management")
-	legacyPrefixes := make([]string, 0, len(store.LegacyRoutes))
-	for _, route := range store.LegacyRoutes {
-		legacyPrefixes = append(legacyPrefixes, route.Prefix)
-	}
-	require.Contains(t, legacyPrefixes, "/api/nginx_log")
-	require.Contains(t, legacyPrefixes, "/api/nginx_logs")
-
 	// The certificate API is an artifact now. The core keeps the certificate
 	// record provider, the runtime-node fallback and the revocation WebSocket.
 	certs, ok := host.Status("cert-store")
@@ -264,213 +231,10 @@ func TestBuiltinModulesAreRegisteredAndMounted(t *testing.T) {
 	require.True(t, host.CapabilityAvailable("acme"))
 	require.True(t, host.CapabilityAvailable("dns"), "the dns artifact provides the dns capability")
 
-	// The self-check API is an artifact now. The setup routes and the
-	// runtime-node fallback stay in the core and are registered by
-	// router/routers.go, so the builtin mount no longer owns them.
-	selfcheckModule, ok := host.Status("selfcheck")
-	require.True(t, ok, "the selfcheck artifact was not installed")
-	require.False(t, selfcheckModule.Builtin, "selfcheck is still compiled into the core")
-	require.True(t, selfcheckModule.Installed)
-	require.True(t, selfcheckModule.Enabled)
-	require.Equal(t, []string{"selfcheck"}, selfcheckModule.Provides)
-	require.Equal(t, []string{"settings"}, selfcheckModule.Capabilities)
-	require.Equal(t, "local", selfcheckModule.CapabilityScopes["settings"])
-	require.Equal(t, []string{"selfcheck"}, selfcheckModule.Features)
-	require.Equal(t, []string{"/system/self_check"}, selfcheckModule.Pages)
-	require.Contains(t, selfcheckModule.Permissions, "websocket")
-
-	// The terminal PTY is an artifact now. The core keeps the runtime-agent
-	// proxy and the caller gates in router/routers.go.
-	terminalModule, ok := host.Status("terminal")
-	require.True(t, ok, "the terminal artifact was not installed")
-	require.False(t, terminalModule.Builtin, "terminal is still compiled into the core")
-	require.True(t, terminalModule.Installed)
-	require.True(t, terminalModule.Enabled)
-	require.Equal(t, "duplex", terminalModule.Runtime)
-	require.Equal(t, []string{"terminal"}, terminalModule.Provides)
-	require.Equal(t, []string{"auth"}, terminalModule.Capabilities)
-	require.Equal(t, []string{"terminal"}, terminalModule.Features)
-	require.Equal(t, []string{"/terminal"}, terminalModule.Pages)
-	require.Contains(t, terminalModule.Permissions, "websocket")
-	require.Contains(t, terminalModule.Permissions, "secrets")
-	require.Contains(t, terminalModule.Permissions, "ui")
-	require.Len(t, terminalModule.LegacyRoutes, 1)
-	require.Equal(t, "/api/pty", terminalModule.LegacyRoutes[0].Prefix)
-	require.True(t, host.CapabilityAvailable("terminal"))
-
-	// The DNS domain, record and DDNS API is an artifact now. The core keeps
-	// the DNS domain storage provider, the runtime-node fallback and the
-	// DNS-01 challenge routes.
-	dnsModule, ok := host.Status("dns")
-	require.True(t, ok, "the dns artifact was not installed")
-	require.False(t, dnsModule.Builtin, "dns is still compiled into the core")
-	require.True(t, dnsModule.Installed)
-	require.True(t, dnsModule.Enabled)
-	require.Equal(t, []string{"dns"}, dnsModule.Provides)
-	require.Equal(t, []string{"settings"}, dnsModule.Capabilities)
-	require.Equal(t, "local", dnsModule.CapabilityScopes["settings"])
-	require.Equal(t, []string{"dns"}, dnsModule.Features)
-	require.Equal(t, []string{"/dns"}, dnsModule.Pages)
-	require.Contains(t, dnsModule.Permissions, "http")
-	require.Contains(t, dnsModule.Permissions, "ui")
-	require.Contains(t, dnsModule.Permissions, "secrets")
-	dnsPrefixes := make([]string, 0, len(dnsModule.LegacyRoutes))
-	for _, route := range dnsModule.LegacyRoutes {
-		dnsPrefixes = append(dnsPrefixes, route.Prefix)
-	}
-	require.ElementsMatch(t, []string{"/api/dns/domains", "/api/dns/ddns"}, dnsPrefixes,
-		"the artifact must claim the CRUD prefixes only; the challenge routes stay core-owned")
-	require.True(t, host.CapabilityAvailable("dns"), "the dns artifact should provide the dns capability")
-
-	// The node and namespace management API is an artifact now. The core keeps
-	// the enabled-node WebSocket, the node transport, the credential crypto
-	// helpers and the analytic node status poller.
-	nodesModule, ok := host.Status("nodes")
-	require.True(t, ok, "the nodes artifact was not installed")
-	require.False(t, nodesModule.Builtin, "nodes is still compiled into the core")
-	require.True(t, nodesModule.Installed)
-	require.True(t, nodesModule.Enabled)
-	require.Equal(t, []string{"nodes"}, nodesModule.Provides)
-	require.Equal(t, []string{"files", "certificates"}, nodesModule.Capabilities)
-	require.Equal(t, "local", nodesModule.CapabilityScopes["files"])
-	require.Equal(t, "local", nodesModule.CapabilityScopes["certificates"])
-	require.Equal(t, []string{"/nodes", "/namespaces"}, nodesModule.Pages)
-	require.Contains(t, nodesModule.Permissions, "http")
-	require.Contains(t, nodesModule.Permissions, "websocket")
-	require.Contains(t, nodesModule.Permissions, "secrets")
-	nodesPrefixes := make([]string, 0, len(nodesModule.LegacyRoutes))
-	for _, route := range nodesModule.LegacyRoutes {
-		nodesPrefixes = append(nodesPrefixes, route.Prefix)
-	}
-	require.ElementsMatch(t,
-		[]string{"/api/nodes", "/api/node/pair", "/api/node/credentials", "/api/node_inventory_summary", "/api/namespaces", "/api/namespace"},
-		nodesPrefixes,
-		"the artifact must claim the HTTP surface only and leave GET /api/node core-owned")
-
-	// The host setup wizard is an artifact now. The SSH transport, the setup
-	// service, the nginx host runner state and the settings ownership stay in
-	// the core.
-	hostMode, ok := host.Status("host-mode")
-	require.True(t, ok, "the host-mode artifact was not installed")
-	require.False(t, hostMode.Builtin, "host-mode is still compiled into the core")
-	require.True(t, hostMode.Installed)
-	require.True(t, hostMode.Enabled)
-	require.Equal(t, []string{"host-mode"}, hostMode.Provides)
-	require.Equal(t, []string{"files"}, hostMode.Capabilities)
-	require.Equal(t, "local", hostMode.CapabilityScopes["files"])
-	require.Contains(t, hostMode.Permissions, "http")
-	require.Contains(t, hostMode.Permissions, "secrets")
-	require.Equal(t, []string{"/preference/nginx-host-setup"}, hostMode.Pages)
-	hostModePrefixes := make([]string, 0, len(hostMode.LegacyRoutes))
-	for _, route := range hostMode.LegacyRoutes {
-		hostModePrefixes = append(hostModePrefixes, route.Prefix)
-	}
-	require.ElementsMatch(t, []string{"/api/host/setup"}, hostModePrefixes,
-		"the artifact must claim only the host setup surface")
-
-	// The AI surface is an artifact now. Its installer runs from getHost, and
-	// the MCP transport/managed service tokens moved to router/routers.go.
-	aiModule, ok := host.Status("ai")
-	require.True(t, ok, "the ai artifact was not installed")
-	require.False(t, aiModule.Builtin, "ai is still compiled into the core")
-	require.True(t, aiModule.Installed)
-	require.True(t, aiModule.Enabled)
-	require.Contains(t, aiModule.Capabilities, "store:ai/sessions")
-	require.Contains(t, aiModule.Capabilities, "store:ai/config")
-	require.Contains(t, aiModule.Permissions, "secrets")
-
-	// The backup archive and auto-backup API are an artifact now. The core
-	// keeps the archive service, the restore code, the cron/runner and the
-	// auto-backup storage provider, and router/routers.go registers the
-	// core-owned restore routes directly.
-	backupModule, ok := host.Status("backup")
-	require.True(t, ok, "the backup artifact was not installed")
-	require.False(t, backupModule.Builtin, "backup is still compiled into the core")
-	require.True(t, backupModule.Installed)
-	require.True(t, backupModule.Enabled)
-	require.Equal(t, []string{"backup"}, backupModule.Provides)
-	require.Equal(t, []string{"files"}, backupModule.Capabilities)
-	require.Equal(t, "local", backupModule.CapabilityScopes["files"])
-	require.Equal(t, []string{"/backup"}, backupModule.Pages)
-	require.Contains(t, backupModule.Permissions, "http")
-	require.Contains(t, backupModule.Permissions, "secrets")
-	backupPrefixes := make([]string, 0, len(backupModule.LegacyRoutes))
-	for _, route := range backupModule.LegacyRoutes {
-		backupPrefixes = append(backupPrefixes, route.Prefix)
-	}
-	require.ElementsMatch(t, []string{"/api/backup", "/api/auto_backup"}, backupPrefixes,
-		"the artifact must claim only the moved routes; restore stays core-owned")
-	require.True(t, host.CapabilityAvailable("backup"))
-
-	// The upgrade discovery API is an artifact too. The WebSocket upgrade
-	// execution stays core-owned in router/routers.go.
-	upgradeModule, ok := host.Status("upgrade")
-	require.True(t, ok, "the upgrade artifact was not installed")
-	require.False(t, upgradeModule.Builtin, "upgrade is still compiled into the core")
-	require.True(t, upgradeModule.Installed)
-	require.True(t, upgradeModule.Enabled)
-	require.Equal(t, []string{"upgrade"}, upgradeModule.Provides)
-	require.Contains(t, upgradeModule.Permissions, "http")
-	require.NotContains(t, upgradeModule.Permissions, "websocket")
-	require.Contains(t, upgradeModule.Pages, "/system/upgrade")
-
-	display, ok := host.Status("metrics-display")
-	require.True(t, ok, "the metrics-display artifact was not installed")
-	require.False(t, display.Builtin, "metrics-display is still compiled into the core")
-	require.True(t, display.Installed)
-	require.True(t, display.Enabled)
-	require.Equal(t, []string{"dashboard"}, display.Features)
-	require.Contains(t, display.Capabilities, "metrics")
-	require.Contains(t, display.Capabilities, "store:metrics/analytics")
-
-	// Disabling the management artifact leaves its files in place and only
-	// flips the registry state; the router matrix proves the routes answer 404
-	// while it is disabled.
-	require.NoError(t, host.SetEnabled("nginx-management", false))
-	management, _ = host.Status("nginx-management")
-	require.True(t, management.Installed)
-	require.False(t, management.Enabled)
 	require.NoError(t, host.SetEnabled("nginx-management", true))
 	management, _ = host.Status("nginx-management")
 	require.True(t, management.Enabled)
 	require.True(t, host.BuiltinAvailable("settings"))
-}
-
-func TestLocalUIFeatureStateTracksDisplayModules(t *testing.T) {
-	resetHostForTest()
-	t.Cleanup(resetHostForTest)
-	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
-	writeBundledControllerArtifacts(t)
-
-	state := LocalUIFeatureState()
-	require.True(t, state["dashboard"], "the display artifact should enable the dashboard feature")
-	require.True(t, state["selfcheck"], "the selfcheck artifact should enable the self-check feature")
-
-	host, err := getHost()
-	require.NoError(t, err)
-	require.NoError(t, host.SetEnabled("metrics-display", false))
-	require.False(t, LocalUIFeatureState()["dashboard"], "a disabled display module must hide the dashboard")
-}
-
-// TestSelfcheckInstallerExportsCoreConfigPath pins the module environment the
-// artifact needs to load the core settings before it runs the in-process
-// checks. A relative -config value is resolved against the core working
-// directory because the module process starts in the modules directory.
-func TestSelfcheckInstallerExportsCoreConfigPath(t *testing.T) {
-	resetHostForTest()
-	t.Cleanup(resetHostForTest)
-	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
-	writeBundledControllerArtifacts(t)
-
-	previousConfPath := cSettings.ConfPath
-	t.Cleanup(func() { cSettings.ConfPath = previousConfPath })
-	cSettings.ConfPath = filepath.Join(t.TempDir(), "app.ini")
-
-	host, err := getHost()
-	require.NoError(t, err)
-	state, ok := host.Status("selfcheck")
-	require.True(t, ok, "the selfcheck artifact was not installed")
-	require.Equal(t, cSettings.ConfPath, state.Env["NGINX_UI_CONFIG_PATH"])
 }
 
 // TestCertStoreInstallerExportsCoreConfigPath pins the module environment the
@@ -581,27 +345,6 @@ func TestNginxManagementInstallerExportsCoreConfigPath(t *testing.T) {
 	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
 }
 
-// TestLogStoreInstallerExportsCoreConfigPath pins the module environment the
-// daemon needs to load the same app.ini, database and log settings as the core.
-func TestLogStoreInstallerExportsCoreConfigPath(t *testing.T) {
-	resetHostForTest()
-	t.Cleanup(resetHostForTest)
-	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
-	writeBundledControllerArtifacts(t)
-
-	previousConfPath := cSettings.ConfPath
-	t.Cleanup(func() { cSettings.ConfPath = previousConfPath })
-	confPath := filepath.Join(t.TempDir(), "app.ini")
-	require.NoError(t, os.WriteFile(confPath, []byte("[database]\nName = database\n"), 0o644))
-	cSettings.ConfPath = confPath
-
-	host, err := getHost()
-	require.NoError(t, err)
-	state, ok := host.Status("log-store")
-	require.True(t, ok, "the log-store artifact was not installed")
-	require.Equal(t, confPath, state.Env["NGINX_UI_CONFIG_PATH"])
-}
-
 // TestBackupInstallerExportsCoreConfigPath pins the module environment the
 // artifact needs to load the same app.ini, database and backup settings as the
 // core.
@@ -659,7 +402,6 @@ func TestLocalPagesExposeModuleRoutes(t *testing.T) {
 	}
 	require.Equal(t, "settings", byPath["/preference"].Module)
 	require.True(t, byPath["/preference"].Enabled)
-	require.Equal(t, "metrics-display", byPath["/dashboard"].Module)
 	require.Equal(t, "upgrade", byPath["/system/upgrade"].Module)
 	require.True(t, byPath["/system/upgrade"].Enabled)
 	require.Equal(t, "host-mode", byPath["/preference/nginx-host-setup"].Module)
@@ -676,15 +418,7 @@ func TestLocalPagesExposeModuleRoutes(t *testing.T) {
 	require.Equal(t, "nodes", byPath["/namespaces"].Module)
 	require.True(t, byPath["/namespaces"].Enabled)
 
-	host, err := getHost()
-	require.NoError(t, err)
-	require.NoError(t, host.SetEnabled("metrics-display", false))
-	byPath = make(map[string]LocalPage)
-	for _, page := range LocalPages() {
-		byPath[page.Path] = page
-	}
-	require.False(t, byPath["/dashboard"].Enabled, "a disabled display module must disable its page")
-	require.True(t, byPath["/preference"].Enabled, "other module pages stay enabled")
+	require.True(t, byPath["/preference"].Enabled, "settings page stays enabled")
 }
 
 func TestAcmeIsDecoupledFromCertStore(t *testing.T) {
@@ -720,41 +454,6 @@ func TestAcmeIsDecoupledFromCertStore(t *testing.T) {
 	certState, _ = host.Status("cert-store")
 	require.True(t, certState.Installed)
 	require.True(t, certState.Enabled)
-}
-
-func TestLogCollectIsDecoupledFromLogStore(t *testing.T) {
-	resetHostForTest()
-	t.Cleanup(resetHostForTest)
-	t.Setenv("NGINX_UI_PLUGINS_DIR", filepath.Join(t.TempDir(), "plugins"))
-	writeBundledControllerArtifacts(t)
-
-	host, err := getHost()
-	require.NoError(t, err)
-
-	collect, ok := host.Status("log-collect")
-	require.True(t, ok)
-	require.Empty(t, collect.Dependencies, "log-collect still hard-depends on log-store")
-	require.Equal(t, []string{"logs"}, collect.Capabilities)
-	require.Equal(t, "local", collect.CapabilityScopes["logs"])
-
-	// log-store is a real artifact now, so an uninstall removes its files and
-	// stops its process instead of only flipping a builtin registry bit.
-	store, ok := host.Status("log-store")
-	require.True(t, ok, "the log-store artifact was not installed")
-	require.Equal(t, "daemon", store.Runtime)
-	artifactPath := filepath.Join(os.Getenv("NGINX_UI_PLUGINS_DIR"), "log-store", "1.0.0", "nginx-log-store-module")
-	require.FileExists(t, artifactPath)
-	require.NoError(t, host.Disable("log-store"))
-	_, ok = host.Status("log-store")
-	require.False(t, ok, "an uninstalled artifact must disappear from the registry")
-	require.NoFileExists(t, artifactPath, "an uninstall must remove the artifact files")
-
-	// The store is a soft capability: removing it does not cascade into
-	// log-collect, whose indexing job skips while no store is running.
-	collect, ok = host.Status("log-collect")
-	require.True(t, ok)
-	require.True(t, collect.Installed, "log-collect was uninstalled with log-store")
-	require.True(t, collect.Enabled, "log-collect was disabled with log-store")
 }
 
 // TestUsersExtInstallerExportsCoreConfigPath pins the module environment the

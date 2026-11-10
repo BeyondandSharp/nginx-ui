@@ -2,6 +2,7 @@
 import type { Ref } from 'vue'
 import { CheckCircleOutlined, DownloadOutlined, InfoCircleOutlined } from '@antdv-next/icons'
 import geolite from '@/api/geolite'
+import { progressStrokeColor } from '@/composables/useProgressLog'
 import { formatDateTime } from '@/lib/helper'
 import { useWebSocket } from '@/lib/websocket'
 
@@ -29,11 +30,6 @@ const downloading = ref(false)
 const downloadProgress = ref(0)
 const downloadStatus = ref('active') as Ref<'normal' | 'active' | 'success' | 'exception'>
 const downloadMessage = ref('')
-
-const progressStrokeColor = {
-  from: '#108ee9',
-  to: '#87d068',
-}
 
 const downloadProgressComputed = computed(() => {
   return Number.parseFloat(downloadProgress.value.toFixed(1))

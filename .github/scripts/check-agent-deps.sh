@@ -6,7 +6,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
-deps="$(GOWORK=off go list -deps ./cmd/agent)"
+deps="$(GOWORK=off go list -deps -tags=unembed,agent ./cmd/agent)"
 forbidden='gin-gonic/gin|gorm\.io/|go-acme/lego|docker/docker|blevesearch|mark3labs/mcp-go|sashabaranov/go-openai|pkg/sftp|Nginx-UI/model|Nginx-UI/query|Nginx-UI/api|Nginx-UI/router|Nginx-UI/settings|Nginx-UI/internal/helper'
 
 if matches="$(printf '%s\n' "$deps" | grep -E "$forbidden")"; then

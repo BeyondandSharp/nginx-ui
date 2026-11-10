@@ -115,14 +115,15 @@ the list page should show. Those decisions stay in the controller database.
 ## Build
 
 ```bash
-GOWORK=off go build -trimpath -tags=unembed \
+GOWORK=off go build -trimpath -tags=unembed,agent \
   -ldflags "-s -w -X main.version=$(git describe --tags --always)" \
   -o nginx-ui-agent ./cmd/agent
 ```
 
 The binary is the headless profile. It is statically linked
 (`CGO_ENABLED=0` is sufficient), contains no frontend assets and no controller
-dependencies.
+dependencies. The `agent` build tag selects the Gin-free shared helpers, so a
+current linux/amd64 build is about 9.5 MB and uses roughly 10 MB of RSS.
 
 ## Install on the nginx host
 

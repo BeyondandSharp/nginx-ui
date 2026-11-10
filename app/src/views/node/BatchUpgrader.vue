@@ -6,6 +6,7 @@ import { cloneDeep } from 'lodash'
 import { marked } from 'marked'
 import upgrade from '@/api/upgrade'
 import { TwoFACancelledError } from '@/components/TwoFA/use2FAModal'
+import { appendLogLine, progressStrokeColor } from '@/composables/useProgressLog'
 import { useUpgrade } from '@/composables/useUpgrade'
 
 const emit = defineEmits(['success'])
@@ -40,22 +41,10 @@ const progressPercent = ref(0)
 const progressStatus = ref('active') as Ref<'normal' | 'active' | 'success' | 'exception'>
 const showLogContainer = ref(false)
 
-const progressStrokeColor = {
-  from: '#108ee9',
-  to: '#87d068',
-}
-
 const logContainer = useTemplateRef('logContainer')
+
 function log(msg: string) {
-  const para = document.createElement('p')
-
-  para.appendChild(document.createTextNode($gettext(msg)))
-
-  logContainer.value!.appendChild(para)
-
-  nextTick(() => {
-    logContainer.value!.scroll({ top: logContainer.value!.scrollHeight, left: 0, behavior: 'smooth' })
-  })
+  appendLogLine(logContainer.value, msg, { scrollToEnd: true })
 }
 
 const progressPercentComputed = computed(() => {

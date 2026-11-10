@@ -330,7 +330,7 @@ func TestBackupRouteHandlerSelectsWhoServes(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			runtimeServed, artifactServed := false, false
-			handler := backupRouteHandler(
+			handler := runtimeOrArtifact(
 				func(*gin.Context) { runtimeServed = true },
 				func(*gin.Context) { artifactServed = true },
 			)

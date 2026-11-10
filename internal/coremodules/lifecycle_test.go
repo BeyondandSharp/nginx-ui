@@ -88,8 +88,8 @@ func TestHostDrivesBuiltinLifecycle(t *testing.T) {
 
 func TestBuiltinEnabledDefaultsToEnabled(t *testing.T) {
 	root := t.TempDir()
-	require.True(t, BuiltinEnabled(root, "log-store"), "a missing state file keeps builtins enabled")
+	require.True(t, BuiltinEnabled(root, "settings"), "a missing state file keeps builtins enabled")
 
 	require.NoError(t, os.WriteFile(filepath.Join(root, "state.json"), []byte("{invalid"), 0o600))
-	require.True(t, BuiltinEnabled(root, "log-store"), "an unreadable state keeps builtins enabled")
+	require.True(t, BuiltinEnabled(root, "settings"), "an unreadable state keeps builtins enabled")
 }

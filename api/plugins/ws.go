@@ -3,6 +3,7 @@ package plugins
 import (
 	"bufio"
 	"context"
+	wsutil "github.com/0xJacky/Nginx-UI/internal/websocket"
 	"io"
 	"net/http"
 	"os"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
-	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -70,8 +70,7 @@ func WebSocketForModule(c *gin.Context, name string) {
 		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
 		return
 	}
-	upgrader := websocket.Upgrader{CheckOrigin: middleware.CheckWebSocketOrigin}
-	ws, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	ws, err := wsutil.Upgrade(c)
 	if err != nil {
 		return
 	}

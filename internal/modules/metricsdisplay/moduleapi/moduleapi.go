@@ -12,7 +12,6 @@ package moduleapi
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -66,25 +65,11 @@ const (
 const AnalyticsInitPath = "/api/analytic/init"
 
 // Params is the HTTP action payload the core dispatches to the module.
-type Params struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	Query  string `json:"query"`
-	Body   string `json:"body"`
-	// ReadOnlyToken reports a service token without write scope. The analytics
-	// API is read-only, so it does not change the answer.
-	ReadOnlyToken bool `json:"read_only_token"`
-	// Legacy reports that the request came through a claimed legacy prefix.
-	Legacy bool `json:"legacy"`
-}
+type Params = modulekit.Params
 
 // Response is one HTTP result. The artifact worker turns it into the typed
 // response envelope the core understands.
-type Response struct {
-	Status      int
-	ContentType string
-	Body        []byte
-}
+type Response = modulekit.Response
 
 // Server answers the analytics action and streams the analytics endpoints over
 // a storage gateway client.
@@ -122,7 +107,7 @@ func (s *Server) Serve(ctx context.Context, params Params) Response {
 	method := strings.ToUpper(params.Method)
 	path := strings.TrimSuffix(params.Path, "/")
 	if method != http.MethodGet || path != AnalyticsInitPath {
-		return notFoundResponse()
+		return modulekit.NotFoundResponse()
 	}
 	record, err := s.store.Get(ctx, AnalyticsCollection, HTTPInitRecord)
 	if err != nil {
@@ -187,34 +172,9 @@ func (s *Server) stream(
 }
 
 // ErrorResponse renders one error in the cosy shape with an explicit status.
-func ErrorResponse(status int, message string) Response {
-	return jsonResponse(status, map[string]any{
-		"code":    status,
-		"message": message,
-	})
-}
-
-func notFoundResponse() Response {
-	return jsonResponse(http.StatusNotFound, map[string]any{
-		"code":    http.StatusNotFound,
-		"message": "not found",
-	})
-}
-
-func jsonResponse(status int, payload any) Response {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return Response{
-			Status:      http.StatusInternalServerError,
-			ContentType: JSONContentType,
-			Body:        []byte(`{"code":500,"message":"failed to encode response"}`),
-		}
-	}
-	return Response{Status: status, ContentType: JSONContentType, Body: body}
-}
 
 // storageErrorResponse reports that the core did not expose the analytics
 // collection, so the endpoint answers 503 instead of an empty payload.
 func storageErrorResponse(err error) Response {
-	return ErrorResponse(http.StatusServiceUnavailable, err.Error())
+	return modulekit.ErrorResponse(http.StatusServiceUnavailable, err.Error())
 }

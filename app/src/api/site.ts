@@ -5,6 +5,7 @@ import type { Namespace } from '@/api/namespace'
 import type { NgxConfig } from '@/api/ngx'
 import type { ConfigStatus, PrivateKeyType } from '@/constants'
 import { extendCurdApi, http, useCurdApi } from '@uozi-admin/request'
+import { forceConfig } from '@/lib/http/forceConfig'
 
 export type SiteStatus = ConfigStatus.Enabled | ConfigStatus.Disabled | ConfigStatus.Maintenance
 
@@ -96,15 +97,6 @@ export interface MaintenancePayload {
 }
 
 const baseUrl = '/sites'
-
-// `?force=1` lets a request change a site managed by an ingress anyway.
-function forceConfig(force?: boolean) {
-  return force
-    ? {
-        params: { force: 1 },
-      }
-    : undefined
-}
 
 const site = extendCurdApi(useCurdApi<Site>(baseUrl), {
   enable: (name: string, force?: boolean) => http.post(`${baseUrl}/${encodeURIComponent(name)}/enable`, undefined, forceConfig(force)),

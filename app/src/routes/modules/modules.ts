@@ -1,5 +1,5 @@
 import type { RouteRecordRaw } from 'vue-router'
-import { AppstoreOutlined } from '@antdv-next/icons'
+import { AppstoreOutlined, DeploymentUnitOutlined } from '@antdv-next/icons'
 
 export const moduleRoutes: RouteRecordRaw[] = [
   {
@@ -10,6 +10,18 @@ export const moduleRoutes: RouteRecordRaw[] = [
       name: () => $gettext('Module Management'),
       icon: AppstoreOutlined,
       hiddenInSidebar: false,
+      moduleScope: 'local',
+    },
+  },
+  {
+    path: 'node-modules',
+    name: 'NodeModules',
+    component: () => import('@/views/modules/Modules.vue'),
+    meta: {
+      name: () => $gettext('Node Modules'),
+      icon: DeploymentUnitOutlined,
+      hiddenInSidebar: false,
+      moduleScope: 'node',
     },
   },
 ]

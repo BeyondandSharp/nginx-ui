@@ -263,9 +263,8 @@ migration order for one capability is:
 | Log management | `log-management` (builtin) | module | not available |
 | DNS management and challenges | `dns` (artifact) + `dns-node` | module, fallback | `dns-node` |
 | ACME accounts, issuance and key rotation | `acme` (builtin) | module, core pipeline | `acme-node` |
-| Log store | `log-store` (builtin) | module (lifecycle) | not available |
-| Log collection | `log-collect` (builtin) | module (cron runs it) | not available |
-| Log indexing, search, analytics | `log-store` + `log-management` (builtin) | module (kernel-started indexer) | not available |
+| Log indexing | `log-index` (node module) | module | `log-index` |
+| Log search, dashboard | `log-management` (builtin) delegates to `log-index` | module | `log-index` |
 | Sites, streams, snippets, config | `nginx-management` (builtin) | module | not available |
 | Certificate store and deployment | `cert-store` (builtin) | module | not available |
 | Settings center | `settings` (builtin) | module | not available |
@@ -351,10 +350,10 @@ The implementation is concentrated in a few packages:
 | `internal/modules/settings` | Built-in settings module and its routes |
 | `internal/modules/nginxmanagement` | Built-in management module: sites, streams, snippets, access control, config, templates, upstreams, ingress |
 | `internal/modules/metricsdisplay` | Built-in dashboard display module: feature, analytics API and analytics WebSocket |
-| `internal/modules/logmanagement` | Built-in log management module: raw page, search, analytics, geo maps, index administration |
-| `internal/modules/logstore` | Built-in log store module: log-store capability |
-| `internal/modules/logstore/nginxlog` | Log parser, indexer, searcher and analytics service used by the store |
-| `internal/modules/logcollect` | Built-in log collection module: incremental indexing job |
+| `internal/modules/logmanagement` | Built-in log management module: raw page, log WebSocket and the node `log-index` adapter |
+| `internal/modules/logstore/nginxlog/parser` | Log parser and path utilities used by demo/log tooling; no controller indexer |
+| `internal/logindexnode` | Node-side bbolt access-log index implementation |
+| `cmd/nginx-log-index-module` | Node log-index artifact |
 | `internal/modules/certstore` | Built-in certificate store module: import, export, archive, revoke, self-signed, deployment |
 | `internal/modules/certstore/store` | Certificate record storage provider (`cert-store/certificates`) |
 | `internal/modules/acme` | Built-in ACME module: accounts, DNS credentials and providers, issuance WebSocket |

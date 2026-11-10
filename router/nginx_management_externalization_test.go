@@ -312,7 +312,7 @@ func TestNginxManagementRouteHandlerSelectsWhoServes(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			runtimeServed, artifactServed := false, false
-			handler := nginxManagementRouteHandler(
+			handler := runtimeOrArtifact(
 				func(*gin.Context) { runtimeServed = true },
 				func(*gin.Context) { artifactServed = true },
 			)
@@ -384,7 +384,7 @@ func TestNginxManagementWebSocketsAndStatefulRoutesStayCoreOwned(t *testing.T) {
 		parts := strings.SplitN(route, " ", 2)
 		handler := nginxManagementRouteHandlerString(t, parts[0], parts[1])
 		require.Contains(t, handler, want, "%s must stay core-owned", route)
-		require.NotContains(t, handler, "nginxManagementRouteHandler", "%s must not dispatch to the artifact", route)
+		require.NotContains(t, handler, "runtimeOrArtifact", "%s must not dispatch to the artifact", route)
 	}
 
 	// The HTTPS onboarding WebSocket keeps its caller gates.
@@ -425,7 +425,7 @@ func TestNginxManagementArtifactRoutesKeepTheBuiltinGates(t *testing.T) {
 		names := nginxManagementRouteHandlerNames(t, target.method, target.path, target.requestPath)
 		require.Contains(t, names, "github.com/0xJacky/Nginx-UI/internal/middleware.RequireSecureSession.func1",
 			"%s %s lost its secure-session gate", target.method, target.path)
-		require.Contains(t, strings.Join(names, ","), "nginxManagementRouteHandler",
+		require.Contains(t, strings.Join(names, ","), "runtimeOrArtifact",
 			"%s %s is not selected by the artifact wrapper", target.method, target.path)
 		if target.demo {
 			require.Contains(t, names, "github.com/0xJacky/Nginx-UI/internal/middleware.RejectInDemo.func1",

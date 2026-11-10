@@ -14,6 +14,13 @@ on:
       - "internal/nodeexec/**"
       - "internal/nodeauth/**"
       - "internal/runtimecore/**"
+      - "internal/modulehttp/**"
+      - "internal/event/**"
+      - "internal/storage/**"
+      - "internal/storageapi/**"
+      - "internal/storagehost/**"
+      - "internal/collectorapi/**"
+      - "internal/moduleaudit/**"
       - "internal/pathutil/**"
       - "go.mod"
       - "go.sum"
@@ -32,6 +39,13 @@ on:
       - "internal/nodeexec/**"
       - "internal/nodeauth/**"
       - "internal/runtimecore/**"
+      - "internal/modulehttp/**"
+      - "internal/event/**"
+      - "internal/storage/**"
+      - "internal/storageapi/**"
+      - "internal/storagehost/**"
+      - "internal/collectorapi/**"
+      - "internal/moduleaudit/**"
       - "internal/pathutil/**"
       - "go.mod"
       - "go.sum"
@@ -78,7 +92,7 @@ jobs:
 
       - name: Test agent packages
         run: >-
-          GOWORK=off go test -tags=unembed -count=1 ./internal/runtimecore/...
+          GOWORK=off go test -tags=unembed,agent -count=1 ./internal/runtimecore/...
           ./internal/agent/... ./internal/agentapi/... ./internal/coremodules/...
           ./internal/nodeauth/signing/... ./internal/nodeexec/... ./internal/agentclient/...
 
@@ -88,7 +102,7 @@ jobs:
       - name: Build agent
         run: |
           mkdir -p dist
-          GOWORK=off go build -trimpath -tags=unembed \
+          GOWORK=off go build -trimpath -tags=unembed,agent \
             -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" \
             -o "dist/nginx-ui-agent-linux-$GOARCH" ./cmd/agent
 

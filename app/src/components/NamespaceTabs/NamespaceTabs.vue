@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Namespace } from '@/api/namespace'
-import namespaceApi from '@/api/namespace'
+import { getAllNamespaces } from '@/api/namespace'
 import nodeApi from '@/api/node'
 import { useSettingsStore } from '@/pinia'
 import { useNodeAvailabilityStore } from '@/pinia/moudule/nodeAvailability'
@@ -27,29 +27,7 @@ const { message } = useGlobalApp()
 
 // Load all namespaces on mount (handle pagination)
 async function loadAllNamespaces() {
-  const allNamespaces: Namespace[] = []
-  let currentPage = 1
-  let hasMore = true
-
-  while (hasMore) {
-    try {
-      const response = await namespaceApi.getList({ page: currentPage })
-      allNamespaces.push(...response.data)
-
-      if (response.pagination && response.pagination.current_page < response.pagination.total_pages) {
-        currentPage++
-      }
-      else {
-        hasMore = false
-      }
-    }
-    catch (error) {
-      console.error('Failed to load namespaces:', error)
-      hasMore = false
-    }
-  }
-
-  namespaces.value = allNamespaces
+  namespaces.value = await getAllNamespaces()
 }
 
 onMounted(() => {

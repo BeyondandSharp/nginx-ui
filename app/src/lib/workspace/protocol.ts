@@ -1,4 +1,5 @@
 import type { WorkspaceNode } from './state'
+import { isRecord } from '@/lib/helper'
 
 /**
  * Messages a workspace pane posts to the workspace shell. Every pane is a
@@ -18,10 +19,6 @@ export interface PaneEnvelope {
   source: typeof WORKSPACE_MESSAGE_SOURCE
   tabId: number
   message: PaneMessage
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
 }
 
 function isPaneMessage(value: unknown): value is PaneMessage {

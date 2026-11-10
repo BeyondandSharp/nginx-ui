@@ -1,6 +1,7 @@
 import type { UseWebSocketOptions, UseWebSocketReturn } from '@vueuse/core'
 import { useWebSocket as vueUseWebSocket } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
+import { encodeBase64Url } from '@/lib/helper'
 import { getWebSocketBase } from '@/lib/runtime'
 import { useSettingsStore, useUserStore } from '@/pinia'
 
@@ -74,7 +75,7 @@ export function buildWebSocketUrlWithQuery(
 
   // Use shortToken if available (without base64 encoding), otherwise use regular token (URL-safe base64).
   // URL-safe base64 avoids `+` chars that get decoded as spaces in query strings.
-  const longTokenParam = btoa(token).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const longTokenParam = encodeBase64Url(token)
   wsUrl.searchParams.set('token', shortToken || longTokenParam)
 
   if (nodeId && nodeId > 0) {

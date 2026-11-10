@@ -350,7 +350,7 @@ func TestHostModeRouteHandlerSelectsWhoServes(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			runtimeServed, artifactServed := false, false
-			handler := hostModeRouteHandler(
+			handler := runtimeOrArtifact(
 				func(*gin.Context) { runtimeServed = true },
 				func(*gin.Context) { artifactServed = true },
 			)
@@ -406,7 +406,7 @@ func TestHostModeRuntimeNodeKeepsTheCoreOwnedRoute(t *testing.T) {
 		{http.MethodDelete, "/api/host/setup/host-key"},
 	} {
 		handler := hostModeRouteHandlerString(t, target.method, target.path)
-		require.Contains(t, handler, "hostModeRouteHandler",
+		require.Contains(t, handler, "runtimeOrArtifact",
 			"%s %s is not dispatched through the host-mode wrapper", target.method, target.path)
 	}
 }

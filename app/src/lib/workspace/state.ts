@@ -1,3 +1,5 @@
+import { isRecord } from '@/lib/helper'
+
 /**
  * Pure state transitions of the workspace: tabs, the two panes, focus, layout
  * and which pane iframes stay alive. Every function returns a new state and
@@ -348,10 +350,6 @@ export function updateTab(state: WorkspaceState, tabId: number, patch: Partial<O
         }
       : item),
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
 }
 
 function toTab(value: unknown): WorkspaceTab | null {
