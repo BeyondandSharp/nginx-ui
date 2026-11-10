@@ -50,14 +50,19 @@ type nginxManagementModuleEnsurer func(ctx context.Context, node *model.Node, cl
 // nginxManagementNodeSeeder runs the node seed before the first request.
 type nginxManagementNodeSeeder func(ctx context.Context, node *model.Node, client *agentclient.Client) error
 
+// nginxManagementLocalSeeder runs the local full-core seed before the first
+// request. The local node is the controller, so no node row is involved.
+type nginxManagementLocalSeeder func(ctx context.Context) error
+
 // nginxManagementNodeDispatcher decides who serves one nginx-management route
 // and forwards the runtime-node record/file surface to the node module.
 type nginxManagementNodeDispatcher struct {
-	run    nginxManagementActionRunner
-	status nginxManagementModuleStatus
-	ensure nginxManagementModuleEnsurer
-	seed   nginxManagementNodeSeeder
-	strict func() bool
+	run       nginxManagementActionRunner
+	status    nginxManagementModuleStatus
+	ensure    nginxManagementModuleEnsurer
+	seed      nginxManagementNodeSeeder
+	seedLocal nginxManagementLocalSeeder
+	strict    func() bool
 
 	// ensureMu guards ensureFailedAt: a failed install is retried only after
 	// the backoff, so a node without room for the artifact does not receive a
@@ -73,20 +78,25 @@ const nginxManagementEnsureRetryDelay = time.Minute
 // defaultNginxManagementNodeDispatcher is the production dispatcher. It is a
 // var so tests can swap the decision inputs without an agent.
 var defaultNginxManagementNodeDispatcher = &nginxManagementNodeDispatcher{
-	run:    nodemodule.Run,
-	status: nodemodule.Status,
-	ensure: nodemodule.Ensure,
-	seed:   nodeseed.EnsureNodeSeeded,
-	strict: nginxManagementNodeStrict,
+	run:       nodemodule.Run,
+	status:    nodemodule.Status,
+	ensure:    nodemodule.Ensure,
+	seed:      nodeseed.EnsureNodeSeeded,
+	seedLocal: nodeseed.EnsureLocalSeeded,
+	strict:    nginxManagementNodeStrict,
 }
 
 // nginxManagementDispatchDecision is who serves one nginx-management request.
 type nginxManagementDispatchDecision int
 
 const (
-	// nginxManagementDispatchLocal is a local full core: it keeps the
-	// pre-migration controller artifact dispatch.
-	nginxManagementDispatchLocal nginxManagementDispatchDecision = iota
+	// nginxManagementDispatchLocal streams the request to the local full
+	// core's node module (the controller host is the local node).
+	nginxManagementDispatchLocalNode nginxManagementDispatchDecision = iota
+	// nginxManagementDispatchLocal keeps the pre-migration controller
+	// artifact dispatch. It is the transitional local fallback when the local
+	// module is not installed.
+	nginxManagementDispatchLocal
 	// nginxManagementDispatchNode forwards the request to the node module.
 	nginxManagementDispatchNode
 	// nginxManagementDispatchFallback runs the pre-migration controller
@@ -142,7 +152,13 @@ func nginxManagementNodeStrict() bool {
 // served by the pre-migration controller handler.
 func (d *nginxManagementNodeDispatcher) decide(c *gin.Context) (nginxManagementDispatchDecision, *model.Node, *agentclient.Client, error) {
 	if !nodecontext.IsRuntime(c) {
-		return nginxManagementDispatchLocal, nil, nil, nil
+		// Certificate issuance/import and the other excluded routes stay on the
+		// controller even for the local node: the node module does not mount
+		// them, so they keep the controller artifact path.
+		if !middleware.NginxManagementNodeRoute(c.FullPath()) {
+			return nginxManagementDispatchLocal, nil, nil, nil
+		}
+		return d.decideLocal(c), nil, nil, nil
 	}
 	if !middleware.NginxManagementNodeRoute(c.FullPath()) {
 		return nginxManagementDispatchFallback, nil, nil, nil
@@ -177,6 +193,33 @@ func (d *nginxManagementNodeDispatcher) decide(c *gin.Context) (nginxManagementD
 	return nginxManagementDispatchNode, node, client, nil
 }
 
+// decideLocal prefers the local full core's node module. The controller host is
+// the local node (node key 0), so the request runs against the same node
+// database the node uses. When the module is not installed, the transitional
+// controller artifact keeps serving the request: the local node must stay
+// manageable while the module rolls out, and the controller tables remain the
+// fallback until every local deployment has the module.
+func (d *nginxManagementNodeDispatcher) decideLocal(c *gin.Context) nginxManagementDispatchDecision {
+	ctx := c.Request.Context()
+	const localNodeID uint64 = 0
+	state, ok := d.status(ctx, nil, nil, nodeseed.ModuleName)
+	if ok && state.Installed && state.Enabled && state.Active {
+		return nginxManagementDispatchLocalNode
+	}
+	if d.ensure != nil && d.ensureDue(localNodeID) {
+		if err := d.ensure(ctx, nil, nil, nodeseed.ModuleName); err != nil {
+			d.recordEnsureFailure(localNodeID)
+			logger.Warnf("Install nginx-management-node on the local node: %v", err)
+		} else {
+			d.clearEnsureFailure(localNodeID)
+			if state, ok = d.status(ctx, nil, nil, nodeseed.ModuleName); ok && state.Installed && state.Enabled && state.Active {
+				return nginxManagementDispatchLocalNode
+			}
+		}
+	}
+	return nginxManagementDispatchLocal
+}
+
 // serveRoute runs the decision for one request. It runs after the group
 // middleware (authentication, proxy node selection, caller gates), so a
 // dispatched request has already been authenticated and the runtime node
@@ -190,9 +233,11 @@ func (d *nginxManagementNodeDispatcher) serveRoute(c *gin.Context, runtimeFallba
 		return
 	}
 	switch decision {
+	case nginxManagementDispatchLocalNode:
+		d.serveLocal(c)
 	case nginxManagementDispatchLocal:
-		// A local full core keeps today's behaviour: the controller artifact
-		// owns the request.
+		// The local module is not available: the transitional controller
+		// artifact still serves the local node.
 		modules.DispatchLegacy(c)
 	case nginxManagementDispatchNode:
 		d.serve(c, node, client)
@@ -216,6 +261,29 @@ func (d *nginxManagementNodeDispatcher) serve(c *gin.Context, node *model.Node, 
 			return
 		}
 	}
+	d.forward(c, node, client, nodeseed.NodeKey(node.ID))
+}
+
+// serveLocal forwards the request to the local full core's node module. The
+// controller host is the local node, so the action runs against the local
+// module host and the local node database (node key 0).
+func (d *nginxManagementNodeDispatcher) serveLocal(c *gin.Context) {
+	ctx := c.Request.Context()
+	if d.seedLocal != nil {
+		if err := d.seedLocal(ctx); err != nil {
+			c.AbortWithStatusJSON(http.StatusBadGateway, gin.H{
+				"code":    http.StatusBadGateway,
+				"message": "seed the local nginx-management-node database: " + err.Error(),
+			})
+			return
+		}
+	}
+	d.forward(c, nil, nil, nodeseed.LocalNodeKey)
+}
+
+// forward reads the request into the module action and writes the module
+// result back. The node and client are nil for the local module host.
+func (d *nginxManagementNodeDispatcher) forward(c *gin.Context, node *model.Node, client *agentclient.Client, nodeKey string) {
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxNginxManagementNodeBody+1))
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{
@@ -237,9 +305,9 @@ func (d *nginxManagementNodeDispatcher) serve(c *gin.Context, node *model.Node, 
 		"body":            string(body),
 		"read_only_token": internalmcp.IsReadOnlyServiceTokenRequest(c),
 		"user":            nginxManagementUserID(c),
-		"node_key":        nodeseed.NodeKey(node.ID),
+		"node_key":        nodeKey,
 	}
-	raw, err := d.run(ctx, node, client, nodeseed.ModuleName, nodeseed.ActionHTTP, params)
+	raw, err := d.run(c.Request.Context(), node, client, nodeseed.ModuleName, nodeseed.ActionHTTP, params)
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusBadGateway, gin.H{
 			"code":    http.StatusBadGateway,

@@ -848,7 +848,28 @@ host, node id 1) on 2026-11-11:
 
 Known operational notes from the run: the module artifact is large enough to
 require a raised agent body limit; certificate issuance, ingress and WebSocket
-routes remain controller-side; the local full core still serves
-nginx-management from the controller artifact.
+routes remain controller-side. The local full core was switched in the
+follow-up below.
+
+## 15. Executed local full-core checks
+
+After the local full-core switch, the same module runs on the controller host
+(node key 0) and the controller artifact is only the fallback. Evidence
+collected on 2026-11-11 against the Docker controller:
+
+| Step | Result |
+| --- | --- |
+| Controller build | rebuilt with the local dispatch; UI and API healthy |
+| nginx in the controller container | `nginx/1.22.1` installed so the local node has a real configuration tree |
+| Local module install | on the first local request; local node database created at `/etc/nginx-ui/module-data/0/nginx-management.db` (0600, WAL) |
+| `GET /api/sites` (no `X-Node-ID`) | HTTP 200 from the module: `default` (the node's own `sites-available` entry) |
+| `POST /api/sites/local-mgmt-test.conf` | HTTP 200; file created in the container's `/etc/nginx/sites-available`; `nginx -t` ok |
+| `POST .../enable` | HTTP 200; `sites-enabled` symlink created in the container |
+| `disable` then `DELETE` | HTTP 200 both; the available file and the symlink were removed |
+| Controller DB after every step | `sites` count remained 0 |
+
+The local node keeps the same strict boundary as the runtime node for writes
+(it never writes the controller tables); only the transitional fallback to the
+controller artifact remains while the module is absent.
 
 

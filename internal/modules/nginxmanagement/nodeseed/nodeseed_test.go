@@ -247,3 +247,62 @@ func TestModuleActionError(t *testing.T) {
 	err := ModuleActionError([]byte(`{"ok":false,"message":"boom"}`))
 	require.ErrorContains(t, err, "boom")
 }
+
+func TestBuildLocalIncludesEveryRecord(t *testing.T) {
+	db := newControllerDB(t)
+	ctx := context.Background()
+
+	ns := &model.Namespace{Name: "local"}
+	require.NoError(t, db.Create(ns).Error)
+	require.NoError(t, db.Create(&model.Site{Path: "sites-available/local", NamespaceID: ns.ID}).Error)
+	require.NoError(t, db.Create(&model.Site{Path: "sites-available/node", SyncNodeIDs: []uint64{7}}).Error)
+	require.NoError(t, db.Create(&model.Stream{Path: "streams-available/local"}).Error)
+	require.NoError(t, db.Create(&model.AccessList{Name: "acl", Slug: "acl"}).Error)
+	require.NoError(t, db.Create(&model.UpstreamConfig{Socket: "127.0.0.1:8080"}).Error)
+	require.NoError(t, db.Create(&model.Cert{Name: "cert", Filename: "cert.conf", SyncNodeIds: []uint64{9}}).Error)
+
+	seed, err := BuildLocal(ctx)
+	require.NoError(t, err)
+	require.Len(t, seed.Sites, 2, "the local node owns every site")
+	require.Len(t, seed.Streams, 1)
+	require.Len(t, seed.AccessLists, 1)
+	require.Len(t, seed.UpstreamConfigs, 1)
+	require.Len(t, seed.Certificates, 1, "certificate metadata is included regardless of sync targets")
+	require.Len(t, seed.Namespaces, 1)
+	require.Equal(t, "0", NodeKey(0))
+}
+
+func TestEnsureLocalSeededSeedsNodeKeyZeroOnce(t *testing.T) {
+	db := newControllerDB(t)
+	require.NoError(t, db.Create(&model.Site{Path: "sites-available/local"}).Error)
+	runner := &recordingRunner{statusResult: `{"ok":true,"counts":{"sites":0}}`}
+	ensurer := NewEnsurer(runner)
+
+	require.NoError(t, ensurer.EnsureLocalSeeded(context.Background()))
+	require.Equal(t, []string{ActionStatus, ActionSeed}, runner.actions)
+	require.Equal(t, LocalNodeKey, runner.params[1]["node_key"])
+
+	// The in-process marker keeps a busy API from asking db.status again.
+	require.NoError(t, ensurer.EnsureLocalSeeded(context.Background()))
+	require.Len(t, runner.actions, 2)
+}
+
+func TestEnsureLocalSeededSkipsPopulatedDatabase(t *testing.T) {
+	newControllerDB(t)
+	runner := &recordingRunner{statusResult: `{"ok":true,"counts":{"sites":2}}`}
+	ensurer := NewEnsurer(runner)
+
+	require.NoError(t, ensurer.EnsureLocalSeeded(context.Background()))
+	require.Equal(t, []string{ActionStatus}, runner.actions, "a populated local database is not reseeded")
+}
+
+func TestEnsureLocalSeededRetriesAfterFailure(t *testing.T) {
+	newControllerDB(t)
+	runner := &recordingRunner{statusResult: `{"ok":true,"counts":{"sites":0}}`, seedErr: errors.New("seed rejected")}
+	ensurer := NewEnsurer(runner)
+
+	require.Error(t, ensurer.EnsureLocalSeeded(context.Background()))
+	runner.seedErr = nil
+	require.NoError(t, ensurer.EnsureLocalSeeded(context.Background()))
+	require.Equal(t, []string{ActionStatus, ActionSeed, ActionStatus, ActionSeed}, runner.actions)
+}

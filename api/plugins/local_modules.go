@@ -50,6 +50,10 @@ var localModuleSpecs = []localModuleSpec{
 	{Name: "nginx-reboot", Entry: "reboot", Artifact: "nginx-reboot-module", APIVersion: "action.v1", Env: localNginxEnv},
 	{Name: "selfcheck-node", Entry: "selfcheck", Artifact: "nginx-selfcheck-module", APIVersion: "action.v1", Runtime: "worker", Features: []string{"selfcheck"}, Pages: []string{"/system/self_check"}, Provides: []string{"selfcheck"}, Env: localNginxEnv},
 	{Name: "files", Entry: "files", Artifact: "nginx-files-module", APIVersion: "action.v1", Runtime: "worker", Provides: []string{"files"}, Env: localFilesEnv},
+	// The local full core is the local node (node key 0): its nginx-management
+	// records and files live in the same node module the runtime agents use, so
+	// the controller no longer persists them in its own tables.
+	{Name: "nginx-management-node", Entry: "nginx-management-node-module", Artifact: "nginx-management-node-module", APIVersion: "action.v1", Runtime: "worker", Permissions: []string{"action", "http"}, Provides: []string{"nginx-management"}, Env: localNginxEnv},
 	{Name: "logrotate", Entry: "logrotate", Artifact: "nginx-logrotate-module", APIVersion: "action.v1", Runtime: "worker", Permissions: []string{"action"}},
 	{Name: "geolite", Entry: "geolite", Artifact: "nginx-geolite-module", APIVersion: "action.v1", Runtime: "worker", Permissions: []string{"action", "http", "websocket"}, Provides: []string{"geoip"}, LegacyRoutes: []agentapi.ModuleLegacyRoute{{Prefix: "/api/geolite"}}},
 	{Name: "metrics-history", Entry: "metrics-history", Artifact: "nginx-metrics-history-module", APIVersion: "action.v1", Runtime: "worker", Permissions: []string{"action"}, Provides: []string{"metrics-history"}},

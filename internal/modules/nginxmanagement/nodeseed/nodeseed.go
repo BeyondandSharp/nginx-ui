@@ -135,6 +135,17 @@ func nonNilCertificates(items []CertificateMetadata) []CertificateMetadata {
 // column and copied as metadata only; a row is included when it is synced to
 // the node or was issued on it.
 func Build(ctx context.Context, nodeID uint64) (*Seed, error) {
+	return build(ctx, nodeID, false)
+}
+
+// BuildLocal loads every controller record for the local full core. The local
+// node is the controller itself, so all rows belong to it; there is no sync
+// node filter to apply.
+func BuildLocal(ctx context.Context) (*Seed, error) {
+	return build(ctx, 0, true)
+}
+
+func build(ctx context.Context, nodeID uint64, includeAll bool) (*Seed, error) {
 	db := model.UseDB()
 	if db == nil {
 		return nil, errors.New("controller database is unavailable")
@@ -165,7 +176,10 @@ func Build(ctx context.Context, nodeID uint64) (*Seed, error) {
 		return nil, fmt.Errorf("list sites: %w", err)
 	}
 	for _, site := range sites {
-		if site == nil || !targetsNode(site.SyncNodeIDs, site.NamespaceID, nodeID, targetNamespaces) {
+		if site == nil {
+			continue
+		}
+		if !includeAll && !targetsNode(site.SyncNodeIDs, site.NamespaceID, nodeID, targetNamespaces) {
 			continue
 		}
 		seed.Sites = append(seed.Sites, site)
@@ -176,7 +190,10 @@ func Build(ctx context.Context, nodeID uint64) (*Seed, error) {
 		return nil, fmt.Errorf("list streams: %w", err)
 	}
 	for _, stream := range streams {
-		if stream == nil || !targetsNode(stream.SyncNodeIDs, stream.NamespaceID, nodeID, targetNamespaces) {
+		if stream == nil {
+			continue
+		}
+		if !includeAll && !targetsNode(stream.SyncNodeIDs, stream.NamespaceID, nodeID, targetNamespaces) {
 			continue
 		}
 		seed.Streams = append(seed.Streams, stream)
@@ -209,7 +226,7 @@ func Build(ctx context.Context, nodeID uint64) (*Seed, error) {
 	}
 	for index := range certs {
 		cert := &certs[index]
-		if !containsNodeID(cert.SyncNodeIds, nodeID) && cert.IssueNodeID != nodeID {
+		if !includeAll && !containsNodeID(cert.SyncNodeIds, nodeID) && cert.IssueNodeID != nodeID {
 			continue
 		}
 		seed.Certificates = append(seed.Certificates, CertificateMetadata{

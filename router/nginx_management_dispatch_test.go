@@ -147,6 +147,8 @@ func decisionFor(t *testing.T, dispatcher *nginxManagementNodeDispatcher, method
 			return
 		}
 		switch value {
+		case nginxManagementDispatchLocalNode:
+			decision = "local-node"
 		case nginxManagementDispatchLocal:
 			decision = "local"
 		case nginxManagementDispatchNode:
@@ -176,8 +178,20 @@ func TestNginxManagementNodeDispatchDecisionMatrix(t *testing.T) {
 		wantStatus int
 	}{
 		{
-			name:   "local full core keeps the artifact",
+			name:   "local full core without the module keeps the artifact",
 			method: http.MethodGet, pattern: "/api/sites", request: "/api/sites",
+			want: "local", wantStatus: 1,
+		},
+		{
+			name:   "local full core uses the node module when installed",
+			method: http.MethodGet, pattern: "/api/sites", request: "/api/sites",
+			status: installedStatus(), statusOK: true,
+			want: "local-node", wantStatus: 1,
+		},
+		{
+			name:   "local certificate import stays on the controller",
+			method: http.MethodPost, pattern: "/api/certificate_import", request: "/api/certificate_import",
+			status: installedStatus(), statusOK: true,
 			want: "local", wantStatus: 0,
 		},
 		{
@@ -342,6 +356,27 @@ func TestNginxManagementNodeDispatchSeedFailureStopsTheRequest(t *testing.T) {
 	require.Equal(t, http.StatusBadGateway, response.Code)
 	require.Contains(t, response.Body.String(), "seed rejected")
 	require.Zero(t, recorder.runs, "a failed seed must not forward the request")
+}
+
+// TestNginxManagementNodeDispatchServesLocalNode proves the local full core
+// forwards to its local node module with node key 0 after the local seed.
+func TestNginxManagementNodeDispatchServesLocalNode(t *testing.T) {
+	recorder := &dispatchRecorder{status: installedStatus(), statusOK: true}
+	dispatcher := newTestDispatcher(recorder, true)
+	seedLocalCalls := 0
+	dispatcher.seedLocal = func(context.Context) error {
+		seedLocalCalls++
+		return nil
+	}
+	response := serveDispatch(t, dispatcher, http.MethodGet, "/api/sites", "/api/sites", "", nil, nil,
+		func(*gin.Context) { t.Fatal("the local fallback must not run when the module is installed") })
+
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Equal(t, 1, seedLocalCalls, "the local node database is seeded before the request")
+	require.Equal(t, 1, recorder.runs)
+	require.Equal(t, nodeseed.ModuleName, recorder.name)
+	require.Equal(t, nodeseed.ActionHTTP, recorder.action)
+	require.Equal(t, "0", recorder.params[0]["node_key"], "the local node key is 0")
 }
 
 // TestNginxManagementNodeDispatchDoesNotWriteControllerDB proves a dispatched

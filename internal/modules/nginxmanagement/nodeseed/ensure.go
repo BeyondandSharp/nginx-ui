@@ -60,6 +60,46 @@ func EnsureNodeSeeded(ctx context.Context, node *model.Node, client *agentclient
 	return defaultEnsurer.EnsureNodeSeeded(ctx, node, client)
 }
 
+// LocalNodeKey is the node key of the local full core: it is the controller
+// itself, so no separate node row exists.
+const LocalNodeKey = "0"
+
+// EnsureLocalSeeded makes sure the controller records have reached the local
+// full core's node database before the first request is dispatched to the
+// local node module. The local node is the controller, so every record is
+// seeded; the same db.status counts marker keeps it idempotent.
+func EnsureLocalSeeded(ctx context.Context) error {
+	return defaultEnsurer.EnsureLocalSeeded(ctx)
+}
+
+// EnsureLocalSeeded is EnsureLocalSeeded on one Ensurer. It uses node id zero
+// as the in-process marker; controller node rows start at one.
+func (e *Ensurer) EnsureLocalSeeded(ctx context.Context) error {
+	const localNodeID uint64 = 0
+	if e.isSeeded(localNodeID) {
+		return nil
+	}
+	rawStatus, err := e.run.Run(ctx, nil, nil, ModuleName, ActionStatus, map[string]any{"node_key": LocalNodeKey})
+	if err != nil {
+		return fmt.Errorf("read local node database status: %w", err)
+	}
+	hasRecords, err := nodeHasRecords(rawStatus)
+	if err != nil {
+		return fmt.Errorf("read local node database status: %w", err)
+	}
+	if !hasRecords {
+		seed, err := BuildLocal(ctx)
+		if err != nil {
+			return fmt.Errorf("build local seed: %w", err)
+		}
+		if _, err := e.run.Run(ctx, nil, nil, ModuleName, ActionSeed, seed.Params(LocalNodeKey)); err != nil {
+			return fmt.Errorf("seed local node database: %w", err)
+		}
+	}
+	e.markSeeded(localNodeID)
+	return nil
+}
+
 // EnsureNodeSeeded is EnsureNodeSeeded on one Ensurer.
 func (e *Ensurer) EnsureNodeSeeded(ctx context.Context, node *model.Node, client *agentclient.Client) error {
 	if node == nil || node.Kind != model.NodeKindRuntime {

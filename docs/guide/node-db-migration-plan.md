@@ -262,16 +262,17 @@ that page and the hash in the same change.
 
 The implementation has landed in layers. The foundation, the two node shards,
 the legacy export/import tooling and the first node module
-(`nginx-management-node`) are in the tree. Runtime nodes now execute the
-nginx-management record and file surface on the node through that module; the
-local full-core switch, the read-only transition of the controller tables and
-the shard cutover are still open.
+(`nginx-management-node`) are in the tree. Runtime nodes and the local full
+core both execute the nginx-management record and file surface on the node
+through that module; the local node falls back to the controller artifact only
+when the module is unavailable. The read-only transition of the controller
+tables, `site_configs` seeding and the shard cutover are still open.
 
 | Phase | Status | Evidence |
 | --- | --- | --- |
 | 0 Baseline and decisions | Done | The four Phase 0 pages are published; the driver, identity, snippet, backup and rollback decisions are recorded |
 | 1 `internal/nodedb` foundation | Done | `internal/nodedb` provides the path layout (`CorePath`, `AgentPath`), open/metadata validation (`ErrNodeKeyMismatch`, `format_version=nodedb.v1`), the ordered per-module migration ledger (`nodedb_migrations`), writer transactions, `VACUUM INTO` backups with a manifest and AES-256-GCM sealing. Verified with a green `GOWORK=off go build ./...`, a CGO-free `CGO_ENABLED=0 go build ./internal/nodedb`, the race test suite and clean `go vet`/`gofmt`; an empty node can initialize and upgrade its database |
-| 2 `nginx-management` shard | Partial | Landed: `internal/nodedb/nginxshard` owns module `nginx-management` with migrations v1-v4 (`sites`, `streams`, `access_lists`, `upstream_configs`), a store, a `storageapi.Provider`, and idempotent `Import`/`Verify`; `internal/nodedbshards` registers both shards. Also landed: the `nginx-management-node` node module (see below) with node-owned records and file writes for runtime nodes, controller-side dispatch and seeding, and the strict capability policy. Pending: the local full-core switch to the module, the read-only transition of the controller tables, `site_configs` seeding, the certificate-coupled routes, and the move of the relocated handlers from their transitional GORM schema to `internal/nodedb/nginxshard` |
+| 2 `nginx-management` shard | Partial | Landed: `internal/nodedb/nginxshard` owns module `nginx-management` with migrations v1-v4 (`sites`, `streams`, `access_lists`, `upstream_configs`), a store, a `storageapi.Provider`, and idempotent `Import`/`Verify`; `internal/nodedbshards` registers both shards. Also landed: the `nginx-management-node` node module (see below) with node-owned records and file writes for runtime nodes and the local full core, controller-side dispatch and seeding, and the strict capability policy for runtime nodes (the local node prefers the module and keeps the artifact only as a transitional fallback). Pending: the read-only transition of the controller tables, `site_configs` seeding, the certificate-coupled routes, and the move of the relocated handlers from their transitional GORM schema to `internal/nodedb/nginxshard` |
 | 3 `cert-store` shard | Partial | Landed: `internal/nodedb/certshard` owns module `cert-store` with migrations v1 (`certificates`) and v2 (`cert_files`), AES-256-GCM `sealed_material`, a store, a provider, `Import`/`Verify` and `GetMaterial`/`SetMaterial`. Pending: ACME issuance, renewal and revocation on the node, and the artifact switch |
 | 4 Replication and aggregation | Partial | Landed: the `node-db-export/v1` export/import/verify-import tooling (`internal/nodedb/legacy` and `legacy/archive`) with deterministic UUIDv5 identifiers and per-table manifest hashes. Pending: controller task dispatch, retry and offline-node handling |
 | 5 Cutover and cleanup | Pending | Depends on Phases 2-4; includes the read-only window, controller table removal and the under-30-minute rollback drill |
@@ -288,13 +289,18 @@ handlers read. The module mounts sites, streams, snippets, access lists,
 configuration, templates and managed upstreams and exposes them through the
 node action protocol (`http`, `db.seed`, `db.status`, `db.reset`).
 
-The controller routes the claimed nginx-management HTTP prefixes of a runtime
-node to that module, after installing it on first use and seeding the node
-database from the controller records (namespaces snapshot, sites and streams
-targeted at the node, access lists, upstream configs, certificate metadata
-without material). Dispatched requests never write the controller database.
-The default policy is strict: a runtime node without the module answers 409;
+The controller routes the claimed nginx-management HTTP prefixes to that
+module for both runtime nodes and the local full core, after installing it on
+first use and seeding the node database from the controller records
+(namespaces snapshot, sites and streams targeted at the node, access lists,
+upstream configs, certificate metadata without material). The local node is
+the controller host: its module database lives at
+`<data>/module-data/0/nginx-management.db` and the seed copies every record.
+Dispatched requests never write the controller database. The default policy is
+strict for runtime nodes: a runtime node without the module answers 409;
 `NGINX_UI_NGINX_MGMT_NODE_STRICT=0` keeps the transitional controller handler.
+The local node falls back to the controller artifact only when the module is
+not installed, so a local deployment stays manageable during rollout.
 Certificate issuance (`https`, `auto_cert`, certificate import), ingress and
 every WebSocket route stay controller-side in this phase.
 
@@ -328,10 +334,12 @@ recorded in the
    `acme_user_id`) are not mapped to the node shard.
 6. `--with-secrets` archives contain plaintext certificate key material in a
    `0600` file.
-7. The local full core still serves nginx-management from the controller
-   artifact against the controller tables; only runtime nodes dispatch to
-   `nginx-management-node`. Switching the local node and making the controller
-   tables read-only is the next step of Phase 2.
+7. The local full core prefers `nginx-management-node` and falls back to the
+   controller artifact when the module is not installed (the fallback keeps a
+   local node manageable during rollout). The controller tables are no longer
+   written by the nginx-management HTTP surface, but core services (certificate
+   renewal, ingress, cluster sync, site check) still read them; making that
+   read-only and moving those readers is the next step of Phase 2.
 8. The relocated handlers keep their transitional GORM schema in
    `nginx-management.db`, next to the Phase 2 shard database `node.db`; the
    move onto `internal/nodedb/nginxshard` at one file per node is still open.
