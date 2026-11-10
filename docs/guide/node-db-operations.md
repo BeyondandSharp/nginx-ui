@@ -621,6 +621,30 @@ backup plus the live database.
 | Verify import | `node-db verify-import --in F --data-dir D --node-key K` | Exit 0 only when there is no diff |
 | Node status | module action `db.status` | JSON `ok: true` |
 
+## nginx-management node module
+
+Runtime nodes can execute the nginx-management record and file surface on the
+node itself through the `nginx-management-node` module (Phase 2). The module
+is installed on first use by the controller, seeds its database from the
+controller records, and then serves the nginx-management HTTP surface.
+
+| Item | Value |
+| --- | --- |
+| Module | `nginx-management-node` (worker, artifact `nginx-management-node-module`) |
+| Database | `<NGINX_UI_NODE_DB_ROOT>/<node-key>/nginx-management.db`, directory `0700`, file `0600` |
+| Actions | `http`, `db.seed`, `db.status`, `db.reset` (debug only) |
+| Controller dispatch | claimed nginx-management prefixes for a runtime node, after seed |
+| Strict policy | `NGINX_UI_NGINX_MGMT_NODE_STRICT=0` restores the transitional controller handler |
+| Stays controller-side | HTTPS onboarding, auto-cert enrolment, certificate import, ingress, WebSockets |
+| Artifact size | about 80 MB; raise the agent `max_body_bytes` (for example 128 MiB) before installing |
+
+The module database is separate from the `node.db` the shard tooling owns:
+the relocated handlers still use their transitional GORM schema and cannot
+share a file with `internal/nodedb/nginxshard`. Both files live under the same
+node-key directory until the shard cutover. Dispatched requests never write the
+controller database; the controller records remain the seed source and the
+source for certificate and ingress policy.
+
 ## References
 
 - [Node Database Ownership Contract](./node-db-ownership.md): invariants,

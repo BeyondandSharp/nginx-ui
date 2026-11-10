@@ -231,9 +231,17 @@ func registerDNSHTTPRoutes(r *gin.RouterGroup) {
 // the demo refused keep their refusal; a CoreOwned route (site navigation
 // reads, upstream availability snapshots, ingress mutations) keeps its core
 // handler instead of dispatching to the artifact.
+//
+// A runtime node is served by the nginx-management-node module: the wrapper
+// seeds the node database on first use and forwards the record/file routes
+// with HTTP semantics. A local full core keeps the controller artifact
+// dispatch. A runtime node without the module is refused (409) under the
+// default strict policy; NGINX_UI_NGINX_MGMT_NODE_STRICT=0 restores the
+// transitional controller handler. Certificate issuance and import routes and
+// the WebSocket surface never dispatch to the node module.
 func registerNginxManagementHTTPRoutes(r *gin.RouterGroup) {
 	wrap := func(handler gin.HandlerFunc) gin.HandlerFunc {
-		return runtimeOrArtifact(handler, modules.DispatchLegacy)
+		return nginxManagementNodeOrFallback(handler)
 	}
 	nginxsites.RegisterCoreHTTP(r, wrap)
 	nginxstreams.RegisterCoreHTTP(r, wrap)
@@ -680,15 +688,17 @@ func InitRouter() {
 			registerNodesHTTPRoutes(migrated)
 
 			// The nginx management HTTP API moved into the nginx-management
-			// controller artifact: sites, streams, snippets, access lists,
-			// configuration, templates, the managed upstream API and the
-			// ingress reads. The routes are registered from the handler
-			// packages' shared table, so the group middleware runs before the
-			// artifact dispatch and every mutation keeps its pre-migration
-			// secure-session and demo gates. A runtime node is served by the
-			// core handler because a minimal agent cannot host a controller
-			// artifact. The stateful site-navigation and upstream availability
-			// reads, the ingress mutations and the WebSocket routes stay
+			// controller artifact for a local full core: sites, streams,
+			// snippets, access lists, configuration, templates, the managed
+			// upstream API and the ingress reads. The routes are registered
+			// from the handler packages' shared table, so the group middleware
+			// runs before the dispatch and every mutation keeps its
+			// pre-migration secure-session and demo gates. A runtime node is
+			// served by the nginx-management-node module (seed, then HTTP
+			// dispatch); a missing module answers 409 unless the strict policy
+			// is disabled. The stateful site-navigation and upstream
+			// availability reads, the ingress mutations, the certificate
+			// issuance and import routes and the WebSocket routes stay
 			// core-owned.
 			registerNginxManagementHTTPRoutes(migrated)
 

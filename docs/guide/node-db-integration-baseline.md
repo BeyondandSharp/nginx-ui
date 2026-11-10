@@ -828,4 +828,27 @@ archive was deleted locally and remotely by the script.
    `metadata.created_at`. The guide should say that, so a drill does not treat
    a timestamp difference as corruption.
 
+## 14. Executed nginx-management node module checks
+
+The `nginx-management-node` module was installed and exercised against the
+paired runtime node `192.168.2.30` (controller Docker container on the local
+host, node id 1) on 2026-11-11:
+
+| Step | Result |
+| --- | --- |
+| Controller build | `nginx-ui` with the runtime-node dispatcher; UI and API healthy |
+| Agent prerequisite | `max_body_bytes = 134217728` under `[agent]` in `agent.ini` (the 16 MiB default rejects the ~80 MB module) |
+| Module install | automatic on the first dispatched request; module directory created under `/var/lib/nginx-ui-agent/modules/nginx-management-node` |
+| Seed | controller DB had 0 sites; the module kept its own records in `/var/lib/nginx-ui-agent/module-data/1/nginx-management.db` (0600) and the node's existing nginx files appeared in the list |
+| `GET /api/sites` with `X-Node-ID: 1` | HTTP 200: `nginxtest.fchscastle.com`, `stub_status_nginx-ui.conf` |
+| `POST /api/sites/node-mgmt-test.conf` with `X-Node-ID: 1` | HTTP 200; file created at `/etc/nginx/sites-available/node-mgmt-test.conf` on the node; `nginx -t` ok |
+| `POST .../enable` | HTTP 200; `sites-enabled` symlink created on the node |
+| `DELETE ...` | refused while enabled (expected); after disable, HTTP 200 and both files removed from the node |
+| Controller DB after all steps | `sites` count stayed 0: dispatched requests never wrote the controller database |
+
+Known operational notes from the run: the module artifact is large enough to
+require a raised agent body limit; certificate issuance, ingress and WebSocket
+routes remain controller-side; the local full core still serves
+nginx-management from the controller artifact.
+
 

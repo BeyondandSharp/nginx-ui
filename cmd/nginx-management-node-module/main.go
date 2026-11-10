@@ -1,0 +1,371 @@
+// Command nginx-management-node-module runs the nginx-management record and
+// file handlers inside a node process whose database is the node database, and
+// exposes them over the node action protocol.
+//
+// The binary speaks JSON-lines requests on stdin and JSON-lines responses on
+// stdout, like the other node artifacts. It serves one request and exits unless
+// NGINX_UI_MODULE_WORKER=1, in which case it keeps serving until stdin closes.
+// A worker is bound to the first node key it serves: the relocated handlers use
+// the process-wide GORM handle, so serving two node databases from one process
+// would silently switch them.
+//
+// Actions:
+//
+//   - http: execute one HTTP request through the node Gin engine. Parameters
+//     are method, path, query, body, read_only_token, user, node_key and
+//     verified_two_factor; the response keeps the handler status, content type
+//     and headers and carries the body base64 encoded.
+//   - db.seed: upsert the node slice from controller model JSON; certificates
+//     are metadata only.
+//   - db.status: report the database path, file mode, record counts and module
+//     schema version.
+//   - db.reset: remove every node-owned record (test and debug use); the node
+//     key and the schema stay in place.
+//
+// Failures return {"ok":false,"error":"..."} and never panic.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/moduleapi"
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/nodeserver"
+	"github.com/uozi-tech/cosy/logger"
+)
+
+// envWorker selects the persistent JSON-lines worker mode.
+const envWorker = "NGINX_UI_MODULE_WORKER"
+
+// request is one JSON-lines request from the module host.
+type request struct {
+	// Action is the capability action, for example "http" or "db.seed".
+	Action string `json:"action"`
+	// Params carries the action parameters.
+	Params map[string]any `json:"params"`
+}
+
+// main redirects the process standard output to stderr for logging, keeps a
+// duplicate for the protocol frames and serves the module protocol.
+func main() {
+	protocol := redirectStdoutToStderr()
+	logger.Init("release")
+	if err := run(os.Stdin, protocol, os.Getenv); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+// run serves the JSON-lines protocol. Worker mode keeps reading requests until
+// stdin closes; one-shot mode serves exactly one request and returns. The
+// environment lookup is injected so tests can control it.
+func run(stdin io.Reader, stdout io.Writer, getenv func(string) string) error {
+	scanner := bufio.NewScanner(stdin)
+	scanner.Buffer(make([]byte, 64<<10), 32<<20)
+	worker := getenv(envWorker) == "1"
+	encoder := json.NewEncoder(stdout)
+	handler := newNodeHandler(getenv)
+	defer handler.close()
+	for scanner.Scan() {
+		var req request
+		var response any
+		if err := json.Unmarshal(scanner.Bytes(), &req); err != nil {
+			response = failure("invalid request: " + err.Error())
+		} else {
+			response = handler.handle(context.Background(), req)
+		}
+		if err := encoder.Encode(response); err != nil {
+			return err
+		}
+		if !worker {
+			return nil
+		}
+	}
+	return scanner.Err()
+}
+
+// nodeHandler serves the node actions and owns the process state they share.
+type nodeHandler struct {
+	getenv func(string) string
+
+	mu      sync.Mutex
+	nodeKey string
+	store   *nodeserver.Store
+	server  *nodeserver.Server
+}
+
+// newNodeHandler builds one handler for a module process.
+func newNodeHandler(getenv func(string) string) *nodeHandler {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	return &nodeHandler{getenv: getenv}
+}
+
+// handle dispatches one request. A panic is converted into an error response so
+// the module host always receives JSON.
+func (h *nodeHandler) handle(ctx context.Context, req request) (response any) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			response = failure(fmt.Sprintf("internal error: %v", recovered))
+		}
+	}()
+	switch req.Action {
+	case "http":
+		return h.handleHTTP(ctx, req.Params)
+	case "db.seed":
+		return h.handleSeed(ctx, req.Params)
+	case "db.status":
+		return h.handleStatus(ctx, req.Params)
+	case "db.reset":
+		return h.handleReset(ctx, req.Params)
+	default:
+		return failure("unsupported action " + req.Action)
+	}
+}
+
+// close releases the node database when the process is done.
+func (h *nodeHandler) close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.server != nil {
+		_ = h.server.Close()
+		h.server = nil
+	}
+	if h.store != nil {
+		_ = h.store.Close()
+		h.store = nil
+	}
+}
+
+// bind resolves the node key of one request and binds the process to it.
+func (h *nodeHandler) bind(params map[string]any) (string, error) {
+	nodeKey, err := nodeserver.NodeKeyFromParamsEnv(params, h.getenv)
+	if err != nil {
+		return "", err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.nodeKey == "" {
+		h.nodeKey = nodeKey
+		return nodeKey, nil
+	}
+	if h.nodeKey != nodeKey {
+		return "", fmt.Errorf("module worker is bound to node key %q, request asked for %q", h.nodeKey, nodeKey)
+	}
+	return nodeKey, nil
+}
+
+// storeFor returns the node database, opening it on first use.
+func (h *nodeHandler) storeFor(nodeKey string) (*nodeserver.Store, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.store != nil {
+		return h.store, nil
+	}
+	store, err := nodeserver.Open(nodeserver.Config{NodeKey: nodeKey, Getenv: h.getenv})
+	if err != nil {
+		return nil, err
+	}
+	h.store = store
+	return store, nil
+}
+
+// serverFor returns the node handler engine, building it on first use. The
+// engine shares the store's connection pool.
+func (h *nodeHandler) serverFor(nodeKey string) (*nodeserver.Server, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.server != nil {
+		return h.server, nil
+	}
+	if h.store == nil {
+		store, err := nodeserver.Open(nodeserver.Config{NodeKey: nodeKey, Getenv: h.getenv})
+		if err != nil {
+			return nil, err
+		}
+		h.store = store
+	}
+	server, err := nodeserver.NewServer(h.store, h.getenv)
+	if err != nil {
+		return nil, err
+	}
+	h.server = server
+	return server, nil
+}
+
+// handleHTTP executes one request through the node Gin engine.
+func (h *nodeHandler) handleHTTP(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	server, err := h.serverFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return httpEnvelope(server.Serve(ctx, httpParams(params)))
+}
+
+// handleSeed upserts the node slice.
+func (h *nodeHandler) handleSeed(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return failure("encode db.seed payload: " + err.Error())
+	}
+	var payload nodeserver.SeedPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return failure("decode db.seed payload: " + err.Error())
+	}
+	result, err := store.Seed(ctx, payload)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
+}
+
+// handleStatus reports the node database state.
+func (h *nodeHandler) handleStatus(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	status, err := store.Status(ctx)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return status
+}
+
+// handleReset removes the node-owned records. It is a test and debug action.
+func (h *nodeHandler) handleReset(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	result, err := store.Reset(ctx)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
+}
+
+// httpEnvelope renders one handler response. The body is always base64 encoded
+// so a binary body and a JSON body travel the same way.
+func httpEnvelope(response moduleapi.Response) map[string]any {
+	headers := make(map[string]string, len(response.Headers))
+	for name, value := range response.Headers {
+		headers[name] = value
+	}
+	envelope := map[string]any{
+		"ok":           true,
+		"status":       response.Status,
+		"content_type": response.ContentType,
+		"headers":      headers,
+		"body":         base64.StdEncoding.EncodeToString(response.Body),
+		"base64":       true,
+	}
+	if len(response.HeaderValues) > 0 {
+		envelope["header_values"] = response.HeaderValues
+	}
+	if response.SensitiveRequest {
+		envelope["sensitive_request"] = true
+	}
+	if response.SensitiveResponse {
+		envelope["sensitive_response"] = true
+	}
+	return envelope
+}
+
+// httpParams maps the action payload to the handler parameters.
+func httpParams(params map[string]any) moduleapi.Params {
+	return moduleapi.Params{
+		Method:            stringParam(params, "method"),
+		Path:              stringParam(params, "path"),
+		Query:             stringParam(params, "query"),
+		Body:              stringParam(params, "body"),
+		ReadOnlyToken:     boolParam(params, "read_only_token"),
+		VerifiedTwoFactor: boolParam(params, "verified_two_factor"),
+		Legacy:            boolParam(params, "legacy"),
+		User:              uint64Param(params, "user"),
+	}
+}
+
+// stringParam reads a string parameter.
+func stringParam(params map[string]any, key string) string {
+	value, _ := params[key].(string)
+	return value
+}
+
+// boolParam reads a boolean parameter.
+func boolParam(params map[string]any, key string) bool {
+	value, _ := params[key].(bool)
+	return value
+}
+
+// uint64Param reads an unsigned integer parameter from a JSON number or a
+// decimal string.
+func uint64Param(params map[string]any, key string) uint64 {
+	switch value := params[key].(type) {
+	case float64:
+		if value < 0 || value != float64(uint64(value)) {
+			return 0
+		}
+		return uint64(value)
+	case int:
+		if value < 0 {
+			return 0
+		}
+		return uint64(value)
+	case int64:
+		if value < 0 {
+			return 0
+		}
+		return uint64(value)
+	case uint64:
+		return value
+	case json.Number:
+		parsed, err := strconv.ParseUint(value.String(), 10, 64)
+		if err != nil {
+			return 0
+		}
+		return parsed
+	case string:
+		parsed, err := strconv.ParseUint(strings.TrimSpace(value), 10, 64)
+		if err != nil {
+			return 0
+		}
+		return parsed
+	default:
+		return 0
+	}
+}
+
+// failure builds the error envelope of the protocol.
+func failure(message string) map[string]any {
+	return map[string]any{"ok": false, "error": message}
+}

@@ -1,0 +1,312 @@
+package main
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+// protocolFixture is a temporary node data root and nginx configuration tree.
+type protocolFixture struct {
+	base     string
+	dbRoot   string
+	nginxDir string
+	env      map[string]string
+}
+
+func newProtocolFixture(t *testing.T) *protocolFixture {
+	t.Helper()
+	base := t.TempDir()
+	nginxDir := filepath.Join(base, "nginx")
+	for _, sub := range []string{
+		"sites-available", "sites-enabled", "streams-available", "streams-enabled",
+		"snippets", "conf.d", "nginx-ui/access",
+	} {
+		require.NoError(t, os.MkdirAll(filepath.Join(nginxDir, sub), 0o755))
+	}
+	writeFile := func(name, content string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(nginxDir, name), []byte(content), 0o644))
+	}
+	writeFile("sites-available/example.com", "server {\n    listen 80;\n    server_name example.com;\n}\n")
+	writeFile("streams-available/app.conf", "server {\n    listen 9000;\n    proxy_pass 127.0.0.1:8080;\n}\n")
+	writeFile("snippets/example.conf", "# example snippet\n")
+	writeFile("conf.d/upstream-node.conf", "upstream node_backend {\n    server 127.0.0.1:8080;\n}\n")
+	writeFile("nginx.conf", "events {}\nhttp {\n    include conf.d/*.conf;\n}\n")
+	for link, target := range map[string]string{
+		"sites-enabled/example.com": "../sites-available/example.com",
+		"streams-enabled/app.conf":  "../streams-available/app.conf",
+	} {
+		require.NoError(t, os.Symlink(target, filepath.Join(nginxDir, link)))
+	}
+	// The optional NGINX_UI_* overrides are read from the process environment.
+	t.Setenv("NGINX_UI_NGINX_TEST_CONFIG_CMD", "true")
+	t.Setenv("NGINX_UI_NGINX_RELOAD_CMD", "true")
+	t.Setenv("NGINX_UI_NGINX_RESTART_CMD", "true")
+	t.Setenv(envWorker, "0")
+
+	dbRoot := filepath.Join(base, "node-db")
+	env := map[string]string{
+		"NGINX_CONF_PATH":         filepath.Join(nginxDir, "nginx.conf"),
+		"NGINX_CONFIG_DIR":        nginxDir,
+		"NGINX_SITES_AVAILABLE":   filepath.Join(nginxDir, "sites-available"),
+		"NGINX_SITES_ENABLED":     filepath.Join(nginxDir, "sites-enabled"),
+		"NGINX_STREAMS_AVAILABLE": filepath.Join(nginxDir, "streams-available"),
+		"NGINX_STREAMS_ENABLED":   filepath.Join(nginxDir, "streams-enabled"),
+		"NGINX_PID_PATH":          filepath.Join(base, "nginx.pid"),
+		"NGINX_SBIN_PATH":         "/usr/sbin/nginx",
+		"NGINX_LOG_DIRS":          filepath.Join(base, "logs"),
+		"NGINX_UI_NODE_DB_ROOT":   dbRoot,
+	}
+	return &protocolFixture{base: base, dbRoot: dbRoot, nginxDir: nginxDir, env: env}
+}
+
+func (f *protocolFixture) getenv(key string) string {
+	return f.env[key]
+}
+
+func (f *protocolFixture) workerGetenv(key string) string {
+	return f.env[key]
+}
+
+// requestLine renders one JSON-lines request.
+func requestLine(t *testing.T, action string, params map[string]any) string {
+	t.Helper()
+	encoded, err := json.Marshal(map[string]any{"action": action, "params": params})
+	require.NoError(t, err)
+	return string(encoded)
+}
+
+// seedParams is the db.seed payload. It includes certificate material that the
+// module must never store.
+func seedParams() map[string]any {
+	return map[string]any{
+		"node_key": "7",
+		"namespaces": []map[string]any{{
+			"id":   5,
+			"name": "production",
+		}},
+		"sites": []map[string]any{{
+			"path":         "example.com",
+			"description":  "seeded site",
+			"namespace_id": 5,
+		}},
+		"streams": []map[string]any{{
+			"path":         "app.conf",
+			"namespace_id": 5,
+		}},
+		"access_lists": []map[string]any{{
+			"name": "Node ACL",
+			"slug": "node-acl",
+		}},
+		"upstream_configs": []map[string]any{{
+			"socket":  "127.0.0.1:8080",
+			"enabled": true,
+		}},
+		"certificates": []map[string]any{{
+			"name":          "example.com",
+			"filename":      "example.com",
+			"domains":       []string{"example.com"},
+			"key_type":      "RSA2048",
+			"status":        "success",
+			"issue_node_id": 7,
+			"resource": map[string]any{
+				"private_key": "-----BEGIN PRIVATE KEY-----node-secret-marker-----END PRIVATE KEY-----",
+			},
+		}},
+	}
+}
+
+// runProtocol serves the given request lines and decodes the responses.
+func runProtocol(t *testing.T, getenv func(string) string, requests ...string) []map[string]any {
+	t.Helper()
+	stdout := &bytes.Buffer{}
+	input := strings.Join(requests, "\n") + "\n"
+	require.NoError(t, run(strings.NewReader(input), stdout, getenv))
+	decoder := json.NewDecoder(stdout)
+	responses := make([]map[string]any, 0, len(requests))
+	for decoder.More() {
+		var response map[string]any
+		require.NoError(t, decoder.Decode(&response))
+		responses = append(responses, response)
+	}
+	return responses
+}
+
+func TestProtocolHTTPServesNodeSites(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	line := requestLine(t, "http", map[string]any{
+		"method":   "GET",
+		"path":     "/api/sites",
+		"node_key": "7",
+	})
+	responses := runProtocol(t, fixture.getenv, line)
+	require.Len(t, responses, 1)
+	response := responses[0]
+	require.Equal(t, true, response["ok"], response)
+	require.EqualValues(t, 200, response["status"])
+	require.Equal(t, "application/json; charset=utf-8", response["content_type"])
+	require.Equal(t, true, response["base64"])
+	require.Contains(t, response, "headers")
+
+	body, err := base64.StdEncoding.DecodeString(response["body"].(string))
+	require.NoError(t, err)
+	require.Contains(t, string(body), "example.com")
+}
+
+func TestProtocolHTTPPreservesHandlerErrors(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	line := requestLine(t, "http", map[string]any{
+		"method":   "POST",
+		"path":     "/api/ingresses",
+		"node_key": "7",
+	})
+	responses := runProtocol(t, fixture.getenv, line)
+	require.Len(t, responses, 1)
+	require.Equal(t, true, responses[0]["ok"])
+	require.EqualValues(t, 404, responses[0]["status"])
+}
+
+func TestProtocolSeedAndStatus(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	seed := requestLine(t, "db.seed", seedParams())
+
+	responses := runProtocol(t, fixture.getenv, seed)
+	require.Len(t, responses, 1)
+	require.Equal(t, true, responses[0]["ok"], responses[0])
+	require.EqualValues(t, 6, responses[0]["created"])
+	require.EqualValues(t, 0, responses[0]["skipped"])
+
+	// A second seed run against the same root is idempotent.
+	responses = runProtocol(t, fixture.getenv, seed)
+	require.Equal(t, true, responses[0]["ok"], responses[0])
+	require.EqualValues(t, 0, responses[0]["created"])
+	require.EqualValues(t, 6, responses[0]["skipped"])
+
+	statusLine := requestLine(t, "db.status", map[string]any{"node_key": "7"})
+	responses = runProtocol(t, fixture.getenv, statusLine)
+	status := responses[0]
+	require.Equal(t, true, status["ok"], status)
+	require.Equal(t, "7", status["node_key"])
+	require.Equal(t, "nginx-management-node.v1", status["schema_version"])
+	require.Equal(t, "-rw-------", status["mode"])
+	require.Contains(t, status["path"], filepath.Join("7", "nginx-management.db"))
+	counts := status["counts"].(map[string]any)
+	require.EqualValues(t, 1, counts["sites"])
+	require.EqualValues(t, 1, counts["certificates"])
+}
+
+func TestProtocolSeedNeverWritesCertificateMaterial(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	seed := requestLine(t, "db.seed", seedParams())
+	responses := runProtocol(t, fixture.getenv, seed)
+	require.Equal(t, true, responses[0]["ok"], responses[0])
+
+	dbDir := filepath.Join(fixture.dbRoot, "7")
+	entries, err := os.ReadDir(dbDir)
+	require.NoError(t, err)
+	require.NotEmpty(t, entries)
+	for _, entry := range entries {
+		content, err := os.ReadFile(filepath.Join(dbDir, entry.Name()))
+		require.NoError(t, err)
+		require.NotContains(t, string(content), "node-secret-marker", "file %s", entry.Name())
+	}
+}
+
+func TestProtocolWorkerMode(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	fixture.env[envWorker] = "1"
+	seed := requestLine(t, "db.seed", seedParams())
+	status := requestLine(t, "db.status", map[string]any{"node_key": "7"})
+	responses := runProtocol(t, fixture.workerGetenv, seed, status)
+	require.Len(t, responses, 2)
+	require.Equal(t, true, responses[0]["ok"], responses[0])
+	require.Equal(t, true, responses[1]["ok"], responses[1])
+	require.Equal(t, "7", responses[1]["node_key"])
+}
+
+func TestProtocolOneShotServesOneRequest(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	seed := requestLine(t, "db.seed", seedParams())
+	status := requestLine(t, "db.status", map[string]any{"node_key": "7"})
+	responses := runProtocol(t, fixture.getenv, seed, status)
+	require.Len(t, responses, 1)
+	require.Equal(t, true, responses[0]["ok"], responses[0])
+}
+
+func TestProtocolWorkerBindsOneNodeKey(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	fixture.env[envWorker] = "1"
+	first := requestLine(t, "db.status", map[string]any{"node_key": "7"})
+	second := requestLine(t, "db.status", map[string]any{"node_key": "8"})
+	responses := runProtocol(t, fixture.workerGetenv, first, second)
+	require.Len(t, responses, 2)
+	require.Equal(t, true, responses[0]["ok"], responses[0])
+	require.Equal(t, false, responses[1]["ok"], responses[1])
+	require.Contains(t, responses[1]["error"], "bound to node key")
+}
+
+func TestProtocolReset(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	seed := requestLine(t, "db.seed", seedParams())
+	require.True(t, runProtocol(t, fixture.getenv, seed)[0]["ok"].(bool))
+
+	reset := requestLine(t, "db.reset", map[string]any{"node_key": "7"})
+	responses := runProtocol(t, fixture.getenv, reset)
+	require.Equal(t, true, responses[0]["ok"], responses[0])
+	require.EqualValues(t, 1, responses[0]["counts"].(map[string]any)["sites"])
+
+	status := requestLine(t, "db.status", map[string]any{"node_key": "7"})
+	responses = runProtocol(t, fixture.getenv, status)
+	counts := responses[0]["counts"].(map[string]any)
+	for kind, count := range counts {
+		require.EqualValues(t, 0, count, "count %s", kind)
+	}
+}
+
+func TestProtocolUnknownAction(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	responses := runProtocol(t, fixture.getenv, requestLine(t, "nope", nil))
+	require.Len(t, responses, 1)
+	require.Equal(t, false, responses[0]["ok"])
+	require.Contains(t, responses[0]["error"], "unsupported action")
+}
+
+func TestProtocolInvalidJSON(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	responses := runProtocol(t, fixture.getenv, "this is not json")
+	require.Len(t, responses, 1)
+	require.Equal(t, false, responses[0]["ok"])
+	require.Contains(t, responses[0]["error"], "invalid request")
+}
+
+func TestProtocolRejectsUnsafeNodeKey(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	line := requestLine(t, "db.status", map[string]any{"node_key": "../outside"})
+	responses := runProtocol(t, fixture.getenv, line)
+	require.Len(t, responses, 1)
+	require.Equal(t, false, responses[0]["ok"])
+	require.Contains(t, responses[0]["error"], "invalid node key")
+	require.NoDirExists(t, filepath.Join(fixture.base, "outside"))
+}
+
+func TestProtocolRequiresNodeDatabaseRoot(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	getenv := func(key string) string {
+		if key == "NGINX_UI_NODE_DB_ROOT" {
+			return ""
+		}
+		return fixture.env[key]
+	}
+	line := requestLine(t, "db.status", map[string]any{"node_key": "0"})
+	responses := runProtocol(t, getenv, line)
+	require.Len(t, responses, 1)
+	require.Equal(t, false, responses[0]["ok"])
+	require.Contains(t, responses[0]["error"], "NGINX_UI_NODE_DB_ROOT")
+}

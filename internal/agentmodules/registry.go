@@ -48,10 +48,22 @@ var moduleDescriptions = map[string]string{
 	selfcheckSpec.Name: "Runtime node self-check task set.",
 	filesSpec.Name:     "Allowlisted file reads and transactional writes with nginx test/reload.",
 	terminalSpec.Name:  "Interactive node PTY exposed over the module WebSocket.",
+
+	nginxManagementNodeSpec.Name: "nginx-management record and file surface executed on the node database.",
+}
+
+// nginxManagementNodeSpec is the node-side owner of the nginx-management
+// records and files. It runs as a worker: the controller seeds the node
+// database with db.seed and then forwards each HTTP request through the http
+// action, so the module never claims a controller HTTP prefix.
+var nginxManagementNodeSpec = moduleSpec{
+	Runtime: "worker", Name: "nginx-management-node", Version: "1.0.0", APIVersion: "action.v1",
+	Entry: "nginx-management-node-module", Artifact: "nginx-management-node-module",
+	Permissions: []string{"action", "http"}, Provides: []string{"nginx-management"},
 }
 
 func specs() []moduleSpec {
-	return []moduleSpec{collectorSpec, logSpec, logIndexSpec, metricsHistorySpec, backupNodeSpec, agentUpgradeSpec, geoliteSpec, logrotateSpec, terminalSpec, dnsSpec, acmeSpec, rebootSpec, selfcheckSpec, filesSpec}
+	return []moduleSpec{collectorSpec, logSpec, logIndexSpec, metricsHistorySpec, backupNodeSpec, agentUpgradeSpec, geoliteSpec, logrotateSpec, terminalSpec, dnsSpec, acmeSpec, rebootSpec, selfcheckSpec, filesSpec, nginxManagementNodeSpec}
 }
 
 // List returns the state of every module the controller knows how to manage.

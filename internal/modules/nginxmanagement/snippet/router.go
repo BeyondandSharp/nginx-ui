@@ -35,3 +35,9 @@ func RegisterCoreHTTP(r *gin.RouterGroup, wrap func(gin.HandlerFunc) gin.Handler
 func RegisterArtifactHTTP(r *gin.RouterGroup) {
 	routereg.RegisterArtifact(r, httpRoutes)
 }
+
+// RegisterNodeHTTP registers the record and file routes the node module serves.
+// It skips the core-owned routes and the controller-side certificate routes.
+func RegisterNodeHTTP(r *gin.RouterGroup) {
+	routereg.RegisterNode(r, httpRoutes)
+}

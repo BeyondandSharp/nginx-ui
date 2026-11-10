@@ -1018,6 +1018,11 @@ func (h *Host) moduleEnv(manifest agentapi.ModuleManifest) []string {
 		"NGINX_UI_MODULE_NAME=" + manifest.Name,
 		"NGINX_UI_MODULE_VERSION=" + manifest.Version,
 		"NGINX_UI_MODULE_DATA_DIR=" + dataDir,
+		// The node database root is the module data root: a node module keeps
+		// its per-node state below NGINX_UI_NODE_DB_ROOT/<node_key>/, and the
+		// agent (or the local core) keeps every module's private state below
+		// the same data root.
+		"NGINX_UI_NODE_DB_ROOT=" + h.cfg.DataRoot,
 	}
 	env = append(env, h.cfg.Env...)
 	if h.cfg.ExtraEnv != nil {

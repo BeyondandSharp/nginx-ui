@@ -260,18 +260,49 @@ cross-shard references without SQL foreign keys. The controller schema of the
 six migrated tables is frozen with the hash above; any later change must update
 that page and the hash in the same change.
 
-The implementation has landed in layers. The foundation, the two node shards
-and the legacy export/import tooling are in the tree; the controller adapter
-switch, the read-only transition and the task dispatch are still open.
+The implementation has landed in layers. The foundation, the two node shards,
+the legacy export/import tooling and the first node module
+(`nginx-management-node`) are in the tree. Runtime nodes now execute the
+nginx-management record and file surface on the node through that module; the
+local full-core switch, the read-only transition of the controller tables and
+the shard cutover are still open.
 
 | Phase | Status | Evidence |
 | --- | --- | --- |
 | 0 Baseline and decisions | Done | The four Phase 0 pages are published; the driver, identity, snippet, backup and rollback decisions are recorded |
 | 1 `internal/nodedb` foundation | Done | `internal/nodedb` provides the path layout (`CorePath`, `AgentPath`), open/metadata validation (`ErrNodeKeyMismatch`, `format_version=nodedb.v1`), the ordered per-module migration ledger (`nodedb_migrations`), writer transactions, `VACUUM INTO` backups with a manifest and AES-256-GCM sealing. Verified with a green `GOWORK=off go build ./...`, a CGO-free `CGO_ENABLED=0 go build ./internal/nodedb`, the race test suite and clean `go vet`/`gofmt`; an empty node can initialize and upgrade its database |
-| 2 `nginx-management` shard | Partial | Landed: `internal/nodedb/nginxshard` owns module `nginx-management` with migrations v1-v4 (`sites`, `streams`, `access_lists`, `upstream_configs`), a store, a `storageapi.Provider`, and idempotent `Import`/`Verify`; `internal/nodedbshards` registers both shards. Pending: the controller adapters still route to the controller tables, the read-only transition, `site_configs`, and the controller-only field mapping |
+| 2 `nginx-management` shard | Partial | Landed: `internal/nodedb/nginxshard` owns module `nginx-management` with migrations v1-v4 (`sites`, `streams`, `access_lists`, `upstream_configs`), a store, a `storageapi.Provider`, and idempotent `Import`/`Verify`; `internal/nodedbshards` registers both shards. Also landed: the `nginx-management-node` node module (see below) with node-owned records and file writes for runtime nodes, controller-side dispatch and seeding, and the strict capability policy. Pending: the local full-core switch to the module, the read-only transition of the controller tables, `site_configs` seeding, the certificate-coupled routes, and the move of the relocated handlers from their transitional GORM schema to `internal/nodedb/nginxshard` |
 | 3 `cert-store` shard | Partial | Landed: `internal/nodedb/certshard` owns module `cert-store` with migrations v1 (`certificates`) and v2 (`cert_files`), AES-256-GCM `sealed_material`, a store, a provider, `Import`/`Verify` and `GetMaterial`/`SetMaterial`. Pending: ACME issuance, renewal and revocation on the node, and the artifact switch |
 | 4 Replication and aggregation | Partial | Landed: the `node-db-export/v1` export/import/verify-import tooling (`internal/nodedb/legacy` and `legacy/archive`) with deterministic UUIDv5 identifiers and per-table manifest hashes. Pending: controller task dispatch, retry and offline-node handling |
 | 5 Cutover and cleanup | Pending | Depends on Phases 2-4; includes the read-only window, controller table removal and the under-30-minute rollback drill |
+
+### nginx-management node module (Phase 2, runtime nodes)
+
+`nginx-management-node` runs the existing nginx-management record and file
+handlers inside the node process instead of the controller. It is a
+relocation, not a rewrite: `internal/modules/nginxmanagement/nodeserver` binds
+the same handler packages to a node database
+(`<NGINX_UI_NODE_DB_ROOT>/<node-key>/nginx-management.db`, directory `0700`,
+file `0600`) and maps the node's `NGINX_*` environment into the settings the
+handlers read. The module mounts sites, streams, snippets, access lists,
+configuration, templates and managed upstreams and exposes them through the
+node action protocol (`http`, `db.seed`, `db.status`, `db.reset`).
+
+The controller routes the claimed nginx-management HTTP prefixes of a runtime
+node to that module, after installing it on first use and seeding the node
+database from the controller records (namespaces snapshot, sites and streams
+targeted at the node, access lists, upstream configs, certificate metadata
+without material). Dispatched requests never write the controller database.
+The default policy is strict: a runtime node without the module answers 409;
+`NGINX_UI_NGINX_MGMT_NODE_STRICT=0` keeps the transitional controller handler.
+Certificate issuance (`https`, `auto_cert`, certificate import), ingress and
+every WebSocket route stay controller-side in this phase.
+
+The module artifact is a static CGO-free binary of roughly 80 MB. The agent
+rejects installs above its body limit (16 MiB by default), so a node that
+installs it needs `max_body_bytes` raised (for example 128 MiB) in
+`agent.ini`; the integration evidence for the paired remote node is recorded
+in the [integration baseline](./node-db-integration-baseline.md).
 
 The controller binary ships the `nginx-ui node-db` CLI and
 `cmd/nginx-nodedb-module` provides the static node action surface; the
@@ -283,10 +314,10 @@ recorded in the
 
 ### Known gaps
 
-1. The module host exports `NGINX_UI_MODULE_DATA_DIR` per module, not
-   `NGINX_UI_NODE_DB_ROOT`, `NGINX_UI_NODE_KEY` or
-   `NGINX_UI_NODE_DB_KEY`. The node-db module therefore needs a manual wrapper
-   until node pairing supplies the node key.
+1. The module host exports `NGINX_UI_NODE_DB_ROOT` (the module data root) but
+   not `NGINX_UI_NODE_KEY` or `NGINX_UI_NODE_DB_KEY`; `nginx-management-node`
+   takes the node key per action, while `cmd/nginx-nodedb-module` still needs a
+   wrapper that supplies both values until pairing delivers the node key.
 2. There is no static node-side CLI. `nginx-ui node-db` is linked into the
    CGO/glibc controller and cannot run on an Alpine/musl node; use the static
    `nginx-nodedb-module` there, or build a static CLI.
@@ -297,6 +328,21 @@ recorded in the
    `acme_user_id`) are not mapped to the node shard.
 6. `--with-secrets` archives contain plaintext certificate key material in a
    `0600` file.
+7. The local full core still serves nginx-management from the controller
+   artifact against the controller tables; only runtime nodes dispatch to
+   `nginx-management-node`. Switching the local node and making the controller
+   tables read-only is the next step of Phase 2.
+8. The relocated handlers keep their transitional GORM schema in
+   `nginx-management.db`, next to the Phase 2 shard database `node.db`; the
+   move onto `internal/nodedb/nginxshard` at one file per node is still open.
+9. Certificate-coupled routes (HTTPS onboarding, auto-cert enrolment,
+   certificate import), ingress and WebSocket routes stay controller-side in
+   this phase; `site_configs` and site-check health state are not seeded on the
+   node.
+10. The static node module artifact is roughly 80 MB, above the agent's
+    16 MiB default request body limit; the operator must raise
+    `max_body_bytes` (for example 128 MiB) for the module installation to
+    succeed.
 
 Verification commands for the phases that touch code:
 

@@ -50,6 +50,12 @@ convention.
 | Headless node | `<module-data-root>/<node-key>/node.db` | The agent process | `<module-data-root>` is `NGINX_UI_MODULE_DATA_ROOT` (default `/etc/nginx-ui/module-data`), so the default is `/etc/nginx-ui/module-data/<node-key>/node.db` |
 | Managed full peer | `<data>/node-db/<node-key>/node.db` on that peer | The node-db layer on that peer | The controller reaches it through that node's module API, never through a shared path |
 
+Transitional exception: the `nginx-management-node` module (Phase 2) keeps the
+relocated handler schema in `<node-key>/nginx-management.db` next to the
+shard's `node.db`, because the two schemas cannot share one file before the
+shard cutover. It follows the same ownership, permission and single-writer
+rules, and the controller never opens it.
+
 The directory is created `0700` and the database file `0600`; the file and its
 backups are readable only by the node process and its operator. Phase 1 stores
 the node key and the format version in `nodedb_meta(key, value)`

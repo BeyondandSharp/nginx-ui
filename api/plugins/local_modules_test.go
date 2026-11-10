@@ -32,6 +32,9 @@ func TestLocalModuleSpecsMatchCmd(t *testing.T) {
 		// the controller build and reads its node key from the environment the
 		// node provides, so it has no entry in localModuleSpecs yet.
 		"nginx-nodedb-module": true,
+		// The nginx-management node module is installed on a runtime node
+		// through agentmodules, not by the controller-local module table.
+		"nginx-management-node-module": true,
 	}
 	seen := make(map[string]bool)
 	for _, spec := range localModuleSpecs {

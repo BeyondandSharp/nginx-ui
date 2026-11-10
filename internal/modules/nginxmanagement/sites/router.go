@@ -33,10 +33,13 @@ var httpRoutes = []routereg.Route{
 	{Method: http.MethodPost, Path: "/snippet_import", Handler: ImportSnippet, Secure: true},
 	{Method: http.MethodPost, Path: "/access_list_import", Handler: ImportAccessList, Secure: true},
 	{Method: http.MethodPost, Path: "/stream_import", Handler: ImportStream, Secure: true},
-	{Method: http.MethodPost, Path: "/certificate_import", Handler: ImportCertificate, Secure: true},
+	// Certificate import, auto-cert enrollment and HTTPS onboarding own
+	// certificate material, which stays controller-side until the cert-store
+	// node ownership lands. The node module skips them.
+	{Method: http.MethodPost, Path: "/certificate_import", Handler: ImportCertificate, Secure: true, NodeExcluded: true},
 	{Method: http.MethodPost, Path: "/sites/:name/advance", Handler: DomainEditByAdvancedMode, Secure: true},
-	{Method: http.MethodPost, Path: "/auto_cert/:name", Handler: AddDomainToAutoCert, Secure: true},
-	{Method: http.MethodDelete, Path: "/auto_cert/:name", Handler: RemoveDomainFromAutoCert, Secure: true},
+	{Method: http.MethodPost, Path: "/auto_cert/:name", Handler: AddDomainToAutoCert, Secure: true, NodeExcluded: true},
+	{Method: http.MethodDelete, Path: "/auto_cert/:name", Handler: RemoveDomainFromAutoCert, Secure: true, NodeExcluded: true},
 	{Method: http.MethodPost, Path: "/site_navigation/order", Handler: UpdateSiteOrder, Secure: true},
 	{Method: http.MethodPost, Path: "/site_navigation/health_check/:id",
 		Handler: UpdateHealthCheck, Secure: true, Demo: true},
@@ -66,7 +69,7 @@ var httpRoutes = []routereg.Route{
 	// HTTPS onboarding pre-flight check. It probes the local challenge port
 	// and resolves DNS, so demo visitors do not get it.
 	{Method: http.MethodPost, Path: "/sites/:name/https/check",
-		Handler: CheckSiteHTTPS, Secure: true, Demo: true},
+		Handler: CheckSiteHTTPS, Secure: true, Demo: true, NodeExcluded: true},
 }
 
 // InitRouter registers the site routes with the builtin gates.
@@ -83,6 +86,12 @@ func RegisterCoreHTTP(r *gin.RouterGroup, wrap func(gin.HandlerFunc) gin.Handler
 // RegisterArtifactHTTP registers the routes the controller artifact serves.
 func RegisterArtifactHTTP(r *gin.RouterGroup) {
 	routereg.RegisterArtifact(r, httpRoutes)
+}
+
+// RegisterNodeHTTP registers the record and file routes the node module serves.
+// It skips the core-owned routes and the controller-side certificate routes.
+func RegisterNodeHTTP(r *gin.RouterGroup) {
+	routereg.RegisterNode(r, httpRoutes)
 }
 
 // InitWebSocketRouter registers the site WebSocket endpoints (site navigation

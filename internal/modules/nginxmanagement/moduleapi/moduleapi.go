@@ -1,16 +1,15 @@
-// Package moduleapi implements the nginx-management controller artifact. It
-// runs the site, stream, snippet, access-list, configuration, template,
-// upstream and ingress read handlers that used to be compiled into the core
-// inside the artifact process, so uninstalling the artifact removes the
-// management HTTP surface together with its files.
+// Package moduleapi implements the runtime adapter used by the nginx-management
+// controller artifact. It runs the site, stream, snippet, access-list,
+// configuration, template, upstream and ingress read handlers that used to be
+// compiled into the core inside the artifact process, so uninstalling the
+// artifact removes the management HTTP surface together with its files.
 //
 // The package is a transitional lift-and-shift: it links the core handler
 // packages and rebuilds the minimum core state those handlers read (settings,
 // the process-wide GORM handle, the query layer, the in-memory cache and the
-// Gin binding validators). It deliberately does not run migrations or start a
+// Gin binding validators). It deliberately does not run a migration or start a
 // cron job. The database is opened only after app.ini has been loaded and
-// before the core models are registered, so cosy.InitDB auto-migrates
-// nothing.
+// before the core models are registered, so cosy.InitDB auto-migrates nothing.
 //
 // The handlers also read the config-file index the core scanner maintains
 // (site URLs and proxy targets, external upstream blocks, snippet usage), so
@@ -22,38 +21,21 @@
 // availability) and the in-memory state they expose stay core-owned, as does
 // the ingress apply queue. The core router keeps those routes and only
 // dispatches the plain HTTP management routes here.
+//
+// The process bootstrap lives in Bootstrap. The controller artifact calls it
+// through New with the controller database, and the node module calls it
+// through internal/modules/nginxmanagement/nodeserver with the node database,
+// so both modes share one route table and one bootstrap order.
 package moduleapi
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"github.com/0xJacky/Nginx-UI/internal/moduleapiserver"
-	"log"
-	"net/http"
 	"os"
-	"strconv"
 	"strings"
 
-	"github.com/0xJacky/Nginx-UI/internal/cache"
-	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
-	accesslist "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/access_list"
-	configapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/config"
-	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/ingress"
-	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/sites"
-	snippetapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/snippet"
-	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/streams"
-	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/template"
-	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/upstream"
-	"github.com/0xJacky/Nginx-UI/internal/validation"
-	"github.com/0xJacky/Nginx-UI/model"
-	"github.com/0xJacky/Nginx-UI/query"
-	"github.com/0xJacky/Nginx-UI/settings"
+	"github.com/0xJacky/Nginx-UI/internal/moduleapiserver"
 	"github.com/gin-gonic/gin"
-	"github.com/uozi-tech/cosy"
-	"github.com/uozi-tech/cosy/logger"
-	cModel "github.com/uozi-tech/cosy/model"
-	"gorm.io/driver/sqlite"
 )
 
 // ConfigPathEnv carries the core configuration path. The management handlers
@@ -65,11 +47,6 @@ const ConfigPathEnv = "NGINX_UI_CONFIG_PATH"
 
 // JSONContentType keeps the content type the in-core handlers produced.
 const JSONContentType = "application/json; charset=utf-8"
-
-// databaseBusyTimeout bounds how long the artifact waits for the core's own
-// SQLite connection to release a lock. The two processes share one database
-// file; without it a concurrent write would surface as "database is locked".
-const databaseBusyTimeout = 10_000
 
 // readOnlyTokenHeader is internal to the artifact: the worker action carries
 // the service-token rule as data, and Serve marks the reconstructed Gin
@@ -90,8 +67,6 @@ type Params = moduleapiserver.Params
 // modulehttp.Write understands.
 type Response = moduleapiserver.Response
 
-// ErrorResponse builds the cosy-shaped error the in-core handlers returned.
-
 // ErrorResponse renders the cosy-shaped error the in-core handlers returned.
 func ErrorResponse(status int, message string) Response {
 	return moduleapiserver.ErrorResponse(status, message)
@@ -102,119 +77,42 @@ type Server struct {
 	engine *gin.Engine
 }
 
-// NewFromEnv builds the artifact server from the installer-exported
+// NewFromEnv builds the controller artifact server from the installer-exported
 // configuration path. A missing path answers an error so the worker can report
 // 503 instead of crashing.
 func NewFromEnv() (*Server, error) {
 	return New(os.Getenv(ConfigPathEnv))
 }
 
-// New loads the core configuration and the existing database, then mounts the
-// management handlers on a private Gin engine under /api. It does not run a
-// migration, start a watcher or boot a core service.
+// New loads the core configuration and the existing controller database, then
+// mounts the controller management handlers on a private Gin engine under
+// /api. It does not run a migration, start a watcher or boot a core service.
 func New(configPath string) (*Server, error) {
+	if err := validateConfigPath(configPath); err != nil {
+		return nil, err
+	}
+	return Bootstrap(BootstrapOptions{
+		Mode:              ControllerDatabase,
+		ConfigPath:        configPath,
+		Mount:             mountControllerRoutes,
+		DatabaseInitError: "core database init failed",
+	})
+}
+
+// validateConfigPath reproduces the controller artifact's configuration checks
+// before the settings loader runs.
+func validateConfigPath(configPath string) error {
 	if strings.TrimSpace(configPath) == "" {
-		return nil, fmt.Errorf("%s is not set", ConfigPathEnv)
+		return fmt.Errorf("%s is not set", ConfigPathEnv)
 	}
 	info, err := os.Stat(configPath)
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", ConfigPathEnv, err)
+		return fmt.Errorf("read %s: %w", ConfigPathEnv, err)
 	}
 	if info.IsDir() {
-		return nil, fmt.Errorf("%s names a directory", ConfigPathEnv)
+		return fmt.Errorf("%s names a directory", ConfigPathEnv)
 	}
-
-	// Order matters: settings first, then the database. The core models are
-	// registered only after cosy.InitDB returns, so its AutoMigrate loop sees
-	// an empty model set and the artifact applies no schema change.
-	settings.Init(configPath)
-	cache.InitInMemoryCache()
-	validation.Init()
-
-	// The cosy GORM logger is built at package init time with a writer bound to
-	// the process standard output, which is the worker protocol pipe. A
-	// record-not-found or slow-query warning is prefixed with "\r\n", so the
-	// first protocol line the core reads would be an empty line and every later
-	// frame would be shifted. Point the logger at stderr before opening the
-	// database, exactly where the other artifact logs belong.
-	logger.DefaultGormLogger.Writer = log.New(os.Stderr, "\r\n", log.LstdFlags)
-
-	databasePath, err := moduleapiserver.CoreDatabasePath()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := os.Stat(databasePath); err != nil {
-		return nil, fmt.Errorf("core database %s is unavailable: %w", databasePath, err)
-	}
-	dsn := fmt.Sprintf("%s?_busy_timeout=%d", databasePath, databaseBusyTimeout)
-	db := cosy.InitDB(sqlite.Open(dsn))
-	if db == nil {
-		return nil, errors.New("core database init failed")
-	}
-	model.Use(db)
-	query.Init(db)
-	cModel.RegisterModels(model.GenerateAllModel()...)
-	cModel.ResolvedModels()
-
-	// The handlers read the config-file index the core scanner normally
-	// maintains: site URLs and proxy targets, the external upstream blocks and
-	// the snippet include usage. One synchronous sweep after the settings and
-	// model layer are ready fills those caches. The watcher and the periodic
-	// scan stay in the core, so no background service starts in this process.
-	if err := cache.GetScanner().ScanAllConfigs(); err != nil {
-		logger.Warnf("Initial nginx-management config scan failed: %v", err)
-	}
-
-	gin.SetMode(gin.ReleaseMode)
-	engine := gin.New()
-	// The core recovers a handler panic and answers 500; a worker that died on
-	// a panic would be restarted and lose the request instead.
-	engine.Use(gin.Recovery())
-	api := engine.Group("/api", moduleContext())
-	// The WebSocket routes and the stateful core routes are deliberately not
-	// mounted here: the core keeps them, and the artifact manifest does not
-	// claim their prefixes beyond the HTTP surface it serves.
-	sites.RegisterArtifactHTTP(api)
-	streams.RegisterArtifactHTTP(api)
-	snippetapi.RegisterArtifactHTTP(api)
-	accesslist.RegisterArtifactHTTP(api)
-	configapi.RegisterArtifactHTTP(api)
-	template.RegisterArtifactHTTP(api)
-	upstream.RegisterArtifactHTTP(api)
-	ingress.RegisterArtifactHTTP(api)
-
-	return &Server{engine: engine}, nil
-}
-
-// coreDatabasePath mirrors how the kernel resolves the database file: the
-// directory of app.ini plus the configured database name.
-
-// moduleContext restores the request-scoped state the core forwards as action
-// data: the service-token rule and the authenticated caller. A user id that no
-// longer resolves is rejected instead of letting a handler dereference a nil
-// caller.
-func moduleContext() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if c.GetHeader(readOnlyTokenHeader) == "1" {
-			c.Set(internalmcp.ServiceTokenPrincipalKey, &internalmcp.ServiceTokenPrincipal{
-				Name: "nginx-management", Scopes: []string{model.APITokenScopeRead},
-			})
-		}
-		if raw := strings.TrimSpace(c.GetHeader(userHeader)); raw != "" {
-			id, err := strconv.ParseUint(raw, 10, 64)
-			if err != nil || id == 0 {
-				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"message": "invalid caller"})
-				return
-			}
-			user, err := query.User.Where(query.User.ID.Eq(id)).First()
-			if err != nil {
-				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"message": "caller not found"})
-				return
-			}
-			c.Set("user", user)
-		}
-		c.Next()
-	}
+	return nil
 }
 
 // Serve routes one HTTP action through the private engine. Unknown paths are
@@ -223,7 +121,3 @@ func moduleContext() gin.HandlerFunc {
 func (s *Server) Serve(ctx context.Context, params Params) Response {
 	return moduleapiserver.Serve(s.engine, ctx, params)
 }
-
-// responseFromRecorder copies one recorded Gin response into the artifact
-// envelope. Content-Type and Content-Length are derived from the envelope, so
-// they are not repeated in Headers.

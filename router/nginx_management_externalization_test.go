@@ -328,10 +328,12 @@ func TestNginxManagementRouteHandlerSelectsWhoServes(t *testing.T) {
 	}
 }
 
-// TestNginxManagementRuntimeNodeKeepsTheCoreHandler proves a runtime node is
-// still served by the core handler while the artifact serves a local full core,
-// and that the runtime branch survives the artifact removal.
-func TestNginxManagementRuntimeNodeKeepsTheCoreHandler(t *testing.T) {
+// TestNginxManagementRuntimeNodeDispatchPolicy pins the runtime-node dispatch
+// policy: a runtime node without the node module answers 409 under the default
+// strict policy, the transitional controller handler returns when
+// NGINX_UI_NGINX_MGMT_NODE_STRICT=0, and the local full core keeps the
+// controller artifact.
+func TestNginxManagementRuntimeNodeDispatchPolicy(t *testing.T) {
 	env := setupNginxManagementExternalization(t)
 	node := &model.Node{
 		Name: "nginx-management-runtime-agent", URL: "http://127.0.0.1:1",
@@ -343,10 +345,19 @@ func TestNginxManagementRuntimeNodeKeepsTheCoreHandler(t *testing.T) {
 	require.Equal(t, http.StatusOK, local.Code, local.Body.String())
 	require.Contains(t, local.Body.String(), env.siteName, "the artifact must serve the local full core")
 
-	// The core handler for a runtime node answers 404 when the site is not
-	// deployed to that node; the artifact has no node scope and would answer
-	// 200 for the local file.
+	// Strict is the default: the runtime node has no nginx-management-node
+	// module, so the request is refused instead of falling back to the
+	// controller database.
 	runtimeResponse := nginxManagementNodeRequest(t, http.MethodGet, "/api/sites/"+env.siteName, nil, env.token, "", node.ID)
+	require.Equal(t, http.StatusConflict, runtimeResponse.Code, runtimeResponse.Body.String())
+	require.Contains(t, runtimeResponse.Body.String(), "nginx-management-node")
+	require.Contains(t, runtimeResponse.Body.String(), nginxManagementNodeStrictEnv)
+
+	// The documented escape hatch restores the pre-migration controller
+	// handler. It answers 404 because the site is not deployed to the node;
+	// the artifact has no node scope and would answer 200 for the local file.
+	t.Setenv(nginxManagementNodeStrictEnv, "0")
+	runtimeResponse = nginxManagementNodeRequest(t, http.MethodGet, "/api/sites/"+env.siteName, nil, env.token, "", node.ID)
 	require.Equal(t, http.StatusNotFound, runtimeResponse.Code, runtimeResponse.Body.String())
 	require.Contains(t, runtimeResponse.Body.String(), "site is not deployed to this node")
 
@@ -356,10 +367,15 @@ func TestNginxManagementRuntimeNodeKeepsTheCoreHandler(t *testing.T) {
 		"a local full core must not fall back once the artifact is removed")
 	require.Contains(t, local.Body.String(), "module route not found")
 
+	t.Setenv(nginxManagementNodeStrictEnv, "1")
+	runtimeResponse = nginxManagementNodeRequest(t, http.MethodGet, "/api/sites/"+env.siteName, nil, env.token, "", node.ID)
+	require.Equal(t, http.StatusConflict, runtimeResponse.Code, runtimeResponse.Body.String())
+
+	t.Setenv(nginxManagementNodeStrictEnv, "0")
 	runtimeResponse = nginxManagementNodeRequest(t, http.MethodGet, "/api/sites/"+env.siteName, nil, env.token, "", node.ID)
 	require.Equal(t, http.StatusNotFound, runtimeResponse.Code, runtimeResponse.Body.String())
 	require.Contains(t, runtimeResponse.Body.String(), "site is not deployed to this node",
-		"a runtime node must keep the core handler after the artifact is removed")
+		"a runtime node keeps the controller handler after the artifact is removed when not strict")
 
 	InstallArtifactModule(t, "nginx-management")
 }
@@ -425,8 +441,8 @@ func TestNginxManagementArtifactRoutesKeepTheBuiltinGates(t *testing.T) {
 		names := nginxManagementRouteHandlerNames(t, target.method, target.path, target.requestPath)
 		require.Contains(t, names, "github.com/0xJacky/Nginx-UI/internal/middleware.RequireSecureSession.func1",
 			"%s %s lost its secure-session gate", target.method, target.path)
-		require.Contains(t, strings.Join(names, ","), "runtimeOrArtifact",
-			"%s %s is not selected by the artifact wrapper", target.method, target.path)
+		require.Contains(t, strings.Join(names, ","), "nginxManagementNodeOrFallback",
+			"%s %s is not selected by the node-dispatch wrapper", target.method, target.path)
 		if target.demo {
 			require.Contains(t, names, "github.com/0xJacky/Nginx-UI/internal/middleware.RejectInDemo.func1",
 				"%s %s lost its demo refusal", target.method, target.path)

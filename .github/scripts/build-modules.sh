@@ -49,6 +49,7 @@ modules=(
   nginx-selfcheck-module
   nginx-logrotate-module
   nginx-terminal-module
+  nginx-management-node-module
 )
 
 target="${out}/${goos}-${goarch}"

@@ -65,7 +65,12 @@ func runtimeRouteAllowed(route string) bool {
 			return true
 		}
 	}
-	return false
+	// The nginx-management HTTP record/file surface is served by the node
+	// module dispatch for a runtime node, so the proxy must let a dispatched
+	// request reach the wrapper that makes the decision. The certificate
+	// issuance, import and inventory routes stay controller-side and are not
+	// part of the dispatched prefix list.
+	return nginxManagementNodePath(route)
 }
 
 func runtimeWebSocketAllowed(route string) bool {
