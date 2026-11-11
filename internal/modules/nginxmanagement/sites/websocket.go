@@ -186,11 +186,17 @@ func SiteNavigationWebSocket(c *gin.Context) {
 		return
 	}
 
+	// The local view needs no controller site-id filter; the site-check service
+	// is already local. A runtime node view keeps its targeted-site filter until
+	// the runtime navigation read moves to the node module.
 	nodeID, runtime := nodescope.RuntimeNodeID(c)
-	allowed := nodescope.AllowedSiteIDs(nodeID, runtime)
+	var allowed []map[uint64]struct{}
+	if runtime {
+		allowed = append(allowed, nodescope.AllowedSiteIDs(nodeID, true))
+	}
 
 	logger.Info("Site navigation WebSocket connection established")
-	serveSiteNavigation(conn, sitecheck.GetService(), internalmcp.IsReadOnlyServiceTokenRequest(c), allowed)
+	serveSiteNavigation(conn, sitecheck.GetService(), internalmcp.IsReadOnlyServiceTokenRequest(c), allowed...)
 	logger.Info("Site navigation WebSocket connection closed")
 }
 

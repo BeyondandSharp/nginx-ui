@@ -28,21 +28,17 @@ import (
 func GetSiteNavigation(c *gin.Context) {
 	service := sitecheck.GetService()
 	sites := service.GetSites()
-	// The local view hides remote-deploy namespaces; a runtime node view keeps
-	// only its own sites. Both make the selected node's page look like the
-	// original per-node UI.
+	// The local view is already the local node's site-check set: the service
+	// collects local enabled sites from the indexed configuration files, so it
+	// needs no controller site-id filter. A runtime node view still filters by
+	// the ids targeted at that node until the runtime navigation read moves to
+	// the node module.
 	nodeID, runtime := nodescope.RuntimeNodeID(c)
-	allowed := nodescope.AllowedSiteIDs(nodeID, runtime)
-	filtered := sites[:0]
-	for _, site := range sites {
-		if site == nil {
-			continue
-		}
-		if _, ok := allowed[site.SiteID]; ok {
-			filtered = append(filtered, site)
-		}
+	var allowed map[uint64]struct{}
+	if runtime {
+		allowed = nodescope.AllowedSiteIDs(nodeID, true)
 	}
-	sites = filtered
+	sites = filterNavigationSites(sites, runtime, allowed)
 	if internalmcp.IsReadOnlyServiceTokenRequest(c) {
 		sites = redactSiteInfos(sites)
 	}
@@ -50,6 +46,26 @@ func GetSiteNavigation(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"data": sites,
 	})
+}
+
+// filterNavigationSites applies the node scope to a site-check feed. The local
+// view already is the local node's set and needs no controller site ids; a
+// runtime view keeps the targeted-site filter until the runtime navigation read
+// moves to the node module.
+func filterNavigationSites(sites []*sitecheck.SiteInfo, runtime bool, allowed map[uint64]struct{}) []*sitecheck.SiteInfo {
+	filtered := make([]*sitecheck.SiteInfo, 0, len(sites))
+	for _, site := range sites {
+		if site == nil {
+			continue
+		}
+		if runtime {
+			if _, ok := allowed[site.SiteID]; !ok {
+				continue
+			}
+		}
+		filtered = append(filtered, site)
+	}
+	return filtered
 }
 
 // GetSiteNavigationStatus returns the status of site checking service

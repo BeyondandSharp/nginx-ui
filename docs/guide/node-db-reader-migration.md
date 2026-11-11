@@ -59,12 +59,13 @@ dispatches the claimed prefixes to the node module, and a missing module answers
 1. **Site snapshot read** - `site.snapshot` action on the node module plus a
    controller client (`internal/modules/nginxmanagement/nodesnapshot`) so
    readers no longer query the controller site tables.
-2. **Site navigation and health state** - the health-alert state now lives in
-   the node database (`sitecheck.state_get` / `sitecheck.state_upsert`) and the
-   site-check service no longer writes the controller
-   `site_health_alert_states` table. Site configs and the in-memory site-check
-   service still use the controller tables; that is the next slice before the
-   navigation read can move.
+2. **Site navigation and health state** - the health-alert state and the site
+   configs/site index live in the node database (`sitecheck.state_*` and
+   `sitecheck.config_*`), and the site-check service no longer writes the
+   controller tables. The local navigation view no longer applies the
+   controller site-id filter (it is already the local node's set); the runtime
+   view still uses the controller-targeted ids until a node navigation read
+   exists.
 3. **Ingress writes** - done for the record: ingress apply writes node-owned
    site rows through the `nginx-management-node` `sites.upsert` / `sites.delete_by_path`
    / `sites.get_by_path` actions on the local node, and no controller
@@ -84,7 +85,7 @@ dispatches the claimed prefixes to the node module, and a missing module answers
 | clustersync site enumeration | `query.Site` | done: node `site.snapshot` |
 | certificate usage / replica references | controller sites and streams | node site/stream snapshot per node |
 | sitecheck service | controller site/config tables and files | health-alert state and site configs/site index done (node actions); the in-memory site-check service still runs on the controller and site navigation is the remaining read |
-| site-navigation route | in-memory sitecheck service | node snapshot + health state |
+| site-navigation route | in-memory sitecheck service | local view no longer reads controller site ids (sitecheck service + node configs/state); runtime view still filters by controller-targeted ids until the runtime read moves to the node module |
 | ingress apply | controller site rows, controller files | done: site rows via node `sites.*` actions; files still rendered on the controller host (the local node) |
 
 ## Contracts
