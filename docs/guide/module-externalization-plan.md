@@ -26,6 +26,10 @@ exposes it through least-privilege storage grants.
 | `dns` | `nginx-dns-controller-module` | DNS domain storage provider bootstrap, DNS-01 challenge routes and the runtime `dns-node` executor, runtime-node fallback | 15 |
 | `nodes` | `nginx-nodes-module` | enabled-node WebSocket (`GET /api/nodes/enabled`), node transport and request authentication, credential crypto helpers, analytic node status poller and `GET /api/node` | 16 |
 
+The `nginx-management` controller artifact is retired: the
+`nginx-management-node` module owns the record and file surface now (see the
+[Node Database Migration Plan](./node-db-migration-plan.md)).
+
 ## Common pattern
 
 Every migrated module uses the same steps. They are now implemented for every
@@ -400,6 +404,10 @@ wrapper intercepts runtime nodes before dispatch, and the artifact process has
 no selected-node context.
 
 ## Phase 10: nginx-management — done
+
+The artifact described in this phase was later retired: the controller no
+longer ships `cmd/plugins/nginx-management`, and `nginx-management-node` owns
+the record and file surface.
 
 Why last: its HTTP surface is the largest in the codebase and it mixes plain
 file/DB management with WebSocket feeds and state held by the running core.

@@ -98,7 +98,6 @@ func getHost() (*coremodules.Host, error) {
 			_ = installCertStoreModule(host)
 			_ = installDNSModule(host)
 			_ = installAcmeModule(host)
-			_ = installNginxManagementModule(host)
 			_ = installBackupModule(host)
 			_ = installHostModeModule(host)
 			_ = installUsersExtModule(host)

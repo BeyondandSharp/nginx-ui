@@ -39,18 +39,18 @@ type nginxManagementTestEnvironment struct {
 }
 
 // setupNginxManagementExternalization prepares a file-backed database because
-// the controller artifact opens the controller database from its own process;
-// the shared in-memory test database is not visible across processes. app.ini
-// carries the same database name and nginx directory, so the artifact resolves
-// both the way the kernel does.
+// the node module opens its node database from another process while the
+// controller keeps reading the controller database for seeding and for the
+// core-owned handlers; the shared in-memory test database is not visible across
+// processes. app.ini carries the same database name and nginx directory, so the
+// node module resolves both the way the kernel does.
 //
 // The nginx-management HTTP surface is served by the nginx-management-node
 // module, which the local full core runs as its local node (node key 0). The
-// setup therefore installs that node module as well: the record and file
-// requests below travel through the real handlers in a worker process whose
-// database is <NGINX_UI_MODULE_DATA_ROOT>/0/nginx-management.db. The controller
-// artifact is still installed because the module manager and navigation tests
-// pin its manifest and pages; dispatch never routes to it.
+// setup therefore installs that node module: the record and file requests below
+// travel through the real handlers in a worker process whose database is
+// <NGINX_UI_MODULE_DATA_ROOT>/0/nginx-management.db. The controller artifact is
+// retired, so there is no artifact install and dispatch never routes to one.
 func setupNginxManagementExternalization(t *testing.T) *nginxManagementTestEnvironment {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -178,11 +178,9 @@ Demo = false
 	cSettings.ConfPath = confPath
 	payload, err := internaluser.GenerateJWT(currentUser)
 	require.NoError(t, err)
-	// Install the node module first: it builds the local host with the module
-	// and data roots this fixture sets, and the controller artifact install
-	// below reuses that host.
+	// Install the node module: it builds the local host with the module and
+	// data roots this fixture sets.
 	InstallNginxManagementNodeModule(t)
-	InstallArtifactModule(t, "nginx-management")
 	return &nginxManagementTestEnvironment{
 		user: currentUser, token: payload.Token, confPath: confPath, siteName: "artifact.example.com",
 	}
@@ -451,9 +449,9 @@ func TestNginxManagementLocalNodeModuleLifecycle(t *testing.T) {
 }
 
 // TestNginxManagementWebSocketsAndStatefulRoutesStayCoreOwned pins the routes
-// the manifest does not claim: the WebSocket feeds, the site-navigation reads
+// the node module does not claim: the WebSocket feeds, the site-navigation reads
 // and the upstream availability snapshot. They are registered in
-// router/routers.go and survive an uninstall.
+// router/routers.go independently of the retired controller artifact.
 func TestNginxManagementWebSocketsAndStatefulRoutesStayCoreOwned(t *testing.T) {
 	setupNginxManagementExternalization(t)
 
@@ -477,13 +475,6 @@ func TestNginxManagementWebSocketsAndStatefulRoutesStayCoreOwned(t *testing.T) {
 	chain := nginxManagementRouteHandlerNames(t, http.MethodGet, "/api/sites/:name/https", "/api/sites/artifact.example.com/https")
 	require.Contains(t, chain, "github.com/0xJacky/Nginx-UI/internal/middleware.RequireSecureSession.func1")
 	require.Contains(t, chain, "github.com/0xJacky/Nginx-UI/internal/middleware.RejectInDemo.func1")
-
-	UninstallArtifactModule(t, "nginx-management")
-	require.Contains(t, nginxManagementRouteHandlerString(t, http.MethodGet, "/api/site_navigation_ws"), "SiteNavigationWebSocket")
-	require.Contains(t, nginxManagementRouteHandlerString(t, http.MethodGet, "/api/upstream/availability_ws"), "AvailabilityWebSocket")
-	require.Contains(t, nginxManagementRouteHandlerString(t, http.MethodGet, "/api/sites/:name/https"), "EnableSiteHTTPS")
-
-	InstallArtifactModule(t, "nginx-management")
 }
 
 // TestNginxManagementArtifactRoutesKeepTheBuiltinGates audits the explicit core
@@ -554,9 +545,10 @@ func nginxManagementRouteHandlerNames(t *testing.T, method, path, requestPath st
 	return names
 }
 
-// TestNginxManagementModuleIsListedAsAnExternalModule checks the manifest, the
-// page attribution and that no compiled nginx-management builtin remains.
-func TestNginxManagementModuleIsListedAsAnExternalModule(t *testing.T) {
+// TestNginxManagementArtifactIsRetired checks the controller artifact is gone:
+// no compiled nginx-management builtin remains, the plugin list no longer
+// reports it, and nginx-management-node owns the record and file surface.
+func TestNginxManagementArtifactIsRetired(t *testing.T) {
 	env := setupNginxManagementExternalization(t)
 	for _, module := range builtinmodules.All() {
 		require.NotEqual(t, "nginx-management", module.Manifest().Name, "nginx-management is still compiled into the core")
@@ -567,143 +559,30 @@ func TestNginxManagementModuleIsListedAsAnExternalModule(t *testing.T) {
 	var payload struct {
 		Plugins []struct {
 			Manifest struct {
-				Name             string            `json:"name"`
-				Builtin          bool              `json:"builtin"`
-				Permissions      []string          `json:"permissions"`
-				Capabilities     []string          `json:"capabilities"`
-				CapabilityScopes map[string]string `json:"capability_scopes"`
-				Pages            []string          `json:"pages"`
-				LegacyRoutes     []struct {
+				Name         string   `json:"name"`
+				Builtin      bool     `json:"builtin"`
+				Permissions  []string `json:"permissions"`
+				Provides     []string `json:"provides"`
+				LegacyRoutes []struct {
 					Prefix string `json:"prefix"`
 				} `json:"legacy_routes"`
-				Env map[string]string `json:"env"`
 			} `json:"manifest"`
 		} `json:"plugins"`
 	}
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
-	var found bool
+	var nodeModule bool
 	for _, plugin := range payload.Plugins {
-		if plugin.Manifest.Name != "nginx-management" {
+		require.NotEqual(t, "nginx-management", plugin.Manifest.Name,
+			"the retired nginx-management controller artifact is still listed")
+		if plugin.Manifest.Name != "nginx-management-node" {
 			continue
 		}
-		found = true
-		require.False(t, plugin.Manifest.Builtin, "nginx-management is still a builtin")
-		require.Equal(t, []string{"http", "ui"}, plugin.Manifest.Permissions)
-		require.Equal(t, []string{"files", "settings"}, plugin.Manifest.Capabilities)
-		require.Equal(t, "node", plugin.Manifest.CapabilityScopes["files"])
-		require.Equal(t, "local", plugin.Manifest.CapabilityScopes["settings"])
-		require.Equal(t, []string{"/sites", "/snippets", "/streams", "/access-lists", "/config", "/upstream", "/ingresses"},
-			plugin.Manifest.Pages)
-		require.Equal(t, env.confPath, plugin.Manifest.Env["NGINX_UI_CONFIG_PATH"])
-		prefixes := make([]string, 0, len(plugin.Manifest.LegacyRoutes))
-		for _, route := range plugin.Manifest.LegacyRoutes {
-			prefixes = append(prefixes, route.Prefix)
-		}
-		require.Contains(t, prefixes, "/api/sites")
-		require.Contains(t, prefixes, "/api/config")
-		require.Contains(t, prefixes, "/api/upstreams")
-		require.Contains(t, prefixes, "/api/ingresses")
+		nodeModule = true
+		require.False(t, plugin.Manifest.Builtin, "nginx-management-node is still a builtin")
+		require.Equal(t, []string{"action", "http"}, plugin.Manifest.Permissions)
+		require.Equal(t, []string{"nginx-management"}, plugin.Manifest.Provides)
+		require.Empty(t, plugin.Manifest.LegacyRoutes,
+			"the node module claims no controller route; router/routers.go dispatches explicitly")
 	}
-	require.True(t, found, "the nginx-management artifact is not registered")
-
-	navigation := nginxManagementRequest(t, http.MethodGet, "/api/modules/navigation", nil, env.token, "")
-	require.Equal(t, http.StatusOK, navigation.Code, navigation.Body.String())
-	var pages struct {
-		Pages []struct {
-			Path    string `json:"path"`
-			Module  string `json:"module"`
-			Enabled bool   `json:"enabled"`
-		} `json:"pages"`
-	}
-	require.NoError(t, json.Unmarshal(navigation.Body.Bytes(), &pages))
-	var sitesPage bool
-	for _, page := range pages.Pages {
-		if page.Path == "/sites" {
-			sitesPage = true
-			require.Equal(t, "nginx-management", page.Module)
-			require.True(t, page.Enabled)
-		}
-	}
-	require.True(t, sitesPage, "the sites page is not attributed to the nginx-management artifact")
-}
-
-// nginxManagementInstalledArtifact returns the artifact file the host copied
-// into its private plugin root. A remove must delete it, while a disable keeps
-// it.
-func nginxManagementInstalledArtifact(t *testing.T) string {
-	t.Helper()
-	root := os.Getenv("NGINX_UI_PLUGINS_DIR")
-	require.NotEmpty(t, root, "the artifact fixture did not set the plugin root")
-	return filepath.Join(root, "nginx-management", "1.0.0", artifactModuleName("nginx-management"))
-}
-
-// TestNginxManagementControllerArtifactLifecycle covers disable, enable,
-// remove, purge and reinstall of the controller artifact. The artifact no
-// longer serves the management API: the node module does, so the local routes
-// keep answering 200 while the artifact lifecycle only affects the pages it
-// still contributes to the navigation.
-func TestNginxManagementControllerArtifactLifecycle(t *testing.T) {
-	env := setupNginxManagementExternalization(t)
-	session := internaluser.SetSecureSessionID(env.user.ID)
-	status := func() int {
-		return nginxManagementRequest(t, http.MethodGet, "/api/sites", nil, env.token, "").Code
-	}
-	navEnabled := func() (bool, bool) {
-		response := nginxManagementRequest(t, http.MethodGet, "/api/modules/navigation", nil, env.token, "")
-		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-		var pages struct {
-			Pages []struct {
-				Path    string `json:"path"`
-				Enabled bool   `json:"enabled"`
-			} `json:"pages"`
-		}
-		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &pages))
-		for _, page := range pages.Pages {
-			if page.Path == "/sites" {
-				return true, page.Enabled
-			}
-		}
-		return false, false
-	}
-	require.Equal(t, http.StatusOK, status())
-	require.FileExists(t, nginxManagementInstalledArtifact(t))
-
-	response := nginxManagementRequest(t, http.MethodPost, "/api/plugins/nginx-management/disable", nil, env.token, session)
-	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	require.Equal(t, http.StatusOK, status(),
-		"the node module keeps serving the local node after the controller artifact is disabled")
-	require.FileExists(t, nginxManagementInstalledArtifact(t), "disabling a module must keep its artifact")
-	found, enabled := navEnabled()
-	require.True(t, found, "a disabled module keeps its page in the navigation")
-	require.False(t, enabled, "a disabled nginx-management module must hide its pages")
-
-	response = nginxManagementRequest(t, http.MethodPost, "/api/plugins/nginx-management/enable", nil, env.token, session)
-	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	require.Equal(t, http.StatusOK, status())
-
-	response = nginxManagementRequest(t, http.MethodDelete, "/api/plugins/nginx-management", nil, env.token, session)
-	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	require.Equal(t, http.StatusOK, status(),
-		"a removed controller artifact must not affect the node module dispatch")
-	require.NoFileExists(t, nginxManagementInstalledArtifact(t), "uninstalling a module must remove its artifact")
-	_, found = navEnabled()
-	require.False(t, found, "removing the nginx-management module must hide its pages")
-	// The core-owned WebSocket and stateful routes survive the removal.
-	require.Contains(t, nginxManagementRouteHandlerString(t, http.MethodGet, "/api/site_navigation_ws"), "SiteNavigationWebSocket")
-
-	InstallArtifactModule(t, "nginx-management")
-	require.Equal(t, http.StatusOK, status())
-	require.FileExists(t, nginxManagementInstalledArtifact(t))
-	found, enabled = navEnabled()
-	require.True(t, found)
-	require.True(t, enabled)
-
-	response = nginxManagementRequest(t, http.MethodDelete, "/api/plugins/nginx-management?purge=true", nil, env.token, session)
-	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	require.Equal(t, http.StatusOK, status())
-	require.NoFileExists(t, nginxManagementInstalledArtifact(t), "purging a module must remove its artifact")
-
-	InstallArtifactModule(t, "nginx-management")
-	require.Equal(t, http.StatusOK, status())
-	require.FileExists(t, nginxManagementInstalledArtifact(t))
+	require.True(t, nodeModule, "the nginx-management-node module is not registered")
 }

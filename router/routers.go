@@ -231,7 +231,7 @@ func registerDNSHTTPRoutes(r *gin.RouterGroup) {
 // table, so each mutation keeps the builtin secure-session gate and the routes
 // the demo refused keep their refusal; a CoreOwned route (site navigation
 // reads, upstream availability snapshots, ingress mutations) keeps its core
-// handler instead of dispatching to the artifact.
+// handler instead of dispatching to the node module.
 //
 // The routes are served by the nginx-management-node module on the selected
 // node (the local host for the local full core): the wrapper seeds the node
@@ -308,7 +308,7 @@ func InitRouter() {
 	initEmbedRoute(r)
 
 	// The public maintenance pages stay core-owned: they are unauthenticated
-	// and must render even when the nginx-management artifact is disabled or
+	// and must render even when the nginx-management-node module is disabled or
 	// removed, so they are registered on the engine root instead of the API
 	// group.
 	nginxpagess.InitRouter(r)
@@ -689,16 +689,17 @@ func InitRouter() {
 			// core-owned.
 			registerNodesHTTPRoutes(migrated)
 
-			// The nginx management HTTP API moved into the nginx-management
-			// controller artifact for a local full core: sites, streams,
-			// snippets, access lists, configuration, templates, the managed
-			// upstream API and the ingress reads. The routes are registered
-			// from the handler packages' shared table, so the group middleware
-			// runs before the dispatch and every mutation keeps its
-			// pre-migration secure-session and demo gates. A runtime node is
-			// served by the nginx-management-node module (seed, then HTTP
-			// dispatch); a missing module answers 409 unless the strict policy
-			// is disabled. The stateful site-navigation and upstream
+			// The nginx management HTTP API is served by the
+			// nginx-management-node module: sites, streams, snippets, access
+			// lists, configuration, templates, the managed upstream API and the
+			// ingress reads. The retired controller artifact is gone; the local
+			// full core is the local node (node key 0) and runs the same module.
+			// The routes are registered from the handler packages' shared table,
+			// so the group middleware runs before the dispatch and every mutation
+			// keeps its pre-migration secure-session and demo gates. The
+			// dispatcher seeds the node database, then forwards the record/file
+			// routes; a missing module answers 409 and the controller tables are
+			// never a fallback. The stateful site-navigation and upstream
 			// availability reads, the ingress mutations, the certificate
 			// issuance and import routes and the WebSocket routes stay
 			// core-owned.

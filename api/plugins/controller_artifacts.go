@@ -37,8 +37,6 @@ var controllerArtifactSpecs = []controllerArtifactSpec{
 	{Name: "dns", Entry: "nginx-dns-controller-module", Artifact: "nginx-dns-controller-module", Version: "1.0.0",
 		Features: []string{"dns"}, Pages: []string{"/dns"}},
 	{Name: "acme", Entry: "nginx-acme-controller-module", Artifact: "nginx-acme-controller-module", Version: "1.0.0"},
-	{Name: "nginx-management", Entry: "nginx-nginx-management-module", Artifact: "nginx-nginx-management-module", Version: "1.0.0",
-		Pages: []string{"/sites", "/snippets", "/streams", "/access-lists", "/config", "/upstream", "/ingresses"}},
 	// The backup artifact serves the archive download and the auto-backup
 	// configuration API. Restore and the auto-backup cron runner stay
 	// core-owned, so the page belongs to the artifact while the feature does
@@ -156,8 +154,6 @@ func installControllerArtifact(host *coremodules.Host, name string) error {
 		return installDNSModule(host)
 	case "acme":
 		return installAcmeModule(host)
-	case "nginx-management":
-		return installNginxManagementModule(host)
 	case "backup":
 		return installBackupModule(host)
 	case "host-mode":

@@ -175,7 +175,8 @@ Exit: repeating a sync task does not duplicate records or files.
 ### Phase 5 - cutover and cleanup (1 week)
 
 - switch all controller routes to node modules;
-- remove `nginx-management` and `cert-store` controller artifacts;
+- remove the `cert-store` controller artifact (the `nginx-management` artifact
+  is already retired);
 - stop writing and then remove the migrated controller tables after one retained
   read-only version;
 - update CI, docs, deployment scripts;
@@ -264,9 +265,10 @@ The implementation has landed in layers. The foundation, the two node shards,
 the legacy export/import tooling and the first node module
 (`nginx-management-node`) are in the tree. Runtime nodes and the local full
 core both execute the nginx-management record and file surface on the node
-through that module; the local node falls back to the controller artifact only
-when the module is unavailable. The read-only transition of the controller
-tables, `site_configs` seeding and the shard cutover are still open.
+through that module; the nginx-management controller artifact is retired, so a
+missing module answers 409 instead of falling back to the controller tables. The
+read-only transition of the controller tables, `site_configs` seeding and the
+shard cutover are still open.
 
 | Phase | Status | Evidence |
 | --- | --- | --- |
@@ -298,9 +300,9 @@ the controller host: its module database lives at
 `<data>/module-data/0/nginx-management.db` and the seed copies every record.
 Dispatched requests never write the controller database. A missing module means
 the feature is unavailable: both the local full core and a runtime node answer
-409 with the module name, and the controller artifact and its tables are never a
-fallback. Certificate issuance, import, ingress and the stateful navigation
-reads stay controller-side.
+409 with the module name; neither the retired controller artifact nor the
+controller tables are a fallback. Certificate issuance, import, ingress and the
+stateful navigation reads stay controller-side.
 Certificate issuance (`https`, `auto_cert`, certificate import), ingress and
 every WebSocket route stay controller-side in this phase.
 
@@ -333,10 +335,11 @@ target architecture, the decisions to close (where ACME renewal executes, how
 the certificate `uid` maps to the public API id, how material moves once) and
 the implementation sequence are in
 [Certificate Store and Renewal Node Migration](./cert-store-node-migration.md).
-The remaining certificate HTTP cutover, the nginx-management artifact
-retirement and the core reader migration (ingress, clustersync, sitecheck,
-certificate usage) are tracked in
-[Remaining Node-Owned Reader Migration](./node-db-reader-migration.md).
+The remaining certificate HTTP cutover and the core reader migration (ingress,
+clustersync, sitecheck, certificate usage) are tracked in
+[Remaining Node-Owned Reader Migration](./node-db-reader-migration.md). The
+nginx-management controller artifact has been retired and the node module owns
+that surface.
 
 The controller binary ships the `nginx-ui node-db` CLI and
 `cmd/nginx-nodedb-module` provides the static node action surface; the

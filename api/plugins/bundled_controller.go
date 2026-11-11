@@ -19,7 +19,6 @@ import (
 	certstoremoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/certstore/moduleapi"
 	dnscontrollerapi "github.com/0xJacky/Nginx-UI/internal/modules/dns/moduleapi"
 	hostmodemoduleapi "github.com/0xJacky/Nginx-UI/internal/modules/hostmode/moduleapi"
-	nginxmanagementapi "github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/moduleapi"
 	nodescontrollerapi "github.com/0xJacky/Nginx-UI/internal/modules/nodes/moduleapi"
 	upgrademodule "github.com/0xJacky/Nginx-UI/internal/modules/upgrade"
 	"github.com/0xJacky/Nginx-UI/internal/modules/upgrade/moduleapi"
@@ -43,7 +42,6 @@ func EnsureBundledControllerModules() error {
 	_ = installCertStoreModule(host)
 	_ = installDNSModule(host)
 	_ = installAcmeModule(host)
-	_ = installNginxManagementModule(host)
 	_ = installBackupModule(host)
 	_ = installHostModeModule(host)
 	_ = installUsersExtModule(host)
@@ -362,79 +360,6 @@ func installDNSModule(host *coremodules.Host) error {
 			// own instead of the whole /api/dns tree.
 			{Prefix: "/api/dns/domains"},
 			{Prefix: "/api/dns/ddns"},
-		},
-	}, artifact)
-	return err
-}
-
-// installNginxManagementModule installs the nginx-management controller
-// artifact. The artifact serves the site, stream, snippet, access-list,
-// configuration, template, upstream and ingress-read HTTP API from the same
-// app.ini and SQLite database as the core, so the installer exports the
-// configuration path and reinstalls when it changes.
-//
-// The core keeps the WebSocket routes (site navigation, HTTPS onboarding and
-// upstream availability), the site-navigation reads and the upstream
-// availability/socket snapshot that read in-memory core state, the ingress
-// apply queue and the public maintenance pages. Those routes are registered
-// directly in router/routers.go and survive an artifact uninstall.
-func installNginxManagementModule(host *coremodules.Host) error {
-	const name, entry = "nginx-management", "nginx-nginx-management-module"
-	artifact, err := os.ReadFile(filepath.Join(modulesDir(), runtime.GOOS+"-"+runtime.GOARCH, entry))
-	if err != nil {
-		return err
-	}
-	env := coreConfigPathEnv()
-	if state, ok := host.Status(name); ok && state.Installed && state.Enabled &&
-		slices.Contains(state.Capabilities, "files") &&
-		state.Env[nginxmanagementapi.ConfigPathEnv] == env[nginxmanagementapi.ConfigPathEnv] {
-		return nil
-	}
-	sum := sha256.Sum256(artifact)
-	_, err = host.InstallArtifact(context.Background(), agentapi.ModuleManifest{
-		Name: name, Version: "1.0.0", APIVersion: "action.v1", Runtime: "worker",
-		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Entry: entry,
-		SHA256:      hex.EncodeToString(sum[:]),
-		Permissions: []string{"http", "ui"},
-		Pages:       []string{"/sites", "/snippets", "/streams", "/access-lists", "/config", "/upstream", "/ingresses"},
-		// The file and settings interfaces are the ones the builtin module
-		// declared: nginx files belong to the selected node, the settings the
-		// handlers read are controller-local.
-		Capabilities:     []string{"files", "settings"},
-		CapabilityScopes: map[string]string{"files": "node", "settings": "local"},
-		Env:              env,
-		LegacyRoutes: []agentapi.ModuleLegacyRoute{
-			{Prefix: "/api/sites"},
-			{Prefix: "/api/site_inventory"},
-			{Prefix: "/api/node_inventory"},
-			{Prefix: "/api/site_navigation"},
-			{Prefix: "/api/site_import"},
-			{Prefix: "/api/snippet_import"},
-			{Prefix: "/api/access_list_import"},
-			{Prefix: "/api/stream_import"},
-			{Prefix: "/api/certificate_import"},
-			{Prefix: "/api/auto_cert"},
-			{Prefix: "/api/streams"},
-			{Prefix: "/api/snippets"},
-			{Prefix: "/api/snippet_sync"},
-			{Prefix: "/api/snippet_preview"},
-			{Prefix: "/api/snippet_templates"},
-			{Prefix: "/api/access_lists"},
-			{Prefix: "/api/access_control"},
-			{Prefix: "/api/config_base_path"},
-			{Prefix: "/api/configs"},
-			{Prefix: "/api/config"},
-			{Prefix: "/api/config_mkdir"},
-			{Prefix: "/api/config_rename"},
-			{Prefix: "/api/config_delete"},
-			{Prefix: "/api/config_sync_batch"},
-			{Prefix: "/api/config_sync_directory"},
-			{Prefix: "/api/config_histories"},
-			{Prefix: "/api/default_site_template"},
-			{Prefix: "/api/templates"},
-			{Prefix: "/api/upstream"},
-			{Prefix: "/api/upstreams"},
-			{Prefix: "/api/ingresses"},
 		},
 	}, artifact)
 	return err

@@ -1,10 +1,11 @@
 # Remaining Node-Owned Reader Migration
 
 > Status: in progress. This page tracks the work left after the nginx-management
-> and certificate renewal cutovers: the certificate HTTP surface, the retirement
-> of the nginx-management controller artifact, and the core readers that still
-> read controller tables (ingress apply, clustersync, sitecheck/site-navigation
-> and certificate usage). It complements the
+> and certificate renewal cutovers: the certificate HTTP surface and the core
+> readers that still read controller tables (ingress apply, clustersync,
+> sitecheck/site-navigation and certificate usage). The nginx-management
+> controller artifact is retired and `nginx-management-node` owns the HTTP
+> surface. It complements the
 > [Per-Node Database and Node-Owned Module Migration Plan](./node-db-migration-plan.md)
 > and the [Certificate Store and Renewal Node Migration](./cert-store-node-migration.md).
 
@@ -46,9 +47,11 @@ artifact against the controller database. The cutover moves it to
 
 ## Track B - nginx-management artifact retirement
 
-The controller artifact still claims the nginx-management prefixes but the
-router dispatches the claimed routes to `nginx-management-node`. The remaining
-surface is:
+Done: the controller artifact is retired (its catalog entry, installer and
+`cmd/plugins/nginx-management` are gone) and `nginx-management-node` owns the
+record and file surface for runtime nodes and the local full core. The router
+dispatches the claimed prefixes to the node module, and a missing module answers
+409 instead of falling back to the controller tables. The remaining surface is:
 
 1. **Site snapshot read** - `site.snapshot` action on the node module plus a
    controller client (`internal/modules/nginxmanagement/nodesnapshot`) so
@@ -65,7 +68,8 @@ surface is:
    controller-owned.
 4. **Imports and inventory** - site/stream/access-list/snippet imports and the
    inventory routes still write or read controller tables; move them to node
-   actions, then remove the controller artifact and its routes from the router.
+   actions. The controller artifact is already retired, so the routes already
+   dispatch to the node module.
 
 ## Track C - core readers
 
@@ -95,7 +99,7 @@ surface is:
    seam projects controller rows onto the snapshot only in tests; production
    reads the node module and fails strictly when it is unavailable.
 2. Certificate read adapter + read switch; bulk material migration.
-3. Ingress writes; imports/inventory; artifact retirement.
+3. Ingress writes (done), imports/inventory, artifact retirement (done).
 4. Sitecheck service and site-navigation; certificate usage reader.
 5. Controller table read-only transition and cleanup.
 
