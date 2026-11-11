@@ -1071,9 +1071,27 @@ Remaining for navigation: the site-index/service read (the site checker still
 builds its set from the controller-side file index) and a node-backed runtime
 navigation read.
 
+## 27. Executed certificate usage reader migration
+
+The certificate usage/reference reader now uses node-owned data (commit
+`a954429c`):
+
+| Step | Result |
+| --- | --- |
+| Node action | `certs.get_by_path` returns the record whose `ssl_certificate_path` matches, newest first, with a stable `certificate_not_found` code |
+| Controller adapter | `nodeapi.GetByPath` uses the same module activation/seed sequence as `Get` |
+| Reader | `describeCertificatePair` takes name/key path/key type from the node record (directory-name/empty-key fallback when absent); `referencingNodeIDs` enumerates local node sites/streams from the node snapshot and unions namespace sync ids from the controller namespace table (configuration); file reads and `loadsCertificate` unchanged |
+| Failure policy | snapshot/lookup failures are logged and produce no ids/fallback directory, never a controller site/stream read |
+| Action smoke | temporary node database: seed a record with `/etc/nginx/ssl/default.pem`, get_by_path returns it with `legacy_id 1`; a missing path returns `certificate_not_found` |
+| Deploy | controller and certificate module rebuilt and redeployed; UI 200, local/remote sites 200, local certs 200 |
+| Tests | full CI suite green; certnode/nodeapi/module-protocol/internal-cert packages green |
+
+Remaining in the reader track: namespace/global readers outside the cert path
+and the runtime-node variants (the local node is covered).
+
 Remaining in this migration: the certificate write/file route switch; the
 nginx-management import/inventory surface; the site-index/service read and
-runtime navigation; certificate usage and replica-reference readers; then the
-controller table read-only transition.
+runtime navigation; the runtime-node usage reader; then the controller table
+read-only transition.
 
 
