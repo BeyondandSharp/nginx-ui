@@ -1,7 +1,8 @@
-// Package siteimport writes imported site files and site rows through the
-// nginx-management-node module. The node owns the file and the row, so the
-// controller never writes either itself: a missing module or an unseeded local
-// node is a hard error and there is deliberately no controller-table fallback.
+// Package siteimport writes imported site, snippet, stream and access-list
+// files and rows through the nginx-management-node module. The node owns every
+// destination file and row, so the controller never writes either itself: a
+// missing module or an unseeded local node is a hard error and there is
+// deliberately no controller-table fallback.
 //
 // The client always targets the local full core (node key 0). An explicit
 // import reads the selected runtime node through the agent, but the destination
@@ -31,6 +32,13 @@ const (
 	ActionImport = "sites.import"
 	// ActionInventory lists the node-owned site files.
 	ActionInventory = "sites.inventory"
+	// ActionSnippetImport writes one snippet file. A snippet is file-only.
+	ActionSnippetImport = "snippets.import"
+	// ActionStreamImport writes one stream file and its node-owned row.
+	ActionStreamImport = "streams.import"
+	// ActionAccessListImport writes one access-list file and its node-owned
+	// row.
+	ActionAccessListImport = "access_lists.import"
 )
 
 // Stable error codes of a failed sites.import result. The node module renders
@@ -44,10 +52,32 @@ const (
 	CodeImportConflict = "site_import_conflict"
 	// CodeManagedByIngress reports a site row owned by an ingress.
 	CodeManagedByIngress = "site_managed_by_ingress"
+	// CodeSnippetInvalidName reports an unsafe snippet name.
+	CodeSnippetInvalidName = "invalid_snippet_name"
+	// CodeSnippetInvalidContent reports an empty snippet payload.
+	CodeSnippetInvalidContent = "invalid_snippet_content"
+	// CodeSnippetImportConflict reports a different snippet file already at the
+	// path.
+	CodeSnippetImportConflict = "snippet_import_conflict"
+	// CodeStreamInvalidName reports an unsafe stream name.
+	CodeStreamInvalidName = "invalid_stream_name"
+	// CodeStreamInvalidContent reports an empty stream payload.
+	CodeStreamInvalidContent = "invalid_stream_content"
+	// CodeStreamImportConflict reports a different stream file already at the
+	// path.
+	CodeStreamImportConflict = "stream_import_conflict"
+	// CodeAccessListInvalidSlug reports a slug that cannot name an access-list
+	// file.
+	CodeAccessListInvalidSlug = "invalid_access_list_slug"
+	// CodeAccessListInvalidContent reports an empty access-list payload.
+	CodeAccessListInvalidContent = "invalid_access_list_content"
+	// CodeAccessListImportConflict reports a different access-list file or a
+	// stored row with differing content.
+	CodeAccessListImportConflict = "access_list_import_conflict"
 )
 
-// Errors returned by Client.Import. They let a caller map a refusal onto its
-// own HTTP response without parsing the node message.
+// Errors returned by the Client import methods. They let a caller map a
+// refusal onto its own HTTP response without parsing the node message.
 var (
 	// ErrInvalidName reports an unsafe site name.
 	ErrInvalidName = errors.New("invalid site name")
@@ -57,6 +87,28 @@ var (
 	ErrImportConflict = errors.New("a different site file already exists at the import path")
 	// ErrManagedByIngress reports a site row an ingress owns.
 	ErrManagedByIngress = errors.New("site is managed by an ingress and cannot be imported")
+	// ErrInvalidSnippetName reports an unsafe snippet name.
+	ErrInvalidSnippetName = errors.New("invalid snippet name")
+	// ErrInvalidSnippetContent reports an empty snippet payload.
+	ErrInvalidSnippetContent = errors.New("snippet content is empty")
+	// ErrSnippetImportConflict reports a different snippet file already at the
+	// path.
+	ErrSnippetImportConflict = errors.New("a different snippet file already exists at the import path")
+	// ErrInvalidStreamName reports an unsafe stream name.
+	ErrInvalidStreamName = errors.New("invalid stream name")
+	// ErrInvalidStreamContent reports an empty stream payload.
+	ErrInvalidStreamContent = errors.New("stream content is empty")
+	// ErrStreamImportConflict reports a different stream file already at the
+	// path.
+	ErrStreamImportConflict = errors.New("a different stream file already exists at the import path")
+	// ErrAccessListInvalidSlug reports a slug that cannot name an access-list
+	// file.
+	ErrAccessListInvalidSlug = errors.New("invalid access list slug")
+	// ErrAccessListInvalidContent reports an empty access-list payload.
+	ErrAccessListInvalidContent = errors.New("access list content is empty")
+	// ErrAccessListImportConflict reports a different access-list file or a
+	// stored row with differing content.
+	ErrAccessListImportConflict = errors.New("a different access list file or row already exists at the import path")
 )
 
 // Runner executes one module action. nodemodule.Run is the production
@@ -94,6 +146,55 @@ type Entry struct {
 	Path    string `json:"path"`
 	Enabled bool   `json:"enabled"`
 	Kind    string `json:"kind"`
+}
+
+// SnippetImportRequest is one snippet import into the local node module.
+type SnippetImportRequest struct {
+	Name    string
+	Content string
+}
+
+// Snippet is the node-owned snippet file an import wrote.
+type Snippet struct {
+	Name string `json:"name"`
+}
+
+// StreamImportRequest is one stream import into the local node module.
+// SyncNodeID is the runtime node the content was read from; Enabled recreates
+// the streams-enabled symlink when the source file was enabled.
+type StreamImportRequest struct {
+	Name        string
+	Content     string
+	Enabled     bool
+	NamespaceID uint64
+	SyncNodeID  uint64
+}
+
+// Stream is the node-owned stream row an import created or took over.
+type Stream struct {
+	ID          uint64 `json:"id"`
+	Path        string `json:"path"`
+	NamespaceID uint64 `json:"namespace_id"`
+}
+
+// AccessListImportRequest is one access-list import into the local node module.
+// The controller parsed the rendered file and supplies the normalized name,
+// fallback and rules the node stores.
+type AccessListImportRequest struct {
+	Slug     string
+	Content  string
+	Name     string
+	Fallback string
+	Rules    []model.AccessRule
+}
+
+// AccessList is the node-owned access-list row an import created or matched.
+type AccessList struct {
+	ID       uint64             `json:"id"`
+	Name     string             `json:"name"`
+	Slug     string             `json:"slug"`
+	Fallback string             `json:"fallback"`
+	Rules    []model.AccessRule `json:"rules"`
 }
 
 // Dependencies are the seams of a Client. The zero value uses the production
@@ -163,6 +264,74 @@ func (c *Client) Import(ctx context.Context, request ImportRequest) (Site, error
 		return Site{}, fmt.Errorf("node reported %s without ok", ActionImport)
 	}
 	return result.Site, nil
+}
+
+// ImportSnippet writes one snippet file into the local node snippets directory.
+// A snippet is file-only, so the node creates no row for it.
+func (c *Client) ImportSnippet(ctx context.Context, request SnippetImportRequest) (Snippet, error) {
+	var result struct {
+		OK   bool   `json:"ok"`
+		Name string `json:"name"`
+	}
+	params := map[string]any{
+		"name":    request.Name,
+		"content": request.Content,
+	}
+	if err := c.call(ctx, ActionSnippetImport, params, true, &result); err != nil {
+		return Snippet{}, err
+	}
+	if !result.OK {
+		return Snippet{}, fmt.Errorf("node reported %s without ok", ActionSnippetImport)
+	}
+	return Snippet{Name: result.Name}, nil
+}
+
+// ImportStream writes one stream file into the local node streams-available
+// directory, recreates the enabled symlink when asked and upserts the
+// node-owned stream row.
+func (c *Client) ImportStream(ctx context.Context, request StreamImportRequest) (Stream, error) {
+	var result struct {
+		OK     bool   `json:"ok"`
+		Stream Stream `json:"stream"`
+	}
+	params := map[string]any{
+		"name":         request.Name,
+		"content":      request.Content,
+		"enabled":      request.Enabled,
+		"namespace_id": request.NamespaceID,
+		"sync_node_id": request.SyncNodeID,
+	}
+	if err := c.call(ctx, ActionStreamImport, params, true, &result); err != nil {
+		return Stream{}, err
+	}
+	if !result.OK {
+		return Stream{}, fmt.Errorf("node reported %s without ok", ActionStreamImport)
+	}
+	return result.Stream, nil
+}
+
+// ImportAccessList writes one rendered access-list file into the local node
+// access-list directory and upserts the node-owned row by slug. The controller
+// parses the file first and supplies the normalized name, fallback and rules.
+func (c *Client) ImportAccessList(ctx context.Context, request AccessListImportRequest) (AccessList, error) {
+	var result struct {
+		OK         bool       `json:"ok"`
+		AccessList AccessList `json:"access_list"`
+	}
+	params := map[string]any{
+		"slug":     request.Slug,
+		"content":  request.Content,
+		"name":     request.Name,
+		"fallback": request.Fallback,
+		"rules":    request.Rules,
+	}
+	if err := c.call(ctx, ActionAccessListImport, params, true, &result); err != nil {
+		return AccessList{}, err
+	}
+	if !result.OK {
+		return AccessList{}, fmt.Errorf("node reported %s without ok", ActionAccessListImport)
+	}
+	return result.AccessList, nil
 }
 
 // Inventory lists the node-owned site files of the local node. A read does not
@@ -247,6 +416,24 @@ func moduleActionError(raw []byte) error {
 		return fmt.Errorf("%w: %s", ErrImportConflict, message)
 	case CodeManagedByIngress:
 		return fmt.Errorf("%w: %s", ErrManagedByIngress, message)
+	case CodeSnippetInvalidName:
+		return fmt.Errorf("%w: %s", ErrInvalidSnippetName, message)
+	case CodeSnippetInvalidContent:
+		return fmt.Errorf("%w: %s", ErrInvalidSnippetContent, message)
+	case CodeSnippetImportConflict:
+		return fmt.Errorf("%w: %s", ErrSnippetImportConflict, message)
+	case CodeStreamInvalidName:
+		return fmt.Errorf("%w: %s", ErrInvalidStreamName, message)
+	case CodeStreamInvalidContent:
+		return fmt.Errorf("%w: %s", ErrInvalidStreamContent, message)
+	case CodeStreamImportConflict:
+		return fmt.Errorf("%w: %s", ErrStreamImportConflict, message)
+	case CodeAccessListInvalidSlug:
+		return fmt.Errorf("%w: %s", ErrAccessListInvalidSlug, message)
+	case CodeAccessListInvalidContent:
+		return fmt.Errorf("%w: %s", ErrAccessListInvalidContent, message)
+	case CodeAccessListImportConflict:
+		return fmt.Errorf("%w: %s", ErrAccessListImportConflict, message)
 	default:
 		return errors.New(message)
 	}

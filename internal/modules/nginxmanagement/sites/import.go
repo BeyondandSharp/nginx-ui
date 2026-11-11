@@ -22,13 +22,15 @@ import (
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy"
-	"gorm.io/gorm"
 )
 
 // siteImportActions is the local node module an import writes through. The
 // test suite replaces it with a fake so no module has to be installed.
 type siteImportActions interface {
 	Import(ctx context.Context, request siteimport.ImportRequest) (siteimport.Site, error)
+	ImportSnippet(ctx context.Context, request siteimport.SnippetImportRequest) (siteimport.Snippet, error)
+	ImportStream(ctx context.Context, request siteimport.StreamImportRequest) (siteimport.Stream, error)
+	ImportAccessList(ctx context.Context, request siteimport.AccessListImportRequest) (siteimport.AccessList, error)
 	Inventory(ctx context.Context) ([]siteimport.Entry, error)
 }
 
@@ -112,23 +114,24 @@ type importSnippetRequest struct {
 }
 
 // ImportSnippet adopts one snippet file from the selected runtime node. A
-// snippet is file-only, so the controller writes the same file under its
+// snippet is file-only, so the controller keeps reading the source file from
+// the runtime node and the local node module writes the same file under its
 // snippets directory; the node copy stays untouched.
 func ImportSnippet(c *gin.Context) {
 	var request importSnippetRequest
 	if !cosy.BindAndValid(c, &request) {
 		return
 	}
-	_, client, err := nodemodule.Target(c)
+	_, source, err := siteImportTarget(c)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
 	}
-	if client == nil {
+	if source == nil {
 		c.JSON(http.StatusBadRequest, gin.H{"message": "select a runtime node before importing"})
 		return
 	}
-	inventory, err := client.Inventory(c.Request.Context())
+	inventory, err := source.Inventory(c.Request.Context())
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -144,7 +147,7 @@ func ImportSnippet(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"message": "file is not in the node inventory"})
 		return
 	}
-	payload, err := client.ReadNodeFile(c.Request.Context(), entry.Path)
+	payload, err := source.ReadNodeFile(c.Request.Context(), entry.Path)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -154,23 +157,17 @@ func ImportSnippet(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid snippet name"})
 		return
 	}
-	dir := nginx.GetConfPath("snippets")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		cosy.ErrHandler(c, err)
-		return
-	}
-	targetPath := filepath.Join(dir, name)
-	if existing, readErr := os.ReadFile(targetPath); readErr == nil && string(existing) != payload.Content {
-		c.JSON(http.StatusConflict, gin.H{"message": "a different snippet file already exists in the controller"})
-		return
-	}
-	if err := nginx.WriteFile(targetPath, []byte(payload.Content), 0o644); err != nil {
-		cosy.ErrHandler(c, err)
+	imported, err := siteImportModule.ImportSnippet(c.Request.Context(), siteimport.SnippetImportRequest{
+		Name:    name,
+		Content: payload.Content,
+	})
+	if err != nil {
+		respondSnippetImportError(c, err)
 		return
 	}
 	moduleaudit.Record("nginx-management", "snippet.import")
 	c.JSON(http.StatusOK, gin.H{
-		"name":     name,
+		"name":     imported.Name,
 		"warnings": siteImportWarnings(payload.Content),
 	})
 }
@@ -279,6 +276,54 @@ func respondSiteImportError(c *gin.Context, err error) {
 	}
 }
 
+// respondSnippetImportError maps a refused local node snippet import onto the
+// legacy controller response: an unsafe name or an empty payload is a bad
+// request and a different existing file is a conflict.
+func respondSnippetImportError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, siteimport.ErrInvalidSnippetName):
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid snippet name"})
+	case errors.Is(err, siteimport.ErrInvalidSnippetContent):
+		c.JSON(http.StatusBadRequest, gin.H{"message": "snippet file is empty"})
+	case errors.Is(err, siteimport.ErrSnippetImportConflict):
+		c.JSON(http.StatusConflict, gin.H{"message": "a different snippet file already exists in the controller"})
+	default:
+		cosy.ErrHandler(c, err)
+	}
+}
+
+// respondStreamImportError keeps the stream import conflict semantics: an
+// unsafe name or an empty payload is a bad request and a different existing
+// file is a conflict.
+func respondStreamImportError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, siteimport.ErrInvalidStreamName):
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid stream name"})
+	case errors.Is(err, siteimport.ErrInvalidStreamContent):
+		c.JSON(http.StatusBadRequest, gin.H{"message": "stream file is empty"})
+	case errors.Is(err, siteimport.ErrStreamImportConflict):
+		c.JSON(http.StatusConflict, gin.H{"message": "a different stream file already exists in the controller"})
+	default:
+		cosy.ErrHandler(c, err)
+	}
+}
+
+// respondAccessListImportError keeps the access-list import conflict
+// semantics: an invalid slug or an empty payload is a bad request and a
+// different existing file or row is a conflict.
+func respondAccessListImportError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, siteimport.ErrAccessListInvalidSlug):
+		c.JSON(http.StatusBadRequest, gin.H{"message": "access list file name is not a valid slug"})
+	case errors.Is(err, siteimport.ErrAccessListInvalidContent):
+		c.JSON(http.StatusBadRequest, gin.H{"message": "access list file is empty"})
+	case errors.Is(err, siteimport.ErrAccessListImportConflict):
+		c.JSON(http.StatusConflict, gin.H{"message": "an access list with this slug already exists in the controller"})
+	default:
+		cosy.ErrHandler(c, err)
+	}
+}
+
 var importDirective = regexp.MustCompile(`(?m)^\s*(include|ssl_certificate|ssl_certificate_key)\s+([^;]+);`)
 
 // siteImportWarnings reports references the node config makes to controller
@@ -323,15 +368,6 @@ func siteImportWarnings(content string) []string {
 	return warnings
 }
 
-func addNodeID(ids []uint64, nodeID uint64) []uint64 {
-	for _, id := range ids {
-		if id == nodeID {
-			return ids
-		}
-	}
-	return append(ids, nodeID)
-}
-
 type importAccessListRequest struct {
 	Path string `json:"path" binding:"required"`
 }
@@ -339,21 +375,23 @@ type importAccessListRequest struct {
 // ImportAccessList adopts a rendered access list from the selected runtime
 // node. The rendered file is flattened back into rules; references cannot be
 // reconstructed from the file, so the imported list keeps the effective rules.
+// The controller parses the file and the local node module writes the file and
+// upserts the node-owned row by slug.
 func ImportAccessList(c *gin.Context) {
 	var request importAccessListRequest
 	if !cosy.BindAndValid(c, &request) {
 		return
 	}
-	_, client, err := nodemodule.Target(c)
+	_, source, err := siteImportTarget(c)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
 	}
-	if client == nil {
+	if source == nil {
 		c.JSON(http.StatusBadRequest, gin.H{"message": "select a runtime node before importing"})
 		return
 	}
-	inventory, err := client.Inventory(c.Request.Context())
+	inventory, err := source.Inventory(c.Request.Context())
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -369,7 +407,7 @@ func ImportAccessList(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"message": "file is not in the node inventory"})
 		return
 	}
-	payload, err := client.ReadNodeFile(c.Request.Context(), entry.Path)
+	payload, err := source.ReadNodeFile(c.Request.Context(), entry.Path)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -379,18 +417,15 @@ func ImportAccessList(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
 		return
 	}
-	existing, err := query.AccessList.Where(query.AccessList.Slug.Eq(list.Slug)).First()
-	if err == nil {
-		if sameAccessList(existing, list) {
-			c.JSON(http.StatusOK, existing)
-			return
-		}
-		c.JSON(http.StatusConflict, gin.H{"message": "an access list with this slug already exists in the controller"})
-		return
-	}
-	result, err := access_list.Save(list)
+	imported, err := siteImportModule.ImportAccessList(c.Request.Context(), siteimport.AccessListImportRequest{
+		Slug:     list.Slug,
+		Content:  payload.Content,
+		Name:     list.Name,
+		Fallback: list.Fallback,
+		Rules:    list.Rules,
+	})
 	if err != nil {
-		cosy.ErrHandler(c, err)
+		respondAccessListImportError(c, err)
 		return
 	}
 	moduleaudit.Record("nginx-management", "access_list.import")
@@ -399,8 +434,14 @@ func ImportAccessList(c *gin.Context) {
 		warnings = append(warnings, "access list references were flattened; later changes to the referenced lists will not propagate")
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"access_list": result.List,
-		"warnings":    warnings,
+		"access_list": &model.AccessList{
+			Model:    model.Model{ID: imported.ID},
+			Name:     imported.Name,
+			Slug:     imported.Slug,
+			Fallback: imported.Fallback,
+			Rules:    imported.Rules,
+		},
+		"warnings": warnings,
 	})
 }
 
@@ -455,43 +496,31 @@ func parseAccessList(fileName, content string) (*model.AccessList, error) {
 	return list, nil
 }
 
-func sameAccessList(existing, imported *model.AccessList) bool {
-	if existing.Name != imported.Name || existing.Fallback != imported.Fallback || len(existing.Rules) != len(imported.Rules) {
-		return false
-	}
-	for index := range existing.Rules {
-		if existing.Rules[index].Type != imported.Rules[index].Type ||
-			existing.Rules[index].Value != imported.Rules[index].Value ||
-			existing.Rules[index].Note != imported.Rules[index].Note {
-			return false
-		}
-	}
-	return true
-}
-
 type importStreamRequest struct {
 	Path        string `json:"path" binding:"required"`
 	NamespaceID uint64 `json:"namespace_id"`
 }
 
-// ImportStream adopts one stream file from the selected runtime node. It
-// creates the controller-side file and record once; later edits are pushed to
-// the node like any other stream.
+// ImportStream adopts one stream file from the selected runtime node. The
+// selected runtime node is still the source: its inventory locates the file and
+// its agent reads the content. The local node module writes the file, recreates
+// the enabled symlink and upserts the node-owned stream row; the controller
+// writes no file and no stream row here.
 func ImportStream(c *gin.Context) {
 	var request importStreamRequest
 	if !cosy.BindAndValid(c, &request) {
 		return
 	}
-	node, client, err := nodemodule.Target(c)
+	node, source, err := siteImportTarget(c)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
 	}
-	if client == nil || node == nil {
+	if source == nil || node == nil {
 		c.JSON(http.StatusBadRequest, gin.H{"message": "select a runtime node before importing"})
 		return
 	}
-	inventory, err := client.Inventory(c.Request.Context())
+	inventory, err := source.Inventory(c.Request.Context())
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -507,7 +536,7 @@ func ImportStream(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"message": "file is not in the node inventory"})
 		return
 	}
-	payload, err := client.ReadNodeFile(c.Request.Context(), entry.Path)
+	payload, err := source.ReadNodeFile(c.Request.Context(), entry.Path)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -517,47 +546,32 @@ func ImportStream(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid stream name"})
 		return
 	}
+	// The controller owns the namespace policy, so an unknown namespace is
+	// still rejected here before the node stores the stream row.
 	if request.NamespaceID != 0 {
 		if _, err := query.Namespace.Where(query.Namespace.ID.Eq(request.NamespaceID)).First(); err != nil {
 			cosy.ErrHandler(c, err)
 			return
 		}
 	}
-	availablePath := filepath.Join(nginx.GetConfPath("streams-available"), name)
-	enabledPath := filepath.Join(nginx.GetConfPath("streams-enabled"), name)
-	if existing, readErr := os.ReadFile(availablePath); readErr == nil && string(existing) != payload.Content {
-		c.JSON(http.StatusConflict, gin.H{"message": "a different stream file already exists in the controller"})
-		return
-	}
-	if err := nginx.WriteFile(availablePath, []byte(payload.Content), 0o644); err != nil {
-		cosy.ErrHandler(c, err)
-		return
-	}
-	if entry.Enabled {
-		if _, statErr := os.Lstat(enabledPath); os.IsNotExist(statErr) {
-			_ = os.Symlink(availablePath, enabledPath)
-		}
-	}
-	record, err := query.Stream.Where(query.Stream.Path.Eq(availablePath)).First()
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		record = &model.Stream{Path: availablePath}
-		if err := model.UseDB().Create(record).Error; err != nil {
-			cosy.ErrHandler(c, err)
-			return
-		}
-	} else if err != nil {
-		cosy.ErrHandler(c, err)
-		return
-	}
-	record.NamespaceID = request.NamespaceID
-	record.SyncNodeIDs = addNodeID(record.SyncNodeIDs, node.ID)
-	if err := model.UseDB().Save(record).Error; err != nil {
-		cosy.ErrHandler(c, err)
+	imported, err := siteImportModule.ImportStream(c.Request.Context(), siteimport.StreamImportRequest{
+		Name:        name,
+		Content:     payload.Content,
+		Enabled:     entry.Enabled,
+		NamespaceID: request.NamespaceID,
+		SyncNodeID:  node.ID,
+	})
+	if err != nil {
+		respondStreamImportError(c, err)
 		return
 	}
 	moduleaudit.Record("nginx-management", "stream.import")
 	c.JSON(http.StatusOK, gin.H{
-		"stream":   record,
+		"stream": &model.Stream{
+			Model:       model.Model{ID: imported.ID},
+			Path:        imported.Path,
+			NamespaceID: imported.NamespaceID,
+		},
 		"warnings": siteImportWarnings(payload.Content),
 	})
 }

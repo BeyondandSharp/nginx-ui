@@ -47,6 +47,12 @@
 //   - sites.import: write one site file into the node nginx configuration tree,
 //     create the enabled symlink and upsert the node-owned site row.
 //   - sites.inventory: list the node-owned site files with their enabled state.
+//   - snippets.import: write one snippet file into the node snippets directory.
+//   - streams.import: write one stream file into the node streams-available
+//     directory, recreate the enabled symlink and upsert the node-owned stream
+//     row.
+//   - access_lists.import: write one rendered access-list file and upsert the
+//     node-owned access-list row by slug.
 //
 // Failures return {"ok":false,"error":"..."} and never panic.
 package main
@@ -184,6 +190,12 @@ func (h *nodeHandler) handle(ctx context.Context, req request) (response any) {
 		return h.handleSiteImport(ctx, req.Params)
 	case nodeserver.ActionSiteInventory:
 		return h.handleSiteInventory(ctx, req.Params)
+	case nodeserver.ActionSnippetImport:
+		return h.handleSnippetImport(ctx, req.Params)
+	case nodeserver.ActionStreamImport:
+		return h.handleStreamImport(ctx, req.Params)
+	case nodeserver.ActionAccessListImport:
+		return h.handleAccessListImport(ctx, req.Params)
 	default:
 		return failure("unsupported action " + req.Action)
 	}
@@ -612,6 +624,85 @@ func (h *nodeHandler) handleSiteInventory(ctx context.Context, params map[string
 	result, err := store.SiteInventory(ctx)
 	if err != nil {
 		return failure(err.Error())
+	}
+	return result
+}
+
+// handleSnippetImport writes one snippet file. A snippet has no row, so the
+// action only reports a stable refusal code when the import is refused.
+func (h *nodeHandler) handleSnippetImport(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	var payload nodeserver.SnippetImportParams
+	if err := decodeParams(params, &payload); err != nil {
+		return failure("decode " + nodeserver.ActionSnippetImport + " payload: " + err.Error())
+	}
+	result, err := store.ImportSnippet(ctx, payload)
+	if err != nil {
+		envelope := failure(err.Error())
+		if code := nodeserver.SnippetImportErrorCode(err); code != "" {
+			envelope["code"] = code
+		}
+		return envelope
+	}
+	return result
+}
+
+// handleStreamImport writes one stream file, recreates the enabled symlink and
+// upserts the node-owned stream row.
+func (h *nodeHandler) handleStreamImport(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	var payload nodeserver.StreamImportParams
+	if err := decodeParams(params, &payload); err != nil {
+		return failure("decode " + nodeserver.ActionStreamImport + " payload: " + err.Error())
+	}
+	result, err := store.ImportStream(ctx, payload)
+	if err != nil {
+		envelope := failure(err.Error())
+		if code := nodeserver.StreamImportErrorCode(err); code != "" {
+			envelope["code"] = code
+		}
+		return envelope
+	}
+	return result
+}
+
+// handleAccessListImport writes one rendered access-list file and upserts its
+// node-owned row by slug. The controller supplies the normalized row values it
+// parsed from the file.
+func (h *nodeHandler) handleAccessListImport(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	var payload nodeserver.AccessListImportParams
+	if err := decodeParams(params, &payload); err != nil {
+		return failure("decode " + nodeserver.ActionAccessListImport + " payload: " + err.Error())
+	}
+	result, err := store.ImportAccessList(ctx, payload)
+	if err != nil {
+		envelope := failure(err.Error())
+		if code := nodeserver.AccessListImportErrorCode(err); code != "" {
+			envelope["code"] = code
+		}
+		return envelope
 	}
 	return result
 }

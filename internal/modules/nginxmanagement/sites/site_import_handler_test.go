@@ -28,6 +28,18 @@ type fakeSiteImportActions struct {
 	entries        []siteimport.Entry
 	inventoryErr   error
 	inventoryCalls int
+
+	snippetRequests []siteimport.SnippetImportRequest
+	snippet         siteimport.Snippet
+	snippetErr      error
+
+	streamRequests []siteimport.StreamImportRequest
+	stream         siteimport.Stream
+	streamErr      error
+
+	accessListRequests []siteimport.AccessListImportRequest
+	accessList         siteimport.AccessList
+	accessListErr      error
 }
 
 func (f *fakeSiteImportActions) Import(_ context.Context, request siteimport.ImportRequest) (siteimport.Site, error) {
@@ -36,6 +48,30 @@ func (f *fakeSiteImportActions) Import(_ context.Context, request siteimport.Imp
 		return siteimport.Site{}, f.importErr
 	}
 	return f.site, nil
+}
+
+func (f *fakeSiteImportActions) ImportSnippet(_ context.Context, request siteimport.SnippetImportRequest) (siteimport.Snippet, error) {
+	f.snippetRequests = append(f.snippetRequests, request)
+	if f.snippetErr != nil {
+		return siteimport.Snippet{}, f.snippetErr
+	}
+	return f.snippet, nil
+}
+
+func (f *fakeSiteImportActions) ImportStream(_ context.Context, request siteimport.StreamImportRequest) (siteimport.Stream, error) {
+	f.streamRequests = append(f.streamRequests, request)
+	if f.streamErr != nil {
+		return siteimport.Stream{}, f.streamErr
+	}
+	return f.stream, nil
+}
+
+func (f *fakeSiteImportActions) ImportAccessList(_ context.Context, request siteimport.AccessListImportRequest) (siteimport.AccessList, error) {
+	f.accessListRequests = append(f.accessListRequests, request)
+	if f.accessListErr != nil {
+		return siteimport.AccessList{}, f.accessListErr
+	}
+	return f.accessList, nil
 }
 
 func (f *fakeSiteImportActions) Inventory(context.Context) ([]siteimport.Entry, error) {

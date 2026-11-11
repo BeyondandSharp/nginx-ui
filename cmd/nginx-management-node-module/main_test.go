@@ -668,3 +668,109 @@ func TestProtocolSiteImportRefusals(t *testing.T) {
 	require.Equal(t, false, responses[4]["ok"], responses[4])
 	require.Equal(t, "site_import_conflict", responses[4]["code"])
 }
+
+// The resource imports carry the controller's former file and row writes over
+// the protocol: the snippet is file-only, the stream gets its file, enabled
+// symlink and row, and the access list gets its rendered file and row.
+func TestProtocolResourceImports(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	fixture.env[envWorker] = "1"
+	const snippetContent = "# imported snippet\n"
+	const streamContent = "server {\n    listen 9100;\n    proxy_pass 127.0.0.1:8081;\n}\n"
+	const accessListContent = "# Managed by Nginx UI: access list \"Office\" (office).\n" +
+		"# Changes made to this file are overwritten when the list is saved in Nginx UI.\n" +
+		"allow 10.0.0.0/8; # LAN\n" +
+		"deny all;\n"
+
+	snippetLine := requestLine(t, "snippets.import", map[string]any{
+		"node_key": "7", "name": "imported.conf", "content": snippetContent,
+	})
+	snippetConflict := requestLine(t, "snippets.import", map[string]any{
+		"node_key": "7", "name": "example.conf", "content": "# a different snippet\n",
+	})
+	snippetUnsafe := requestLine(t, "snippets.import", map[string]any{
+		"node_key": "7", "name": "../escape", "content": "# x\n",
+	})
+	streamLine := requestLine(t, "streams.import", map[string]any{
+		"node_key": "7", "name": "imported.conf", "content": streamContent,
+		"enabled": true, "namespace_id": 5, "sync_node_id": 3,
+	})
+	streamConflict := requestLine(t, "streams.import", map[string]any{
+		"node_key": "7", "name": "app.conf", "content": "server { listen 9999; }\n",
+	})
+	accessListLine := requestLine(t, "access_lists.import", map[string]any{
+		"node_key": "7", "slug": "office", "content": accessListContent,
+		"name": "Office", "fallback": "deny",
+		"rules": []map[string]any{{"type": "allow", "value": "10.0.0.0/8", "note": "LAN"}},
+	})
+	accessListConflict := requestLine(t, "access_lists.import", map[string]any{
+		"node_key": "7", "slug": "office", "content": accessListContent,
+		"name": "Other Office", "fallback": "deny",
+		"rules": []map[string]any{{"type": "allow", "value": "10.0.0.0/8", "note": "LAN"}},
+	})
+	snapshot := requestLine(t, "site.snapshot", map[string]any{"node_key": "7"})
+
+	responses := runProtocol(t, fixture.workerGetenv,
+		snippetLine, snippetConflict, snippetUnsafe,
+		streamLine, streamConflict,
+		accessListLine, accessListConflict, snapshot,
+	)
+	require.Len(t, responses, 8)
+
+	// Snippet: the file lands in snippets and a conflict or unsafe name is
+	// reported with its stable code.
+	require.Equal(t, true, responses[0]["ok"], responses[0])
+	require.Equal(t, "imported.conf", responses[0]["name"])
+	snippetPath := filepath.Join(fixture.nginxDir, "snippets", "imported.conf")
+	written, err := os.ReadFile(snippetPath)
+	require.NoError(t, err)
+	require.Equal(t, snippetContent, string(written))
+
+	require.Equal(t, false, responses[1]["ok"], responses[1])
+	require.Equal(t, "snippet_import_conflict", responses[1]["code"])
+	require.Equal(t, false, responses[2]["ok"], responses[2])
+	require.Equal(t, "invalid_snippet_name", responses[2]["code"])
+	require.NoFileExists(t, filepath.Join(fixture.nginxDir, "escape"))
+
+	// Stream: the file, the enabled symlink and the node-owned row.
+	require.Equal(t, true, responses[3]["ok"], responses[3])
+	stream := responses[3]["stream"].(map[string]any)
+	availablePath := filepath.Join(fixture.nginxDir, "streams-available", "imported.conf")
+	require.Equal(t, availablePath, stream["path"])
+	require.EqualValues(t, 5, stream["namespace_id"])
+	require.NotZero(t, stream["id"])
+	written, err = os.ReadFile(availablePath)
+	require.NoError(t, err)
+	require.Equal(t, streamContent, string(written))
+	target, err := os.Readlink(filepath.Join(fixture.nginxDir, "streams-enabled", "imported.conf"))
+	require.NoError(t, err)
+	require.Equal(t, availablePath, target)
+
+	require.Equal(t, false, responses[4]["ok"], responses[4])
+	require.Equal(t, "stream_import_conflict", responses[4]["code"])
+
+	// Access list: the rendered file and the row by slug.
+	require.Equal(t, true, responses[5]["ok"], responses[5])
+	accessList := responses[5]["access_list"].(map[string]any)
+	require.Equal(t, "office", accessList["slug"])
+	require.Equal(t, "Office", accessList["name"])
+	require.Equal(t, "deny", accessList["fallback"])
+	require.NotZero(t, accessList["id"])
+	written, err = os.ReadFile(filepath.Join(fixture.nginxDir, "nginx-ui", "access", "office.conf"))
+	require.NoError(t, err)
+	require.Equal(t, accessListContent, string(written))
+
+	require.Equal(t, false, responses[6]["ok"], responses[6])
+	require.Equal(t, "access_list_import_conflict", responses[6]["code"])
+
+	// The rows the imports wrote are visible in the node snapshot.
+	require.Equal(t, true, responses[7]["ok"], responses[7])
+	streams := responses[7]["streams"].([]any)
+	require.Len(t, streams, 1)
+	require.Equal(t, availablePath, streams[0].(map[string]any)["path"])
+	require.EqualValues(t, []any{float64(3)}, streams[0].(map[string]any)["sync_node_ids"])
+	accessLists := responses[7]["access_lists"].([]any)
+	require.Len(t, accessLists, 1)
+	require.Equal(t, "office", accessLists[0].(map[string]any)["slug"])
+	require.Equal(t, "Office", accessLists[0].(map[string]any)["name"])
+}

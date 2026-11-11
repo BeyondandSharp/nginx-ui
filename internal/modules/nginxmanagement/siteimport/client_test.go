@@ -219,3 +219,196 @@ func TestNilClientFails(t *testing.T) {
 	_, err := client.Inventory(context.Background())
 	require.ErrorContains(t, err, "site import client is nil")
 }
+
+func TestImportSnippetRunsLocalNodeAction(t *testing.T) {
+	runner := newFakeRunner()
+	runner.actions[ActionSnippetImport] = []byte(`{"ok":true,"name":"imported.conf"}`)
+	client, ensured := newTestClient(runner, nil)
+
+	request := SnippetImportRequest{Name: "imported.conf", Content: "# imported snippet\n"}
+	snippet, err := client.ImportSnippet(context.Background(), request)
+	require.NoError(t, err)
+	require.Equal(t, Snippet{Name: "imported.conf"}, snippet)
+	require.Equal(t, 1, *ensured)
+
+	calls := runner.recorded()
+	require.Len(t, calls, 2, "the seeder checks db.status before the action")
+	require.Equal(t, nodeseed.ActionStatus, calls[0].action)
+	require.Equal(t, ActionSnippetImport, calls[1].action)
+	require.Equal(t, ModuleName, calls[1].name)
+	require.Equal(t, nodeseed.LocalNodeKey, calls[1].params["node_key"])
+	require.Equal(t, request.Name, calls[1].params["name"])
+	require.Equal(t, request.Content, calls[1].params["content"])
+}
+
+func TestImportStreamRunsLocalNodeAction(t *testing.T) {
+	runner := newFakeRunner()
+	runner.actions[ActionStreamImport] = []byte(`{"ok":true,"stream":{"id":9,"path":"/etc/nginx/streams-available/imported.conf","namespace_id":5}}`)
+	client, _ := newTestClient(runner, nil)
+
+	request := StreamImportRequest{
+		Name:        "imported.conf",
+		Content:     "server { listen 9100; }\n",
+		Enabled:     true,
+		NamespaceID: 5,
+		SyncNodeID:  3,
+	}
+	stream, err := client.ImportStream(context.Background(), request)
+	require.NoError(t, err)
+	require.Equal(t, Stream{ID: 9, Path: "/etc/nginx/streams-available/imported.conf", NamespaceID: 5}, stream)
+
+	calls := runner.recorded()
+	require.Len(t, calls, 2)
+	require.Equal(t, ActionStreamImport, calls[1].action)
+	require.Equal(t, request.Name, calls[1].params["name"])
+	require.Equal(t, request.Content, calls[1].params["content"])
+	require.Equal(t, request.Enabled, calls[1].params["enabled"])
+	require.Equal(t, request.NamespaceID, calls[1].params["namespace_id"])
+	require.Equal(t, request.SyncNodeID, calls[1].params["sync_node_id"])
+}
+
+func TestImportAccessListRunsLocalNodeAction(t *testing.T) {
+	runner := newFakeRunner()
+	runner.actions[ActionAccessListImport] = []byte(`{"ok":true,"access_list":{"id":4,"name":"Office","slug":"office","fallback":"deny","rules":[{"type":"allow","value":"10.0.0.0/8","note":"LAN"}]}}`)
+	client, _ := newTestClient(runner, nil)
+
+	rules := []model.AccessRule{{Type: model.AccessRuleAllow, Value: "10.0.0.0/8", Note: "LAN"}}
+	request := AccessListImportRequest{
+		Slug:     "office",
+		Content:  "# rendered access list\n",
+		Name:     "Office",
+		Fallback: model.AccessFallbackDeny,
+		Rules:    rules,
+	}
+	list, err := client.ImportAccessList(context.Background(), request)
+	require.NoError(t, err)
+	require.Equal(t, AccessList{
+		ID: 4, Name: "Office", Slug: "office", Fallback: model.AccessFallbackDeny, Rules: rules,
+	}, list)
+
+	calls := runner.recorded()
+	require.Len(t, calls, 2)
+	require.Equal(t, ActionAccessListImport, calls[1].action)
+	require.Equal(t, request.Slug, calls[1].params["slug"])
+	require.Equal(t, request.Content, calls[1].params["content"])
+	require.Equal(t, request.Name, calls[1].params["name"])
+	require.Equal(t, request.Fallback, calls[1].params["fallback"])
+	require.Equal(t, request.Rules, calls[1].params["rules"])
+}
+
+func TestResourceImportsMapRefusalCodes(t *testing.T) {
+	cases := []struct {
+		name   string
+		action string
+		code   string
+		want   error
+		call   func(context.Context, *Client) error
+	}{
+		{
+			name: "snippet invalid name", action: ActionSnippetImport, code: CodeSnippetInvalidName, want: ErrInvalidSnippetName,
+			call: func(ctx context.Context, c *Client) error {
+				_, err := c.ImportSnippet(ctx, SnippetImportRequest{Name: "x", Content: "# x"})
+				return err
+			},
+		},
+		{
+			name: "snippet empty content", action: ActionSnippetImport, code: CodeSnippetInvalidContent, want: ErrInvalidSnippetContent,
+			call: func(ctx context.Context, c *Client) error {
+				_, err := c.ImportSnippet(ctx, SnippetImportRequest{Name: "x", Content: "# x"})
+				return err
+			},
+		},
+		{
+			name: "snippet conflict", action: ActionSnippetImport, code: CodeSnippetImportConflict, want: ErrSnippetImportConflict,
+			call: func(ctx context.Context, c *Client) error {
+				_, err := c.ImportSnippet(ctx, SnippetImportRequest{Name: "x", Content: "# x"})
+				return err
+			},
+		},
+		{
+			name: "stream invalid name", action: ActionStreamImport, code: CodeStreamInvalidName, want: ErrInvalidStreamName,
+			call: func(ctx context.Context, c *Client) error {
+				_, err := c.ImportStream(ctx, StreamImportRequest{Name: "x", Content: "server {}"})
+				return err
+			},
+		},
+		{
+			name: "stream empty content", action: ActionStreamImport, code: CodeStreamInvalidContent, want: ErrInvalidStreamContent,
+			call: func(ctx context.Context, c *Client) error {
+				_, err := c.ImportStream(ctx, StreamImportRequest{Name: "x", Content: "server {}"})
+				return err
+			},
+		},
+		{
+			name: "stream conflict", action: ActionStreamImport, code: CodeStreamImportConflict, want: ErrStreamImportConflict,
+			call: func(ctx context.Context, c *Client) error {
+				_, err := c.ImportStream(ctx, StreamImportRequest{Name: "x", Content: "server {}"})
+				return err
+			},
+		},
+		{
+			name: "access list invalid slug", action: ActionAccessListImport, code: CodeAccessListInvalidSlug, want: ErrAccessListInvalidSlug,
+			call: func(ctx context.Context, c *Client) error {
+				_, err := c.ImportAccessList(ctx, AccessListImportRequest{Slug: "x", Content: "# x"})
+				return err
+			},
+		},
+		{
+			name: "access list empty content", action: ActionAccessListImport, code: CodeAccessListInvalidContent, want: ErrAccessListInvalidContent,
+			call: func(ctx context.Context, c *Client) error {
+				_, err := c.ImportAccessList(ctx, AccessListImportRequest{Slug: "x", Content: "# x"})
+				return err
+			},
+		},
+		{
+			name: "access list conflict", action: ActionAccessListImport, code: CodeAccessListImportConflict, want: ErrAccessListImportConflict,
+			call: func(ctx context.Context, c *Client) error {
+				_, err := c.ImportAccessList(ctx, AccessListImportRequest{Slug: "x", Content: "# x"})
+				return err
+			},
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			runner := newFakeRunner()
+			runner.actions[test.action] = []byte(fmt.Sprintf(`{"ok":false,"error":"refused","code":%q}`, test.code))
+			client, _ := newTestClient(runner, nil)
+
+			err := test.call(context.Background(), client)
+			require.ErrorIs(t, err, test.want)
+			require.ErrorContains(t, err, "refused")
+		})
+	}
+}
+
+func TestResourceImportsFailWithoutOK(t *testing.T) {
+	runner := newFakeRunner()
+	runner.actions[ActionSnippetImport] = []byte(`{"name":"x"}`)
+	runner.actions[ActionStreamImport] = []byte(`{"stream":{"id":1}}`)
+	runner.actions[ActionAccessListImport] = []byte(`{"access_list":{"id":1}}`)
+	client, _ := newTestClient(runner, nil)
+	ctx := context.Background()
+
+	_, err := client.ImportSnippet(ctx, SnippetImportRequest{Name: "x", Content: "# x"})
+	require.ErrorContains(t, err, "without ok")
+	_, err = client.ImportStream(ctx, StreamImportRequest{Name: "x", Content: "server {}"})
+	require.ErrorContains(t, err, "without ok")
+	_, err = client.ImportAccessList(ctx, AccessListImportRequest{Slug: "x", Content: "# x"})
+	require.ErrorContains(t, err, "without ok")
+}
+
+func TestResourceImportsFailOnInvalidJSON(t *testing.T) {
+	runner := newFakeRunner()
+	runner.actions[ActionSnippetImport] = []byte("not json")
+	runner.actions[ActionStreamImport] = []byte("not json")
+	runner.actions[ActionAccessListImport] = []byte("not json")
+	client, _ := newTestClient(runner, nil)
+	ctx := context.Background()
+
+	_, err := client.ImportSnippet(ctx, SnippetImportRequest{Name: "x", Content: "# x"})
+	require.ErrorContains(t, err, "decode "+ActionSnippetImport+" result")
+	_, err = client.ImportStream(ctx, StreamImportRequest{Name: "x", Content: "server {}"})
+	require.ErrorContains(t, err, "decode "+ActionStreamImport+" result")
+	_, err = client.ImportAccessList(ctx, AccessListImportRequest{Slug: "x", Content: "# x"})
+	require.ErrorContains(t, err, "decode "+ActionAccessListImport+" result")
+}
