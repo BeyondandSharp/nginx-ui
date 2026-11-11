@@ -967,10 +967,27 @@ delete, download, self-signed), the bulk material migration and removal of the
 controller copy, and the definitive retirement of the `cert-store` artifact.
 Pagination total is best-effort until the node module exposes a filtered count.
 
+## 21. Executed ingress site-row write migration
+
+Ingress apply no longer writes controller site rows (commit `b2dbd522`):
+
+| Step | Result |
+| --- | --- |
+| Node actions | `sites.upsert`, `sites.delete_by_path`, `sites.get_by_path` on `nginx-management-node`; upsert by path with soft-delete restore and managed_by ownership, delete only for the owning `managed_by`, not-found code `site_not_found` |
+| Controller client | `internal/modules/nginxmanagement/ingresssite` activates the module, seeds the local node and dispatches with node key 0; strict errors, no controller DB fallback |
+| Ingress apply | `finishApplied`/`finishRemoved`/`checkSiteOwnership` use the node actions through a seam; file rendering, marker checks, dry-run and apply reasons unchanged; no `model.Site` write remains in the apply path |
+| Action smoke | on a temporary node database: upsert → id 1, get → row, delete → 1, get → `site_not_found` |
+| Deploy | controller and the node artifact rebuilt and redeployed; UI 200, local/remote `GET /api/sites` 200, `GET /api/ingresses` 200, controller `sites` rows still 0 |
+| Tests | full CI suite green; nodeserver/protocol/client/ingress packages green |
+
+Remaining in the nginx-management track: imports/inventory routes, the
+site-check service and site-navigation reader, and then the controller artifact
+retirement and controller-table read-only transition.
+
 Remaining in this migration: the certificate write/file route switch and bulk
-material migration; ingress writes and the nginx-management import/inventory
-surface; the site-check service and site-navigation reader; certificate usage
-and replica-reference readers; then the controller table read-only transition
-and artifact retirement.
+material migration; the nginx-management import/inventory surface; the
+site-check service and site-navigation reader; certificate usage and
+replica-reference readers; then the controller table read-only transition and
+artifact retirement.
 
 
