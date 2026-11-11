@@ -1,6 +1,8 @@
 package sitecheck
 
 import (
+	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +14,60 @@ import (
 	"gorm.io/gorm"
 )
 
+// memorySiteHealthAlertStore is an in-memory SiteHealthAlertStore. The alert
+// transitions used to read and write the controller database; they now write
+// the node-owned store, so the tests keep the notification database but do not
+// need a node module host.
+type memorySiteHealthAlertStore struct {
+	mu     sync.Mutex
+	nextID uint64
+	states map[string]*model.SiteHealthAlertState
+}
+
+func newMemorySiteHealthAlertStore() *memorySiteHealthAlertStore {
+	return &memorySiteHealthAlertStore{states: make(map[string]*model.SiteHealthAlertState)}
+}
+
+func (s *memorySiteHealthAlertStore) Get(_ context.Context, siteKey string) (*model.SiteHealthAlertState, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state, ok := s.states[siteKey]
+	if !ok {
+		return nil, false, nil
+	}
+	return cloneSiteHealthAlertState(state), true, nil
+}
+
+func (s *memorySiteHealthAlertStore) Save(_ context.Context, state *model.SiteHealthAlertState) error {
+	if state == nil {
+		return errors.New("site health alert state is required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if existing, ok := s.states[state.SiteKey]; ok {
+		// The site key is the record identity: an update keeps the id and the
+		// creation timestamp of the stored row.
+		state.ID = existing.ID
+		state.CreatedAt = existing.CreatedAt
+	} else if state.ID == 0 {
+		s.nextID++
+		state.ID = s.nextID
+	}
+	s.states[state.SiteKey] = cloneSiteHealthAlertState(state)
+	return nil
+}
+
+// cloneSiteHealthAlertState copies a state so a caller cannot mutate the stored
+// record without going through Save.
+func cloneSiteHealthAlertState(state *model.SiteHealthAlertState) *model.SiteHealthAlertState {
+	clone := *state
+	if state.LastNotifiedAt != nil {
+		notifiedAt := *state.LastNotifiedAt
+		clone.LastNotifiedAt = &notifiedAt
+	}
+	return &clone
+}
+
 func TestSiteHealthAlertTransitionsAreDeduplicated(t *testing.T) {
 	originalDB := model.UseDB()
 	originalNotification := query.Notification
@@ -22,7 +78,7 @@ func TestSiteHealthAlertTransitionsAreDeduplicated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to open test database: %v", err)
 	}
-	if err := db.AutoMigrate(&model.Notification{}, &model.ExternalNotify{}, &model.SiteHealthAlertState{}); err != nil {
+	if err := db.AutoMigrate(&model.Notification{}, &model.ExternalNotify{}); err != nil {
 		t.Fatalf("failed to migrate test database: %v", err)
 	}
 	model.Use(db)
@@ -30,9 +86,12 @@ func TestSiteHealthAlertTransitionsAreDeduplicated(t *testing.T) {
 	query.Notification = &testQuery.Notification
 	query.ExternalNotify = &testQuery.ExternalNotify
 
+	store := newMemorySiteHealthAlertStore()
+	restoreStore := setSiteHealthAlertStore(store)
 	now := time.Date(2026, time.July, 30, 12, 0, 0, 0, time.UTC)
 	siteHealthAlertNow = func() time.Time { return now }
 	t.Cleanup(func() {
+		restoreStore()
 		model.Use(originalDB)
 		query.Notification = originalNotification
 		query.ExternalNotify = originalExternalNotify
@@ -83,6 +142,22 @@ func TestSiteHealthAlertTransitionsAreDeduplicated(t *testing.T) {
 	evaluateSiteHealthAlert(config, recovery)
 	assertNotificationCount(t, db, 2)
 
+	// The transition state lives in the injected store, not the controller
+	// database.
+	state, found, err := store.Get(context.Background(), config.SiteKey)
+	if err != nil {
+		t.Fatalf("failed to load health alert state: %v", err)
+	}
+	if !found || state == nil {
+		t.Fatalf("expected a stored health alert state")
+	}
+	if state.ConsecutiveFailures != 0 || state.FailureNotified || state.LastNotifiedAt != nil {
+		t.Fatalf("expected a recovered state, got %+v", state)
+	}
+	if state.LastStatus != StatusOnline {
+		t.Fatalf("expected last status %q, got %q", StatusOnline, state.LastStatus)
+	}
+
 	var notifications []model.Notification
 	if err := db.Order("id asc").Find(&notifications).Error; err != nil {
 		t.Fatalf("failed to load notifications: %v", err)
@@ -128,6 +203,55 @@ func TestSiteHealthAlertConcurrentFailuresNotifyOnce(t *testing.T) {
 	assertNotificationCount(t, db, 1)
 }
 
+// failingSiteHealthAlertStore reports a load error, which the alert evaluation
+// must log and return on instead of notifying or saving.
+type failingSiteHealthAlertStore struct {
+	getErr  error
+	saveErr error
+	saves   int
+}
+
+func (s *failingSiteHealthAlertStore) Get(context.Context, string) (*model.SiteHealthAlertState, bool, error) {
+	return nil, false, s.getErr
+}
+
+func (s *failingSiteHealthAlertStore) Save(context.Context, *model.SiteHealthAlertState) error {
+	s.saves++
+	return s.saveErr
+}
+
+func TestSiteHealthAlertStoreErrorIsLoggedAndSkipped(t *testing.T) {
+	db, cleanup := setupSiteHealthAlertTest(t)
+	defer cleanup()
+
+	store := &failingSiteHealthAlertStore{getErr: errors.New("node module is unavailable")}
+	restoreStore := setSiteHealthAlertStore(store)
+	defer restoreStore()
+
+	config := &model.SiteConfig{
+		SiteKey:  "unavailable.conf|https://example.com:443",
+		SiteName: "unavailable.conf",
+		HealthCheckAlert: &model.SiteHealthAlertConfig{
+			Enabled:          true,
+			StatusCodes:      []int{httpStatusBadGateway},
+			FailureThreshold: 1,
+			CooldownSeconds:  900,
+		},
+	}
+	failure := &SiteInfo{
+		Status:                      StatusOffline,
+		StatusCode:                  httpStatusBadGateway,
+		Error:                       "Unexpected status code: 502",
+		EffectiveHealthCheckEnabled: true,
+	}
+
+	evaluateSiteHealthAlert(config, failure)
+	assertNotificationCount(t, db, 0)
+	if store.saves != 0 {
+		t.Fatalf("expected no save after a load error, got %d", store.saves)
+	}
+}
+
 func setupSiteHealthAlertTest(t *testing.T) (*gorm.DB, func()) {
 	t.Helper()
 	originalDB := model.UseDB()
@@ -138,7 +262,7 @@ func setupSiteHealthAlertTest(t *testing.T) (*gorm.DB, func()) {
 	if err != nil {
 		t.Fatalf("failed to open test database: %v", err)
 	}
-	if err := db.AutoMigrate(&model.Notification{}, &model.ExternalNotify{}, &model.SiteHealthAlertState{}); err != nil {
+	if err := db.AutoMigrate(&model.Notification{}, &model.ExternalNotify{}); err != nil {
 		t.Fatalf("failed to migrate test database: %v", err)
 	}
 	model.Use(db)
@@ -146,7 +270,10 @@ func setupSiteHealthAlertTest(t *testing.T) (*gorm.DB, func()) {
 	query.Notification = &testQuery.Notification
 	query.ExternalNotify = &testQuery.ExternalNotify
 
+	restoreStore := setSiteHealthAlertStore(newMemorySiteHealthAlertStore())
+
 	return db, func() {
+		restoreStore()
 		model.Use(originalDB)
 		query.Notification = originalNotification
 		query.ExternalNotify = originalExternalNotify

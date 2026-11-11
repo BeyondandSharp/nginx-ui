@@ -1,19 +1,48 @@
 package sitecheck
 
 import (
+	"context"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/sitecheckstate"
 	"github.com/0xJacky/Nginx-UI/internal/notification"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/uozi-tech/cosy/logger"
-	"gorm.io/gorm"
 )
 
 var siteHealthAlertNow = time.Now
 var siteHealthAlertLocks sync.Map
+
+// SiteHealthAlertStore persists the health alert transition state of one site.
+// The state belongs to the node-owned nginx-management database, so the
+// production implementation dispatches to the local full core's node module
+// instead of writing a controller table.
+type SiteHealthAlertStore interface {
+	// Get returns the state of siteKey. A site without a stored state reports
+	// found=false and no error.
+	Get(ctx context.Context, siteKey string) (*model.SiteHealthAlertState, bool, error)
+	// Save creates or updates the state of one site.
+	Save(ctx context.Context, state *model.SiteHealthAlertState) error
+}
+
+// siteHealthAlertStore is the process-wide state store. It is a variable so
+// tests can inject an in-memory store and run the alert transitions without a
+// node module host.
+var siteHealthAlertStore SiteHealthAlertStore = sitecheckstate.Default()
+
+// setSiteHealthAlertStore replaces the state store and returns a function that
+// restores the previous one. Tests use it to keep the alert logic independent
+// of the node module.
+func setSiteHealthAlertStore(store SiteHealthAlertStore) func() {
+	previous := siteHealthAlertStore
+	siteHealthAlertStore = store
+	return func() {
+		siteHealthAlertStore = previous
+	}
+}
 
 func lockSiteHealthAlert(siteKey string) func() {
 	lockValue, _ := siteHealthAlertLocks.LoadOrStore(siteKey, &sync.Mutex{})
@@ -56,19 +85,20 @@ func evaluateSiteHealthAlert(config *model.SiteConfig, info *SiteInfo) {
 	unlock := lockSiteHealthAlert(config.SiteKey)
 	defer unlock()
 
-	db := model.UseDB()
-	if db == nil {
+	store := siteHealthAlertStore
+	if store == nil {
+		logger.Errorf("Failed to load health alert state for %s: health alert state store is not configured", config.SiteKey)
 		return
 	}
 
-	state := &model.SiteHealthAlertState{}
-	err := db.Where("site_key = ?", config.SiteKey).First(state).Error
-	if err != nil && err != gorm.ErrRecordNotFound {
+	ctx := context.Background()
+	state, found, err := store.Get(ctx, config.SiteKey)
+	if err != nil {
 		logger.Errorf("Failed to load health alert state for %s: %v", config.SiteKey, err)
 		return
 	}
-	if err == gorm.ErrRecordNotFound {
-		state.SiteKey = config.SiteKey
+	if !found || state == nil {
+		state = &model.SiteHealthAlertState{SiteKey: config.SiteKey}
 	}
 
 	now := siteHealthAlertNow()
@@ -115,12 +145,7 @@ func evaluateSiteHealthAlert(config *model.SiteConfig, info *SiteInfo) {
 		state.LastStatus = info.Status
 	}
 
-	if state.ID == 0 {
-		err = db.Create(state).Error
-	} else {
-		err = db.Save(state).Error
-	}
-	if err != nil {
+	if err := store.Save(ctx, state); err != nil {
 		logger.Errorf("Failed to persist health alert state for %s: %v", config.SiteKey, err)
 	}
 }

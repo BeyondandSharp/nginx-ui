@@ -29,6 +29,10 @@
 //     managed_by matches.
 //   - sites.get_by_path: return the site row of a path, or a site_not_found
 //     error code.
+//   - sitecheck.state_get: return the site-check health alert transition state
+//     of one site key; a missing state reports found=false and is not an error.
+//   - sitecheck.state_upsert: create or update the health alert transition
+//     state of one site key.
 //
 // Failures return {"ok":false,"error":"..."} and never panic.
 package main
@@ -144,6 +148,10 @@ func (h *nodeHandler) handle(ctx context.Context, req request) (response any) {
 		return h.handleSiteDeleteByPath(ctx, req.Params)
 	case "sites.get_by_path":
 		return h.handleSiteGetByPath(ctx, req.Params)
+	case nodeserver.ActionSiteCheckStateGet:
+		return h.handleSiteCheckStateGet(ctx, req.Params)
+	case nodeserver.ActionSiteCheckStateUpsert:
+		return h.handleSiteCheckStateUpsert(ctx, req.Params)
 	default:
 		return failure("unsupported action " + req.Action)
 	}
@@ -350,6 +358,46 @@ func (h *nodeHandler) handleSiteGetByPath(ctx context.Context, params map[string
 			envelope["code"] = nodeserver.CodeSiteNotFound
 		}
 		return envelope
+	}
+	return result
+}
+
+// handleSiteCheckStateGet returns the health alert transition state of one
+// site. A site without a stored state is a successful not-found result.
+func (h *nodeHandler) handleSiteCheckStateGet(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	result, err := store.GetSiteCheckState(ctx, stringParam(params, "site_key"))
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
+}
+
+// handleSiteCheckStateUpsert creates or updates the health alert transition
+// state of one site key.
+func (h *nodeHandler) handleSiteCheckStateUpsert(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	var payload nodeserver.SiteCheckStateUpsertParams
+	if err := decodeParams(params, &payload); err != nil {
+		return failure("decode sitecheck.state_upsert payload: " + err.Error())
+	}
+	result, err := store.UpsertSiteCheckState(ctx, payload.State)
+	if err != nil {
+		return failure(err.Error())
 	}
 	return result
 }

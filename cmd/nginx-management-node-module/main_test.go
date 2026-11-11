@@ -356,6 +356,76 @@ func TestProtocolSiteGetReportsMissingRow(t *testing.T) {
 	require.Contains(t, responses[0]["error"], "site not found")
 }
 
+// The site-check state actions carry the health alert transition state over the
+// protocol: a missing state is a successful not-found result, an upsert creates
+// the record, a second upsert updates it in place, and the site key identifies
+// the record.
+func TestProtocolSiteCheckStateActions(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	fixture.env[envWorker] = "1"
+	const siteKey = "example.conf|https://example.com:443"
+
+	getAbsent := requestLine(t, "sitecheck.state_get", map[string]any{"node_key": "7", "site_key": siteKey})
+	upsert := requestLine(t, "sitecheck.state_upsert", map[string]any{
+		"node_key": "7",
+		"state": map[string]any{
+			"site_key":             siteKey,
+			"last_status":          "down",
+			"consecutive_failures": 2,
+			"failure_notified":     true,
+			"last_notified_at":     "2026-07-30T12:00:00Z",
+		},
+	})
+	getFound := requestLine(t, "sitecheck.state_get", map[string]any{"node_key": "7", "site_key": siteKey})
+	update := requestLine(t, "sitecheck.state_upsert", map[string]any{
+		"node_key": "7",
+		"state": map[string]any{
+			"site_key":             siteKey,
+			"last_status":          "up",
+			"consecutive_failures": 0,
+			"failure_notified":     false,
+			"last_notified_at":     nil,
+		},
+	})
+	getUpdated := requestLine(t, "sitecheck.state_get", map[string]any{"node_key": "7", "site_key": siteKey})
+	emptyKey := requestLine(t, "sitecheck.state_get", map[string]any{"node_key": "7", "site_key": " "})
+
+	responses := runProtocol(t, fixture.workerGetenv, getAbsent, upsert, getFound, update, getUpdated, emptyKey)
+	require.Len(t, responses, 6)
+
+	require.Equal(t, true, responses[0]["ok"], responses[0])
+	require.Equal(t, false, responses[0]["found"], responses[0])
+	absent := responses[0]["state"].(map[string]any)
+	require.Zero(t, absent["id"])
+	require.Empty(t, absent["site_key"])
+
+	require.Equal(t, true, responses[1]["ok"], responses[1])
+	created := responses[1]["state"].(map[string]any)
+	require.NotZero(t, created["id"])
+	require.Equal(t, siteKey, created["site_key"])
+	require.Equal(t, "down", created["last_status"])
+	require.EqualValues(t, 2, created["consecutive_failures"])
+	require.Equal(t, true, created["failure_notified"])
+	require.Equal(t, "2026-07-30T12:00:00Z", created["last_notified_at"])
+
+	require.Equal(t, true, responses[2]["found"], responses[2])
+	require.Equal(t, created, responses[2]["state"], "get returns the stored state")
+
+	require.Equal(t, true, responses[3]["ok"], responses[3])
+	updated := responses[3]["state"].(map[string]any)
+	require.Equal(t, created["id"], updated["id"], "a site key keeps the record identity")
+	require.Equal(t, "up", updated["last_status"])
+	require.Zero(t, updated["consecutive_failures"])
+	require.Equal(t, false, updated["failure_notified"])
+	require.Nil(t, updated["last_notified_at"])
+
+	require.Equal(t, true, responses[4]["found"], responses[4])
+	require.Equal(t, updated, responses[4]["state"])
+
+	require.Equal(t, false, responses[5]["ok"], responses[5])
+	require.Contains(t, responses[5]["error"], "site_key")
+}
+
 func TestProtocolRequiresNodeDatabaseRoot(t *testing.T) {
 	fixture := newProtocolFixture(t)
 	getenv := func(key string) string {

@@ -59,9 +59,12 @@ dispatches the claimed prefixes to the node module, and a missing module answers
 1. **Site snapshot read** - `site.snapshot` action on the node module plus a
    controller client (`internal/modules/nginxmanagement/nodesnapshot`) so
    readers no longer query the controller site tables.
-2. **Site navigation and health state** - move the in-memory site-check service
-   (or its site/config data source) to node-owned records; navigation and
-   health-alert state become node reads.
+2. **Site navigation and health state** - the health-alert state now lives in
+   the node database (`sitecheck.state_get` / `sitecheck.state_upsert`) and the
+   site-check service no longer writes the controller
+   `site_health_alert_states` table. Site configs and the in-memory site-check
+   service still use the controller tables; that is the next slice before the
+   navigation read can move.
 3. **Ingress writes** - done for the record: ingress apply writes node-owned
    site rows through the `nginx-management-node` `sites.upsert` / `sites.delete_by_path`
    / `sites.get_by_path` actions on the local node, and no controller
@@ -80,7 +83,7 @@ dispatches the claimed prefixes to the node module, and a missing module answers
 | --- | --- | --- |
 | clustersync site enumeration | `query.Site` | done: node `site.snapshot` |
 | certificate usage / replica references | controller sites and streams | node site/stream snapshot per node |
-| sitecheck service | controller site/config tables and files | node snapshot + node file reads |
+| sitecheck service | controller site/config tables and files | health-alert state done (node actions); site configs and the site index still read/write the controller tables |
 | site-navigation route | in-memory sitecheck service | node snapshot + health state |
 | ingress apply | controller site rows, controller files | done: site rows via node `sites.*` actions; files still rendered on the controller host (the local node) |
 
