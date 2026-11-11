@@ -1348,6 +1348,22 @@ controller site index (commit `5d2418c5`):
 Remaining readers: the runtime-node site-navigation path. Remaining certificate
 work: the controller table read-only transition once issuance is node-owned.
 
+## 42. Executed cert-store artifact route retirement
+
+The cert-store controller artifact now serves only its read-only auxiliary
+routes (commit `ce8a3d9a`):
+
+| Step | Result |
+| --- | --- |
+| Route table | unregistered cert list/detail/download/add/modify/delete/import/self-signed/sync; recommendation, discover and parse-archive remain. The migrated handlers stay compiled but are no longer mounted |
+| Core | the migrated routes remain explicit `certnodehttp` handlers; stale comments/docs updated |
+| Tests | artifact route-table test asserts the migrated paths are absent and the auxiliary paths live; middleware sensitive-read fixture mounts the core handler explicitly; full CI suite green after clearing a full Go build cache |
+| Deployment lesson | the controller artifact links GORM's go-sqlite3 and must be built with `CGO_ENABLED=1`; a first CGO-free rebuild failed with "Binary was compiled with 'CGO_ENABLED=0', go-sqlite3 requires cgo" and the host answered 502 for `/api/cert_recommendation`. Rebuilding with CGO enabled, refreshing the installed copy and reinstalling the artifact state fixed it |
+| Live check | `POST /api/cert_recommendation` → 200 `{"certificate":null}` (artifact auxiliary route), certificate reads 200, sites 200 |
+
+Remaining: the runtime-node site-navigation path and the controller table
+read-only transition once issuance is node-owned.
+
 Remaining in this migration: the runtime-node site-navigation path; then the
 controller table read-only transition.
 
