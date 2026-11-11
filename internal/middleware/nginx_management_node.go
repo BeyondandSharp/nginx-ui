@@ -39,8 +39,10 @@ var nginxManagementNodePrefixes = []string{
 // them can run inside the node module.
 //
 // The node inventory and import routes are also controller-side, but they are
-// not covered by a prefix above: they call the controller's agent inventory
-// API and write controller records, which the node module cannot do.
+// not covered by a prefix above: they read the selected runtime node through
+// the agent inventory API, read the local full core through the node module's
+// inventory.list action, and write controller records the node module must not
+// own.
 var nginxManagementNodeExcludedRoutes = map[string]struct{}{
 	"/api/sites/:name/https/check": {},
 	"/api/auto_cert/:name":         {},

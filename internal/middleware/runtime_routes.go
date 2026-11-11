@@ -25,6 +25,10 @@ var runtimeRoutePrefixes = []string{
 	"/api/site_navigation",
 	"/api/site_import",
 	"/api/site_inventory",
+	// The node inventory reads the selected runtime node's agent inventory, so
+	// a runtime request must reach the core handler instead of a capability
+	// refusal; the local full core answers through the node module.
+	"/api/node_inventory",
 	"/api/pty",
 	"/api/domain",
 	"/api/self_check",

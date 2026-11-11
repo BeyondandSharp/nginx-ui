@@ -79,9 +79,11 @@ dispatches the claimed prefixes to the node module, and a missing module answers
    runtime node and write through the local node module (`sites.import`,
    `snippets.import`, `streams.import`, `access_lists.import`), with no
    controller file or row write. The local site inventory uses
-   `sites.inventory`; the runtime route allowance includes
-   `/api/site_inventory` and `/api/site_import`. `GetNodeInventory` for the
-   local node is the remaining inventory reader.
+   `sites.inventory` and the local node inventory uses `inventory.list`
+   (sites/streams/snippets/access lists/certificates under the node nginx
+   configuration); runtime requests keep the agent inventory. The runtime route
+   allowance includes `/api/site_inventory`, `/api/site_import` and
+   `/api/node_inventory`.
 
 ## Track C - core readers
 

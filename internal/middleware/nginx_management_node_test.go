@@ -42,6 +42,7 @@ func TestNginxManagementNodeRoute(t *testing.T) {
 		"/api/ingresses/:name",
 		"/api/site_inventory",
 		"/api/site_import",
+		"/api/node_inventory",
 		"/api/snippet_import",
 		"/api/access_list_import",
 		"/api/stream_import",
@@ -71,6 +72,11 @@ func TestRuntimeRouteAllowedDispatchedPrefixes(t *testing.T) {
 		// request must reach the core handler instead of a capability refusal.
 		"/api/site_inventory",
 		"/api/site_import",
+		// The node inventory reads the selected runtime node's agent inventory,
+		// so the runtime request must reach the core handler instead of a
+		// capability refusal. The route stays core-served like the site
+		// inventory.
+		"/api/node_inventory",
 	} {
 		require.True(t, runtimeRouteAllowed(route), "%s must reach the dispatch wrapper on a runtime node", route)
 	}

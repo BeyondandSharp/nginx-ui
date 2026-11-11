@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/agentclient"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/nodeseed"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
@@ -32,6 +33,9 @@ const (
 	ActionImport = "sites.import"
 	// ActionInventory lists the node-owned site files.
 	ActionInventory = "sites.inventory"
+	// ActionInventoryList lists every node nginx configuration file for the
+	// controller inventory view.
+	ActionInventoryList = "inventory.list"
 	// ActionSnippetImport writes one snippet file. A snippet is file-only.
 	ActionSnippetImport = "snippets.import"
 	// ActionStreamImport writes one stream file and its node-owned row.
@@ -349,6 +353,27 @@ func (c *Client) Inventory(ctx context.Context) ([]Entry, error) {
 	}
 	if result.Entries == nil {
 		return []Entry{}, nil
+	}
+	return result.Entries, nil
+}
+
+// InventoryAll lists every inventoried file of the local node through the node
+// module. The node scans its resolved nginx configuration tree and returns the
+// agent inventory entries, which the controller returns unchanged. A read does
+// not touch the node database, so it does not seed it.
+func (c *Client) InventoryAll(ctx context.Context) ([]agentapi.InventoryEntry, error) {
+	var result struct {
+		OK      bool                      `json:"ok"`
+		Entries []agentapi.InventoryEntry `json:"entries"`
+	}
+	if err := c.call(ctx, ActionInventoryList, map[string]any{}, false, &result); err != nil {
+		return nil, err
+	}
+	if !result.OK {
+		return nil, fmt.Errorf("node reported %s without ok", ActionInventoryList)
+	}
+	if result.Entries == nil {
+		return []agentapi.InventoryEntry{}, nil
 	}
 	return result.Entries, nil
 }

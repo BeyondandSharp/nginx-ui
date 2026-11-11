@@ -47,6 +47,9 @@
 //   - sites.import: write one site file into the node nginx configuration tree,
 //     create the enabled symlink and upsert the node-owned site row.
 //   - sites.inventory: list the node-owned site files with their enabled state.
+//   - inventory.list: list every node nginx configuration file (sites, streams,
+//     snippets, access lists and the conventional ssl directory) for the
+//     controller inventory view.
 //   - snippets.import: write one snippet file into the node snippets directory.
 //   - streams.import: write one stream file into the node streams-available
 //     directory, recreate the enabled symlink and upsert the node-owned stream
@@ -190,6 +193,8 @@ func (h *nodeHandler) handle(ctx context.Context, req request) (response any) {
 		return h.handleSiteImport(ctx, req.Params)
 	case nodeserver.ActionSiteInventory:
 		return h.handleSiteInventory(ctx, req.Params)
+	case nodeserver.ActionInventoryList:
+		return h.handleInventoryList(ctx, req.Params)
 	case nodeserver.ActionSnippetImport:
 		return h.handleSnippetImport(ctx, req.Params)
 	case nodeserver.ActionStreamImport:
@@ -622,6 +627,24 @@ func (h *nodeHandler) handleSiteInventory(ctx context.Context, params map[string
 		return failure(err.Error())
 	}
 	result, err := store.SiteInventory(ctx)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
+}
+
+// handleInventoryList lists every inventoried nginx configuration file of the
+// node. It reads the filesystem only and never writes the node database.
+func (h *nodeHandler) handleInventoryList(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	result, err := store.InventoryList(ctx)
 	if err != nil {
 		return failure(err.Error())
 	}

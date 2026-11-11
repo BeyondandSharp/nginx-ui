@@ -32,6 +32,7 @@ type siteImportActions interface {
 	ImportStream(ctx context.Context, request siteimport.StreamImportRequest) (siteimport.Stream, error)
 	ImportAccessList(ctx context.Context, request siteimport.AccessListImportRequest) (siteimport.AccessList, error)
 	Inventory(ctx context.Context) ([]siteimport.Entry, error)
+	InventoryAll(ctx context.Context) ([]agentapi.InventoryEntry, error)
 }
 
 // siteImportModule targets the local full core (node key 0): imported files and
@@ -90,18 +91,26 @@ func GetSiteInventory(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"entries": entries})
 }
 
-// GetNodeInventory lists every inventoried file on the selected runtime node.
+// GetNodeInventory lists every inventoried configuration file. A runtime node
+// answers from its agent inventory; the local full core answers through the
+// node module, so the controller no longer reports an empty inventory for its
+// own nginx tree. Nothing is written back automatically.
 func GetNodeInventory(c *gin.Context) {
-	_, client, err := nodemodule.Target(c)
+	_, source, err := siteImportTarget(c)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
 	}
-	if client == nil {
-		c.JSON(http.StatusOK, gin.H{"entries": []any{}})
+	if source == nil {
+		entries, err := siteImportModule.InventoryAll(c.Request.Context())
+		if err != nil {
+			cosy.ErrHandler(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"entries": entries})
 		return
 	}
-	inventory, err := client.Inventory(c.Request.Context())
+	inventory, err := source.Inventory(c.Request.Context())
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return

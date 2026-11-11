@@ -29,6 +29,10 @@ type fakeSiteImportActions struct {
 	inventoryErr   error
 	inventoryCalls int
 
+	inventoryAll      []agentapi.InventoryEntry
+	inventoryAllErr   error
+	inventoryAllCalls int
+
 	snippetRequests []siteimport.SnippetImportRequest
 	snippet         siteimport.Snippet
 	snippetErr      error
@@ -80,6 +84,14 @@ func (f *fakeSiteImportActions) Inventory(context.Context) ([]siteimport.Entry, 
 		return nil, f.inventoryErr
 	}
 	return f.entries, nil
+}
+
+func (f *fakeSiteImportActions) InventoryAll(context.Context) ([]agentapi.InventoryEntry, error) {
+	f.inventoryAllCalls++
+	if f.inventoryAllErr != nil {
+		return nil, f.inventoryAllErr
+	}
+	return f.inventoryAll, nil
 }
 
 // fakeSiteImportSource serves a runtime node inventory and file payload.
@@ -318,6 +330,56 @@ func TestGetSiteInventoryUsesLocalNodeModule(t *testing.T) {
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
 	require.Equal(t, actions.entries, response.Entries)
 	require.Equal(t, 1, actions.inventoryCalls)
+}
+
+func TestGetNodeInventoryUsesLocalNodeModule(t *testing.T) {
+	entries := []agentapi.InventoryEntry{
+		{Name: "example.com", Path: "/etc/nginx/sites-available/example.com", Kind: "site", Enabled: true, Size: 24, Mode: "0644"},
+		{Name: "example.pem", Path: "/etc/nginx/ssl/example.pem", Kind: "certificate", Enabled: true},
+	}
+	actions := &fakeSiteImportActions{inventoryAll: entries}
+	useSiteImportSeams(t, actions, nil, nil)
+
+	recorder := serveSiteHandler(t, GetNodeInventory, http.MethodGet, "")
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+
+	var response struct {
+		Entries []agentapi.InventoryEntry `json:"entries"`
+	}
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
+	require.Equal(t, entries, response.Entries)
+	require.Equal(t, 1, actions.inventoryAllCalls)
+	require.Zero(t, actions.inventoryCalls, "the site-only inventory is not used")
+}
+
+func TestGetNodeInventoryMapsLocalNodeError(t *testing.T) {
+	actions := &fakeSiteImportActions{inventoryAllErr: errors.New("module worker exited")}
+	useSiteImportSeams(t, actions, nil, nil)
+
+	recorder := serveSiteHandler(t, GetNodeInventory, http.MethodGet, "")
+	require.Equal(t, http.StatusInternalServerError, recorder.Code, recorder.Body.String())
+	require.Contains(t, recorder.Body.String(), "module worker exited")
+}
+
+func TestGetNodeInventoryKeepsRuntimeAgentInventory(t *testing.T) {
+	entries := []agentapi.InventoryEntry{
+		{Name: "example.com", Path: "/remote/sites-available/example.com", Kind: "site", Enabled: true},
+		{Name: "app.conf", Path: "/remote/streams-available/app.conf", Kind: "stream", Enabled: false},
+		{Name: "example.pem", Path: "/remote/ssl/example.pem", Kind: "certificate", Enabled: true},
+	}
+	source := &fakeSiteImportSource{inventory: &agentapi.Inventory{Entries: entries}}
+	actions := &fakeSiteImportActions{}
+	useSiteImportSeams(t, actions, &model.Node{Model: model.Model{ID: 7}}, source)
+
+	recorder := serveSiteHandler(t, GetNodeInventory, http.MethodGet, "")
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+
+	var response struct {
+		Entries []agentapi.InventoryEntry `json:"entries"`
+	}
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
+	require.Equal(t, entries, response.Entries)
+	require.Zero(t, actions.inventoryAllCalls, "a runtime node is read through the agent")
 }
 
 func TestGetSiteInventoryKeepsRuntimeAgentInventory(t *testing.T) {
