@@ -1053,9 +1053,27 @@ reset the local node database) so those configs reach the node before this
 cutover; the environment here has no such rows. The in-memory site-check service
 still runs on the controller; moving the site-navigation read is the next slice.
 
+## 26. Executed local site-navigation filter fix
+
+After the site-check configs and site indexes moved to the node database, the
+navigation filter was still comparing node site ids against controller site ids
+(commit `d4953c63`):
+
+| Step | Result |
+| --- | --- |
+| Change | the targeted-node filter now applies to runtime views only; the local view is already the local node's site-check set. Nil entries stay out. WebSocket clients use the same rule |
+| Test | `TestFilterNavigationSites` covers local (all entries, no controller ids), runtime with no allowed ids (none) and runtime with one allowed id |
+| Deploy | controller rebuilt and redeployed; UI 200 |
+| Environment note | the local site index reported 0 indexed sites in the Docker container ("Found 0 indexed sites"), so `GET /api/site_navigation` still returns an empty list in this environment; that is the site-index/file scan state, not the filter. The unit test pins the filter behaviour |
+| Tests | full CI suite green |
+
+Remaining for navigation: the site-index/service read (the site checker still
+builds its set from the controller-side file index) and a node-backed runtime
+navigation read.
+
 Remaining in this migration: the certificate write/file route switch; the
-nginx-management import/inventory surface; the site-navigation read; certificate
-usage and replica-reference readers; then the controller table read-only
-transition.
+nginx-management import/inventory surface; the site-index/service read and
+runtime navigation; certificate usage and replica-reference readers; then the
+controller table read-only transition.
 
 
