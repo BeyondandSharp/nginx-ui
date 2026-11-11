@@ -33,6 +33,17 @@
 //     of one site key; a missing state reports found=false and is not an error.
 //   - sitecheck.state_upsert: create or update the health alert transition
 //     state of one site key.
+//   - sitecheck.configs_list: return every node-owned site-check config.
+//   - sitecheck.config_upsert: create or update one site-check config by id or
+//     site key, keeping the stored row identity.
+//   - sitecheck.config_update_fields: update only the named sitelist columns of
+//     one site-check config.
+//   - sitecheck.configs_delete_indexes: unscoped-delete the configs of the
+//     given site indexes.
+//   - sitecheck.configs_delete_all: unscoped-delete every site-check config.
+//   - sitecheck.configs_by_index: return the configs of one site index.
+//   - sites.resolve_index: return the site row id of a resolved path, creating
+//     the row when the node has none.
 //
 // Failures return {"ok":false,"error":"..."} and never panic.
 package main
@@ -152,6 +163,20 @@ func (h *nodeHandler) handle(ctx context.Context, req request) (response any) {
 		return h.handleSiteCheckStateGet(ctx, req.Params)
 	case nodeserver.ActionSiteCheckStateUpsert:
 		return h.handleSiteCheckStateUpsert(ctx, req.Params)
+	case nodeserver.ActionSiteCheckConfigsList:
+		return h.handleSiteCheckConfigsList(ctx, req.Params)
+	case nodeserver.ActionSiteCheckConfigUpsert:
+		return h.handleSiteCheckConfigUpsert(ctx, req.Params)
+	case nodeserver.ActionSiteCheckConfigUpdateFields:
+		return h.handleSiteCheckConfigUpdateFields(ctx, req.Params)
+	case nodeserver.ActionSiteCheckConfigsDeleteIndexes:
+		return h.handleSiteCheckConfigsDeleteIndexes(ctx, req.Params)
+	case nodeserver.ActionSiteCheckConfigsDeleteAll:
+		return h.handleSiteCheckConfigsDeleteAll(ctx, req.Params)
+	case nodeserver.ActionSiteCheckConfigsByIndex:
+		return h.handleSiteCheckConfigsByIndex(ctx, req.Params)
+	case nodeserver.ActionSiteResolveIndex:
+		return h.handleSiteResolveIndex(ctx, req.Params)
 	default:
 		return failure("unsupported action " + req.Action)
 	}
@@ -396,6 +421,144 @@ func (h *nodeHandler) handleSiteCheckStateUpsert(ctx context.Context, params map
 		return failure("decode sitecheck.state_upsert payload: " + err.Error())
 	}
 	result, err := store.UpsertSiteCheckState(ctx, payload.State)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
+}
+
+// handleSiteCheckConfigsList returns every node-owned site-check config.
+func (h *nodeHandler) handleSiteCheckConfigsList(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	result, err := store.ListSiteConfigs(ctx)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
+}
+
+// handleSiteCheckConfigUpsert creates or updates one site-check config.
+func (h *nodeHandler) handleSiteCheckConfigUpsert(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	var payload nodeserver.SiteConfigUpsertParams
+	if err := decodeParams(params, &payload); err != nil {
+		return failure("decode " + nodeserver.ActionSiteCheckConfigUpsert + " payload: " + err.Error())
+	}
+	result, err := store.UpsertSiteConfig(ctx, payload)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
+}
+
+// handleSiteCheckConfigUpdateFields updates only the named sitelist columns.
+func (h *nodeHandler) handleSiteCheckConfigUpdateFields(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	var payload nodeserver.SiteConfigUpdateFieldsParams
+	if err := decodeParams(params, &payload); err != nil {
+		return failure("decode " + nodeserver.ActionSiteCheckConfigUpdateFields + " payload: " + err.Error())
+	}
+	result, err := store.UpdateSiteConfigFields(ctx, payload)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
+}
+
+// handleSiteCheckConfigsDeleteIndexes unscoped-deletes the configs of the
+// given site indexes.
+func (h *nodeHandler) handleSiteCheckConfigsDeleteIndexes(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	var payload struct {
+		Indexes []uint64 `json:"indexes"`
+	}
+	if err := decodeParams(params, &payload); err != nil {
+		return failure("decode " + nodeserver.ActionSiteCheckConfigsDeleteIndexes + " payload: " + err.Error())
+	}
+	result, err := store.DeleteSiteConfigsByIndexes(ctx, payload.Indexes)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
+}
+
+// handleSiteCheckConfigsDeleteAll unscoped-deletes every site-check config.
+func (h *nodeHandler) handleSiteCheckConfigsDeleteAll(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	result, err := store.DeleteAllSiteConfigs(ctx)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
+}
+
+// handleSiteCheckConfigsByIndex returns the configs of one site index.
+func (h *nodeHandler) handleSiteCheckConfigsByIndex(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	result, err := store.SiteConfigsByIndex(ctx, uint64Param(params, "site_index"))
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
+}
+
+// handleSiteResolveIndex returns the site row id of a resolved path, creating
+// the row when the node has none.
+func (h *nodeHandler) handleSiteResolveIndex(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	result, err := store.ResolveSiteIndex(ctx, nodeserver.SiteResolveIndexParams{
+		SiteName: stringParam(params, "site_name"),
+		Path:     stringParam(params, "path"),
+	})
 	if err != nil {
 		return failure(err.Error())
 	}

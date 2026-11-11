@@ -40,8 +40,10 @@ var (
 func Init(ctx context.Context) {
 	service := NewService(ctx, DefaultCheckOptions())
 
-	// Run one immediate reconciliation pass so pre-existing legacy site_config
-	// data is upgraded on startup without waiting for periodic collection or API writes.
+	// Run one immediate reconciliation pass so pre-existing controller-table
+	// site_config data is upgraded on startup without waiting for periodic
+	// collection or API writes. A node-backed store skips it: those historical
+	// rows were repaired before the node database took over the configs.
 	ReconcileSiteConfigSiteIDsIfDirty()
 
 	globalServiceMu.Lock()

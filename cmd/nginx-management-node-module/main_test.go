@@ -440,3 +440,137 @@ func TestProtocolRequiresNodeDatabaseRoot(t *testing.T) {
 	require.Equal(t, false, responses[0]["ok"])
 	require.Contains(t, responses[0]["error"], "NGINX_UI_NODE_DB_ROOT")
 }
+
+// The site-check config actions carry the site configs over the protocol: an
+// upsert creates the record, list returns it, update_fields patches only the
+// named sitelist columns, by-index reads one index, and the delete actions
+// remove the rows.
+func TestProtocolSiteCheckConfigActions(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	fixture.env[envWorker] = "1"
+
+	upsertFirst := requestLine(t, "sitecheck.config_upsert", map[string]any{
+		"node_key": "7",
+		"config": map[string]any{
+			"site_key":    "k1",
+			"site_name":   "example.conf",
+			"index":       3,
+			"host":        "example.com:443",
+			"port":        443,
+			"scheme":      "https",
+			"display_url": "https://example.com",
+		},
+	})
+	upsertSecond := requestLine(t, "sitecheck.config_upsert", map[string]any{
+		"node_key": "7",
+		"config": map[string]any{
+			"site_key":  "k2",
+			"site_name": "other.conf",
+			"index":     4,
+			"host":      "other.example:80",
+			"port":      80,
+			"scheme":    "http",
+		},
+	})
+	list := requestLine(t, "sitecheck.configs_list", map[string]any{"node_key": "7"})
+
+	responses := runProtocol(t, fixture.workerGetenv, upsertFirst, upsertSecond, list)
+	require.Len(t, responses, 3)
+	require.Equal(t, true, responses[0]["ok"], responses[0])
+	created := responses[0]["config"].(map[string]any)
+	require.NotZero(t, created["id"])
+	require.Equal(t, "k1", created["site_key"])
+	require.EqualValues(t, 3, created["index"])
+
+	require.Equal(t, true, responses[1]["ok"], responses[1])
+	require.Equal(t, true, responses[2]["ok"], responses[2])
+	require.Len(t, responses[2]["configs"].([]any), 2)
+}
+
+func TestProtocolSiteCheckConfigUpdateAndDeletes(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	fixture.env[envWorker] = "1"
+
+	upsert := requestLine(t, "sitecheck.config_upsert", map[string]any{
+		"node_key": "7",
+		"config": map[string]any{
+			"site_key":  "k1",
+			"site_name": "example.conf",
+			"index":     3,
+			"host":      "example.com:80",
+			"port":      80,
+			"scheme":    "http",
+		},
+	})
+	responses := runProtocol(t, fixture.workerGetenv, upsert)
+	require.Equal(t, true, responses[0]["ok"], responses[0])
+	id := responses[0]["config"].(map[string]any)["id"]
+
+	update := requestLine(t, "sitecheck.config_update_fields", map[string]any{
+		"node_key": "7",
+		"id":       id,
+		"fields": map[string]any{
+			"site_key":    "k1b",
+			"site_index":  5,
+			"host":        "example.com:443",
+			"port":        443,
+			"scheme":      "https",
+			"display_url": "https://example.com",
+			"site_name":   "example.conf",
+			"site_id":     5,
+		},
+	})
+	byIndex := requestLine(t, "sitecheck.configs_by_index", map[string]any{"node_key": "7", "site_index": 5})
+	deleteIndexes := requestLine(t, "sitecheck.configs_delete_indexes", map[string]any{"node_key": "7", "indexes": []uint64{5}})
+	deleteAll := requestLine(t, "sitecheck.configs_delete_all", map[string]any{"node_key": "7"})
+
+	responses = runProtocol(t, fixture.workerGetenv, update, byIndex, deleteIndexes, deleteAll)
+	require.Len(t, responses, 4)
+	require.Equal(t, true, responses[0]["ok"], responses[0])
+	updated := responses[0]["config"].(map[string]any)
+	require.Equal(t, "k1b", updated["site_key"])
+	require.EqualValues(t, 5, updated["index"])
+
+	require.Equal(t, true, responses[1]["ok"], responses[1])
+	require.Len(t, responses[1]["configs"].([]any), 1)
+
+	require.Equal(t, true, responses[2]["ok"], responses[2])
+	require.EqualValues(t, 1, responses[2]["deleted"])
+
+	require.Equal(t, true, responses[3]["ok"], responses[3])
+	require.EqualValues(t, 0, responses[3]["deleted"])
+}
+
+func TestProtocolSiteResolveIndex(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	fixture.env[envWorker] = "1"
+	const path = "sites-available/resolved.example"
+
+	create := requestLine(t, "sites.resolve_index", map[string]any{
+		"node_key":  "7",
+		"site_name": "resolved.example",
+		"path":      path,
+	})
+	resolveAgain := requestLine(t, "sites.resolve_index", map[string]any{
+		"node_key":  "7",
+		"site_name": "resolved.example",
+		"path":      path,
+	})
+	get := requestLine(t, "sites.get_by_path", map[string]any{"node_key": "7", "path": path})
+	empty := requestLine(t, "sites.resolve_index", map[string]any{"node_key": "7", "site_name": "resolved.example"})
+
+	responses := runProtocol(t, fixture.workerGetenv, create, resolveAgain, get, empty)
+	require.Len(t, responses, 4)
+	require.Equal(t, true, responses[0]["ok"], responses[0])
+	require.NotZero(t, responses[0]["id"])
+	require.Equal(t, path, responses[0]["path"])
+
+	require.Equal(t, true, responses[1]["ok"], responses[1])
+	require.Equal(t, responses[0]["id"], responses[1]["id"], "an existing row is reused")
+
+	require.Equal(t, true, responses[2]["ok"], responses[2])
+	require.Equal(t, path, responses[2]["site"].(map[string]any)["path"])
+
+	require.Equal(t, false, responses[3]["ok"], responses[3])
+	require.Contains(t, responses[3]["error"], "requires a path")
+}

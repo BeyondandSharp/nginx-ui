@@ -1,10 +1,10 @@
 package sitecheck
 
 import (
+	"context"
 	"sort"
 	"strings"
 
-	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/uozi-tech/cosy/logger"
 )
 
@@ -14,9 +14,8 @@ func applyCustomOrdering(sites []*SiteInfo) []*SiteInfo {
 		return sites
 	}
 
-	// Get custom ordering from database
-	sc := query.SiteConfig
-	configs, err := sc.Find()
+	// Get custom ordering from the site config store
+	configs, err := siteConfigStore.List(context.Background())
 	if err != nil {
 		logger.Errorf("Failed to get site configs for ordering: %v", err)
 		// Fall back to default ordering

@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -22,7 +23,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/uozi-tech/cosy/logger"
-	"gorm.io/gen"
 	"gorm.io/gorm"
 )
 
@@ -173,20 +173,19 @@ func (sc *SiteChecker) CollectSites() {
 	logger.Debugf("Collected %d enabled sites for checking", len(sc.sites))
 }
 
-// loadAllSiteConfigs loads all site configs from database and caches them
+// loadAllSiteConfigs loads all site configs from the store and caches them
 func loadAllSiteConfigs() error {
 	siteConfigMutex.Lock()
 	defer siteConfigMutex.Unlock()
 
-	// Skip database operation if query.SiteConfig is nil (e.g., in tests)
-	if query.SiteConfig == nil {
+	configs, err := siteConfigStore.List(context.Background())
+	if errors.Is(err, errSiteConfigStoreUnavailable) {
+		// Tests run without a controller database; keep a cache that a test
+		// pre-populated instead of clearing it.
 		logger.Debugf("Skipping site config batch load - query.SiteConfig is nil (likely in test environment)")
 		lastBatchLoad = time.Now()
 		return nil
 	}
-
-	sc := query.SiteConfig
-	configs, err := sc.Find()
 	if err != nil {
 		return fmt.Errorf("failed to load site configs: %w", err)
 	}
@@ -305,37 +304,27 @@ func canonicalSiteKey(siteName, rawURL string) string {
 }
 
 func resolveSiteIndexByName(siteName string) uint64 {
-	return resolveSiteIndexByNameInTx(nil, siteName)
-}
-
-// resolveSiteIndexByNameInTx resolves (and creates when missing) the sites row
-// for siteName. When tx is non-nil the lookup and the insert run on that
-// transaction. Callers holding an open SQLite transaction must pass it: an
-// insert through another pooled connection would wait on the transaction's own
-// write lock until busy_timeout, failing with "database is locked" and stalling
-// every other database user in the meantime.
-func resolveSiteIndexByNameInTx(tx *gorm.DB, siteName string) uint64 {
 	siteName = strings.TrimSpace(siteName)
 	if siteName == "" {
 		return 0
 	}
-
-	path, err := site.ResolveAvailablePath(siteName)
-	if err != nil {
-		return 0
-	}
-
-	s := query.Site
-	if tx != nil {
-		s = &query.Use(tx).Site
-	}
-	siteModel, err := s.Where(s.Path.Eq(path)).FirstOrCreate()
+	index, err := siteConfigStore.ResolveSiteIndex(context.Background(), siteName)
 	if err != nil {
 		logger.Warnf("Failed to resolve site index for %s: %v", siteName, err)
 		return 0
 	}
+	return index
+}
 
-	return siteModel.ID
+// resolveSiteIndexByNameInTx is the controller-table path used by the legacy
+// repair helpers, which still run inside their own transaction.
+func resolveSiteIndexByNameInTx(tx *gorm.DB, siteName string) uint64 {
+	index, err := resolveSiteIndexInDB(tx, siteName)
+	if err != nil {
+		logger.Warnf("Failed to resolve site index for %s: %v", siteName, err)
+		return 0
+	}
+	return index
 }
 
 func countSiteConfigsWithEmptyIndex() int64 {
@@ -548,10 +537,28 @@ func updateSiteListFieldsOnly(db *gorm.DB, cfg *model.SiteConfig, fields map[str
 	sort.Strings(fieldNames)
 	logger.Debugf("Site config sitelist-field update: id=%d fields=%s", cfg.ID, strings.Join(fieldNames, ","))
 
+	if siteConfigStoreIsNodeBacked() {
+		stored, err := siteConfigStore.UpdateFields(context.Background(), cfg.ID, fields)
+		if err != nil {
+			return err
+		}
+		if stored != nil {
+			*cfg = *stored
+		}
+		return nil
+	}
+
 	if err := db.Model(&model.SiteConfig{}).Where("id = ?", cfg.ID).Updates(fields).Error; err != nil {
 		return err
 	}
 
+	applySiteConfigFields(cfg, fields)
+	return nil
+}
+
+// applySiteConfigFields copies the sitelist columns of a patch onto a config,
+// so the in-memory cache matches the stored row without a second read.
+func applySiteConfigFields(cfg *model.SiteConfig, fields map[string]any) {
 	if v, ok := fields["site_key"].(string); ok {
 		cfg.SiteKey = v
 	}
@@ -576,8 +583,6 @@ func updateSiteListFieldsOnly(db *gorm.DB, cfg *model.SiteConfig, fields map[str
 	if v, ok := fields["port"].(int); ok {
 		cfg.Port = v
 	}
-
-	return nil
 }
 
 func upgradeSiteConfigAssociations() (updated int, deduplicated int, unresolved int, err error) {
@@ -663,6 +668,16 @@ func upgradeSiteConfigAssociations() (updated int, deduplicated int, unresolved 
 }
 
 func reconcileSiteConfigSiteIDsIfDirty() {
+	// The reconciliation below repairs the historical controller table:
+	// empty/duplicated site_index values, stale site keys and duplicate rows.
+	// Those records were created by the controller-table era; a node-owned
+	// store never held them, and the node rows are seeded from the repaired
+	// controller rows. Skipping it avoids writing the controller table once the
+	// node module owns the configs.
+	if siteConfigStoreIsNodeBacked() {
+		logger.Debugf("Skipping site config reconciliation - site configs are owned by the node module")
+		return
+	}
 	if query.SiteConfig == nil || query.Site == nil {
 		return
 	}
@@ -750,38 +765,42 @@ func findSiteConfigByIndex(siteIndex uint64, siteName, host, scheme string) (*mo
 		return nil, fmt.Errorf("invalid site index")
 	}
 
-	var duplicateCount int64
-	if err := model.UseDB().Model(&model.SiteConfig{}).Where("site_index = ?", siteIndex).Count(&duplicateCount).Error; err != nil {
-		return nil, err
-	}
-	if duplicateCount > 1 {
-		deleted, delErr := markSiteConfigsDeletedByIndexes(model.UseDB(), []uint64{siteIndex})
-		if delErr != nil {
-			logger.Errorf("Failed to batch mark duplicated site_index rows deleted during lookup: index=%d err=%v", siteIndex, delErr)
-		} else if deleted > 0 {
-			logger.Warnf("Batch marked duplicated site_index rows deleted during lookup: index=%d rows=%d", siteIndex, deleted)
-		}
-
-		if err := resetAllSiteCheckTables(fmt.Sprintf("duplicate site_index detected during lookup: %d", siteIndex)); err != nil {
+	// The duplicated-index repair rewrites the controller table and resets it.
+	// It belongs to the controller-table era; a node-backed store returns the
+	// candidates and the caller just picks one.
+	if !siteConfigStoreIsNodeBacked() {
+		var duplicateCount int64
+		if err := model.UseDB().Model(&model.SiteConfig{}).Where("site_index = ?", siteIndex).Count(&duplicateCount).Error; err != nil {
 			return nil, err
 		}
-		return nil, fmt.Errorf("site check tables reset due to duplicate site index")
+		if duplicateCount > 1 {
+			deleted, delErr := markSiteConfigsDeletedByIndexes(model.UseDB(), []uint64{siteIndex})
+			if delErr != nil {
+				logger.Errorf("Failed to batch mark duplicated site_index rows deleted during lookup: index=%d err=%v", siteIndex, delErr)
+			} else if deleted > 0 {
+				logger.Warnf("Batch marked duplicated site_index rows deleted during lookup: index=%d rows=%d", siteIndex, deleted)
+			}
+
+			if err := resetAllSiteCheckTables(fmt.Sprintf("duplicate site_index detected during lookup: %d", siteIndex)); err != nil {
+				return nil, err
+			}
+			return nil, fmt.Errorf("site check tables reset due to duplicate site index")
+		}
 	}
 
-	var candidates []model.SiteConfig
-	q := model.UseDB().Where("site_index = ?", siteIndex)
-	if strings.TrimSpace(siteName) != "" {
-		q = q.Where("site_name = ?", siteName)
-	}
-	err := q.Order("updated_at desc, id desc").Find(&candidates).Error
+	candidates, err := siteConfigStore.ByIndex(context.Background(), siteIndex)
 	if err != nil {
 		return nil, err
 	}
-
-	if len(candidates) == 0 && strings.TrimSpace(siteName) != "" {
-		err = model.UseDB().Where("site_index = ?", siteIndex).Order("updated_at desc, id desc").Find(&candidates).Error
-		if err != nil {
-			return nil, err
+	if name := strings.TrimSpace(siteName); name != "" {
+		named := make([]*model.SiteConfig, 0, len(candidates))
+		for _, candidate := range candidates {
+			if candidate.SiteName == name {
+				named = append(named, candidate)
+			}
+		}
+		if len(named) > 0 {
+			candidates = named
 		}
 	}
 
@@ -792,37 +811,81 @@ func findSiteConfigByIndex(siteIndex uint64, siteName, host, scheme string) (*mo
 	targetHost, _ := splitHostAndPort(host)
 	targetScheme := strings.ToLower(strings.TrimSpace(scheme))
 
-	for i := range candidates {
-		if strings.EqualFold(candidates[i].Host, host) {
-			return &candidates[i], nil
+	for _, candidate := range candidates {
+		if strings.EqualFold(candidate.Host, host) {
+			return candidate, nil
 		}
 	}
 
-	for i := range candidates {
-		candidateHost, _ := splitHostAndPort(candidates[i].Host)
+	for _, candidate := range candidates {
+		candidateHost, _ := splitHostAndPort(candidate.Host)
 		if candidateHost == targetHost {
-			if targetScheme == "" || strings.EqualFold(candidates[i].Scheme, targetScheme) {
-				return &candidates[i], nil
+			if targetScheme == "" || strings.EqualFold(candidate.Scheme, targetScheme) {
+				return candidate, nil
 			}
 		}
 	}
 
-	return &candidates[0], nil
+	return candidates[0], nil
 }
 
-// firstSiteConfig is First without GORM's "record not found" log line: the
-// lookups in getOrCreateSiteConfigForURL are expected to miss for every
-// secondary server_name (#2036).
-func firstSiteConfig(conds ...gen.Condition) (*model.SiteConfig, error) {
-	sc := query.SiteConfig
-	configs, err := sc.Where(conds...).Order(sc.ID).Limit(1).Find()
+// firstSiteConfigByKey returns the lowest-id config of one site key. It
+// searches the store's list instead of issuing a per-condition query: the node
+// module owns the rows and exposes them as a list, and the lookups in
+// getOrCreateSiteConfigForURL are expected to miss for every secondary
+// server_name (#2036).
+func firstSiteConfigByKey(siteKey string) (*model.SiteConfig, error) {
+	if siteKey == "" {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return firstSiteConfigMatching(func(config *model.SiteConfig) bool {
+		return config.SiteKey == siteKey
+	})
+}
+
+// firstSiteConfigByHostAndName returns the lowest-id config of one host and
+// site name.
+func firstSiteConfigByHostAndName(host, siteName string) (*model.SiteConfig, error) {
+	return firstSiteConfigMatching(func(config *model.SiteConfig) bool {
+		return config.Host == host && config.SiteName == siteName
+	})
+}
+
+// firstSiteConfigByHost returns the lowest-id config of one host.
+func firstSiteConfigByHost(host string) (*model.SiteConfig, error) {
+	return firstSiteConfigMatching(func(config *model.SiteConfig) bool {
+		return config.Host == host
+	})
+}
+
+// firstSiteConfigByUnkeyedHost returns the lowest-id legacy config of one host
+// that still has no stable site key.
+func firstSiteConfigByUnkeyedHost(host string) (*model.SiteConfig, error) {
+	return firstSiteConfigMatching(func(config *model.SiteConfig) bool {
+		return config.Host == host && config.SiteKey == ""
+	})
+}
+
+// firstSiteConfigMatching loads the config list once and returns the matching
+// row with the lowest id, mirroring an ordered First lookup.
+func firstSiteConfigMatching(match func(*model.SiteConfig) bool) (*model.SiteConfig, error) {
+	configs, err := siteConfigStore.List(context.Background())
 	if err != nil {
 		return nil, err
 	}
-	if len(configs) == 0 {
+	var found *model.SiteConfig
+	for _, config := range configs {
+		if !match(config) {
+			continue
+		}
+		if found == nil || config.ID < found.ID {
+			found = config
+		}
+	}
+	if found == nil {
 		return nil, gorm.ErrRecordNotFound
 	}
-	return configs[0], nil
+	return found, nil
 }
 
 // getOrCreateSiteConfigForURL gets or creates a site config for the given URL.
@@ -875,11 +938,10 @@ func getOrCreateSiteConfigForURL(siteName, rawURL string) *model.SiteConfig {
 		return config
 	}
 
-	// Not in cache, query database
-	sc := query.SiteConfig
-	siteConfig, err := firstSiteConfig(sc.SiteKey.Eq(tempConfig.SiteKey))
+	// Not in cache, query the store
+	siteConfig, err := firstSiteConfigByKey(tempConfig.SiteKey)
 	if err != nil {
-		siteConfig, err = firstSiteConfig(sc.SiteKey.Eq(legacySiteKey))
+		siteConfig, err = firstSiteConfigByKey(legacySiteKey)
 	}
 	if err != nil {
 		if tempConfig.SiteIndex > 0 {
@@ -890,11 +952,11 @@ func getOrCreateSiteConfigForURL(siteName, rawURL string) *model.SiteConfig {
 		}
 	}
 	if err != nil && strings.TrimSpace(siteName) != "" {
-		siteConfig, err = firstSiteConfig(sc.Host.Eq(tempConfig.Host), sc.SiteName.Eq(siteName))
+		siteConfig, err = firstSiteConfigByHostAndName(tempConfig.Host, siteName)
 	}
 	if err != nil {
 		// Lazily adopt a legacy record when it still has no stable key.
-		siteConfig, err = firstSiteConfig(sc.Host.Eq(tempConfig.Host), sc.SiteKey.Eq(""))
+		siteConfig, err = firstSiteConfigByUnkeyedHost(tempConfig.Host)
 		if err == nil {
 			fieldsToUpdate := map[string]any{
 				"site_key": tempConfig.SiteKey,
@@ -934,17 +996,18 @@ func getOrCreateSiteConfigForURL(siteName, rawURL string) *model.SiteConfig {
 			CheckFavicon:       true,
 		}
 
-		// Create the record in database
-		if err := sc.Create(newConfig); err != nil {
-			logger.Errorf("Failed to create site config for %s: %v", rawURL, err)
+		// Create the record in the store
+		stored, saveErr := siteConfigStore.Save(context.Background(), newConfig)
+		if saveErr != nil {
+			logger.Errorf("Failed to create site config for %s: %v", rawURL, saveErr)
 			// Return temp config with a fake ID to avoid crashes
 			tempConfig.ID = 0
 			return tempConfig
 		}
 
 		// Cache the new config
-		setCachedSiteConfig(tempConfig.SiteKey, newConfig)
-		return newConfig
+		setCachedSiteConfig(tempConfig.SiteKey, stored)
+		return stored
 	}
 
 	// Record exists, update only sitelist-linked fields.

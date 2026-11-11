@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/model"
-	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/uozi-tech/cosy/logger"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -465,11 +464,10 @@ func LoadSiteConfig(siteName, siteURL string) (*model.SiteConfig, error) {
 		return config, nil
 	}
 
-	// Not in cache, query database
-	sc := query.SiteConfig
-	config, err := sc.Where(sc.SiteKey.Eq(tempConfig.SiteKey)).First()
+	// Not in cache, query the store
+	config, err := firstSiteConfigByKey(tempConfig.SiteKey)
 	if err != nil {
-		config, err = sc.Where(sc.SiteKey.Eq(legacySiteKey)).First()
+		config, err = firstSiteConfigByKey(legacySiteKey)
 	}
 	if err != nil && tempConfig.SiteIndex > 0 {
 		config, err = findSiteConfigByIndex(tempConfig.SiteIndex, siteName, tempConfig.Host, tempConfig.Scheme)
@@ -478,10 +476,10 @@ func LoadSiteConfig(siteName, siteURL string) (*model.SiteConfig, error) {
 		}
 	}
 	if err != nil && strings.TrimSpace(siteName) != "" {
-		config, err = sc.Where(sc.Host.Eq(tempConfig.Host), sc.SiteName.Eq(siteName)).First()
+		config, err = firstSiteConfigByHostAndName(tempConfig.Host, siteName)
 	}
 	if err != nil && siteName == "" {
-		config, err = sc.Where(sc.Host.Eq(tempConfig.Host)).First()
+		config, err = firstSiteConfigByHost(tempConfig.Host)
 	}
 	if err != nil {
 		// Return default config if not found
