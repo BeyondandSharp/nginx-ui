@@ -12,12 +12,16 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentapi"
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/siteimport"
+	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/site"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
@@ -102,7 +106,24 @@ func (sc *SiteChecker) SetUpdateCallback(callback func([]*SiteInfo)) {
 	sc.onUpdateCallback = callback
 }
 
-// CollectSites collects URLs from enabled indexed sites only
+// siteInventory lists the files the local node owns. The nginx-management node
+// module is the owner of the site list; production reads its inventory, while
+// tests replace this seam to run without a module host.
+var siteInventory = func(ctx context.Context) ([]agentapi.InventoryEntry, error) {
+	return siteimport.Default().InventoryAll(ctx)
+}
+
+// readSiteConfigFile reads one site configuration file. The controller hosts
+// the local node, so the node's configuration files are the files of this
+// process.
+var readSiteConfigFile = nginx.ReadFile
+
+// CollectSites collects URLs from the enabled sites the local node owns.
+//
+// The source is the node-owned inventory, never the controller site index or
+// the controller site table. When the inventory or the node module is
+// unavailable the failure is logged and the collection is empty: the
+// controller has no fallback list of sites to collect from.
 func (sc *SiteChecker) CollectSites() {
 	reconcileSiteConfigSiteIDsOnce()
 	reconcileSiteConfigSiteIDsIfDirty()
@@ -114,24 +135,45 @@ func (sc *SiteChecker) CollectSites() {
 	// Clear existing sites
 	sc.sites = make(map[string]*SiteInfo)
 
-	// Get a thread-safe snapshot of indexed sites to avoid concurrent map access
-	indexedSites := site.GetAllIndexedSites()
+	entries, err := siteInventory(context.Background())
+	if err != nil {
+		logger.Errorf("Failed to read the local node site inventory: %v", err)
+	} else {
+		logger.Debugf("Found %d inventoried files", len(entries))
+		for _, entry := range entries {
+			if entry.Kind != "site" {
+				continue
+			}
+			// Only enabled sites have a sites-enabled entry. A maintenance site
+			// moved to its generated configuration is therefore skipped, exactly
+			// like the previous enabled-status check.
+			if !entry.Enabled {
+				logger.Debugf("Skipping site %s (disabled) - only collecting from enabled sites", entry.Name)
+				continue
+			}
 
-	// Debug: log indexed sites count
-	logger.Debugf("Found %d indexed sites", len(indexedSites))
+			path := strings.TrimSpace(entry.Path)
+			if path == "" {
+				logger.Warnf("Skipping site %s without a file path", entry.Name)
+				continue
+			}
+			siteName := filepath.Base(path)
+			content, err := readSiteConfigFile(path)
+			if err != nil {
+				logger.Errorf("Failed to read site config %s: %v", path, err)
+				continue
+			}
+			urls, err := site.ParseSiteURLs(path, content)
+			if err != nil {
+				logger.Errorf("Failed to parse site config %s: %v", path, err)
+				continue
+			}
 
-	// Collect URLs from indexed sites, but only from enabled sites
-	for siteName, indexedSite := range indexedSites {
-		// Check site status - only collect from enabled sites
-		siteStatus := site.GetSiteStatus(siteName)
-		if siteStatus != site.StatusEnabled {
-			logger.Debugf("Skipping site %s (status: %s) - only collecting from enabled sites", siteName, siteStatus)
-			continue
-		}
-
-		logger.Debugf("Processing enabled site: %s with %d URLs", siteName, len(indexedSite.Urls))
-		for _, url := range indexedSite.Urls {
-			if url != "" {
+			logger.Debugf("Processing enabled site: %s with %d URLs", siteName, len(urls))
+			for _, url := range urls {
+				if url == "" {
+					continue
+				}
 				logger.Debugf("Adding site URL: %s", url)
 				config := getOrCreateSiteConfigForURL(siteName, url)
 				protocol := "http" // default protocol

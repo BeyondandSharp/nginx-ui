@@ -62,6 +62,46 @@ func scanForSite(configPath string, content []byte) error {
 		return nil
 	}
 
+	urls, err := ParseSiteURLs(configPath, content)
+	if err != nil {
+		return err
+	}
+
+	siteIndex := Index{
+		Path:         configPath,
+		Content:      string(content),
+		Urls:         urls,
+		ProxyTargets: upstream.ParseProxyTargetsFromRawContent(string(content)),
+	}
+
+	// Only store if we found valid URLs or proxy targets
+	if len(siteIndex.Urls) > 0 || len(siteIndex.ProxyTargets) > 0 {
+		siteIndexMutex.Lock()
+		IndexedSites[filepath.Base(configPath)] = &siteIndex
+		siteIndexMutex.Unlock()
+	}
+
+	return nil
+}
+
+// siteIncludeStat and siteIncludeRead resolve an include directive while
+// parsing one site configuration. They default to the nginx target filesystem
+// helpers; tests replace them to parse include content without a real
+// filesystem.
+var (
+	siteIncludeStat = nginx.Stat
+	siteIncludeRead = nginx.ReadFile
+)
+
+// ParseSiteURLs returns the URLs published by one site configuration file. It
+// applies the site index's server_name/listen/return rules - including listen
+// directives a server block pulls in through an include file - and never reads
+// or writes the site index cache.
+//
+// configPath locates the configuration file: a relative include is resolved
+// against its directory first and then against the nginx configuration root,
+// and an include outside that root is ignored.
+func ParseSiteURLs(configPath string, content []byte) ([]string, error) {
 	// Regular expressions for server_name and listen directives
 	serverNameRegex := regexp.MustCompile(`(?m)^[ \t]*server_name\s+([^;#]+);`)
 	listenRegex := regexp.MustCompile(`(?m)^[ \t]*listen\s+([^;#]+);`)
@@ -72,7 +112,7 @@ func scanForSite(configPath string, content []byte) error {
 	baseAbs, err := filepath.Abs(baseDir)
 	if err != nil {
 		logger.Debugf("Failed to resolve base path for config %s: %v", configPath, err)
-		return err
+		return nil, err
 	}
 
 	allowedRoot := baseAbs
@@ -89,12 +129,7 @@ func scanForSite(configPath string, content []byte) error {
 	serverBlockRegex := regexp.MustCompile(`(?ms)server\s*\{[^\{]*((.*?\{.*?\})*?[^\}]*)\}`)
 	serverBlocks := serverBlockRegex.FindAllSubmatch(content, -1)
 
-	siteIndex := Index{
-		Path:         configPath,
-		Content:      string(content),
-		Urls:         []string{},
-		ProxyTargets: []ProxyTarget{},
-	}
+	urls := make([]string, 0)
 
 	// Map to track hosts, their SSL status and port
 	type hostInfo struct {
@@ -164,9 +199,9 @@ func scanForSite(configPath string, content []byte) error {
 			// Resolve relative paths: prefer same directory; fallback to nginx root (allowedRoot)
 			if !filepath.IsAbs(includePath) {
 				candidate := filepath.Join(baseDir, includePath)
-				if _, err := nginx.Stat(candidate); err != nil {
+				if _, err := siteIncludeStat(candidate); err != nil {
 					altCandidate := filepath.Join(allowedRoot, includePath)
-					if _, altErr := nginx.Stat(altCandidate); altErr == nil {
+					if _, altErr := siteIncludeStat(altCandidate); altErr == nil {
 						candidate = altCandidate
 					}
 				}
@@ -186,7 +221,7 @@ func scanForSite(configPath string, content []byte) error {
 				continue
 			}
 
-			includeContent, err := nginx.ReadFile(includeAbs)
+			includeContent, err := siteIncludeRead(includeAbs)
 			if err != nil {
 				logger.Debugf("Failed to read include file during site scan: %s, error: %v", includeAbs, err)
 				continue
@@ -307,20 +342,10 @@ func scanForSite(configPath string, content []byte) error {
 			url += ":" + strconv.Itoa(info.port)
 		}
 
-		siteIndex.Urls = append(siteIndex.Urls, url)
+		urls = append(urls, url)
 	}
 
-	// Parse proxy targets from the configuration content
-	siteIndex.ProxyTargets = upstream.ParseProxyTargetsFromRawContent(string(content))
-
-	// Only store if we found valid URLs or proxy targets
-	if len(siteIndex.Urls) > 0 || len(siteIndex.ProxyTargets) > 0 {
-		siteIndexMutex.Lock()
-		IndexedSites[filepath.Base(configPath)] = &siteIndex
-		siteIndexMutex.Unlock()
-	}
-
-	return nil
+	return urls, nil
 }
 
 // isValidDomain performs a basic validation of domain names

@@ -60,13 +60,12 @@ dispatches the claimed prefixes to the node module, and a missing module answers
 1. **Site snapshot read** - `site.snapshot` action on the node module plus a
    controller client (`internal/modules/nginxmanagement/nodesnapshot`) so
    readers no longer query the controller site tables.
-2. **Site navigation and health state** - the health-alert state and the site
-   configs/site index live in the node database (`sitecheck.state_*` and
-   `sitecheck.config_*`), and the site-check service no longer writes the
-   controller tables. The local navigation view no longer applies the
-   controller site-id filter (it is already the local node's set); the runtime
-   view still uses the controller-targeted ids until a node navigation read
-   exists.
+2. **Site navigation and health state** - the health-alert state, site configs
+   and the site list live in the node database (`sitecheck.state_*`,
+   `sitecheck.config_*`, `siteinventory`); the site-check service no longer reads
+   the controller site index or writes the controller tables, and the local
+   navigation view uses the node-owned set. The runtime view still uses the
+   controller-targeted ids until a node navigation read exists.
 3. **Ingress writes** - done for the record: ingress apply writes node-owned
    site rows through the `nginx-management-node` `sites.upsert` / `sites.delete_by_path`
    / `sites.get_by_path` actions on the local node, and no controller
@@ -91,7 +90,7 @@ dispatches the claimed prefixes to the node module, and a missing module answers
 | --- | --- | --- |
 | clustersync site enumeration | `query.Site` | done: node `site.snapshot` |
 | certificate usage / replica references | controller sites and streams | done: local node snapshot + `certs.get_by_path`, plus enabled runtime nodes scanned through `nginx-management-node` snapshots and agent file reads (30s cache); namespace sync ids still come from the controller namespace table |
-| sitecheck service | controller site/config tables and files | health-alert state and site configs/site index done (node actions); the in-memory site-check service still runs on the controller and site navigation is the remaining read |
+| sitecheck service | controller site/config tables and files | done for the local node: health-alert state, configs and the site list come from node actions/inventory (site files read on the local node); the in-memory service still runs on the controller. Runtime node navigation remains a gap |
 | site-navigation route | in-memory sitecheck service | local view no longer reads controller site ids (sitecheck service + node configs/state); runtime view still filters by controller-targeted ids until the runtime read moves to the node module |
 | ingress apply | controller site rows, controller files | done: site rows via node `sites.*` actions; files still rendered on the controller host (the local node) |
 

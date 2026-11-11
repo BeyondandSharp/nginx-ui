@@ -84,27 +84,23 @@ func SetUpdateCallback(callback func([]*SiteInfo)) {
 	}
 }
 
-// waitForSiteCollection waits for the cache scanner to collect sites with progressive backoff
+// waitForSiteCollection collects the sites of the local node. The source is
+// the node-owned inventory, not the cache scanner, but startup still retries
+// briefly because the module host can become available a moment after boot.
 func (s *Service) waitForSiteCollection(ctx context.Context) {
 	startTime := time.Now()
-	logger.Debug("Waiting for site collection to complete...")
+	logger.Debug("Collecting sites from the local node inventory...")
 
-	// First, wait for the initial cache scan to complete
-	// This is much more efficient than polling
-	logger.Debug("Waiting for initial cache scan to complete before site collection...")
-	cache.WaitForInitialScanComplete()
-	logger.Debugf("Initial cache scan completed after %v, now collecting sites", time.Since(startTime))
-
-	// Now collect sites - the cache scanning should have populated IndexedSites
 	s.checker.CollectSites()
 	siteCount := s.checker.GetSiteCount()
 	logger.Debugf("Site collection completed: found %d sites after %v", siteCount, time.Since(startTime))
 
-	// If no sites found after cache scan, do a brief fallback check
+	// The module host may not be ready yet; retry for a short while before
+	// proceeding with an empty site list.
 	if siteCount == 0 {
-		logger.Debug("No sites found after cache scan completion, doing fallback check...")
-		maxWaitTime := 10 * time.Second  // Reduced from 30s since cache scan already completed
-		checkInterval := 2 * time.Second // Reduced interval
+		logger.Debug("No sites found in the node inventory, retrying shortly...")
+		maxWaitTime := 10 * time.Second
+		checkInterval := 2 * time.Second
 
 		for {
 			// Check if context is cancelled
@@ -180,14 +176,13 @@ func (s *Service) Start() {
 
 	s.running = true
 
-	// Initial collection and check with delay to allow cache scanner to complete
+	// Initial collection and check with a short delay so the node module host
+	// and the router finish starting before the first network probe.
 	go kernel.Run(s.ctx, "sitecheck initial collection goroutine", func(ctx context.Context) {
 		sl := logger.NewSessionLogger(ctx)
 		sl.Debug("Started sitecheck initial collection goroutine")
-		// Give cache scanner more time to start up before checking
 		time.Sleep(5 * time.Second)
 
-		// Wait for cache scanner to collect sites with progressive backoff
 		s.waitForSiteCollection(s.ctx)
 		s.checker.ForceCheckAllSites(s.ctx)
 		sl.Debug("Sitecheck initial collection goroutine completed")
