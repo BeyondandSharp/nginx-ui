@@ -1016,9 +1016,26 @@ Remaining in the certificate track: the write/file route switch (import, add,
 modify, delete, download, self-signed), then removing the controller material
 copy and making the certificate table read-only.
 
+## 24. Executed site-check health state migration
+
+The site-check health-alert state is node-owned (commit `ee45d0ba`):
+
+| Step | Result |
+| --- | --- |
+| Node actions | `sitecheck.state_get` (absent row → `found:false`, not an error) and `sitecheck.state_upsert` (create/update by `site_key`, preserve id/created_at) on `nginx-management-node` |
+| Controller client | `internal/modules/nginxmanagement/sitecheckstate` ensures the module and local seed, dispatches with node key 0 and fails strictly |
+| Sitecheck | `evaluateSiteHealthAlert` persists through a store seam whose production default is the node client; controller `site_health_alert_states` is no longer written; threshold/cooldown/recovery notification logic and the alert mutex unchanged |
+| Action smoke | on a temporary node database: get → `found:false`; upsert → row id 1; get → `found:true` with the stored fields |
+| Deploy | controller and node artifact rebuilt and redeployed; UI 200, local/remote sites 200, local certs 200 |
+| Tests | full CI suite green; sitecheck/nodeserver/client/protocol packages green |
+
+Remaining in the sitecheck track: site configs and the site index still use the
+controller tables; migrating them (plus the navigation read) is the next slice
+before the controller table read-only transition.
+
 Remaining in this migration: the certificate write/file route switch; the
-nginx-management import/inventory surface; the site-check service and
-site-navigation reader; certificate usage and replica-reference readers; then
-the controller table read-only transition.
+nginx-management import/inventory surface; the site-check configs/site index
+and site-navigation reader; certificate usage and replica-reference readers;
+then the controller table read-only transition.
 
 
