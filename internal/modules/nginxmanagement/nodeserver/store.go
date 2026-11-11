@@ -104,6 +104,10 @@ type Store struct {
 	db      *gorm.DB
 	path    string
 	nodeKey string
+	// getenv is the environment the module host exported. The file actions
+	// resolve the node nginx tree from it, the same way the HTTP bootstrap
+	// maps the agent environment onto settings.NginxSettings.
+	getenv func(string) string
 
 	closeOnce sync.Once
 	closeErr  error
@@ -179,7 +183,7 @@ func Open(cfg Config) (*Store, error) {
 	// such as dns_credentials and acme_users out of the node database.
 	db.Config.IgnoreRelationshipsWhenMigrating = true
 
-	store := &Store{db: db, path: path, nodeKey: nodeKey}
+	store := &Store{db: db, path: path, nodeKey: nodeKey, getenv: getenv}
 	if err := store.prepare(); err != nil {
 		_ = store.Close()
 		return nil, err

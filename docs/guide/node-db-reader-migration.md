@@ -76,10 +76,11 @@ dispatches the claimed prefixes to the node module, and a missing module answers
    controller host, which is the local node; moving the render into a node file
    action is a later optimisation. The ingress policy and queue stay
    controller-owned.
-4. **Imports and inventory** - site/stream/access-list/snippet imports and the
-   inventory routes still write or read controller tables; move them to node
-   actions. The controller artifact is already retired, so the routes already
-   dispatch to the node module.
+4. **Imports and inventory** - site import and the local site inventory are
+   node-served (`sites.import`, `sites.inventory`): the handler reads the source
+   file from a runtime node and writes it through the local node module, with no
+   controller file or site-row write. Snippet/access-list/stream imports and
+   `GetNodeInventory` still need the same treatment.
 
 ## Track C - core readers
 

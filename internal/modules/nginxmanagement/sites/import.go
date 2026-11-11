@@ -1,6 +1,7 @@
 package sites
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	certpkg "github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/internal/moduleaudit"
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/siteimport"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -23,20 +25,55 @@ import (
 	"gorm.io/gorm"
 )
 
-// GetSiteInventory lists the configuration files that already exist on the
-// selected runtime node. It is a read-only inventory used by the explicit
-// import flow; nothing is written back automatically.
+// siteImportActions is the local node module an import writes through. The
+// test suite replaces it with a fake so no module has to be installed.
+type siteImportActions interface {
+	Import(ctx context.Context, request siteimport.ImportRequest) (siteimport.Site, error)
+	Inventory(ctx context.Context) ([]siteimport.Entry, error)
+}
+
+// siteImportModule targets the local full core (node key 0): imported files and
+// node site rows belong to the node, not to the controller.
+var siteImportModule siteImportActions = siteimport.Default()
+
+// siteImportSource reads the inventory and one file of the selected runtime
+// node. *agentclient.Client is the production implementation; a test replaces
+// siteImportTarget with a fake so no agent is needed.
+type siteImportSource interface {
+	Inventory(ctx context.Context) (*agentapi.Inventory, error)
+	ReadNodeFile(ctx context.Context, path string) (*agentapi.FilePayload, error)
+}
+
+// siteImportTarget resolves the runtime node and its file source. A local
+// request returns a nil source, matching the nodemodule dispatch convention.
+var siteImportTarget = func(c *gin.Context) (*model.Node, siteImportSource, error) {
+	node, client, err := nodemodule.Target(c)
+	if err != nil || client == nil {
+		return node, nil, err
+	}
+	return node, client, nil
+}
+
+// GetSiteInventory lists the configuration files an explicit import can adopt.
+// A runtime node answers from its agent inventory; the local full core answers
+// through the node module, so the controller no longer reports an empty
+// inventory for its own nginx tree. Nothing is written back automatically.
 func GetSiteInventory(c *gin.Context) {
-	_, client, err := nodemodule.Target(c)
+	_, source, err := siteImportTarget(c)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
 	}
-	if client == nil {
-		c.JSON(http.StatusOK, gin.H{"entries": []any{}})
+	if source == nil {
+		entries, err := siteImportModule.Inventory(c.Request.Context())
+		if err != nil {
+			cosy.ErrHandler(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"entries": entries})
 		return
 	}
-	inventory, err := client.Inventory(c.Request.Context())
+	inventory, err := source.Inventory(c.Request.Context())
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -151,25 +188,28 @@ type importSiteRequest struct {
 	NamespaceID uint64 `json:"namespace_id"`
 }
 
-// ImportSite adopts one file from the selected runtime node into the controller.
-// It creates the controller-side file/record once; later edits are pushed to
-// the node like any other site.
+// ImportSite adopts one file from the selected runtime node into the local
+// node's configuration tree. The selected runtime node is still the source: its
+// inventory locates the file and its agent reads the content. The destination
+// is the local node module (node key 0), which writes the file, creates the
+// enabled symlink and upserts the node-owned site row. The controller writes no
+// file and no site row here.
 func ImportSite(c *gin.Context) {
 	var request importSiteRequest
 	if !cosy.BindAndValid(c, &request) {
 		return
 	}
-	node, client, err := nodemodule.Target(c)
+	node, source, err := siteImportTarget(c)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
 	}
-	if client == nil || node == nil {
+	if source == nil || node == nil {
 		c.JSON(http.StatusBadRequest, gin.H{"message": "select a runtime node before importing"})
 		return
 	}
 
-	inventory, err := client.Inventory(c.Request.Context())
+	inventory, err := source.Inventory(c.Request.Context())
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -185,7 +225,7 @@ func ImportSite(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"message": "file is not in the node inventory"})
 		return
 	}
-	payload, err := client.ReadNodeFile(c.Request.Context(), entry.Path)
+	payload, err := source.ReadNodeFile(c.Request.Context(), entry.Path)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -196,62 +236,47 @@ func ImportSite(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid site name"})
 		return
 	}
-	availablePath, err := siteAvailablePath(name)
+	imported, err := siteImportModule.Import(c.Request.Context(), siteimport.ImportRequest{
+		Name:        name,
+		Content:     payload.Content,
+		Enabled:     entry.Enabled,
+		NamespaceID: request.NamespaceID,
+		Description: request.Description,
+		SyncNodeID:  node.ID,
+	})
 	if err != nil {
-		cosy.ErrHandler(c, err)
-		return
-	}
-	record, err := query.Site.Where(query.Site.Path.Eq(availablePath)).First()
-	if err == nil && record.ManagedBy != "" {
-		c.JSON(http.StatusConflict, gin.H{"message": "site is managed by an ingress and cannot be imported"})
-		return
-	}
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		cosy.ErrHandler(c, err)
-		return
-	}
-	if existing, readErr := os.ReadFile(availablePath); readErr == nil && string(existing) != payload.Content {
-		c.JSON(http.StatusConflict, gin.H{"message": "a different site file already exists in the controller; resolve it before importing"})
-		return
-	}
-	if err := nginx.WriteFile(availablePath, []byte(payload.Content), 0o644); err != nil {
-		cosy.ErrHandler(c, err)
-		return
-	}
-	if entry.Enabled {
-		enabledPath, err := siteEnabledPath(name)
-		if err == nil {
-			if _, statErr := os.Lstat(enabledPath); os.IsNotExist(statErr) {
-				_ = os.Symlink(availablePath, enabledPath)
-			}
-		}
-	}
-
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		record = &model.Site{Path: availablePath}
-		if err := model.UseDB().Create(record).Error; err != nil {
-			cosy.ErrHandler(c, err)
-			return
-		}
-	}
-	if request.NamespaceID != 0 {
-		if _, err := query.Namespace.Where(query.Namespace.ID.Eq(request.NamespaceID)).First(); err != nil {
-			cosy.ErrHandler(c, err)
-			return
-		}
-	}
-	record.NamespaceID = request.NamespaceID
-	record.Description = strings.TrimSpace(request.Description)
-	record.SyncNodeIDs = addNodeID(record.SyncNodeIDs, node.ID)
-	if err := model.UseDB().Save(record).Error; err != nil {
-		cosy.ErrHandler(c, err)
+		respondSiteImportError(c, err)
 		return
 	}
 	moduleaudit.Record("nginx-management", "site.import")
 	c.JSON(http.StatusOK, gin.H{
-		"site":     record,
+		"site": &model.Site{
+			Model:       model.Model{ID: imported.ID},
+			Path:        imported.Path,
+			NamespaceID: imported.NamespaceID,
+			Description: imported.Description,
+			ManagedBy:   imported.ManagedBy,
+		},
 		"warnings": siteImportWarnings(payload.Content),
 	})
+}
+
+// respondSiteImportError keeps the import conflict semantics: an ingress-owned
+// site or a different existing file is a conflict, an unsafe name or an empty
+// payload is a bad request, and every other failure is reported as-is.
+func respondSiteImportError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, siteimport.ErrInvalidName):
+		c.JSON(http.StatusBadRequest, gin.H{"message": "invalid site name"})
+	case errors.Is(err, siteimport.ErrInvalidContent):
+		c.JSON(http.StatusBadRequest, gin.H{"message": "site file is empty"})
+	case errors.Is(err, siteimport.ErrManagedByIngress):
+		c.JSON(http.StatusConflict, gin.H{"message": "site is managed by an ingress and cannot be imported"})
+	case errors.Is(err, siteimport.ErrImportConflict):
+		c.JSON(http.StatusConflict, gin.H{"message": "a different site file already exists in the controller; resolve it before importing"})
+	default:
+		cosy.ErrHandler(c, err)
+	}
 }
 
 var importDirective = regexp.MustCompile(`(?m)^\s*(include|ssl_certificate|ssl_certificate_key)\s+([^;]+);`)
@@ -305,17 +330,6 @@ func addNodeID(ids []uint64, nodeID uint64) []uint64 {
 		}
 	}
 	return append(ids, nodeID)
-}
-
-// siteAvailablePath resolves the controller-side sites-available path for name.
-// It mirrors site.ResolveAvailablePath without importing the whole site package
-// into this module.
-func siteAvailablePath(name string) (string, error) {
-	return filepath.Join(nginx.GetConfPath("sites-available"), name), nil
-}
-
-func siteEnabledPath(name string) (string, error) {
-	return filepath.Join(nginx.GetConfPath("sites-enabled"), name), nil
 }
 
 type importAccessListRequest struct {

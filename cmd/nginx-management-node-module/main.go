@@ -44,6 +44,9 @@
 //   - sitecheck.configs_by_index: return the configs of one site index.
 //   - sites.resolve_index: return the site row id of a resolved path, creating
 //     the row when the node has none.
+//   - sites.import: write one site file into the node nginx configuration tree,
+//     create the enabled symlink and upsert the node-owned site row.
+//   - sites.inventory: list the node-owned site files with their enabled state.
 //
 // Failures return {"ok":false,"error":"..."} and never panic.
 package main
@@ -177,6 +180,10 @@ func (h *nodeHandler) handle(ctx context.Context, req request) (response any) {
 		return h.handleSiteCheckConfigsByIndex(ctx, req.Params)
 	case nodeserver.ActionSiteResolveIndex:
 		return h.handleSiteResolveIndex(ctx, req.Params)
+	case nodeserver.ActionSiteImport:
+		return h.handleSiteImport(ctx, req.Params)
+	case nodeserver.ActionSiteInventory:
+		return h.handleSiteInventory(ctx, req.Params)
 	default:
 		return failure("unsupported action " + req.Action)
 	}
@@ -559,6 +566,50 @@ func (h *nodeHandler) handleSiteResolveIndex(ctx context.Context, params map[str
 		SiteName: stringParam(params, "site_name"),
 		Path:     stringParam(params, "path"),
 	})
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
+}
+
+// handleSiteImport writes one site file and its node-owned row. A refusal the
+// controller maps onto a 4xx response carries a stable code besides the
+// message.
+func (h *nodeHandler) handleSiteImport(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	var payload nodeserver.SiteImportParams
+	if err := decodeParams(params, &payload); err != nil {
+		return failure("decode " + nodeserver.ActionSiteImport + " payload: " + err.Error())
+	}
+	result, err := store.ImportSite(ctx, payload)
+	if err != nil {
+		envelope := failure(err.Error())
+		if code := nodeserver.SiteImportErrorCode(err); code != "" {
+			envelope["code"] = code
+		}
+		return envelope
+	}
+	return result
+}
+
+// handleSiteInventory lists the node-owned site files for the import flow.
+func (h *nodeHandler) handleSiteInventory(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	result, err := store.SiteInventory(ctx)
 	if err != nil {
 		return failure(err.Error())
 	}

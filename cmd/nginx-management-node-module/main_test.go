@@ -574,3 +574,97 @@ func TestProtocolSiteResolveIndex(t *testing.T) {
 	require.Equal(t, false, responses[3]["ok"], responses[3])
 	require.Contains(t, responses[3]["error"], "requires a path")
 }
+
+// The import action carries the controller's former file and site-row writes
+// over the protocol: the file lands in sites-available, the enabled symlink is
+// created and the inventory reports the enabled state.
+func TestProtocolSiteImportAndInventory(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	fixture.env[envWorker] = "1"
+	const content = "server {\n    listen 8082;\n    server_name imported.example;\n}\n"
+
+	importLine := requestLine(t, "sites.import", map[string]any{
+		"node_key":     "7",
+		"name":         "imported.example",
+		"content":      content,
+		"enabled":      true,
+		"namespace_id": 5,
+		"description":  "imported from edge",
+		"sync_node_id": 3,
+	})
+	inventoryLine := requestLine(t, "sites.inventory", map[string]any{"node_key": "7"})
+	responses := runProtocol(t, fixture.workerGetenv, importLine, inventoryLine)
+	require.Len(t, responses, 2)
+
+	imported := responses[0]
+	require.Equal(t, true, imported["ok"], imported)
+	site := imported["site"].(map[string]any)
+	availablePath := filepath.Join(fixture.nginxDir, "sites-available", "imported.example")
+	require.Equal(t, availablePath, site["path"])
+	require.EqualValues(t, 5, site["namespace_id"])
+	require.Equal(t, "imported from edge", site["description"])
+	require.Equal(t, "", site["managed_by"])
+	require.NotZero(t, site["id"])
+
+	written, err := os.ReadFile(availablePath)
+	require.NoError(t, err)
+	require.Equal(t, content, string(written))
+	target, err := os.Readlink(filepath.Join(fixture.nginxDir, "sites-enabled", "imported.example"))
+	require.NoError(t, err)
+	require.Equal(t, availablePath, target)
+
+	inventory := responses[1]
+	require.Equal(t, true, inventory["ok"], inventory)
+	entries := inventory["entries"].([]any)
+	require.Len(t, entries, 2)
+	byName := make(map[string]map[string]any, len(entries))
+	for _, item := range entries {
+		entry := item.(map[string]any)
+		byName[entry["name"].(string)] = entry
+	}
+	require.Equal(t, true, byName["imported.example"]["enabled"])
+	require.Equal(t, true, byName["example.com"]["enabled"])
+	require.Equal(t, "site", byName["imported.example"]["kind"])
+	require.Equal(t, filepath.Join(fixture.nginxDir, "sites-available", "imported.example"), byName["imported.example"]["path"])
+}
+
+// A refused import reports a stable code beside the message so the controller
+// can keep its 400/409 responses.
+func TestProtocolSiteImportRefusals(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	fixture.env[envWorker] = "1"
+	ownedPath := filepath.Join(fixture.nginxDir, "sites-available", "owned.example")
+
+	upsertOwned := requestLine(t, "sites.upsert", map[string]any{
+		"node_key": "7", "path": ownedPath, "managed_by": "ingress:demo",
+	})
+	managed := requestLine(t, "sites.import", map[string]any{
+		"node_key": "7", "name": "owned.example", "content": "server { listen 80; }\n",
+	})
+	unsafe := requestLine(t, "sites.import", map[string]any{
+		"node_key": "7", "name": "../escape", "content": "server { listen 80; }\n",
+	})
+	empty := requestLine(t, "sites.import", map[string]any{
+		"node_key": "7", "name": "empty.example", "content": "  \n",
+	})
+	conflict := requestLine(t, "sites.import", map[string]any{
+		"node_key": "7", "name": "example.com", "content": "server { listen 9999; }\n",
+	})
+	responses := runProtocol(t, fixture.workerGetenv, upsertOwned, managed, unsafe, empty, conflict)
+	require.Len(t, responses, 5)
+	require.Equal(t, true, responses[0]["ok"], responses[0])
+
+	require.Equal(t, false, responses[1]["ok"], responses[1])
+	require.Equal(t, "site_managed_by_ingress", responses[1]["code"])
+	require.NoFileExists(t, ownedPath)
+
+	require.Equal(t, false, responses[2]["ok"], responses[2])
+	require.Equal(t, "invalid_site_name", responses[2]["code"])
+	require.NoFileExists(t, filepath.Join(fixture.nginxDir, "escape"))
+
+	require.Equal(t, false, responses[3]["ok"], responses[3])
+	require.Equal(t, "invalid_site_content", responses[3]["code"])
+
+	require.Equal(t, false, responses[4]["ok"], responses[4])
+	require.Equal(t, "site_import_conflict", responses[4]["code"])
+}
