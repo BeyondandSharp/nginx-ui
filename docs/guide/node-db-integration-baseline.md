@@ -1332,7 +1332,23 @@ Remaining readers: the site-check site index / runtime site-navigation path.
 Remaining certificate work: the controller table read-only transition once
 issuance is node-owned.
 
-Remaining in this migration: the site-index/service read and runtime navigation;
-then the controller table read-only transition.
+## 41. Executed site-check site source migration
+
+The site-check site list now comes from node-owned inventory instead of the
+controller site index (commit `5d2418c5`):
+
+| Step | Result |
+| --- | --- |
+| Parser | `internal/site.ParseSiteURLs` exposes the existing scanForSite URL rules (server_name/listen/return, included listen files) without touching the cache; scanForSite uses it and keeps the cache behaviour |
+| Sitecheck | `CollectSites` reads the local node inventory (`siteimport.InventoryAll`, kind site and enabled), reads each configuration through `nginx.ReadFile` and parses URLs; the controller site index and controller site rows are no longer consulted. An inventory/module failure logs and yields no sites |
+| Service | no longer waits for the config-cache initial scan; startup keeps its short module-host retry |
+| Live check | deployed: the log reports "Found 3 inventoried files"; the local `default` site is enabled but its configuration has no usable URL (placeholder server_name), so the collected set is still empty. That is site data, not the index dependency |
+| Tests | parser (server_name/listen/redirect/includes/cache untouched), enabled-only inventory, multiple URLs, missing inventory, unreadable file, preserved config/probe state, refresh integration; full CI suite green |
+
+Remaining readers: the runtime-node site-navigation path. Remaining certificate
+work: the controller table read-only transition once issuance is node-owned.
+
+Remaining in this migration: the runtime-node site-navigation path; then the
+controller table read-only transition.
 
 
