@@ -588,11 +588,12 @@ func InitRouter() {
 			// renewal cron still enumerates controller certificate rows, so a
 			// record created or modified through these routes lives only on the
 			// node and is not auto-renewed until the renewal migration lands.
-			// The remaining file mutations and the self-signed/sync routes
+			// The remaining certificate file operations and the sync route
 			// still run in the cert-store controller artifact, and they keep
-			// the secure-session step-up gate they had as builtin routes.
-			// The revocation WebSocket stays core-owned on the WebSocket group
-			// below.
+			// the secure-session step-up gate they had as builtin routes. The
+			// self-signed generation and modification routes moved to the
+			// certificate node module below. The revocation WebSocket stays
+			// core-owned on the WebSocket group below.
 			migrated.GET("/certs", certnodehttp.ServeList)
 			migrated.GET("/certs/:id", certnodehttp.ServeGet)
 			migrated.POST("/certs/:id/download", certnodehttp.ServeDownload)
@@ -624,12 +625,20 @@ func InitRouter() {
 			migrated.PUT("/cert_sync",
 				middleware.RequireSecureSession(),
 				runtimeOrArtifact(certstore.SyncCertificate, modules.DispatchLegacy))
+			// The self-signed generation and modification routes own their
+			// records on the certificate node module. The node allocates the
+			// legacy id, so the create handler records metadata first and then
+			// updates the final paths and PEM pair; both handlers write the
+			// generated PEM through the node module only under the nginx
+			// configuration directories, reload nginx best-effort and sync
+			// replicas best-effort. They are local-node only: a runtime node
+			// cannot write the controller certificate files, so it answers 400.
 			migrated.POST("/self_signed_cert",
 				middleware.RequireSecureSession(),
-				runtimeOrArtifact(certstore.GenerateSelfSignedCert, modules.DispatchLegacy))
+				certnodehttp.ServeSelfSignedCreate)
 			migrated.POST("/self_signed_cert/:id",
 				middleware.RequireSecureSession(),
-				runtimeOrArtifact(certstore.ModifySelfSignedCert, modules.DispatchLegacy))
+				certnodehttp.ServeSelfSignedModify)
 
 			// The D3 material migration is an administrator action: it walks
 			// every controller certificate and copies the missing material to

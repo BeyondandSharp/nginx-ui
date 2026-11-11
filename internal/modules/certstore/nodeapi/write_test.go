@@ -36,6 +36,10 @@ func certificateWriteEnvelope(t *testing.T, legacyID int64, name string) []byte 
 			"must_staple":       true,
 			"dns_credential_id": 3,
 			"acme_user_id":      4,
+			"self_signed_config": map[string]any{
+				"ip_addresses":  []string{"127.0.0.1"},
+				"validity_days": 30,
+			},
 		},
 	}
 	raw, err := json.Marshal(map[string]any{"ok": true, "certificate": record})
@@ -246,6 +250,51 @@ func TestCreatePropagatesModuleFailure(t *testing.T) {
 	_, err := client.Create(context.Background(), nil, nil, sampleWriteRequest())
 	require.ErrorContains(t, err, "create certificate on node 0")
 	require.ErrorContains(t, err, "ssl_certificate_path")
+}
+
+// TestSelfSignedWriteMapsSelfSignedConfig covers the self-signed share of the
+// write mapping: auto_cert 3, an optional PEM pair left out of the metadata-only
+// create and payload.self_signed_config carried into the record and mapped back
+// into the response for the edit form.
+func TestSelfSignedWriteMapsSelfSignedConfig(t *testing.T) {
+	runner := &fakeRunner{statusCount: 1, createResponse: certificateWriteEnvelope(t, 51, "selfsigned.example.com")}
+	client := newTestClient(runner)
+	request := sampleWriteRequest()
+	request.AutoCert = 3
+	request.SSLCertificate = ""
+	request.SSLCertificateKey = ""
+	request.SelfSignedConfig = &SelfSignedConfig{
+		IPAddresses:  []string{"127.0.0.1", "::1"},
+		ValidityDays: 30,
+	}
+
+	certificate, err := client.Create(context.Background(), nil, nil, request)
+	require.NoError(t, err)
+
+	params := runner.params[1]
+	record, ok := params["record"].(certnode.SeedCertificate)
+	require.True(t, ok, "record parameter has type %T", params["record"])
+	require.Equal(t, 3, record.AutoCert)
+	require.NotContains(t, params, "certificate_pem", "a metadata-only create must not carry a PEM pair")
+	require.NotContains(t, params, "key_pem", "a metadata-only create must not carry a PEM pair")
+
+	var config SelfSignedConfig
+	require.NoError(t, json.Unmarshal(record.Payload["self_signed_config"], &config))
+	require.Equal(t, []string{"127.0.0.1", "::1"}, config.IPAddresses)
+	require.Equal(t, 30, config.ValidityDays)
+
+	require.NotNil(t, certificate.SelfSignedConfig)
+	require.Equal(t, []string{"127.0.0.1"}, certificate.SelfSignedConfig.IPAddresses)
+	require.Equal(t, 30, certificate.SelfSignedConfig.ValidityDays)
+}
+
+// TestOrdinaryWriteKeepsSelfSignedConfig pins the optional key: an ordinary
+// ACME write leaves payload.self_signed_config out so a node update keeps the
+// stored self-signed parameters of the record.
+func TestOrdinaryWriteKeepsSelfSignedConfig(t *testing.T) {
+	request := sampleWriteRequest()
+	request.SelfSignedConfig = nil
+	require.NotContains(t, certificateWritePayload(request), "self_signed_config")
 }
 
 // TestCreateOfNilClientRejects pins the nil guard of the adapter.

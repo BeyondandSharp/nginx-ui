@@ -45,6 +45,11 @@
 //     legacy id through certs.update and maps the result back. A missing record
 //     is reported as ErrNotFound, and an optional PEM pair replaces the recorded
 //     files under the caller's allowed roots.
+//   - A CertificateWrite may carry SelfSignedConfig. When it is set, the
+//     adapter writes payload.self_signed_config so the IP SANs and validity
+//     period of a self-signed record survive the update; an ordinary ACME write
+//     leaves it unset and therefore keeps the stored value. The node view maps
+//     the payload key back into the response for the edit form.
 //   - No mapped field is certificate material. certs.list and certs.get carry
 //     record metadata only, and this package never decodes a material field;
 //     the payload is read only for the known non-secret metadata keys. The

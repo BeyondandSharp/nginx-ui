@@ -4,11 +4,13 @@
 // GET /api/certs and GET /api/certs/:id are the read routes of the certificate
 // record surface, POST /api/certs creates a record, POST /api/certs/:id
 // modifies one, POST /api/certs/:id/download exports the certificate files,
-// DELETE /api/certs/:id removes one record and POST /api/cert_import records an
-// existing PEM pair. They no longer read or write the controller certificate
-// table or dispatch to the cert-store controller artifact: the selected node's
-// module answers certs.list, certs.get, certs.create, certs.update, certs.export,
-// certs.delete and certs.get_by_path, and the adapter package
+// DELETE /api/certs/:id removes one record, POST /api/cert_import records an
+// existing PEM pair, POST /api/self_signed_cert generates a self-signed record
+// and POST /api/self_signed_cert/:id re-issues one. They no longer read or write
+// the controller certificate table or dispatch to the cert-store controller
+// artifact: the selected node's module answers certs.list, certs.get,
+// certs.create, certs.update, certs.export, certs.delete and
+// certs.get_by_path, and the adapter package
 // internal/modules/certstore/nodeapi maps the node records to the controller
 // HTTP shape. The controller remains a pure reader and writer of the node
 // records here.
@@ -73,6 +75,31 @@
 // flags and deployment targets) are carried over from the matched record. The
 // import never writes a controller certificate row and always uses the local
 // transformer for the response.
+//
+// # Self-signed generation
+//
+// POST /api/self_signed_cert and POST /api/self_signed_cert/:id are local-node
+// only: the controller generates the key and certificate with
+// cert.GenerateSelfSigned / cert.RegenerateSelfSignedWithOptions and the node
+// writes the PEM pair, so a runtime node selection is refused with 400 because
+// it cannot write the controller certificate files. The body carries the name,
+// domains, IP SANs, key type, validity period and sync nodes; the controller
+// validates the SANs, key type, validity and name before any node action runs,
+// and records ip_addresses/validity_days in payload.self_signed_config so the
+// edit form and a later renewal keep them.
+//
+// The node allocates the transitional legacy id, so the create handler first
+// creates a metadata-only record (auto_cert = self-signed, issue_node_id 0,
+// provisional paths under the nginx ssl directory), then updates it with the
+// final "<nginx ssl>/<slug>_<legacy id>/fullchain.cer" and "private.key" paths
+// and the generated PEM pair. A failure at any step deletes the created record
+// and removes the partial directory, so a failed generation leaves neither an
+// orphan record nor orphan files. The modify handler reuses the stored paths
+// and key type, so sites pointing at the files keep working; the node update
+// keeps the uid and legacy id and replaces the name, domains, self-signed
+// parameters, sync nodes and PEM pair. Both handlers reload nginx and attempt
+// the transitional replica sync best-effort and always answer the local
+// transformer view with the final paths and self_signed_config.
 //
 // # Replica sync
 //

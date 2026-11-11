@@ -152,7 +152,11 @@ Landed on the current branch:
   resolves the local pair, reads the PEMs, updates an existing node record by
   `ssl_certificate_path` (carrying over its config) or creates one on the local
   node; runtime selection and outside-root pairs are rejected. Self-signed
-  creation still uses the controller artifact.
+  generation and re-issuance are node-served too: `POST /self_signed_cert`
+  creates a metadata record, generates the pair and updates it with the final
+  `<slug>_<legacy_id>` paths; `POST /self_signed_cert/:id` regenerates in place.
+  The cert-store artifact now only serves the remaining auxiliary routes
+  (discover, sync, parse-archive) until the controller table is retired.
 - **D1B engine**: `cert-store-node` now performs ACME renewal itself with
   lego v5. `renewal.run` receives a scoped capability (account key and
   registration, CA/proxy, HTTP-01 port or DNS-01 provider and env, bundle,

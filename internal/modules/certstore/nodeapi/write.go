@@ -75,6 +75,11 @@ type CertificateWrite struct {
 	EnableCommonName bool
 	// RevokeOld revokes the superseded certificate after a renewal.
 	RevokeOld bool
+	// SelfSignedConfig carries the self-signed generation parameters of a
+	// self-signed record: the IP SANs and the validity period. It is written
+	// into the record payload only when it is not nil, so an ordinary ACME
+	// write keeps the stored value of an existing record.
+	SelfSignedConfig *SelfSignedConfig
 	// AllowedRoots bounds the PEM pair write on the node. The HTTP handler
 	// fills it from the nginx configuration directories; an empty list keeps a
 	// supplied PEM pair unwritable.
@@ -221,6 +226,11 @@ func certificateWritePayload(request CertificateWrite) certshard.Payload {
 	add("disable_authoritative_ns_propagation", request.DisableAuthoritativeNSPropagation)
 	add("enable_common_name", request.EnableCommonName)
 	add("revoke_old", request.RevokeOld)
+	if request.SelfSignedConfig != nil {
+		// The self-signed parameters are optional: only a self-signed write
+		// owns them, so an ordinary write must not clear a stored value.
+		add("self_signed_config", request.SelfSignedConfig)
+	}
 	return payload
 }
 

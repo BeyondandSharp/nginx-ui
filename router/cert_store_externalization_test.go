@@ -365,6 +365,55 @@ func TestCertDeleteUsesTheCertificateNodeModule(t *testing.T) {
 	require.Equal(t, env.cert.Name, stored.Name)
 }
 
+// TestSelfSignedRoutesUseTheCertificateNodeModule proves POST
+// /api/self_signed_cert and POST /api/self_signed_cert/:id are registered on the
+// certificate node module instead of the cert-store controller artifact. The
+// local module is not installed in this fixture, so the strict answer is 409
+// with the module name; the artifact would otherwise have written a controller
+// certificate row.
+func TestSelfSignedRoutesUseTheCertificateNodeModule(t *testing.T) {
+	env := setupCertStoreExternalization(t)
+
+	require.Contains(t, certStoreRouteHandlerString(t, http.MethodPost, "/api/self_signed_cert"),
+		"nodehttp.ServeSelfSignedCreate")
+	require.Contains(t, certStoreRouteHandlerString(t, http.MethodPost, "/api/self_signed_cert/:id"),
+		"nodehttp.ServeSelfSignedModify")
+
+	body, err := json.Marshal(map[string]any{
+		"name":          "selfsigned.example.com",
+		"domains":       []string{"selfsigned.example.com"},
+		"ip_addresses":  []string{"127.0.0.1"},
+		"key_type":      "P256",
+		"validity_days": 30,
+	})
+	require.NoError(t, err)
+
+	before := certStoreControllerCertificateCount(t)
+	createResponse := certStoreRequest(t, http.MethodPost, "/api/self_signed_cert", body, env.token)
+	require.Equal(t, http.StatusConflict, createResponse.Code, createResponse.Body.String())
+	require.Contains(t, createResponse.Body.String(), "cert-store-node")
+	require.NotContains(t, createResponse.Body.String(), "-----BEGIN PRIVATE KEY-----")
+	require.Equal(t, before, certStoreControllerCertificateCount(t),
+		"the self-signed create route wrote a controller certificate row")
+	var created int64
+	require.NoError(t, model.UseDB().Model(&model.Cert{}).
+		Where("name = ?", "selfsigned.example.com").Count(&created).Error)
+	require.Zero(t, created, "the self-signed create route reached the cert-store controller artifact")
+
+	modifyResponse := certStoreRequest(t, http.MethodPost,
+		"/api/self_signed_cert/"+strconv.FormatUint(env.cert.ID, 10), body, env.token)
+	require.Equal(t, http.StatusConflict, modifyResponse.Code, modifyResponse.Body.String())
+	require.Contains(t, modifyResponse.Body.String(), "cert-store-node")
+	require.Equal(t, before, certStoreControllerCertificateCount(t),
+		"the self-signed modify route wrote a controller certificate row")
+
+	// The modify route never reads or writes the controller row, so the seeded
+	// name survives even though the write failed.
+	stored, err := query.Cert.FirstByID(env.cert.ID)
+	require.NoError(t, err, "the self-signed modify reached the controller artifact")
+	require.Equal(t, env.cert.Name, stored.Name)
+}
+
 // TestCertStoreRoutesRejectAnonymousAndInvalidTokens keeps the authentication
 // boundary of the migrated certificate prefix.
 func TestCertStoreRoutesRejectAnonymousAndInvalidTokens(t *testing.T) {
