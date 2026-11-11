@@ -1168,9 +1168,28 @@ Remaining certificate work: import and self-signed creation, the renewal/auto-ce
 enumeration switch to node records, material-copy removal and the read-only
 controller table transition.
 
+## 32. Executed node-only certificate renewal pass
+
+Node-only certificates (created through the node-served add route) are now in
+the automatic renewal loop (commit `a2d23cc6`):
+
+| Step | Result |
+| --- | --- |
+| Node scan | `nodeapi.ListAutoCert` pages `certs.list` with the auto_cert filter |
+| Due plan | `noderenewal.Plan` calls `renewal.plan` (threshold-based; no ARI for node-only records) |
+| Execution | `noderenewal.RenewRecord` dispatches `renewal.run` by uid/legacy/filename with the node-derived sealer key and a capability built from the node payload; no controller-row seeding or material migration |
+| Pass | after the controller-row loop, `internal/cert` scans the local node and every enabled runtime node, skips records covered by a controller row (prevents double renewal), renews due records, and logs/notifies each outcome without aborting; an unavailable module is skipped with a warning |
+| Controller rows | keep the existing ARI/threshold path and are never written by the node-only pass |
+| Live startup | the AutoCert worker's first run logs "Skip node-only certificate renewal on node 0: ... local module host is not available" because the worker starts before the local module host is initialised; later scheduled runs (every 30 minutes) see the host. UI 200 after deploy |
+| Tests | node list/plan/renew, dedupe against controller rows, due/not-due, disabled/offline node, failure continuation, notifications, module-unavailable skip; full CI suite green |
+
+No live ACME renewal was attempted (no test CA). Remaining certificate work:
+import and self-signed creation, then material-copy removal and the read-only
+controller table transition.
+
 Remaining in this migration: certificate import and self-signed creation; the
-renewal/auto-cert enumeration switch to node records; the nginx-management
-import/inventory surface; the site-index/service read and runtime navigation;
-the runtime-node usage reader; then the controller table read-only transition.
+nginx-management import/inventory surface; the site-index/service read and
+runtime navigation; the runtime-node usage reader; then the controller table
+read-only transition.
 
 
