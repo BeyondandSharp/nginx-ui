@@ -1187,7 +1187,25 @@ No live ACME renewal was attempted (no test CA). Remaining certificate work:
 import and self-signed creation, then material-copy removal and the read-only
 controller table transition.
 
-Remaining in this migration: certificate import and self-signed creation; the
+## 33. Executed certificate import route migration
+
+`POST /api/cert_import` now runs on the certificate node module (commit
+`e3654bc9`):
+
+| Step | Result |
+| --- | --- |
+| Handler | `nodehttp.ServeImport` resolves and validates the local certificate/key pair, reads the PEMs and writes through the local node module: an existing node record matched by `ssl_certificate_path` is updated (carrying over filename, challenge/profile, DNS/ACME refs, sync nodes and flags), otherwise one is created. The node validates the pair and records the fingerprint/file metadata |
+| Policy | runtime selection and pairs outside the nginx roots answer 400; module failures 409 naming cert-store-node; response is the local Transformer shape; no controller certificate row is written |
+| Router | `POST /cert_import` is node-served; discover, sync and self-signed routes remain on the controller artifact |
+| Live check | deployed controller: import of a missing path → 400 with the file error; local certificate reads and sites still 200 |
+| Tests | import handler, adapter seam and router tests; full CI suite green |
+
+Remaining certificate work: self-signed creation (generate/modify), then the
+controller material copy removal and read-only table transition. The
+nginx-management import/inventory surface and the site-index/runtime navigation
+remain from the other tracks.
+
+Remaining in this migration: certificate self-signed creation; the
 nginx-management import/inventory surface; the site-index/service read and
 runtime navigation; the runtime-node usage reader; then the controller table
 read-only transition.
