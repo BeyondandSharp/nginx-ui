@@ -1,0 +1,45 @@
+// Package nodeapi is the controller-side read adapter for the certificate
+// records owned by the cert-store-node module.
+//
+// The node database is the only persistent owner of certificate records, so a
+// controller reader asks the node module instead of the certificate table.
+// List and Get activate the module, seed the node database when it is still
+// empty, run certs.list or certs.get through the module runner and map the node
+// record view to the controller HTTP shape the certificate UI consumes. A
+// missing module or a failed seed is a hard error: this package has
+// deliberately no controller-table fallback.
+//
+// # Contract
+//
+//   - List maps one page of certs.list to ListResult. The transitional integer
+//     identity is payload.legacy_id; it is exposed as both legacy_id and id so
+//     the current HTTP surface keeps addressing records by integer id
+//     (decision D2B). The external identity uid is preserved, and node_key
+//     records the node the record was read from.
+//   - Get resolves one record by its transitional legacy id through certs.get,
+//     rejects a zero id and reports a missing record as ErrNotFound.
+//   - No mapped field is certificate material. certs.list and certs.get carry
+//     record metadata only, and this package never decodes a material field;
+//     the payload is read only for the known non-secret metadata keys.
+//
+// # Pagination total
+//
+// certs.list returns only the requested page. Its count field is the page
+// length, not a filter-aware total, and the only count action (certs.status)
+// counts every record on the node without honouring list filters, so it is not
+// a substitute. List therefore uses a total when the module returns one, and
+// otherwise reports the number of rows known through the requested page
+// (offset + page length): exact when the page is partial, a lower bound when
+// the page is full. A future module change that adds a filter-aware total to
+// certs.list is used without an adapter change.
+//
+// # Domain filter
+//
+// The node list action has no domain filter (its filters are name_like,
+// filename, status, auto_cert and issue_node_id). To keep page offsets and the
+// total consistent for a domain search, List scans the node list pages up to
+// maxDomainScanPages and matches the mapped domains case-insensitively. That
+// reads the node records instead of filtering them; a domain filter at scale
+// needs a module-side filter. A scan that exceeds the bound fails with
+// ErrDomainScanLimit instead of returning a truncated total.
+package nodeapi

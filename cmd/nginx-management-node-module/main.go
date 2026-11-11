@@ -21,6 +21,8 @@
 //     schema version.
 //   - db.reset: remove every node-owned record (test and debug use); the node
 //     key and the schema stay in place.
+//   - site.snapshot: return the node-owned site, stream, access-list and
+//     upstream records as stable, content-free JSON for a controller reader.
 //
 // Failures return {"ok":false,"error":"..."} and never panic.
 package main
@@ -127,6 +129,8 @@ func (h *nodeHandler) handle(ctx context.Context, req request) (response any) {
 		return h.handleStatus(ctx, req.Params)
 	case "db.reset":
 		return h.handleReset(ctx, req.Params)
+	case "site.snapshot":
+		return h.handleSiteSnapshot(ctx, req.Params)
 	default:
 		return failure("unsupported action " + req.Action)
 	}
@@ -255,6 +259,24 @@ func (h *nodeHandler) handleStatus(ctx context.Context, params map[string]any) a
 		return failure(err.Error())
 	}
 	return status
+}
+
+// handleSiteSnapshot returns the node-owned records a controller reader needs.
+// The snapshot never carries file contents.
+func (h *nodeHandler) handleSiteSnapshot(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	snapshot, err := store.Snapshot(ctx)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return snapshot
 }
 
 // handleReset removes the node-owned records. It is a test and debug action.

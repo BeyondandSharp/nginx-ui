@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/nodesnapshot"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
@@ -79,7 +80,7 @@ func SyncNodes(ctx context.Context, nodeIDs []uint64, scope Scope) (*Summary, er
 		return nil, ErrNoTargetNode
 	}
 
-	items, err := buildItems(scope, nil)
+	items, err := buildItems(ctx, scope, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +106,7 @@ func SyncNamespace(ctx context.Context, namespaceID uint64) (*Summary, error) {
 		return nil, ErrNamespaceHasNoNode
 	}
 
-	items, err := buildItems(Scope{Sites: true, Streams: true, Overwrite: true}, namespace)
+	items, err := buildItems(ctx, Scope{Sites: true, Streams: true, Overwrite: true}, namespace)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +118,7 @@ func SyncNamespace(ctx context.Context, namespaceID uint64) (*Summary, error) {
 
 // buildItems collects the local content matching the scope. When namespace is
 // set only its members are collected and they are tagged with its name.
-func buildItems(scope Scope, namespace *model.Namespace) ([]item, error) {
+func buildItems(ctx context.Context, scope Scope, namespace *model.Namespace) ([]item, error) {
 	var items []item
 	var managedFiles []ConfigFile
 	var managedItems []item
@@ -133,7 +134,7 @@ func buildItems(scope Scope, namespace *model.Namespace) ([]item, error) {
 	}
 
 	if scope.Sites {
-		siteItems, siteFiles, err := collectSiteItems(namespace, scope.Overwrite)
+		siteItems, siteFiles, err := collectSiteItems(ctx, namespace, scope.Overwrite)
 		if err != nil {
 			return nil, err
 		}
@@ -183,28 +184,52 @@ func buildItems(scope Scope, namespace *model.Namespace) ([]item, error) {
 	return items, nil
 }
 
-func collectSiteItems(namespace *model.Namespace, overwrite bool) ([]item, []ConfigFile, error) {
-	s := query.Site
-	stmt := s.Preload(s.Namespace)
-	if namespace != nil {
-		stmt = stmt.Where(s.NamespaceID.Eq(namespace.ID))
-	}
-
-	sites, err := stmt.Find()
+// localSiteSnapshot reads the local full core's site records from the node
+// database. It is a variable so tests can supply a fake snapshot without a
+// module host; the production value asks the nginx-management-node module and
+// never reads the controller site table.
+var localSiteSnapshot = func(ctx context.Context) ([]nodesnapshot.Site, error) {
+	node, client := nodesnapshot.LocalNode()
+	snapshot, err := nodesnapshot.Default().Snapshot(ctx, node, client)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
+	}
+	return snapshot.Sites, nil
+}
+
+// collectSiteItems enumerates the local full core's sites from the node
+// snapshot and reads their files from the paths the same host owns. A site
+// belongs to the selected namespace when the numeric namespace ids match.
+func collectSiteItems(ctx context.Context, namespace *model.Namespace, overwrite bool) ([]item, []ConfigFile, error) {
+	sites, err := localSiteSnapshot(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read local node site snapshot: %w", err)
 	}
 
+	var namespaces map[uint64]*model.Namespace
 	items := make([]item, 0, len(sites))
 	files := make([]ConfigFile, 0, len(sites))
-	for _, siteModel := range sites {
-		content, err := os.ReadFile(siteModel.Path)
+	for _, site := range sites {
+		if namespace != nil && site.NamespaceID != namespace.ID {
+			continue
+		}
+		siteNamespace := namespace
+		if siteNamespace == nil && site.NamespaceID != 0 {
+			if namespaces == nil {
+				namespaces, err = loadNamespacePolicies(ctx)
+				if err != nil {
+					return nil, nil, fmt.Errorf("read namespace policy: %w", err)
+				}
+			}
+			siteNamespace = namespaces[site.NamespaceID]
+		}
+		content, err := os.ReadFile(site.Path)
 		if err != nil {
-			logger.Debugf("cluster sync skips unreadable site %s: %v", siteModel.Path, err)
+			logger.Debugf("cluster sync skips unreadable site %s: %v", site.Path, err)
 			continue
 		}
 
-		name := filepath.Base(siteModel.Path)
+		name := filepath.Base(site.Path)
 		files = append(files, ConfigFile{
 			BaseDir: "sites-available",
 			Name:    name,
@@ -213,14 +238,30 @@ func collectSiteItems(namespace *model.Namespace, overwrite bool) ([]item, []Con
 		items = append(items, siteItem(
 			name,
 			string(content),
-			namespaceName(lo.Ternary(namespace != nil, namespace, siteModel.Namespace)),
-			postSyncAction(siteModel.Namespace),
-			siteEnabled(siteModel),
+			namespaceName(siteNamespace),
+			postSyncAction(siteNamespace),
+			siteEnabled(siteNamespace, site.Path, site.RemoteEnabled),
 			overwrite,
 		))
 	}
 
 	return items, files, nil
+}
+
+// loadNamespacePolicies reads the controller namespace policy the item builder
+// needs to render the post-sync action and the deployment intent of a site.
+// Namespaces stay controller-owned; the node snapshot carries only their ids.
+func loadNamespacePolicies(ctx context.Context) (map[uint64]*model.Namespace, error) {
+	n := query.Namespace
+	namespaces, err := n.WithContext(ctx).Find()
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[uint64]*model.Namespace, len(namespaces))
+	for _, namespace := range namespaces {
+		byID[namespace.ID] = namespace
+	}
+	return byID, nil
 }
 
 func collectStreamItems(namespace *model.Namespace, overwrite bool) ([]item, []ConfigFile, error) {
@@ -279,12 +320,12 @@ func postSyncAction(namespace *model.Namespace) string {
 
 // siteEnabled reports the deployment intent: remote namespaces keep it in the
 // database, local ones in the sites-enabled directory.
-func siteEnabled(siteModel *model.Site) bool {
-	if siteModel.Namespace.IsRemoteDeploy() {
-		return siteModel.RemoteEnabled
+func siteEnabled(namespace *model.Namespace, path string, remoteEnabled bool) bool {
+	if namespace.IsRemoteDeploy() {
+		return remoteEnabled
 	}
 
-	return enabledLinkExists("sites-enabled", filepath.Base(siteModel.Path))
+	return enabledLinkExists("sites-enabled", filepath.Base(path))
 }
 
 func streamEnabled(streamModel *model.Stream) bool {

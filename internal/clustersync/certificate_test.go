@@ -64,7 +64,8 @@ func TestBuildItemsPushesLoadedCertificatesBeforeSites(t *testing.T) {
 		t.Fatalf("create site: %v", err)
 	}
 
-	items, err := buildItems(Scope{Sites: true, Overwrite: true}, namespace)
+	stubLocalSiteSnapshot(t, snapshotSitesFromController(t, db))
+	items, err := buildItems(context.Background(), Scope{Sites: true, Overwrite: true}, namespace)
 	if err != nil {
 		t.Fatalf("build items: %v", err)
 	}

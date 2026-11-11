@@ -1,0 +1,103 @@
+# Remaining Node-Owned Reader Migration
+
+> Status: in progress. This page tracks the work left after the nginx-management
+> and certificate renewal cutovers: the certificate HTTP surface, the retirement
+> of the nginx-management controller artifact, and the core readers that still
+> read controller tables (ingress apply, clustersync, sitecheck/site-navigation
+> and certificate usage). It complements the
+> [Per-Node Database and Node-Owned Module Migration Plan](./node-db-migration-plan.md)
+> and the [Certificate Store and Renewal Node Migration](./cert-store-node-migration.md).
+
+## Ownership rule
+
+The node database is the only persistent owner of the node-owned records:
+sites, streams, access lists, upstreams, site-check configuration and health
+state, certificates, files and sealed material. The controller keeps
+configuration (namespaces, nodes, ACME accounts, DNS credentials, policy),
+aggregation and audit. A controller reader that needs node records asks the
+node module; when the module is unavailable the reader fails with a clear
+error, never with a controller-table fallback.
+
+## Track A - certificate HTTP surface
+
+The certificate record and file API still runs in the `cert-store` controller
+artifact against the controller database. The cutover moves it to
+`cert-store-node`:
+
+1. **Read adapter** - map the node record view (`certs.list/get`, integer
+   `legacy_id`, payload fields) to the controller HTTP shape the UI expects
+   (`id` = legacy id, no material). Groundwork package:
+   `internal/modules/certstore/nodeapi`.
+2. **Read switch** - dispatch `GET /api/certs` and `GET /api/certs/:id` to the
+   node module (local and runtime), with a strict 409 when it is unavailable;
+   keep `UsedBy`/deployment status from node site data once the site snapshot
+   is available.
+3. **File and write switch** - import, delete, modify, download and self-signed
+   operations run on the node; the controller artifact is retired for the
+   record surface. Material stays in the node database; file reads are node
+   actions.
+4. **Bulk material migration** - copy every remaining certificate resource to
+   its owning node, verify fingerprints, then remove the controller copy and
+   make the controller certificate table read-only.
+
+## Track B - nginx-management artifact retirement
+
+The controller artifact still claims the nginx-management prefixes but the
+router dispatches the claimed routes to `nginx-management-node`. The remaining
+surface is:
+
+1. **Site snapshot read** - `site.snapshot` action on the node module plus a
+   controller client (`internal/modules/nginxmanagement/nodesnapshot`) so
+   readers no longer query the controller site tables.
+2. **Site navigation and health state** - move the in-memory site-check service
+   (or its site/config data source) to node-owned records; navigation and
+   health-alert state become node reads.
+3. **Ingress writes** - ingress apply currently writes controller site rows and
+   renders files on the controller host. It must write through the node module
+   (record plus file) for the selected node; the ingress policy and queue stay
+   controller-owned.
+4. **Imports and inventory** - site/stream/access-list/snippet imports and the
+   inventory routes still write or read controller tables; move them to node
+   actions, then remove the controller artifact and its routes from the router.
+
+## Track C - core readers
+
+| Reader | Current source | Target |
+| --- | --- | --- |
+| clustersync site enumeration | `query.Site` | done: node `site.snapshot` |
+| certificate usage / replica references | controller sites and streams | node site/stream snapshot per node |
+| sitecheck service | controller site/config tables and files | node snapshot + node file reads |
+| site-navigation route | in-memory sitecheck service | node snapshot + health state |
+| ingress apply | controller site rows, controller files | node write action + node files |
+
+## Contracts
+
+- `site.snapshot` (node action): stable JSON snapshot of node-owned sites,
+  streams, access lists, upstreams and site-check state; no file contents.
+- `certs.list/get` (node action): node certificate records with `legacy_id`;
+  the controller adapter maps them to the HTTP shape; never returns material.
+- Write actions for ingress and imports: node-owned record plus file write in
+  one idempotent action, with the controller policy and audit kept outside.
+
+## Sequence
+
+1. `site.snapshot` + controller client; migrate clustersync (done: the action,
+   `internal/modules/nginxmanagement/nodesnapshot`, and the clustersync reader
+   are on the branch; the certificate read adapter groundwork
+   `internal/modules/certstore/nodeapi` landed with it). The clustersync test
+   seam projects controller rows onto the snapshot only in tests; production
+   reads the node module and fails strictly when it is unavailable.
+2. Certificate read adapter + read switch; bulk material migration.
+3. Ingress writes; imports/inventory; artifact retirement.
+4. Sitecheck service and site-navigation; certificate usage reader.
+5. Controller table read-only transition and cleanup.
+
+## Test strategy
+
+- Each slice: unit tests with a fake module runner (no live agent), existing
+  package tests kept green, full CI suite before publishing.
+- Integration: local Docker controller and the paired remote node
+  `192.168.2.30`; verify the reader works with the controller table empty and
+  the node snapshot populated, and that a missing module fails clearly.
+- Regression: the controller certificate table and site tables must not be
+  written by the migrated readers.
