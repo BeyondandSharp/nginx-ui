@@ -582,3 +582,31 @@ func TestPackageSelfSignedHandlersUseTheDefaultDispatcher(t *testing.T) {
 	require.Equal(t, 1, client.createCalls)
 	require.Equal(t, 1, client.updateCalls)
 }
+
+func TestBuildSelfSignedOptionsDomainsOnly(t *testing.T) {
+	body := selfSignedBody{Name: "smoke", Domains: []string{"smoke.example.com", "www.example.com"}, KeyType: "P256"}
+	options, failure := buildSelfSignedOptions(body)
+	if failure != "" {
+		t.Fatalf("unexpected validation failure: %s", failure)
+	}
+	if options.CommonName != "smoke.example.com" {
+		t.Fatalf("common name = %q, want the first domain", options.CommonName)
+	}
+	if len(options.IPAddresses) != 0 {
+		t.Fatalf("ip addresses = %v, want none", options.IPAddresses)
+	}
+	if len(options.DNSNames) != 2 {
+		t.Fatalf("dns names = %v, want two", options.DNSNames)
+	}
+}
+
+func TestBuildSelfSignedOptionsIPsOnly(t *testing.T) {
+	body := selfSignedBody{Name: "smoke", IPAddresses: []string{"127.0.0.2"}, KeyType: "P256"}
+	options, failure := buildSelfSignedOptions(body)
+	if failure != "" {
+		t.Fatalf("unexpected validation failure: %s", failure)
+	}
+	if options.CommonName != "127.0.0.2" {
+		t.Fatalf("common name = %q, want the first IP", options.CommonName)
+	}
+}

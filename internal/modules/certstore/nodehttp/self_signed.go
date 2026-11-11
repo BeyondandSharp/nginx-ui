@@ -228,9 +228,12 @@ func buildSelfSignedOptions(body selfSignedBody) (cert.SelfSignedOptions, string
 	if len(domains) == 0 && len(ipAddresses) == 0 {
 		return cert.SelfSignedOptions{}, cert.ErrSelfSignedNoSAN.Error()
 	}
-	commonName := ipAddresses[0]
-	if len(domains) > 0 {
+	var commonName string
+	switch {
+	case len(domains) > 0:
 		commonName = domains[0]
+	case len(ipAddresses) > 0:
+		commonName = ipAddresses[0]
 	}
 	validityDays := body.ValidityDays
 	if validityDays <= 0 {
