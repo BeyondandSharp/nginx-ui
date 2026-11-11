@@ -1,12 +1,14 @@
-// Package siteimport writes imported site, snippet, stream and access-list
-// files and rows through the nginx-management-node module. The node owns every
-// destination file and row, so the controller never writes either itself: a
-// missing module or an unseeded local node is a hard error and there is
-// deliberately no controller-table fallback.
+// Package siteimport reads node site data and writes imported site, snippet,
+// stream and access-list files and rows through the nginx-management-node
+// module. The node owns every destination file and row, so the controller never
+// writes either itself: a missing module or an unseeded local node is a hard
+// error and there is deliberately no controller-table fallback.
 //
-// The client always targets the local full core (node key 0). An explicit
-// import reads the selected runtime node through the agent, but the destination
-// is the node configuration tree of the controller itself.
+// Imports always target the local full core (node key 0). An explicit import
+// reads the selected runtime node through the agent, but the destination is the
+// node configuration tree of the controller itself. A navigation read targets
+// the selected node instead: the local full core uses node key 0 and a runtime
+// node uses its node id, so the node reads and probes its own nginx tree.
 package siteimport
 
 import (
@@ -36,6 +38,8 @@ const (
 	// ActionInventoryList lists every node nginx configuration file for the
 	// controller inventory view.
 	ActionInventoryList = "inventory.list"
+	// ActionNavigationList lists and probes the enabled site URLs of the node.
+	ActionNavigationList = "navigation.list"
 	// ActionSnippetImport writes one snippet file. A snippet is file-only.
 	ActionSnippetImport = "snippets.import"
 	// ActionStreamImport writes one stream file and its node-owned row.
@@ -150,6 +154,21 @@ type Entry struct {
 	Path    string `json:"path"`
 	Enabled bool   `json:"enabled"`
 	Kind    string `json:"kind"`
+}
+
+// NavigationEntry is one probed site URL of the node navigation view.
+type NavigationEntry struct {
+	SiteName       string `json:"site_name"`
+	Path           string `json:"path"`
+	URL            string `json:"url"`
+	Scheme         string `json:"scheme"`
+	Host           string `json:"host"`
+	Port           int    `json:"port"`
+	StatusCode     int    `json:"status_code"`
+	ResponseTimeMS int64  `json:"response_time_ms"`
+	Status         string `json:"status"`
+	LastChecked    int64  `json:"last_checked"`
+	Error          string `json:"error,omitempty"`
 }
 
 // SnippetImportRequest is one snippet import into the local node module.
@@ -374,6 +393,56 @@ func (c *Client) InventoryAll(ctx context.Context) ([]agentapi.InventoryEntry, e
 	}
 	if result.Entries == nil {
 		return []agentapi.InventoryEntry{}, nil
+	}
+	return result.Entries, nil
+}
+
+// Navigation reads the probed site navigation of the selected node. The node
+// module reads its own nginx tree and probes every enabled site URL, so the
+// controller never filters its local site-check feed by site ids.
+//
+// The module is activated first and every failure is returned unchanged: there
+// is no controller site fallback. The local full core uses node key 0; a
+// runtime node uses its node id, the same key the other node actions dispatch,
+// so one module worker keeps a single node binding.
+func (c *Client) Navigation(ctx context.Context, node *model.Node, client *agentclient.Client) ([]NavigationEntry, error) {
+	if c == nil {
+		return nil, errors.New("site import client is nil")
+	}
+	if err := c.ensureModule(ctx, node, client, ModuleName); err != nil {
+		return nil, fmt.Errorf("activate %s module: %w", ModuleName, err)
+	}
+	nodeKey := nodeseed.LocalNodeKey
+	if node != nil && node.Kind == model.NodeKindRuntime {
+		if node.ID == 0 {
+			// Node key zero addresses the local full core. A runtime node
+			// without an id would read the local node through the remote
+			// module.
+			return nil, errors.New("runtime node id is required")
+		}
+		nodeKey = nodeseed.NodeKey(node.ID)
+	}
+	raw, err := c.run.Run(ctx, node, client, ModuleName, ActionNavigationList, map[string]any{
+		"node_key": nodeKey,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read site navigation on node %s: %w", nodeKey, err)
+	}
+	if actionErr := nodeseed.ModuleActionError(raw); actionErr != nil {
+		return nil, fmt.Errorf("read site navigation on node %s: %w", nodeKey, actionErr)
+	}
+	var result struct {
+		OK      bool              `json:"ok"`
+		Entries []NavigationEntry `json:"entries"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, fmt.Errorf("decode site navigation of node %s: %w", nodeKey, err)
+	}
+	if !result.OK {
+		return nil, fmt.Errorf("node %s site navigation did not report ok", nodeKey)
+	}
+	if result.Entries == nil {
+		return []NavigationEntry{}, nil
 	}
 	return result.Entries, nil
 }

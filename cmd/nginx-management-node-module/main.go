@@ -195,6 +195,8 @@ func (h *nodeHandler) handle(ctx context.Context, req request) (response any) {
 		return h.handleSiteInventory(ctx, req.Params)
 	case nodeserver.ActionInventoryList:
 		return h.handleInventoryList(ctx, req.Params)
+	case nodeserver.ActionNavigationList:
+		return h.handleNavigationList(ctx, req.Params)
 	case nodeserver.ActionSnippetImport:
 		return h.handleSnippetImport(ctx, req.Params)
 	case nodeserver.ActionStreamImport:
@@ -645,6 +647,20 @@ func (h *nodeHandler) handleInventoryList(ctx context.Context, params map[string
 		return failure(err.Error())
 	}
 	result, err := store.InventoryList(ctx)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
+}
+
+// handleNavigationList probes the enabled site URLs of the node for the
+// dashboard navigation. It reads the node filesystem and network only, so it
+// never opens the node database.
+func (h *nodeHandler) handleNavigationList(ctx context.Context, params map[string]any) any {
+	if _, err := h.bind(params); err != nil {
+		return failure(err.Error())
+	}
+	result, err := nodeserver.NavigationList(ctx, h.getenv)
 	if err != nil {
 		return failure(err.Error())
 	}

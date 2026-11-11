@@ -3,14 +3,18 @@ package sites
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentclient"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/siteimport"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
-	"github.com/0xJacky/Nginx-UI/internal/nodescope"
+	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	internalsite "github.com/0xJacky/Nginx-UI/internal/site"
 	"github.com/0xJacky/Nginx-UI/internal/sitecheck"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -24,21 +28,65 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// GetSiteNavigation returns all sites for navigation dashboard
-func GetSiteNavigation(c *gin.Context) {
+// siteNavigationReader reads the probed navigation of a node through the
+// nginx-management-node module. Tests replace the two seams below so the
+// handler runs without a module host or an agent.
+type siteNavigationReader interface {
+	Navigation(ctx context.Context, node *model.Node, client *agentclient.Client) ([]siteimport.NavigationEntry, error)
+}
+
+// siteNavigationModule reads a runtime node's navigation through the node
+// module. siteimport.Default() always targets the local full core for imports,
+// so the handler replaces it with a fake in tests.
+var siteNavigationModule siteNavigationReader = siteimport.Default()
+
+// siteNavigationTarget resolves the selected runtime node and its agent client.
+// A local request returns nil for both, matching the nodemodule dispatch
+// convention.
+var siteNavigationTarget = func(c *gin.Context) (*model.Node, *agentclient.Client, error) {
+	return nodemodule.Target(c)
+}
+
+// siteNavigationLocal returns the local site-check view. The local view is
+// already the local node's set and needs no controller site-id filter.
+var siteNavigationLocal = func() []*sitecheck.SiteInfo {
 	service := sitecheck.GetService()
-	sites := service.GetSites()
-	// The local view is already the local node's site-check set: the service
-	// collects local enabled sites from the indexed configuration files, so it
-	// needs no controller site-id filter. A runtime node view still filters by
-	// the ids targeted at that node until the runtime navigation read moves to
-	// the node module.
-	nodeID, runtime := nodescope.RuntimeNodeID(c)
-	var allowed map[uint64]struct{}
-	if runtime {
-		allowed = nodescope.AllowedSiteIDs(nodeID, true)
+	if service == nil {
+		return []*sitecheck.SiteInfo{}
 	}
-	sites = filterNavigationSites(sites, runtime, allowed)
+	return service.GetSites()
+}
+
+// GetSiteNavigation returns all sites for navigation dashboard. The local full
+// core renders the site-check service view; a runtime node renders the probed
+// navigation of the node module, since the node owns its nginx tree and network
+// path. The runtime read needs no controller site-id filter: the node's enabled
+// site set is already the scope.
+//
+// The site navigation websocket (websocket.go) still filters its controller
+// side runtime feed by targeted site ids; moving that stream to the node module
+// is a separate step.
+func GetSiteNavigation(c *gin.Context) {
+	node, client, err := siteNavigationTarget(c)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+
+	var sites []*sitecheck.SiteInfo
+	if node == nil && client == nil {
+		sites = siteNavigationLocal()
+	} else {
+		entries, err := siteNavigationModule.Navigation(c.Request.Context(), node, client)
+		if err != nil {
+			cosy.ErrHandler(c, err)
+			return
+		}
+		sites = navigationEntriesToSiteInfos(entries)
+	}
+	if sites == nil {
+		sites = []*sitecheck.SiteInfo{}
+	}
 	if internalmcp.IsReadOnlyServiceTokenRequest(c) {
 		sites = redactSiteInfos(sites)
 	}
@@ -48,24 +96,42 @@ func GetSiteNavigation(c *gin.Context) {
 	})
 }
 
-// filterNavigationSites applies the node scope to a site-check feed. The local
-// view already is the local node's set and needs no controller site ids; a
-// runtime view keeps the targeted-site filter until the runtime navigation read
-// moves to the node module.
-func filterNavigationSites(sites []*sitecheck.SiteInfo, runtime bool, allowed map[uint64]struct{}) []*sitecheck.SiteInfo {
-	filtered := make([]*sitecheck.SiteInfo, 0, len(sites))
-	for _, site := range sites {
-		if site == nil {
-			continue
-		}
-		if runtime {
-			if _, ok := allowed[site.SiteID]; !ok {
-				continue
-			}
-		}
-		filtered = append(filtered, site)
+// navigationEntriesToSiteInfos maps the node module's probed navigation onto
+// the dashboard shape. The node probes are ordinary GETs, not the controller
+// health-check engine, so the health-check configuration stays empty and
+// effective health checks stay disabled.
+func navigationEntriesToSiteInfos(entries []siteimport.NavigationEntry) []*sitecheck.SiteInfo {
+	sites := make([]*sitecheck.SiteInfo, 0, len(entries))
+	for _, entry := range entries {
+		sites = append(sites, &sitecheck.SiteInfo{
+			SiteConfig: model.SiteConfig{
+				SiteName:           entry.SiteName,
+				Host:               net.JoinHostPort(entry.Host, strconv.Itoa(entry.Port)),
+				Port:               entry.Port,
+				Scheme:             entry.Scheme,
+				DisplayURL:         entry.URL,
+				HealthCheckEnabled: false,
+			},
+			Name:                        navigationEntryName(entry),
+			Status:                      entry.Status,
+			StatusCode:                  entry.StatusCode,
+			ResponseTime:                entry.ResponseTimeMS,
+			LastChecked:                 entry.LastChecked,
+			Error:                       entry.Error,
+			EffectiveHealthCheckEnabled: false,
+		})
 	}
-	return filtered
+	return sites
+}
+
+// navigationEntryName renders the dashboard display name of one node entry.
+// The local site-check view names a site by its URL host, so the runtime view
+// does the same.
+func navigationEntryName(entry siteimport.NavigationEntry) string {
+	if parsed, err := url.Parse(entry.URL); err == nil && parsed.Host != "" {
+		return parsed.Host
+	}
+	return entry.Host
 }
 
 // GetSiteNavigationStatus returns the status of site checking service

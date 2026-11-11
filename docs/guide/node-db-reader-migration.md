@@ -65,8 +65,10 @@ dispatches the claimed prefixes to the node module, and a missing module answers
    and the site list live in the node database (`sitecheck.state_*`,
    `sitecheck.config_*`, `siteinventory`); the site-check service no longer reads
    the controller site index or writes the controller tables, and the local
-   navigation view uses the node-owned set. The runtime view still uses the
-   controller-targeted ids until a node navigation read exists.
+   navigation view uses the node-owned set. A runtime navigation read calls
+   `navigation.list` on the node module (inventory + URL probes) and needs no
+   controller site ids; the navigation websocket still uses the controller-side
+   feed.
 3. **Ingress writes** - done for the record: ingress apply writes node-owned
    site rows through the `nginx-management-node` `sites.upsert` / `sites.delete_by_path`
    / `sites.get_by_path` actions on the local node, and no controller
@@ -91,7 +93,7 @@ dispatches the claimed prefixes to the node module, and a missing module answers
 | --- | --- | --- |
 | clustersync site/stream enumeration | `query.Site`/`query.Stream` | done: one node `site.snapshot` serves both collectors; namespace policy stays controller config |
 | certificate usage / replica references | controller sites and streams | done: local node snapshot + `certs.get_by_path`, plus enabled runtime nodes scanned through `nginx-management-node` snapshots and agent file reads (30s cache); namespace sync ids still come from the controller namespace table |
-| sitecheck service | controller site/config tables and files | done for the local node: health-alert state, configs and the site list come from node actions/inventory (site files read on the local node); the in-memory service still runs on the controller. Runtime node navigation remains a gap |
+| sitecheck service | controller site/config tables and files | done for the local node: health-alert state, configs and the site list come from node actions/inventory (site files read on the local node); the in-memory service still runs on the controller. Runtime navigation is node-owned too: `navigation.list` reads the node inventory and probes each URL, and the handler maps the result |
 | site-navigation route | in-memory sitecheck service | local view no longer reads controller site ids (sitecheck service + node configs/state); runtime view still filters by controller-targeted ids until the runtime read moves to the node module |
 | ingress apply | controller site rows, controller files | done: site rows via node `sites.*` actions; files still rendered on the controller host (the local node) |
 
