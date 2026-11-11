@@ -1259,9 +1259,28 @@ Remaining in this track: the local-node `GetNodeInventory` reader, the
 certificate material-copy removal/read-only transition, the site-index/runtime
 navigation reader and the runtime-node usage reader.
 
-Remaining in this migration: the certificate material-copy removal and read-only
-table transition; the local-node node inventory; the site-index/service read and
-runtime navigation; the runtime-node usage reader; then the controller table
-read-only transition.
+## 37. Executed controller material-copy removal
+
+The D3 cleanup can now drop the controller material copy after verification
+(commit `7e8de6ac`):
+
+| Step | Result |
+| --- | --- |
+| Option | `remove_controller_material` on `POST /api/cert_material/migrate`; after the migration flow a read-only `HasMaterial` probe gates the cleanup |
+| Cleanup | only the controller certificate `resource` column is cleared (SQL NULL through the model serializer); the row remains for ARI/scheduler orchestration and the certificate files stay. `updated_at` and every other column are untouched |
+| Dry run | with `remove_controller_material` + `dry_run` the result predicts `would_remove` and never writes; verification failure keeps the copy and marks the item failed |
+| Response | existing statuses plus `removed`/`would_remove` counters and per-item flags; no material in the result/logs |
+| Live check | deployed controller dry run returned `{"dry_run":true,"checked":0,...,"removed":0,"would_remove":0}` (empty certificate table); sites/certs still 200 |
+| Tests | DB-fixture tests verify the raw resource column is NULL, the row and other columns are unchanged, dry-run prediction/no-write, owner-without-material failure, skipped nodes keep the copy, mixed results; full CI suite green |
+
+Remaining in the certificate track: enforcing the controller certificate table
+read-only (including the auxiliary `cert_sync` route) and the aux discover/sync
+routes. Remaining readers: local-node `GetNodeInventory`, site index/runtime
+navigation and the runtime-node usage reader.
+
+Remaining in this migration: the controller certificate table read-only
+transition (including the auxiliary `cert_sync` route); the local-node node
+inventory; the site-index/service read and runtime navigation; the runtime-node
+usage reader; then the controller table read-only transition.
 
 
