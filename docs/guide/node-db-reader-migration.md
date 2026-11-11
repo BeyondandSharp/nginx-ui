@@ -83,7 +83,7 @@ dispatches the claimed prefixes to the node module, and a missing module answers
 | --- | --- | --- |
 | clustersync site enumeration | `query.Site` | done: node `site.snapshot` |
 | certificate usage / replica references | controller sites and streams | node site/stream snapshot per node |
-| sitecheck service | controller site/config tables and files | health-alert state done (node actions); site configs and the site index still read/write the controller tables |
+| sitecheck service | controller site/config tables and files | health-alert state and site configs/site index done (node actions); the in-memory site-check service still runs on the controller and site navigation is the remaining read |
 | site-navigation route | in-memory sitecheck service | node snapshot + health state |
 | ingress apply | controller site rows, controller files | done: site rows via node `sites.*` actions; files still rendered on the controller host (the local node) |
 

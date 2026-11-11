@@ -1033,9 +1033,29 @@ Remaining in the sitecheck track: site configs and the site index still use the
 controller tables; migrating them (plus the navigation read) is the next slice
 before the controller table read-only transition.
 
+## 25. Executed site-check config and site-index migration
+
+Site-check configs and site indexes are node-owned (commit `1bb29dd2`):
+
+| Step | Result |
+| --- | --- |
+| Node actions | `sitecheck.configs_list`, `config_upsert`, `config_update_fields` (sitelist columns only), `configs_delete_indexes`, `configs_delete_all`, `configs_by_index` and `sites.resolve_index` (reuse the existing site row, create via `sites.upsert`) |
+| Controller client | `internal/modules/nginxmanagement/sitecheckconfig` with the sitecheckstate seams; local node key 0, strict errors |
+| Sitecheck | `SiteConfigStore` seam defaults to the node client; config load/save/update/ordering/by-index and site-index resolution use it; the legacy controller-table repair helpers are skipped for node-backed stores (debug log observed: "Skipping site config reconciliation - site configs are owned by the node module") |
+| Action smoke | on a temporary node database: upsert → id 1, by-index returns the row, update_fields patches `display_url`, list returns the row, delete_all removes 1 |
+| Deploy | controller and node artifact rebuilt and redeployed; UI 200, local/remote sites 200, local certs 200; controller and node `site_configs` counts both 0 in this environment |
+| Tests | full CI suite green; nodeserver/protocol/client/sitecheck packages green |
+
+Migration note: `EnsureLocalSeeded` only seeds an empty node database. On a
+deployment whose local node database already existed when the controller
+`site_configs` rows were created, run a one-time `db.seed` for node key 0 (or
+reset the local node database) so those configs reach the node before this
+cutover; the environment here has no such rows. The in-memory site-check service
+still runs on the controller; moving the site-navigation read is the next slice.
+
 Remaining in this migration: the certificate write/file route switch; the
-nginx-management import/inventory surface; the site-check configs/site index
-and site-navigation reader; certificate usage and replica-reference readers;
-then the controller table read-only transition.
+nginx-management import/inventory surface; the site-navigation read; certificate
+usage and replica-reference readers; then the controller table read-only
+transition.
 
 
