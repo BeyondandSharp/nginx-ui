@@ -502,7 +502,10 @@ func setupStoredSecretReadEndpoints(t *testing.T) storedSecretReadState {
 	require.NoError(t, database.Create(domain).Error)
 
 	register := func(group *gin.RouterGroup) {
-		certstore.InitRouter(group)
+		// The certificate record routes moved to the cert-store-node module, so
+		// this middleware fixture mounts the retained detail handler it audits
+		// explicitly instead of the artifact router.
+		group.GET("/certs/:id", certstore.GetCert)
 		configapi.InitRouter(group)
 		dnsmodule.InitRouter(group)
 		sitesapi.InitRouter(group)

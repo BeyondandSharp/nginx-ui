@@ -5,23 +5,23 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// InitRouter registers the certificate store and its basic management routes.
+// InitRouter registers the auxiliary certificate store routes that still run in
+// the cert-store controller artifact: certificate recommendation, SSL
+// directory discovery and archive parsing.
+//
+// The certificate record surface moved to the cert-store-node module: list,
+// detail, download, add, modify, delete, import, sync and the self-signed
+// generation/modification routes are registered explicitly in the core as
+// nodehttp handlers. The artifact must not claim them, so the handlers that
+// used to answer them stay compiled in the package but are no longer mounted.
 func InitRouter(r *gin.RouterGroup) {
-	r.GET("certs", GetCertList)
-	r.GET("certs/:id", GetCert)
-	r.POST("certs/:id/download", DownloadCert)
+	// Recommendation only ranks stored certificate files, so it keeps the
+	// legacy authentication without the secure-session step-up gate.
 	r.POST("cert_recommendation", RecommendCert)
 	o := r.Group("", middleware.RequireSecureSession())
 	{
-		o.POST("certs", AddCert)
-		o.POST("certs/:id", ModifyCert)
-		o.DELETE("certs/:id", RemoveCert)
-		o.POST("cert_import", ImportExistingCert)
 		o.POST("cert_discover_new", DiscoverNewCerts)
 		o.POST("cert_parse_archive", ParseCertificateArchive)
-		o.PUT("cert_sync", SyncCertificate)
-		o.POST("self_signed_cert", GenerateSelfSignedCert)
-		o.POST("self_signed_cert/:id", ModifySelfSignedCert)
 	}
 }
 

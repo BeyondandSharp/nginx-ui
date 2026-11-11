@@ -60,8 +60,14 @@ func TestCertificateExportPreservesManagementTokenScopes(t *testing.T) {
 	certificate := &model.Cert{Name: "export-example", SSLCertificatePath: certPath, SSLCertificateKeyPath: keyPath}
 	require.NoError(t, database.Create(certificate).Error)
 	route := "/api/certs/" + strconv.FormatUint(certificate.ID, 10) + "/download"
+	// The download route moved to the certificate node module, so the retained
+	// controller handler is mounted explicitly here to keep testing the export
+	// token scopes and the node proxy path.
+	registerDownload := func(group *gin.RouterGroup) {
+		group.POST("/certs/:id/download", DownloadCert)
+	}
 	child := gin.New()
-	InitRouter(child.Group("/api", middleware.AuthRequired()))
+	registerDownload(child.Group("/api", middleware.AuthRequired()))
 	childServer := httptest.NewServer(child)
 	defer childServer.Close()
 	node := &model.Node{Name: "export-child", URL: childServer.URL, AuthMethod: model.NodeAuthMethodLegacy}
@@ -70,7 +76,7 @@ func TestCertificateExportPreservesManagementTokenScopes(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, database.Model(node).Update("encrypted_legacy_secret", encrypted).Error)
 	controller := gin.New()
-	InitRouter(controller.Group("/api", middleware.AuthRequired(), middleware.Proxy()))
+	registerDownload(controller.Group("/api", middleware.AuthRequired(), middleware.Proxy()))
 	request := func(router http.Handler, token, format string, remote bool) *httptest.ResponseRecorder {
 		t.Helper()
 		ctx, cancel := context.WithCancel(context.Background())

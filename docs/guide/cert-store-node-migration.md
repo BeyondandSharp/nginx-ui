@@ -17,7 +17,7 @@
 | --- | --- |
 | Node module | `cert-store-node` (`cmd/nginx-cert-store-node-module`) over `internal/nodedb` + `certshard`: `certs.seed/list/get/delete/status`, read-only `renewal.plan`; material sealed with the node Sealer |
 | Controller seeder | `internal/modules/certstore/nodeseed`: metadata by default, material only on request; idempotent, never writes the controller database |
-| Controller routes | the certificate store HTTP surface still runs in the `cert-store` controller artifact against the controller database |
+| Controller routes | the certificate record and file surface runs on `cert-store-node` through explicit core routes; the `cert-store` controller artifact serves only the auxiliary recommendation, discover and parse-archive routes |
 | Renewal | the controller cron (`internal/cron/auto_cert.go` → `cert.AutoCert`) decides with ARI/threshold and either renews locally or dispatches to `acme-node` on the node |
 | Controller data | `certs`, `certs.resource` (private key material), certificate files on the controller host |
 
@@ -159,8 +159,9 @@ Landed on the current branch:
   generation and re-issuance are node-served too: `POST /self_signed_cert`
   creates a metadata record, generates the pair and updates it with the final
   `<slug>_<legacy_id>` paths; `POST /self_signed_cert/:id` regenerates in place.
-  The cert-store artifact now only serves the remaining auxiliary routes
-  (discover, sync, parse-archive) until the controller table is retired.
+  The cert-store artifact now only serves the auxiliary recommendation,
+  discover and parse-archive routes; no certificate record, file, import, sync
+  or self-signed route remains registered on it.
 - **D1B engine**: `cert-store-node` now performs ACME renewal itself with
   lego v5. `renewal.run` receives a scoped capability (account key and
   registration, CA/proxy, HTTP-01 port or DNS-01 provider and env, bundle,
@@ -209,8 +210,11 @@ Known transitional limits (tracked in the migration plan):
    route cutover.
 2. The controller still reads the leaf through `acme-node` for the ARI
    decision; moving ARI into the node plan is part of the next step.
-3. The certificate HTTP routes still run in the `cert-store` controller
-   artifact; the read/write cutover depends on the D3 migration.
+3. The certificate record and file routes run on `cert-store-node`; the
+   `cert-store` controller artifact only serves the auxiliary recommendation,
+   discover and parse-archive routes. The controller certificate table stays
+   authoritative for the renewal cron and the read-only transition depends on
+   the D3 bulk migration.
 4. `renewal.run` and `certs.seed` dispatch with the module `action`
    permission (not `secrets`); the capability stays in memory, but a stronger
    audit grant is required before the read/write cutover.

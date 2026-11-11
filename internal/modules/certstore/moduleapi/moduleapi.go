@@ -1,7 +1,9 @@
 // Package moduleapi implements the cert-store controller artifact. It runs the
-// certificate store handlers that used to be compiled into the core inside the
-// artifact process, so uninstalling the artifact removes the certificate API
-// together with its files.
+// auxiliary certificate store handlers that used to be compiled into the core
+// (certificate recommendation, SSL directory discovery and archive parsing)
+// inside the artifact process. The certificate record and file routes are
+// served by the cert-store-node module instead, so the artifact does not
+// register them.
 //
 // The package is a transitional lift-and-shift: it links the core handler
 // package and rebuilds the minimum core state those handlers read (settings,
@@ -76,8 +78,8 @@ func NewFromEnv() (*Server, error) {
 }
 
 // New loads the core configuration and the existing database, then mounts the
-// certificate handlers on a private Gin engine under /api. It does not run a
-// migration or start a background service.
+// auxiliary certificate handlers on a private Gin engine under /api. It does
+// not run a migration or start a background service.
 func New(configPath string) (*Server, error) {
 	if strings.TrimSpace(configPath) == "" {
 		return nil, fmt.Errorf("%s is not set", ConfigPathEnv)
@@ -114,10 +116,11 @@ func New(configPath string) (*Server, error) {
 	cModel.RegisterModels(model.GenerateAllModel()...)
 	cModel.ResolvedModels()
 
-	// The handlers prefer the certificate record provider, exactly like the
-	// core. Register it on a broker owned by this process without a migration:
-	// the core owns the schema and has already applied it. This keeps the list
-	// filters, the version field and the secret encoding on the production path.
+	// The retained record handlers prefer the certificate record provider,
+	// exactly like the core. Register it on a broker owned by this process
+	// without a migration: the core owns the schema and has already applied it.
+	// This keeps the list filters, the version field and the secret encoding on
+	// the production path until the controller table is retired.
 	broker := storage.NewBroker()
 	if err := certstorestore.InitializeWithoutMigration(db, broker); err != nil {
 		return nil, fmt.Errorf("certificate storage provider: %w", err)

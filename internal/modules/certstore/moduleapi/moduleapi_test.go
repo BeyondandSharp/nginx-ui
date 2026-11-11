@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/model"
-	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -141,8 +140,9 @@ func TestNewRequiresAReadableConfiguration(t *testing.T) {
 	require.Error(t, err)
 }
 
-// TestServerServesTheCertificateAPI proves the artifact process can answer the
-// migrated handlers from a copy of the controller database and app.ini.
+// TestServerServesTheCertificateAPI proves the artifact process answers the
+// remaining auxiliary certificate routes from a copy of the controller database
+// and app.ini, and no longer answers a migrated certificate record route.
 func TestServerServesTheCertificateAPI(t *testing.T) {
 	fixture, confPath := newCertificateFixture(t)
 	before := schemaSnapshot(t, fixture.db)
@@ -150,56 +150,63 @@ func TestServerServesTheCertificateAPI(t *testing.T) {
 	server, err := New(confPath)
 	require.NoError(t, err)
 
-	list := server.Serve(context.Background(), Params{Method: http.MethodGet, Path: "/api/certs"})
-	require.Equal(t, http.StatusOK, list.Status, string(list.Body))
-	require.Contains(t, list.ContentType, "application/json")
-	var payload struct {
-		Data []struct {
-			ID   uint64 `json:"id"`
-			Name string `json:"name"`
-		} `json:"data"`
+	// Discovery scans the configured nginx ssl directory. The fixture pair is
+	// already recorded, so the authenticated request succeeds with a filtered
+	// candidate list.
+	discover := server.Serve(context.Background(), Params{
+		Method: http.MethodPost, Path: "/api/cert_discover_new", Body: "{}",
+	})
+	require.Equal(t, http.StatusOK, discover.Status, string(discover.Body))
+	var discovered struct {
+		Candidates []json.RawMessage `json:"candidates"`
 	}
-	require.NoError(t, json.Unmarshal(list.Body, &payload))
-	require.Len(t, payload.Data, 1)
-	require.Equal(t, fixture.cert.Name, payload.Data[0].Name)
+	require.NoError(t, json.Unmarshal(discover.Body, &discovered))
+	require.NotNil(t, discovered.Candidates)
 
-	// The artifact reads through the same certificate provider as the core, so
-	// the domain filter keeps matching the JSON domain list.
-	filtered := server.Serve(context.Background(), Params{
-		Method: http.MethodGet, Path: "/api/certs", Query: "domain=moduleapi",
+	// Recommendation reads the stored certificate records; the fixture pair has
+	// no matching SAN, so the route answers without a recommendation.
+	recommend := server.Serve(context.Background(), Params{
+		Method: http.MethodPost, Path: "/api/cert_recommendation",
+		Body: `{"domains":["moduleapi.example.com"]}`,
 	})
-	require.Equal(t, http.StatusOK, filtered.Status, string(filtered.Body))
-	require.NoError(t, json.Unmarshal(filtered.Body, &payload))
-	require.Len(t, payload.Data, 1)
-	require.Equal(t, fixture.cert.Name, payload.Data[0].Name)
+	require.Equal(t, http.StatusOK, recommend.Status, string(recommend.Body))
+	require.Contains(t, string(recommend.Body), `"certificate"`)
 
-	detail := server.Serve(context.Background(), Params{
-		Method: http.MethodGet, Path: "/api/certs/" + strconv.FormatUint(fixture.cert.ID, 10),
+	// Archive parsing is mounted but rejects a request without a multipart
+	// upload. The artifact transport sends a JSON content type, so a real upload
+	// cannot cross this seam; reaching the handler (not a 404) proves the route.
+	parse := server.Serve(context.Background(), Params{
+		Method: http.MethodPost, Path: "/api/cert_parse_archive",
 	})
-	require.Equal(t, http.StatusOK, detail.Status, string(detail.Body))
-	var certificate struct {
-		Name              string `json:"name"`
-		SSLCertificate    string `json:"ssl_certificate"`
-		SSLCertificateKey string `json:"ssl_certificate_key"`
+	require.Equal(t, http.StatusInternalServerError, parse.Status, string(parse.Body))
+	require.Contains(t, string(parse.Body), "invalid certificate archive")
+
+	// The migrated certificate record routes are no longer registered on the
+	// artifact: a misrouted dispatch answers 404 instead of reading or writing
+	// the controller table.
+	for _, target := range []struct{ method, path string }{
+		{http.MethodGet, "/api/certs"},
+		{http.MethodGet, "/api/certs/" + strconv.FormatUint(fixture.cert.ID, 10)},
+		{http.MethodPost, "/api/certs/" + strconv.FormatUint(fixture.cert.ID, 10) + "/download"},
+		{http.MethodPost, "/api/certs"},
+		{http.MethodPost, "/api/certs/" + strconv.FormatUint(fixture.cert.ID, 10)},
+		{http.MethodDelete, "/api/certs/" + strconv.FormatUint(fixture.cert.ID, 10)},
+		{http.MethodPost, "/api/cert_import"},
+		{http.MethodPut, "/api/cert_sync"},
+		{http.MethodPost, "/api/self_signed_cert"},
+		{http.MethodPost, "/api/self_signed_cert/" + strconv.FormatUint(fixture.cert.ID, 10)},
+	} {
+		response := server.Serve(context.Background(), Params{
+			Method: target.method, Path: target.path, Body: "{}",
+		})
+		require.Equal(t, http.StatusNotFound, response.Status,
+			"%s %s: %s", target.method, target.path, string(response.Body))
 	}
-	require.NoError(t, json.Unmarshal(detail.Body, &certificate))
-	require.Equal(t, fixture.cert.Name, certificate.Name)
-	require.Equal(t, string(fixture.certPEM), certificate.SSLCertificate)
-	require.Equal(t, string(fixture.keyPEM), certificate.SSLCertificateKey)
 
-	// A read-only service token keeps the certificate but never receives the
-	// stored private key; the core forwards that rule as action data.
-	readOnly := server.Serve(context.Background(), Params{
-		Method: http.MethodGet, Path: "/api/certs/" + strconv.FormatUint(fixture.cert.ID, 10),
-		ReadOnlyToken: true,
-	})
-	require.Equal(t, http.StatusOK, readOnly.Status, string(readOnly.Body))
-	require.NotContains(t, string(readOnly.Body), "PRIVATE KEY")
-	require.Contains(t, string(readOnly.Body), settings.RedactedSensitiveValue)
-
-	// A read-only token also stays outside the secure-session write gate.
+	// A read-only service token keeps the secure-session gate on the retained
+	// write-shaped route: discovery is a POST and needs write scope.
 	write := server.Serve(context.Background(), Params{
-		Method: http.MethodPost, Path: "/api/certs", Body: "{}", ReadOnlyToken: true,
+		Method: http.MethodPost, Path: "/api/cert_discover_new", Body: "{}", ReadOnlyToken: true,
 	})
 	require.Equal(t, http.StatusForbidden, write.Status, string(write.Body))
 	require.JSONEq(t, `{"message":"Service token write scope is required"}`, string(write.Body))

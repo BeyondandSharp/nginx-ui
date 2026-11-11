@@ -1,11 +1,11 @@
 # Remaining Node-Owned Reader Migration
 
 > Status: in progress. This page tracks the work left after the nginx-management
-> and certificate renewal cutovers: the certificate HTTP surface and the core
+> and certificate HTTP cutovers: the auxiliary certificate routes and the core
 > readers that still read controller tables (ingress apply, clustersync,
 > sitecheck/site-navigation and certificate usage). The nginx-management
 > controller artifact is retired and `nginx-management-node` owns the HTTP
-> surface. It complements the
+> surface; the `cert-store` artifact is auxiliary-only. It complements the
 > [Per-Node Database and Node-Owned Module Migration Plan](./node-db-migration-plan.md)
 > and the [Certificate Store and Renewal Node Migration](./cert-store-node-migration.md).
 
@@ -21,9 +21,10 @@ error, never with a controller-table fallback.
 
 ## Track A - certificate HTTP surface
 
-The certificate record and file API still runs in the `cert-store` controller
-artifact against the controller database. The cutover moves it to
-`cert-store-node`:
+The certificate record and file API moved from the `cert-store` controller
+artifact to `cert-store-node`. The artifact now serves only the auxiliary
+recommendation, discover and parse-archive routes; no certificate record or
+file route remains on it:
 
 1. **Read adapter** - done: `internal/modules/certstore/nodeapi` maps the node
    record view (`certs.list/get`, integer `legacy_id`, payload fields) to the
@@ -37,11 +38,11 @@ artifact against the controller database. The cutover moves it to
    `used_by` from the controller usage index); a runtime node returns the
    record fields only because its files are not on the controller. Pagination
    total is best-effort until the module exposes a filtered count.
-3. **File and write switch** - download, delete, add, modify, import,
-   self-signed, sync and the renewal node-only pass run on the node; the
-   remaining cert-store artifact routes are the read-only auxiliary discover,
-   parse-archive and recommendation handlers. Material stays in the node
-   database; file reads are node actions.
+3. **File and write switch** - done: download, delete, add, modify, import,
+   self-signed, sync and the renewal node-only pass run on the node. The
+   cert-store artifact now serves only the auxiliary discover, parse-archive
+   and recommendation handlers; it registers no certificate record or file
+   route. Material stays in the node database; file reads are node actions.
 4. **Bulk material migration** - `POST /api/cert_material/migrate` (admin,
    secure session, `dry_run` supported) walks every certificate to its owning
    node, seeds the resource and verifies the fingerprint; the lazy renewal path
