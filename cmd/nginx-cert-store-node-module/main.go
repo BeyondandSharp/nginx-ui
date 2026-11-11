@@ -29,6 +29,10 @@
 //     order_by and desc. Every record carries uid and legacy_id.
 //   - certs.get: read one record by uid, by filename, or by legacy_id as the
 //     last fallback.
+//   - certs.get_by_path: read the newest record configured for an
+//     ssl_certificate path. A missing record is reported with the stable code
+//     certificate_not_found, so the controller can fall back to the
+//     directory-name pairing instead of failing the sync.
 //   - certs.delete: delete one record by uid, or by filename, with an optional
 //     if_version guard.
 //   - certs.status: report the database path, counts, migration versions and
@@ -132,6 +136,8 @@ func handle(ctx context.Context, req request, getenv func(string) string) (respo
 		return actionList(ctx, req.Params, getenv)
 	case "certs.get":
 		return actionGet(ctx, req.Params, getenv)
+	case "certs.get_by_path":
+		return actionGetByPath(ctx, req.Params, getenv)
 	case "certs.delete":
 		return actionDelete(ctx, req.Params, getenv)
 	case "certs.status":
@@ -210,6 +216,34 @@ func actionGet(ctx context.Context, params map[string]any, getenv func(string) s
 	defer node.Close()
 	cert, err := node.Get(ctx, query)
 	if err != nil {
+		return failure(err.Error())
+	}
+	return map[string]any{"ok": true, "certificate": cert}
+}
+
+// actionGetByPath returns the newest certificate record configured for an
+// ssl_certificate path. A missing record is a normal outcome of the reader, so
+// it is reported with certnode.CodeCertificateNotFound instead of a plain
+// failure; the controller then falls back to the directory-name pairing.
+func actionGetByPath(ctx context.Context, params map[string]any, getenv func(string) string) any {
+	var query certnode.PathQuery
+	if err := certnode.DecodeParams(params, &query); err != nil {
+		return failure(err.Error())
+	}
+	node, err := openNode(ctx, params, getenv)
+	if err != nil {
+		return failure(err.Error())
+	}
+	defer node.Close()
+	cert, err := node.GetByPath(ctx, query)
+	if err != nil {
+		if certnode.IsNotFound(err) {
+			return map[string]any{
+				"ok":    false,
+				"error": err.Error(),
+				"code":  certnode.CodeCertificateNotFound,
+			}
+		}
 		return failure(err.Error())
 	}
 	return map[string]any{"ok": true, "certificate": cert}

@@ -2,6 +2,7 @@ package certnode
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,6 +66,19 @@ type GetQuery struct {
 	// stored in payload.legacy_id.
 	LegacyID *int64 `json:"legacy_id,omitempty"`
 }
+
+// PathQuery selects one certificate record for certs.get_by_path.
+type PathQuery struct {
+	// Path is the ssl_certificate file path configured on the record. The
+	// lookup is an exact match, like the controller certificate table read it
+	// replaces.
+	Path string `json:"path"`
+}
+
+// CodeCertificateNotFound is the stable error code of a not-found
+// certs.get_by_path result. It lets a controller reader tell a missing record
+// from a module failure and fall back to the directory-name pairing.
+const CodeCertificateNotFound = "certificate_not_found"
 
 // DeleteQuery selects one certificate record for certs.delete.
 type DeleteQuery struct {
@@ -193,6 +207,52 @@ func (n *Node) Get(ctx context.Context, query GetQuery) (CertView, error) {
 		return n.getByLegacyID(ctx, *query.LegacyID)
 	}
 	return CertView{}, errors.New("params.uid, params.filename or params.legacy_id is required")
+}
+
+// IsNotFound reports whether err means the node holds no matching certificate
+// record. It unwraps the certshard not-found sentinel the queries return.
+func IsNotFound(err error) bool {
+	return errors.Is(err, certshard.ErrNotFound)
+}
+
+// GetByPath returns the newest certificate record configured for an
+// ssl_certificate path. The newest updated_at wins and the uid descending
+// breaks a tie, so a controller reader can pair certificate and key directives
+// with the record the configuration was last written for.
+func (n *Node) GetByPath(ctx context.Context, query PathQuery) (CertView, error) {
+	path := strings.TrimSpace(query.Path)
+	if path == "" {
+		return CertView{}, errors.New("params.path is required")
+	}
+	uid, err := n.uidByCertificatePath(ctx, path)
+	if err != nil {
+		return CertView{}, err
+	}
+	cert, err := n.store.Get(ctx, uid)
+	if err != nil {
+		return CertView{}, err
+	}
+	return newCertView(cert)
+}
+
+// uidByCertificatePath returns the uid of the newest record configured for the
+// certificate path. The shard list contract has no path filter and no
+// updated_at ordering, so the lookup reads the matching uid from the
+// certificate table directly and loads the record itself through the store, so
+// payload and file metadata stay on the store read path. updated_at is stored
+// as an RFC 3339 UTC string, so its lexical order is its chronological order.
+func (n *Node) uidByCertificatePath(ctx context.Context, path string) (string, error) {
+	var uid string
+	err := n.store.DB().SQL().QueryRowContext(ctx,
+		"SELECT uid FROM certificates WHERE ssl_certificate_path = ? ORDER BY updated_at DESC, uid DESC LIMIT 1",
+		path).Scan(&uid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("%w: ssl_certificate_path %q", certshard.ErrNotFound, path)
+	}
+	if err != nil {
+		return "", fmt.Errorf("read certificate record of ssl_certificate_path %q: %w", path, err)
+	}
+	return uid, nil
 }
 
 // MaterialStatus is the material probe certs.material_status returns. It never

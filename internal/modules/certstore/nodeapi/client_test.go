@@ -57,6 +57,9 @@ type fakeRunner struct {
 	listIndex     int
 	// getResponse is returned by certs.get. Empty means record not found.
 	getResponse []byte
+	// getByPathResponse is returned by certs.get_by_path. Empty means record
+	// not found with the stable certificate_not_found code.
+	getByPathResponse []byte
 	// runErr fails every action when set.
 	runErr error
 
@@ -97,6 +100,11 @@ func (f *fakeRunner) Run(_ context.Context, node *model.Node, client *agentclien
 			return []byte(`{"ok":false,"error":"certshard: certificate record not found"}`), nil
 		}
 		return f.getResponse, nil
+	case ActionGetByPath:
+		if f.getByPathResponse == nil {
+			return []byte(`{"ok":false,"error":"certshard: certificate record not found: ssl_certificate_path","code":"certificate_not_found"}`), nil
+		}
+		return f.getByPathResponse, nil
 	default:
 		return nil, fmt.Errorf("unexpected action %s", action)
 	}
@@ -525,6 +533,105 @@ func TestGetRejectsMismatchedLegacyID(t *testing.T) {
 	client := newTestClient(runner)
 	_, err := client.Get(context.Background(), nil, nil, 55)
 	require.ErrorContains(t, err, "returned certificate 56")
+}
+
+func TestGetByPath(t *testing.T) {
+	runner := &fakeRunner{
+		statusCount: 1,
+		getByPathResponse: []byte(`{"ok":true,"certificate":{
+			"uid":"uid-77","legacy_id":77,"name":"example",
+			"filename":"example.conf",
+			"ssl_certificate_path":"/etc/nginx/ssl/example/fullchain.cer",
+			"ssl_certificate_key_path":"/etc/nginx/ssl/example/private.key",
+			"key_type":"EC256","payload":{"must_staple":true}
+		}}`),
+	}
+	client := newTestClient(runner)
+
+	certificate, err := client.GetByPath(context.Background(), nil, nil, "/etc/nginx/ssl/example/fullchain.cer")
+	require.NoError(t, err)
+	require.Equal(t, []string{nodeseed.ActionStatus, ActionGetByPath}, runner.actions)
+	require.Equal(t, nodeseed.LocalNodeKey, runner.params[1]["node_key"])
+	require.Equal(t, "/etc/nginx/ssl/example/fullchain.cer", runner.params[1]["path"])
+	require.EqualValues(t, 77, certificate.LegacyID)
+	require.Equal(t, "uid-77", certificate.UID)
+	require.Equal(t, nodeseed.LocalNodeKey, certificate.NodeKey)
+	require.Equal(t, "/etc/nginx/ssl/example/fullchain.cer", certificate.SSLCertificatePath)
+	require.Equal(t, "/etc/nginx/ssl/example/private.key", certificate.SSLCertificateKeyPath)
+	require.Equal(t, "EC256", certificate.KeyType)
+	require.True(t, certificate.MustStaple)
+}
+
+func TestGetByPathSeedsLocalNodeBeforeReading(t *testing.T) {
+	newControllerDB(t)
+	runner := &fakeRunner{
+		statusCount: 0,
+		getByPathResponse: []byte(`{"ok":true,"certificate":{
+			"uid":"uid-78","ssl_certificate_path":"/etc/nginx/ssl/example/fullchain.cer"
+		}}`),
+	}
+	client := newTestClient(runner)
+
+	_, err := client.GetByPath(context.Background(), nil, nil, "/etc/nginx/ssl/example/fullchain.cer")
+	require.NoError(t, err)
+	require.Equal(t, []string{nodeseed.ActionStatus, nodeseed.ActionSeed, ActionGetByPath}, runner.actions)
+	require.Equal(t, nodeseed.LocalNodeKey, runner.params[1]["node_key"])
+}
+
+func TestGetByPathReportsMissingRecord(t *testing.T) {
+	t.Run("module reports the not-found code", func(t *testing.T) {
+		runner := &fakeRunner{statusCount: 1}
+		client := newTestClient(runner)
+		_, err := client.GetByPath(context.Background(), nil, nil, "/etc/nginx/ssl/missing.pem")
+		require.ErrorIs(t, err, ErrNotFound)
+		require.ErrorContains(t, err, "ssl_certificate_path")
+	})
+	t.Run("module returns no certificate", func(t *testing.T) {
+		runner := &fakeRunner{statusCount: 1, getByPathResponse: []byte(`{"ok":true}`)}
+		client := newTestClient(runner)
+		_, err := client.GetByPath(context.Background(), nil, nil, "/etc/nginx/ssl/missing.pem")
+		require.ErrorIs(t, err, ErrNotFound)
+	})
+	t.Run("module only reports a textual not-found error", func(t *testing.T) {
+		runner := &fakeRunner{
+			statusCount:       1,
+			getByPathResponse: []byte(`{"ok":false,"error":"certshard: certificate record not found"}`),
+		}
+		client := newTestClient(runner)
+		_, err := client.GetByPath(context.Background(), nil, nil, "/etc/nginx/ssl/missing.pem")
+		require.ErrorIs(t, err, ErrNotFound)
+	})
+}
+
+func TestGetByPathRejectsInvalidPath(t *testing.T) {
+	runner := &fakeRunner{statusCount: 1}
+	client := newTestClient(runner)
+	_, err := client.GetByPath(context.Background(), nil, nil, "   ")
+	require.ErrorIs(t, err, ErrInvalidPath)
+	require.Empty(t, runner.actions)
+}
+
+func TestGetByPathRejectsMismatchedPath(t *testing.T) {
+	runner := &fakeRunner{
+		statusCount: 1,
+		getByPathResponse: []byte(`{"ok":true,"certificate":{
+			"uid":"uid-79","ssl_certificate_path":"/etc/nginx/ssl/other/fullchain.cer"
+		}}`),
+	}
+	client := newTestClient(runner)
+	_, err := client.GetByPath(context.Background(), nil, nil, "/etc/nginx/ssl/example/fullchain.cer")
+	require.ErrorContains(t, err, "returned certificate at path")
+}
+
+func TestGetByPathPropagatesFailure(t *testing.T) {
+	runner := &fakeRunner{
+		statusCount:       1,
+		getByPathResponse: []byte(`{"ok":false,"error":"certificate node database is locked"}`),
+	}
+	client := newTestClient(runner)
+	_, err := client.GetByPath(context.Background(), nil, nil, "/etc/nginx/ssl/example/fullchain.cer")
+	require.ErrorContains(t, err, "certificate node database is locked")
+	require.NotErrorIs(t, err, ErrNotFound)
 }
 
 func TestGetRejectsMalformedResponse(t *testing.T) {

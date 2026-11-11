@@ -3,6 +3,7 @@ package certnode
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/0xJacky/Nginx-UI/internal/nodedb/certshard"
@@ -154,6 +155,70 @@ func TestGetAndDelete(t *testing.T) {
 	current := remaining.Version
 	if _, err := node.Delete(ctx, DeleteQuery{UID: testUIDC, IfVersion: &current}); err != nil {
 		t.Fatalf("guarded delete: %v", err)
+	}
+}
+
+func TestGetByPath(t *testing.T) {
+	node, _ := openTestNode(t, "7", fixedSealer(t))
+	seedSampleRecords(t, node)
+	ctx := context.Background()
+
+	// Two records share the ssl_certificate path; the newest updated_at wins.
+	sharedPath := "/etc/nginx/ssl/shared.example.com.pem"
+	for _, update := range []struct {
+		uid       string
+		updatedAt string
+	}{
+		{uid: testUIDA, updatedAt: "2026-01-01T00:00:00Z"},
+		{uid: testUIDB, updatedAt: "2026-02-01T00:00:00Z"},
+	} {
+		result, err := node.Store().DB().SQL().ExecContext(ctx,
+			"UPDATE certificates SET ssl_certificate_path = ?, updated_at = ? WHERE uid = ?",
+			sharedPath, update.updatedAt, update.uid)
+		if err != nil {
+			t.Fatalf("update record %s: %v", update.uid, err)
+		}
+		if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+			t.Fatalf("update record %s affected = %d, err = %v", update.uid, affected, err)
+		}
+	}
+
+	cert, err := node.GetByPath(ctx, PathQuery{Path: sharedPath})
+	if err != nil {
+		t.Fatalf("GetByPath: %v", err)
+	}
+	if cert.UID != testUIDB {
+		t.Fatalf("uid = %q, want the newest record %q", cert.UID, testUIDB)
+	}
+	if cert.SSLCertificatePath != sharedPath {
+		t.Fatalf("ssl_certificate_path = %q, want %q", cert.SSLCertificatePath, sharedPath)
+	}
+	if len(cert.Files) != 2 {
+		t.Fatalf("files = %+v, want the record file metadata", cert.Files)
+	}
+
+	// A record with its own path is found as well.
+	cert, err = node.GetByPath(ctx, PathQuery{Path: "/etc/nginx/ssl/c.example.com.pem"})
+	if err != nil {
+		t.Fatalf("GetByPath of the single record: %v", err)
+	}
+	if cert.UID != testUIDC {
+		t.Fatalf("uid = %q, want %q", cert.UID, testUIDC)
+	}
+
+	// A path without a record reports the certshard not-found sentinel.
+	if _, err := node.GetByPath(ctx, PathQuery{Path: "/etc/nginx/ssl/missing.pem"}); !errors.Is(err, certshard.ErrNotFound) {
+		t.Fatalf("missing path error = %v, want ErrNotFound", err)
+	}
+	if _, err := node.GetByPath(ctx, PathQuery{}); err == nil {
+		t.Fatal("GetByPath without a path did not fail")
+	}
+
+	if !IsNotFound(fmt.Errorf("wrapped: %w", certshard.ErrNotFound)) {
+		t.Fatal("IsNotFound must unwrap the certshard sentinel")
+	}
+	if IsNotFound(errors.New("database is locked")) {
+		t.Fatal("IsNotFound must not treat an unrelated error as not found")
 	}
 }
 

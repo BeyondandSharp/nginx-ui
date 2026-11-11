@@ -403,6 +403,74 @@ func TestModuleRenewalPlan(t *testing.T) {
 	}
 }
 
+func TestModuleGetByPath(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "module-data")
+	setModuleEnv(t, root, testNodeKey, "")
+	ctx := context.Background()
+	const (
+		sharedPath = "/etc/nginx/ssl/shared/fullchain.cer"
+		testUIDB   = "22222222-2222-4222-8222-222222222222"
+	)
+
+	older := sampleCertificate(testUIDA, "a.example.com")
+	older["ssl_certificate_path"] = sharedPath
+	older["legacy_id"] = 11
+	newest := sampleCertificate(testUIDB, "b.example.com")
+	newest["ssl_certificate_path"] = sharedPath
+	newest["legacy_id"] = 12
+
+	requireModuleOK(t, runModule(t, moduleRequest(t, "certs.seed", seedParams(older, newest)))[0])
+
+	// Make the second record the newest one for the shared path.
+	node, err := certnode.Open(ctx, certnode.Config{Root: root, NodeKey: testNodeKey})
+	if err != nil {
+		t.Fatalf("open node: %v", err)
+	}
+	defer node.Close()
+	for _, update := range []struct {
+		uid       string
+		updatedAt string
+	}{
+		{uid: testUIDA, updatedAt: "2026-01-01T00:00:00Z"},
+		{uid: testUIDB, updatedAt: "2026-02-01T00:00:00Z"},
+	} {
+		if _, err := node.Store().DB().SQL().ExecContext(ctx,
+			"UPDATE certificates SET updated_at = ? WHERE uid = ?", update.updatedAt, update.uid); err != nil {
+			t.Fatalf("update record %s: %v", update.uid, err)
+		}
+	}
+
+	response := runModule(t, moduleRequest(t, "certs.get_by_path", map[string]any{
+		"node_key": testNodeKey,
+		"path":     sharedPath,
+	}))[0]
+	requireModuleOK(t, response)
+	certificate, ok := response["certificate"].(map[string]any)
+	if !ok {
+		t.Fatalf("get_by_path response = %v, want a certificate", response)
+	}
+	if certificate["uid"] != testUIDB {
+		t.Fatalf("get_by_path uid = %v, want the newest record %s", certificate["uid"], testUIDB)
+	}
+	if certificate["ssl_certificate_path"] != sharedPath {
+		t.Fatalf("get_by_path ssl_certificate_path = %v, want %s", certificate["ssl_certificate_path"], sharedPath)
+	}
+	if certificate["legacy_id"] != float64(12) {
+		t.Fatalf("get_by_path legacy_id = %v, want 12", certificate["legacy_id"])
+	}
+
+	// A missing path is a coded not-found so the controller can fall back.
+	missing := runModule(t, moduleRequest(t, "certs.get_by_path", map[string]any{
+		"path": "/etc/nginx/ssl/missing/fullchain.cer",
+	}))[0]
+	requireModuleError(t, missing, "not found")
+	if missing["code"] != certnode.CodeCertificateNotFound {
+		t.Fatalf("missing path code = %v, want %s", missing["code"], certnode.CodeCertificateNotFound)
+	}
+
+	requireModuleError(t, runModule(t, moduleRequest(t, "certs.get_by_path", map[string]any{}))[0], "params.path")
+}
+
 func TestModuleProtocolErrors(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "module-data")
 	setModuleEnv(t, root, testNodeKey, "")

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentclient"
+	"github.com/0xJacky/Nginx-UI/internal/modules/certnode"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore/nodeseed"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -21,6 +22,9 @@ const (
 	ActionList = "certs.list"
 	// ActionGet returns one node certificate record selected by legacy id.
 	ActionGet = nodeseed.ActionGet
+	// ActionGetByPath returns the newest node certificate record configured for
+	// an ssl_certificate path, or the certificate_not_found code.
+	ActionGetByPath = "certs.get_by_path"
 
 	// DefaultPageSize is the page length when Options.PageSize is unset.
 	DefaultPageSize = 20
@@ -43,8 +47,11 @@ const (
 var ErrInvalidLegacyID = errors.New("certificate legacy id must be greater than zero")
 
 // ErrNotFound reports that the node does not own a record with the requested
-// legacy id.
+// legacy id or ssl_certificate path.
 var ErrNotFound = errors.New("certificate record not found on the node")
+
+// ErrInvalidPath reports a GetByPath call without a usable path.
+var ErrInvalidPath = errors.New("certificate ssl_certificate path is required")
 
 // ErrDomainScanLimit reports that a domain-filter scan exceeded the adapter
 // bound. The node list action has no domain filter; a larger node needs one.
@@ -219,6 +226,72 @@ func (c *Client) Get(ctx context.Context, node *model.Node, client *agentclient.
 		return Certificate{}, fmt.Errorf("node %s returned certificate %d for legacy id %d", nodeKey, certificate.LegacyID, legacyID)
 	}
 	return certificate, nil
+}
+
+// GetByPath reads the node-owned certificate record configured for one
+// ssl_certificate path. It prepares the module and seeds the node database
+// exactly like Get, so a first call can activate and seed the module before the
+// read. A node that holds no record for the path is reported as ErrNotFound.
+func GetByPath(ctx context.Context, node *model.Node, client *agentclient.Client, path string) (Certificate, error) {
+	return defaultClient.GetByPath(ctx, node, client, path)
+}
+
+// GetByPath reads the node-owned certificate record configured for one
+// ssl_certificate path.
+func (c *Client) GetByPath(ctx context.Context, node *model.Node, client *agentclient.Client, path string) (Certificate, error) {
+	if c == nil {
+		return Certificate{}, errors.New("certificate node api client is nil")
+	}
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return Certificate{}, ErrInvalidPath
+	}
+	nodeKey, err := c.prepare(ctx, node, client)
+	if err != nil {
+		return Certificate{}, err
+	}
+	raw, err := c.run.Run(ctx, node, client, ModuleName, ActionGetByPath, map[string]any{
+		"node_key": nodeKey,
+		"path":     path,
+	})
+	if err != nil {
+		return Certificate{}, fmt.Errorf("read certificate at path %q from node %s: %w", path, nodeKey, err)
+	}
+	if actionErr := nodeseed.ModuleActionError(raw); actionErr != nil {
+		if moduleReportedNotFound(raw, actionErr) {
+			return Certificate{}, fmt.Errorf("%w: ssl_certificate_path %q on node %s", ErrNotFound, path, nodeKey)
+		}
+		return Certificate{}, fmt.Errorf("read certificate at path %q from node %s: %w", path, nodeKey, actionErr)
+	}
+	var envelope getEnvelope
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return Certificate{}, fmt.Errorf("decode certificate at path %q of node %s: %w", path, nodeKey, err)
+	}
+	if envelope.Certificate == nil {
+		return Certificate{}, fmt.Errorf("%w: ssl_certificate_path %q on node %s", ErrNotFound, path, nodeKey)
+	}
+	certificate, err := mapRecord(*envelope.Certificate, nodeKey)
+	if err != nil {
+		return Certificate{}, fmt.Errorf("map certificate at path %q of node %s: %w", path, nodeKey, err)
+	}
+	if certificate.SSLCertificatePath != path {
+		return Certificate{}, fmt.Errorf("node %s returned certificate at path %q for path %q",
+			nodeKey, certificate.SSLCertificatePath, path)
+	}
+	return certificate, nil
+}
+
+// moduleReportedNotFound reports whether a failed module result means the node
+// holds no matching record. The stable code is authoritative; the textual
+// not-found check keeps a module that predates the code readable.
+func moduleReportedNotFound(raw []byte, actionErr error) bool {
+	var failure struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(raw, &failure) == nil && failure.Code == certnode.CodeCertificateNotFound {
+		return true
+	}
+	return nodeseed.IsRecordNotFound(actionErr)
 }
 
 // prepare activates the module and seeds the node database. The returned node

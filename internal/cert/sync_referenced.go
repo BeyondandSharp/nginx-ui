@@ -1,11 +1,15 @@
 package cert
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
+	"github.com/0xJacky/Nginx-UI/internal/modules/certstore/nodeapi"
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/nodesnapshot"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/go-acme/lego/v5/certcrypto"
@@ -66,27 +70,45 @@ func ReferencedSyncPayloads(content string) []*SyncCertificatePayload {
 	return payloads
 }
 
+// certificateRecordLookup reads the node-owned certificate record configured
+// for one certificate file path. nodeapi.GetByPath on the local full core is
+// the production implementation; tests replace the variable with a fake so the
+// reader can run without a node module host.
+var certificateRecordLookup = func(certPath string) (nodeapi.Certificate, error) {
+	node, client := nodeapi.LocalNode()
+	return nodeapi.GetByPath(context.Background(), node, client, certPath)
+}
+
+// localNodeSnapshot reads the node-owned site and stream records of the local
+// full core. nodesnapshot.Default().Snapshot is the production implementation;
+// tests replace the variable with a fake. The controller never reads its own
+// site or stream tables here.
+var localNodeSnapshot = func() (nodesnapshot.Snapshot, error) {
+	node, client := nodesnapshot.LocalNode()
+	return nodesnapshot.Default().Snapshot(context.Background(), node, client)
+}
+
 // describeCertificatePair returns the name, key path and key type recorded for
-// the certificate file. Without a record the name falls back to the directory
-// holding the file and the key path is empty.
+// the certificate file. The record is owned by the node certificate store;
+// without one the name falls back to the directory holding the file and the key
+// path is empty, so the caller pairs the key directive at the same position.
 func describeCertificatePair(certPath string) (name, keyPath string, keyType certcrypto.KeyType) {
 	name = filepath.Base(filepath.Dir(certPath))
 
-	db := model.UseDB()
-	if db == nil {
-		return
-	}
-
-	var record model.Cert
-	if err := db.Where("ssl_certificate_path = ?", certPath).
-		Order("id desc").First(&record).Error; err != nil {
+	record, err := certificateRecordLookup(certPath)
+	if err != nil {
+		// A missing record is the normal fallback; any other failure is worth a
+		// log line but must not break the sync.
+		if !errors.Is(err, nodeapi.ErrNotFound) {
+			logger.Warnf("Reading the certificate record of %q from the node certificate store failed: %v", certPath, err)
+		}
 		return
 	}
 	if record.Name != "" {
 		name = record.Name
 	}
 
-	return name, record.SSLCertificateKeyPath, record.GetKeyType()
+	return name, record.SSLCertificateKeyPath, helper.GetKeyType(certcrypto.KeyType(record.KeyType))
 }
 
 // certificateDirectives holds the files a configuration loads through its
@@ -183,9 +205,19 @@ func loadsCertificate(content, certPath string) bool {
 // loads the certificate, including the nodes inherited from its namespace.
 // Those nodes serve the certificate, so they need every renewal even when the
 // certificate record itself has no sync nodes configured.
+//
+// The site and stream records come from the local full core's node snapshot.
+// A snapshot failure is logged and yields no node ids, matching the previous
+// behaviour of an unreadable controller table; the reader never falls back to
+// the controller site or stream tables.
 func referencingNodeIDs(c *model.Cert) []uint64 {
-	db := model.UseDB()
-	if db == nil || c.SSLCertificatePath == "" {
+	if c == nil || c.SSLCertificatePath == "" {
+		return nil
+	}
+
+	snapshot, err := localNodeSnapshot()
+	if err != nil {
+		logger.Errorf("Loading the node site and stream snapshot for certificate sync failed: %v", err)
 		return nil
 	}
 
@@ -193,22 +225,19 @@ func referencingNodeIDs(c *model.Cert) []uint64 {
 		path    string
 		nodeIDs []uint64
 	}
-	var files []syncedFile
-
-	var sites []*model.Site
-	if err := db.Preload("Namespace").Find(&sites).Error; err != nil {
-		logger.Errorf("Loading sites for certificate sync failed: %v", err)
+	namespaces := namespaceSyncNodeIDs()
+	files := make([]syncedFile, 0, len(snapshot.Sites)+len(snapshot.Streams))
+	for _, site := range snapshot.Sites {
+		files = append(files, syncedFile{
+			path:    site.Path,
+			nodeIDs: effectiveSyncNodeIDs(site.SyncNodeIDs, namespaces[site.NamespaceID]),
+		})
 	}
-	for _, s := range sites {
-		files = append(files, syncedFile{path: s.Path, nodeIDs: effectiveSyncNodeIDs(s.SyncNodeIDs, s.Namespace)})
-	}
-
-	var streams []*model.Stream
-	if err := db.Preload("Namespace").Find(&streams).Error; err != nil {
-		logger.Errorf("Loading streams for certificate sync failed: %v", err)
-	}
-	for _, s := range streams {
-		files = append(files, syncedFile{path: s.Path, nodeIDs: effectiveSyncNodeIDs(s.SyncNodeIDs, s.Namespace)})
+	for _, stream := range snapshot.Streams {
+		files = append(files, syncedFile{
+			path:    stream.Path,
+			nodeIDs: effectiveSyncNodeIDs(stream.SyncNodeIDs, namespaces[stream.NamespaceID]),
+		})
 	}
 
 	var nodeIDs []uint64
@@ -228,10 +257,31 @@ func referencingNodeIDs(c *model.Cert) []uint64 {
 	return lo.Uniq(nodeIDs)
 }
 
-func effectiveSyncNodeIDs(own []uint64, namespace *model.Namespace) []uint64 {
-	nodeIDs := append([]uint64{}, own...)
-	if namespace != nil {
-		nodeIDs = append(nodeIDs, namespace.SyncNodeIds...)
+// namespaceSyncNodeIDs returns the sync node ids of the controller namespaces
+// keyed by namespace id. Namespace membership is controller-owned
+// configuration, so the namespace rows stay on the controller database; only
+// the site and stream records they are attached to come from the node snapshot.
+func namespaceSyncNodeIDs() map[uint64][]uint64 {
+	db := model.UseDB()
+	if db == nil {
+		return nil
 	}
+	var namespaces []*model.Namespace
+	if err := db.Find(&namespaces).Error; err != nil {
+		logger.Errorf("Loading namespaces for certificate sync failed: %v", err)
+		return nil
+	}
+	byID := make(map[uint64][]uint64, len(namespaces))
+	for _, namespace := range namespaces {
+		if namespace != nil {
+			byID[namespace.ID] = namespace.SyncNodeIds
+		}
+	}
+	return byID
+}
+
+func effectiveSyncNodeIDs(own []uint64, namespaceNodeIDs []uint64) []uint64 {
+	nodeIDs := append([]uint64{}, own...)
+	nodeIDs = append(nodeIDs, namespaceNodeIDs...)
 	return nodeIDs
 }
