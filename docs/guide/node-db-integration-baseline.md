@@ -1379,6 +1379,22 @@ The cert-store artifact manifest now claims only the routes it still serves
 Remaining: the runtime-node site-navigation path and the controller table
 read-only transition once issuance is node-owned.
 
+## 44. Executed clustersync stream reader migration
+
+Clustersync now enumerates streams from the node snapshot as well (commit
+`272a7d48`):
+
+| Step | Result |
+| --- | --- |
+| Seam | one local node snapshot seam serves both `collectSiteItems` and `collectStreamItems`; snapshot failures propagate, no controller row fallback |
+| Streams | `collectStreamItems` reads node-owned streams (path/namespace id/sync ids/remote_enabled), filters by numeric namespace id, keeps file reads/BaseDir/ordering/skip behaviour; the controller namespace policy still supplies names/post-sync actions |
+| Enabled intent | remote-deploy namespaces use the snapshot `remote_enabled`; local namespaces use the streams-enabled symlink check on the controller host (the local node) — same as before |
+| Tests | node-only stream synced from an empty controller table, controller-only ignored, namespace filter, remote/local enabled, unreadable file, snapshot failure, shared snapshot seam, one injected snapshot for sites+streams; full CI suite green |
+| Deploy | controller rebuilt/redeployed; sites/certs 200; `/api/streams` initially 500 because the Docker controller lacked `/etc/nginx/streams-available` (environment data, unrelated to the change); creating the empty streams dirs made it answer 200 |
+
+Remaining: the runtime-node site-navigation path and the controller table
+read-only transition once issuance is node-owned.
+
 Remaining in this migration: the runtime-node site-navigation path; then the
 controller table read-only transition.
 
