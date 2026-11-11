@@ -22,6 +22,9 @@ const (
 	ActionSeed = "certs.seed"
 	// ActionStatus reports the node database path, counts and schema versions.
 	ActionStatus = "certs.status"
+	// ActionGet reads one certificate record, used to probe whether the record
+	// of a renewal exists on the node.
+	ActionGet = "certs.get"
 )
 
 // Runner executes one module action on the selected node. nodemodule.Run is
@@ -68,9 +71,15 @@ func EnsureNodeSeeded(ctx context.Context, node *model.Node, client *agentclient
 
 // EnsureLocalSeeded makes sure the controller certificate metadata has reached
 // the local full core's node database. The local node is the controller, so
-// every record belongs to it.
+// every record it owns belongs to it.
 func EnsureLocalSeeded(ctx context.Context) error {
 	return defaultEnsurer.EnsureLocalSeeded(ctx)
+}
+
+// EnsureCertificateOnOwningNode makes sure the record of one certificate
+// exists on the node that owns it before a renewal action addresses it.
+func EnsureCertificateOnOwningNode(ctx context.Context, node *model.Node, client *agentclient.Client, cert *model.Cert, options Options) error {
+	return defaultEnsurer.EnsureCertificateOnOwningNode(ctx, node, client, cert, options)
 }
 
 // EnsureNodeSeeded seeds one runtime node with metadata only.
@@ -121,21 +130,86 @@ func (e *Ensurer) ensure(ctx context.Context, marker uint64, nodeKey string, nod
 		return fmt.Errorf("read certificate node database status: %w", err)
 	}
 	if !hasRecords {
-		var seed *Seed
-		if marker == 0 && node == nil {
-			seed, err = BuildLocal(ctx, options)
-		} else {
-			seed, err = Build(ctx, marker, options)
-		}
+		seed, err := Build(ctx, marker, options)
 		if err != nil {
 			return fmt.Errorf("build certificate node seed: %w", err)
 		}
-		if _, err := e.run.Run(ctx, node, client, ModuleName, ActionSeed, seed.Params(nodeKey)); err != nil {
-			return fmt.Errorf("seed certificate node database: %w", err)
+		if err := e.seed(ctx, node, client, nodeKey, seed); err != nil {
+			return err
 		}
 	}
 	e.markSeeded(marker)
 	return nil
+}
+
+// EnsureCertificateOnOwningNode seeds the record of one certificate when the
+// owning node does not have it yet.
+//
+// The check reads certs.get before it writes, so an existing record is never
+// re-seeded: a repeated seed would overwrite certificate material that the node
+// renewed itself. A node that reports any other error than a missing record
+// fails the check; the renewal then fails with a clear error instead of falling
+// back to controller ACME execution.
+func (e *Ensurer) EnsureCertificateOnOwningNode(ctx context.Context, node *model.Node, client *agentclient.Client, cert *model.Cert, options Options) error {
+	if cert == nil {
+		return errors.New("certificate is nil")
+	}
+	owningNodeID := OwningNodeID(cert)
+	nodeKey := NodeKey(owningNodeID)
+	uid := CertificateUID(cert.ID)
+	raw, err := e.run.Run(ctx, node, client, ModuleName, ActionGet, map[string]any{
+		"node_key": nodeKey,
+		"uid":      uid,
+	})
+	if err != nil {
+		return fmt.Errorf("read certificate record on node %s: %w", nodeKey, err)
+	}
+	if actionErr := ModuleActionError(raw); actionErr != nil {
+		if !IsRecordNotFound(actionErr) {
+			return fmt.Errorf("read certificate record on node %s: %w", nodeKey, actionErr)
+		}
+		seed, buildErr := BuildRecord(ctx, cert.ID, options)
+		if buildErr != nil {
+			return fmt.Errorf("build certificate node seed: %w", buildErr)
+		}
+		if seedErr := e.seed(ctx, node, client, nodeKey, seed); seedErr != nil {
+			return seedErr
+		}
+	}
+	return nil
+}
+
+// seed sends one seed to a node. A seed that carries certificate material is
+// only allowed for the local node, and only then does it need the optional
+// controller-derived sealing key.
+func (e *Ensurer) seed(ctx context.Context, node *model.Node, client *agentclient.Client, nodeKey string, seed *Seed) error {
+	params, err := seedParams(seed, nodeKey)
+	if err != nil {
+		return err
+	}
+	if _, err := e.run.Run(ctx, node, client, ModuleName, ActionSeed, params); err != nil {
+		return fmt.Errorf("seed certificate node database: %w", err)
+	}
+	return nil
+}
+
+// seedParams renders the certs.seed parameters and enforces the material
+// policy: material never travels to a node that does not own the local record,
+// and the local seed carries the controller-derived sealing key.
+func seedParams(seed *Seed, nodeKey string) (map[string]any, error) {
+	params := seed.Params(nodeKey)
+	if !seed.HasMaterial() {
+		return params, nil
+	}
+	if nodeKey != LocalNodeKey {
+		return nil, fmt.Errorf("refusing to seed certificate material to node %s: material is only seeded to the local node", nodeKey)
+	}
+	key, err := SealerKey(nodeKey)
+	if err != nil {
+		return nil, fmt.Errorf("derive node database sealing key: %w", err)
+	}
+	params["sealer_key"] = key
+	return params, nil
 }
 
 func (e *Ensurer) isSeeded(nodeID uint64) bool {
@@ -185,6 +259,16 @@ func nodeHasCertificates(raw []byte) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// IsRecordNotFound reports whether a node module error means the certificate
+// record does not exist. The module transports certshard.ErrNotFound as an
+// error string, so the check is textual and case-insensitive.
+func IsRecordNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "not found")
 }
 
 // ModuleActionError returns the failure a node module action reported in its

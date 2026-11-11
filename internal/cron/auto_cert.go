@@ -9,14 +9,21 @@ import (
 	"github.com/uozi-tech/cosy/logger"
 )
 
-// setupAutoCertJob initializes the automatic certificate renewal job
+// setupAutoCertJob initializes the automatic certificate renewal job.
+//
+// The controller keeps the due decision (ARI for short-lived certificates,
+// otherwise the remaining-validity threshold) and dispatches the execution to
+// the cert-store-node module on the node that owns each certificate; the job
+// never runs an ACME client in the controller. A certificate whose module or
+// seeded record is missing fails with a clear error instead of falling back to
+// the controller ACME paths. Self-signed renewal has its own job.
 func setupAutoCertJob(scheduler gocron.Scheduler) (gocron.Job, error) {
 	job, err := scheduler.NewJob(gocron.DurationJob(30*time.Minute),
 		gocron.NewTask(cert.AutoCert),
 		gocron.WithSingletonMode(gocron.LimitModeWait),
 		gocron.JobOption(gocron.WithStartImmediately()))
 	if err != nil {
-		logger.Errorf("AutoCert Job: Err: %v\n", err)
+		logger.Errorf("AutoCert Job: Err: %v", err)
 		return nil, err
 	}
 	return job, nil
@@ -29,7 +36,7 @@ func setupCertExpiredJob(scheduler gocron.Scheduler) (gocron.Job, error) {
 		gocron.WithSingletonMode(gocron.LimitModeWait),
 		gocron.JobOption(gocron.WithStartImmediately()))
 	if err != nil {
-		logger.Errorf("CertExpired Job: Err: %v\n", err)
+		logger.Errorf("CertExpired Job: Err: %v", err)
 		return nil, err
 	}
 	return job, nil
@@ -49,7 +56,7 @@ func setupSelfSignedCertRenewalJob(scheduler gocron.Scheduler) (gocron.Job, erro
 		gocron.WithSingletonMode(gocron.LimitModeWait),
 		gocron.JobOption(gocron.WithStartImmediately()))
 	if err != nil {
-		logger.Errorf("SelfSignedCertRenewal Job: Err: %v\n", err)
+		logger.Errorf("SelfSignedCertRenewal Job: Err: %v", err)
 		return nil, err
 	}
 	return job, nil

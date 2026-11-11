@@ -2,15 +2,19 @@ package cert
 
 import (
 	"context"
+	"crypto/x509"
 	stderrors "errors"
 	"fmt"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentclient"
+	"github.com/0xJacky/Nginx-UI/internal/modules/certstore/noderenewal"
 	"github.com/0xJacky/Nginx-UI/internal/notification"
 	"github.com/0xJacky/Nginx-UI/internal/translation"
 	"github.com/0xJacky/Nginx-UI/model"
+	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/0xJacky/Nginx-UI/settings"
 	pkgerrors "github.com/pkg/errors"
 	"github.com/uozi-tech/cosy"
@@ -20,6 +24,10 @@ import (
 
 const (
 	autoRenewFailureRetryCooldown = 12 * time.Hour
+	// autoRenewDispatchTimeout bounds one renewal.run dispatch. An ACME flow
+	// includes challenge propagation and must not hold the singleton cron slot
+	// forever.
+	autoRenewDispatchTimeout = 15 * time.Minute
 )
 
 func AutoCert() {
@@ -36,6 +44,29 @@ func AutoCert() {
 		autoCert(certModel)
 	}
 	logger.Info("AutoCert Worker End")
+}
+
+// autoRenewDependencies are the seams of the controller-side due decision for a
+// runtime node. autoCert never runs an ACME client: the seams only read the
+// current leaf certificate so the controller can decide with ARI or the
+// remaining-validity threshold. Tests replace them.
+var autoRenewDependencies = struct {
+	loadNode  func(id uint64) (*model.Node, error)
+	newClient func(node *model.Node) (*agentclient.Client, error)
+	certInfo  func(ctx context.Context, node *model.Node, client *agentclient.Client, certPath string) (*Info, *x509.Certificate, error)
+}{
+	loadNode: func(id uint64) (*model.Node, error) {
+		n := query.Node
+		return n.Where(n.ID.Eq(id)).First()
+	},
+	newClient: agentclient.New,
+	certInfo:  NodeCertificate,
+}
+
+// autoRenewDispatch hands one due renewal to the certificate node module on the
+// owning node. It is a seam so the cron can be tested without a module host.
+var autoRenewDispatch = func(ctx context.Context, certModel *model.Cert, options noderenewal.Options) (noderenewal.Result, error) {
+	return noderenewal.Renew(ctx, certModel, options)
 }
 
 func autoCert(certModel *model.Cert) {
@@ -57,98 +88,157 @@ func autoCert(certModel *model.Cert) {
 		return
 	}
 
-	if certModel.IssueNodeID != 0 {
-		// The certificate material lives on the node that issued it, so the
-		// renewal runs there; a local write would target paths that do not
-		// exist on this host.
-		renewed, err := renewNodeCertificate(certModel, log)
-		if err != nil {
-			handleAutoRenewFailure(certModel, log, targetName, err)
-			return
-		}
-		if !renewed {
-			return
-		}
-		updateAutoRenewStatus(certModel, now, "")
-		notification.Success("Renew Certificate Success", "Certificate %{name} renewed successfully", map[string]any{
-			"name": targetName,
-		})
-		return
-	}
-
-	if len(certModel.Filename) == 0 {
-		handleAutoRenewFailure(certModel, log, targetName, ErrCertModelFilenameEmpty)
-		return
-	}
-
-	if len(certModel.Domains) == 0 {
-		handleAutoRenewFailure(certModel, log, targetName,
-			pkgerrors.New("domains list is empty, try to reopen auto-cert for this config:"+certModel.Filename))
-		return
-	}
-
-	if certModel.SSLCertificatePath == "" {
-		handleAutoRenewFailure(certModel, log, targetName,
-			pkgerrors.New("ssl certificate path is empty, try to reopen auto-cert for this config:"+certModel.Filename))
-		return
-	}
-
-	certificate, err := getCertificate(certModel.SSLCertificatePath)
+	// Renewal executes on the owning node (decision D1B). The controller keeps
+	// the due decision, then dispatches renewal.run through the certificate node
+	// module. There is no controller ACME fallback.
+	owningNode, client, err := autoRenewNode(certModel)
 	if err != nil {
-		handleAutoRenewFailure(certModel, log, targetName, pkgerrors.Wrap(err, "get certificate info error"))
-		return
-	}
-	certInfo := certificateInfo(certificate)
-
-	renewalThresholdDays := settings.CertSettings.GetCertRenewalInterval()
-	scheduleDecision := getRenewalScheduleDecision(certModel, certificate, now)
-	if scheduleDecision.UsesARI {
-		if !scheduleDecision.Due {
-			return
-		}
-	} else if !shouldRenewACMECertificate(certInfo, now, renewalThresholdDays) {
+		handleAutoRenewRecordFailure(certModel, log, targetName, err)
 		return
 	}
 
-	payload := newAutoRenewPayload(certModel, certInfo, scheduleDecision.ReplacesCertID)
-
-	// Renew in place. The nginx configuration keeps referencing the paths that
-	// were recorded when the certificate was first issued, and nothing rewrites
-	// those directives afterwards, so the renewed material has to overwrite the
-	// very same files. Without this the renewal silently lands in a directory
-	// derived from the current identifiers and key type and nginx goes on
-	// serving the expiring certificate.
-	payload.UseExistingCertificatePaths(certModel.SSLCertificatePath, certModel.SSLCertificateKeyPath)
-
-	if certModel.Resource != nil {
-		payload.Resource = &model.CertificateResource{
-			Resource:          certModel.Resource.Resource,
-			PrivateKey:        certModel.Resource.PrivateKey,
-			Certificate:       certModel.Resource.Certificate,
-			IssuerCertificate: certModel.Resource.IssuerCertificate,
-			CSR:               certModel.Resource.CSR,
-		}
-	}
-
-	err = IssueCert(payload, log)
+	decision, err := autoRenewDue(certModel, owningNode, client, now)
 	if err != nil {
-		if isHTTP01ChallengeMethod(payload.ChallengeMethod) {
+		handleAutoRenewRecordFailure(certModel, log, targetName, err)
+		return
+	}
+	if !decision.Due {
+		return
+	}
+
+	log.Info(translation.C("[Nginx UI] Renewing certificate on node %{node} through the cert-store node module", map[string]any{
+		"node": noderenewal.OwningNodeKey(certModel),
+	}))
+
+	ctx, cancel := context.WithTimeout(context.Background(), autoRenewDispatchTimeout)
+	defer cancel()
+	result, err := autoRenewDispatch(ctx, certModel, noderenewal.Options{
+		Force:           true,
+		RenewBeforeDays: settings.CertSettings.GetCertRenewalInterval(),
+		Now:             now,
+	})
+	if err != nil {
+		// The node ran the challenge. A local HTTP-01 failure is still worth the
+		// post-failure route diagnosis; a runtime node owns that diagnosis.
+		if owningNode == nil && isHTTP01ChallengeMethod(certModel.ChallengeMethod) {
 			err = appendHTTP01ProbeSummary(err, certModel.Domains, certModel.Filename, log)
 		}
-		handleAutoRenewFailure(certModel, log, targetName, err)
+		handleAutoRenewRecordFailure(certModel, log, targetName, err)
 		return
 	}
 
-	updateAutoRenewStatus(certModel, now, "")
-	notifyCertificateRelocated(targetName, certModel.SSLCertificatePath, payload.GetCertificatePath())
+	updateAutoRenewRecordSuccess(certModel, now)
+	logRenewedCertificate(log, certModel, result.NotAfter)
 	notification.Success("Renew Certificate Success", "Certificate %{name} renewed successfully", map[string]any{
 		"name": targetName,
 	})
 
-	err = SyncToRemoteServer(certModel)
-	if err != nil {
-		notification.Error("Sync Certificate Error", err.Error(), nil)
+	if owningNode == nil {
+		// The local node wrote the recorded files in place. Keep pushing them to
+		// the configured sync targets, exactly as the local issuance path did.
+		if err := SyncToRemoteServer(certModel); err != nil {
+			notification.Error("Sync Certificate Error", err.Error(), nil)
+		}
+	} else {
+		// The owning node renewed its own material. Replicas still receive the
+		// renewed pair through the existing node export path until replication
+		// becomes a node-to-node task; a replica failure never fails the
+		// renewal that already succeeded on the origin node.
+		replicaCtx, replicaCancel := context.WithTimeout(context.Background(), nodeIssueTimeout)
+		syncRenewedNodeCertificate(replicaCtx, certModel, owningNode)
+		replicaCancel()
+	}
+}
+
+// logRenewedCertificate writes the renewal result to the certificate log.
+func logRenewedCertificate(log *Logger, certModel *model.Cert, notAfter string) {
+	if notAfter != "" {
+		log.Info(translation.C("[Nginx UI] Certificate renewed on node %{node}, expires at %{not_after}", map[string]any{
+			"node":      noderenewal.OwningNodeKey(certModel),
+			"not_after": notAfter,
+		}))
 		return
+	}
+	log.Info(translation.C("[Nginx UI] Certificate renewed on node %{node}", map[string]any{
+		"node": noderenewal.OwningNodeKey(certModel),
+	}))
+}
+
+// autoRenewNode resolves the node that owns the certificate material. The local
+// node is nil/nil, matching the nodemodule dispatch convention.
+func autoRenewNode(certModel *model.Cert) (*model.Node, *agentclient.Client, error) {
+	owningNodeID := noderenewal.OwningNodeID(certModel)
+	if owningNodeID == 0 {
+		return nil, nil, nil
+	}
+	node, err := autoRenewDependencies.loadNode(owningNodeID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("load owning node %d: %w", owningNodeID, err)
+	}
+	if !node.Enabled {
+		return nil, nil, fmt.Errorf("owning node %d is disabled", owningNodeID)
+	}
+	client, err := autoRenewDependencies.newClient(node)
+	if err != nil {
+		return nil, nil, fmt.Errorf("create agent client for node %d: %w", owningNodeID, err)
+	}
+	return node, client, nil
+}
+
+// autoRenewDecision is the controller due decision of one certificate.
+type autoRenewDecision struct {
+	Due            bool
+	ReplacesCertID string
+}
+
+func autoRenewDue(certModel *model.Cert, node *model.Node, client *agentclient.Client, now time.Time) (autoRenewDecision, error) {
+	if node != nil {
+		return autoRenewDueOnNode(certModel, node, client, now)
+	}
+	return autoRenewDueLocally(certModel, now)
+}
+
+func autoRenewDueLocally(certModel *model.Cert, now time.Time) (autoRenewDecision, error) {
+	if len(certModel.Filename) == 0 {
+		return autoRenewDecision{}, ErrCertModelFilenameEmpty
+	}
+	if len(certModel.Domains) == 0 {
+		return autoRenewDecision{}, pkgerrors.New("domains list is empty, try to reopen auto-cert for this config:" + certModel.Filename)
+	}
+	if certModel.SSLCertificatePath == "" {
+		return autoRenewDecision{}, pkgerrors.New("ssl certificate path is empty, try to reopen auto-cert for this config:" + certModel.Filename)
+	}
+	certificate, err := getCertificate(certModel.SSLCertificatePath)
+	if err != nil {
+		return autoRenewDecision{}, pkgerrors.Wrap(err, "get certificate info error")
+	}
+	return decideAutoRenew(certModel, certificate, certificateInfo(certificate), now), nil
+}
+
+func autoRenewDueOnNode(certModel *model.Cert, node *model.Node, client *agentclient.Client, now time.Time) (autoRenewDecision, error) {
+	if certModel.SSLCertificatePath == "" {
+		return autoRenewDecision{}, pkgerrors.New("ssl certificate path is empty, try to reopen auto-cert for this config:" + certModel.Filename)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), nodeIssueTimeout)
+	defer cancel()
+	info, certificate, err := autoRenewDependencies.certInfo(ctx, node, client, certModel.SSLCertificatePath)
+	if err != nil {
+		return autoRenewDecision{}, fmt.Errorf("read certificate on node %d: %w", node.ID, err)
+	}
+	return decideAutoRenew(certModel, certificate, info, now), nil
+}
+
+// decideAutoRenew mirrors the previous due decision: an ARI schedule wins for
+// short-lived certificates, otherwise the remaining-validity threshold applies.
+func decideAutoRenew(certModel *model.Cert, certificate *x509.Certificate, info *Info, now time.Time) autoRenewDecision {
+	scheduleDecision := getRenewalScheduleDecision(certModel, certificate, now)
+	if scheduleDecision.UsesARI {
+		return autoRenewDecision{Due: scheduleDecision.Due, ReplacesCertID: scheduleDecision.ReplacesCertID}
+	}
+	renewalThresholdDays := settings.CertSettings.GetCertRenewalInterval()
+	return autoRenewDecision{
+		Due:            shouldRenewACMECertificate(info, now, renewalThresholdDays),
+		ReplacesCertID: scheduleDecision.ReplacesCertID,
 	}
 }
 
@@ -156,6 +246,9 @@ func autoCert(certModel *model.Cert) {
 // no pre-issuance route check for renewals: the check never blocks issuance
 // anyway, and unattended renewals do not need its log. The route is probed
 // only after a failed renewal, to explain the failure.
+//
+// It is kept for the transitional acme-node renewal path in node_issue.go; the
+// D1B renewal dispatcher builds a scoped capability instead.
 func newAutoRenewPayload(certModel *model.Cert, certInfo *Info, replacesCertID string) *ConfigPayload {
 	return &ConfigPayload{
 		CertID:                            certModel.ID,
@@ -223,20 +316,39 @@ func shouldSkipAutoRenew(certModel *model.Cert, now time.Time) bool {
 	return now.Before(certModel.LastAutoRenewAt.Add(autoRenewFailureRetryCooldown))
 }
 
-// shouldSkipAutoCertByStatus returns true when the cert's most recent
-// issuance attempt has not succeeded. Pending and failed certs must
-// be retried by the user explicitly; auto-renew should not touch them.
+// shouldSkipAutoCertByStatus returns true when an auto-renew attempt must not
+// touch the certificate yet.
+//
+// A pending issuance is skipped: the operator has to finish it explicitly. A
+// failure is skipped while it comes from an issuance outside the renewal cron
+// (no auto-renew attempt recorded), so a broken manual issuance is not retried
+// unattended. A failure recorded by the renewal cron itself is retried after
+// the failure cooldown in shouldSkipAutoRenew.
 func shouldSkipAutoCertByStatus(certModel *model.Cert) bool {
 	if certModel == nil {
 		return false
 	}
-	return certModel.Status == model.CertStatusPending ||
-		certModel.Status == model.CertStatusFailure
+	if certModel.Status == model.CertStatusPending {
+		return true
+	}
+	return certModel.Status == model.CertStatusFailure && certModel.LastAutoRenewAt == nil
 }
 
+// handleAutoRenewFailure records a renewal failure for the paths that are not
+// the node renewal dispatch, such as self-signed renewal. It only updates the
+// auto-renew bookkeeping.
 func handleAutoRenewFailure(certModel *model.Cert, log *Logger, name string, err error) {
 	log.Error(err)
 	updateAutoRenewStatus(certModel, time.Now(), err.Error())
+	notification.Error("Renew Certificate Error", "Certificate %{name} renewal failed: %{error}",
+		buildAutoRenewNotificationDetails(name, err))
+}
+
+// handleAutoRenewRecordFailure records a failed node renewal dispatch on the
+// transitional controller certificate row and notifies the operator.
+func handleAutoRenewRecordFailure(certModel *model.Cert, log *Logger, name string, err error) {
+	log.Error(err)
+	updateAutoRenewRecord(certModel, time.Now(), err, false)
 	notification.Error("Renew Certificate Error", "Certificate %{name} renewal failed: %{error}",
 		buildAutoRenewNotificationDetails(name, err))
 }
@@ -259,6 +371,69 @@ func updateAutoRenewStatus(certModel *model.Cert, at time.Time, renewalError str
 				"last_auto_renew_at":    at,
 				"last_auto_renew_error": renewalError,
 			}).Error
+	})
+}
+
+// updateAutoRenewRecordSuccess records a successful node renewal and clears the
+// cached ARI schedule of the previous certificate.
+func updateAutoRenewRecordSuccess(certModel *model.Cert, at time.Time) {
+	updateAutoRenewRecord(certModel, at, nil, true)
+}
+
+// updateAutoRenewRecord updates the transitional controller read-model row
+// after a node renewal: the renewal bookkeeping, the last attempt, the status
+// and the last error. The node owns the authoritative record and material; the
+// controller row is kept in sync until the certificate surface moves.
+func updateAutoRenewRecord(certModel *model.Cert, at time.Time, renewalErr error, success bool) {
+	if certModel == nil {
+		return
+	}
+
+	message := ""
+	if renewalErr != nil {
+		message = ShortError(renewalErr)
+	}
+	status := model.CertStatusSuccess
+	if !success {
+		status = model.CertStatusFailure
+	}
+
+	certModel.LastAutoRenewAt = &at
+	certModel.LastAutoRenewError = message
+	certModel.LastAttemptAt = &at
+	certModel.Status = status
+	certModel.LastError = message
+	if success {
+		certModel.NextAutoRenewAt = nil
+		certModel.LastRenewalInfoCheckAt = nil
+		certModel.AutoRenewScheduleFingerprint = ""
+	}
+
+	updateCertColumns(certModel.ID, func(stored *model.Cert) {
+		stored.LastAutoRenewAt = &at
+		stored.LastAutoRenewError = message
+		stored.LastAttemptAt = &at
+		stored.Status = status
+		stored.LastError = message
+		if success {
+			stored.NextAutoRenewAt = nil
+			stored.LastRenewalInfoCheckAt = nil
+			stored.AutoRenewScheduleFingerprint = ""
+		}
+	}, func(db *gorm.DB) error {
+		updates := map[string]any{
+			"last_auto_renew_at":    at,
+			"last_auto_renew_error": message,
+			"last_attempt_at":       at,
+			"status":                status,
+			"last_error":            message,
+		}
+		if success {
+			updates["next_auto_renew_at"] = nil
+			updates["last_renewal_info_check_at"] = nil
+			updates["auto_renew_schedule_fingerprint"] = ""
+		}
+		return db.Model(&model.Cert{}).Where("id = ?", certModel.ID).Updates(updates).Error
 	})
 }
 

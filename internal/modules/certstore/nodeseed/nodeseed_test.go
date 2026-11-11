@@ -3,6 +3,7 @@ package nodeseed
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/nodedb/legacy/archive"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/settings"
+	"github.com/go-acme/lego/v5/certificate"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -61,37 +63,55 @@ func digest(content string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func TestBuildFiltersCertificatesForNode(t *testing.T) {
+func TestOwningNodeID(t *testing.T) {
+	require.EqualValues(t, 0, OwningNodeID(nil))
+	require.EqualValues(t, 0, OwningNodeID(&model.Cert{}))
+	require.EqualValues(t, 7, OwningNodeID(&model.Cert{IssueNodeID: 7}))
+	// A sync target does not own the record.
+	require.EqualValues(t, 0, OwningNodeID(&model.Cert{SyncNodeIds: []uint64{9}}))
+}
+
+func TestBuildSeedsOnlyTheOwningNode(t *testing.T) {
+	db := newControllerDB(t)
+	ctx := context.Background()
+
+	issued := &model.Cert{Name: "issued", Filename: "issued.conf", IssueNodeID: 7}
+	other := &model.Cert{Name: "other", Filename: "other.conf", IssueNodeID: 9}
+	synced := &model.Cert{Name: "synced", Filename: "synced.conf", SyncNodeIds: []uint64{7}}
+	local := &model.Cert{Name: "local", Filename: "local.conf"}
+	for _, cert := range []*model.Cert{issued, other, synced, local} {
+		require.NoError(t, db.Create(cert).Error)
+	}
+
+	seed, err := Build(ctx, 7, Options{})
+	require.NoError(t, err)
+	require.Equal(t, map[string]int{"certificates": 1}, seed.Counts())
+	require.Equal(t, archive.DeriveUID(archive.UIDKindCertificate, issued.ID), seed.Certificates[0].UID)
+
+	// A record that is merely copied to the node is owned by the node that
+	// issued it, so it is not part of the seed of its sync target.
+	require.NotEqual(t, archive.DeriveUID(archive.UIDKindCertificate, synced.ID), seed.Certificates[0].UID)
+}
+
+func TestBuildLocalOwnsRecordsWithoutIssueNode(t *testing.T) {
 	db := newControllerDB(t)
 	ctx := context.Background()
 
 	issued := &model.Cert{Name: "issued", Filename: "issued.conf", IssueNodeID: 7}
 	synced := &model.Cert{Name: "synced", Filename: "synced.conf", SyncNodeIds: []uint64{7}}
-	other := &model.Cert{Name: "other", Filename: "other.conf", SyncNodeIds: []uint64{9}}
 	local := &model.Cert{Name: "local", Filename: "local.conf"}
-	require.NoError(t, db.Create(issued).Error)
-	require.NoError(t, db.Create(synced).Error)
-	require.NoError(t, db.Create(other).Error)
-	require.NoError(t, db.Create(local).Error)
+	for _, cert := range []*model.Cert{issued, synced, local} {
+		require.NoError(t, db.Create(cert).Error)
+	}
 
-	seed, err := Build(ctx, 7, Options{})
+	seed, err := BuildLocal(ctx, Options{})
 	require.NoError(t, err)
-	require.Equal(t, map[string]int{"certificates": 2}, seed.Counts())
+	require.Len(t, seed.Certificates, 2, "the local node owns every record without an issue node")
 	uids := []string{seed.Certificates[0].UID, seed.Certificates[1].UID}
 	require.ElementsMatch(t, []string{
-		archive.DeriveUID(archive.UIDKindCertificate, issued.ID),
 		archive.DeriveUID(archive.UIDKindCertificate, synced.ID),
+		archive.DeriveUID(archive.UIDKindCertificate, local.ID),
 	}, uids)
-
-	// The default payload must carry metadata only.
-	raw, err := json.Marshal(seed.Params(NodeKey(7)))
-	require.NoError(t, err)
-	require.NotContains(t, string(raw), "private_key")
-	require.NotContains(t, string(raw), "material")
-
-	localSeed, err := BuildLocal(ctx, Options{})
-	require.NoError(t, err)
-	require.Len(t, localSeed.Certificates, 4, "the local node owns every record")
 	require.Equal(t, LocalNodeKey, NodeKey(0))
 }
 
@@ -130,9 +150,13 @@ func TestBuildRecordsFileFingerprintsAndPayload(t *testing.T) {
 	require.Equal(t, digest(keyContent), byKind[certshard.FileKindPrivateKey].SHA256)
 
 	require.NotNil(t, record.Payload)
+	require.Contains(t, record.Payload, "legacy_id")
 	require.Contains(t, record.Payload, "must_staple")
 	require.Contains(t, record.Payload, "enable_common_name")
 	require.Contains(t, record.Payload, "self_signed_config")
+	var legacyID uint64
+	require.NoError(t, json.Unmarshal(record.Payload["legacy_id"], &legacyID))
+	require.Equal(t, cert.ID, legacyID)
 
 	// An unreadable path stays recorded without a digest.
 	unreadable := &model.Cert{Name: "missing", Filename: "missing.conf", SSLCertificatePath: missingPath, IssueNodeID: 7}
@@ -152,24 +176,63 @@ func TestBuildRecordsFileFingerprintsAndPayload(t *testing.T) {
 	require.True(t, found)
 }
 
-func TestBuildMaterialPolicy(t *testing.T) {
+func TestBuildRecordCarriesACMEResourceIdentifiers(t *testing.T) {
 	db := newControllerDB(t)
 	ctx := context.Background()
-	const secret = "-----BEGIN PRIVATE KEY-----\nSUPER-SECRET-SEED\n-----END PRIVATE KEY-----\n"
+
 	cert := &model.Cert{
-		Name:        "material",
-		Filename:    "material.conf",
+		Name:        "resource",
+		Filename:    "resource.conf",
 		IssueNodeID: 7,
 		Resource: &model.CertificateResource{
-			Domain:            "material.example.com",
-			PrivateKey:        []byte(secret),
-			Certificate:       []byte("cert"),
-			IssuerCertificate: []byte("issuer"),
-			CSR:               []byte("csr"),
+			Resource: &certificate.Resource{
+				ID:             "resource-id",
+				CertURL:        "https://acme.example/cert/1",
+				CertStableURL:  "https://acme.example/cert/1/stable",
+				PreferredChain: "ISRG Root X1",
+			},
+			Domain: "resource.example.com",
 		},
 	}
 	require.NoError(t, db.Create(cert).Error)
 
+	seed, err := BuildRecord(ctx, cert.ID, Options{})
+	require.NoError(t, err)
+	require.Len(t, seed.Certificates, 1)
+	record := seed.Certificates[0]
+	require.Nil(t, record.Material, "a remote owning node receives metadata only")
+
+	var value string
+	require.NoError(t, json.Unmarshal(record.Payload["domain"], &value))
+	require.Equal(t, "resource.example.com", value)
+	require.NoError(t, json.Unmarshal(record.Payload["acme_resource_id"], &value))
+	require.Equal(t, "resource-id", value)
+	require.NoError(t, json.Unmarshal(record.Payload["cert_url"], &value))
+	require.Equal(t, "https://acme.example/cert/1", value)
+	require.NoError(t, json.Unmarshal(record.Payload["cert_stable_url"], &value))
+	require.Equal(t, "https://acme.example/cert/1/stable", value)
+	require.NoError(t, json.Unmarshal(record.Payload["preferred_chain"], &value))
+	require.Equal(t, "ISRG Root X1", value)
+}
+
+func TestBuildMaterialPolicy(t *testing.T) {
+	db := newControllerDB(t)
+	ctx := context.Background()
+	const secret = "-----BEGIN PRIVATE KEY-----\nSUPER-SECRET-SEED\n-----END PRIVATE KEY-----\n"
+	resource := &model.CertificateResource{
+		Domain:            "material.example.com",
+		PrivateKey:        []byte(secret),
+		Certificate:       []byte("cert"),
+		IssuerCertificate: []byte("issuer"),
+		CSR:               []byte("csr"),
+	}
+	remote := &model.Cert{Name: "remote", Filename: "remote.conf", IssueNodeID: 7, Resource: resource}
+	local := &model.Cert{Name: "local", Filename: "local.conf", Resource: resource}
+	require.NoError(t, db.Create(remote).Error)
+	require.NoError(t, db.Create(local).Error)
+
+	// A runtime owning node receives metadata only, even when material is
+	// requested: the key never leaves the controller for a remote host.
 	metadataSeed, err := Build(ctx, 7, Options{})
 	require.NoError(t, err)
 	require.Len(t, metadataSeed.Certificates, 1)
@@ -178,27 +241,62 @@ func TestBuildMaterialPolicy(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, string(raw), "SUPER-SECRET-SEED")
 
-	// The model serializer decrypts the resource only for the explicit material
-	// build.
-	materialSeed, err := Build(ctx, 7, Options{WithMaterial: true})
+	remoteMaterial, err := Build(ctx, 7, Options{WithMaterial: true})
 	require.NoError(t, err)
-	require.Len(t, materialSeed.Certificates, 1)
-	material := materialSeed.Certificates[0].Material
+	require.Len(t, remoteMaterial.Certificates, 1)
+	require.Nil(t, remoteMaterial.Certificates[0].Material)
+
+	// An explicit caller may lift the local-only rule for a migration.
+	explicit, err := Build(ctx, 7, Options{WithMaterial: true, AllowNonLocalMaterial: true})
+	require.NoError(t, err)
+	require.NotNil(t, explicit.Certificates[0].Material)
+	require.Equal(t, secret, string(explicit.Certificates[0].Material.PrivateKey))
+
+	// The local node owns the record of the local certificate and may receive
+	// the material.
+	localSeed, err := BuildLocal(ctx, Options{WithMaterial: true})
+	require.NoError(t, err)
+	require.Len(t, localSeed.Certificates, 1)
+	material := localSeed.Certificates[0].Material
 	require.NotNil(t, material)
 	require.Equal(t, secret, string(material.PrivateKey))
 	require.Equal(t, "material.example.com", material.Domain)
-	require.Equal(t, "issuer", string(material.IssuerCertificate))
 
 	// Reading never writes the controller database.
 	var stored model.Cert
-	require.NoError(t, db.First(&stored, cert.ID).Error)
+	require.NoError(t, db.First(&stored, local.ID).Error)
 	require.NotNil(t, stored.Resource)
 	require.Equal(t, secret, string(stored.Resource.PrivateKey))
+}
+
+func TestSealerKeyIsDeterministicPerNode(t *testing.T) {
+	original := settings.CryptoSettings.Secret
+	settings.CryptoSettings.Secret = "controller-secret"
+	t.Cleanup(func() { settings.CryptoSettings.Secret = original })
+
+	first, err := SealerKey(LocalNodeKey)
+	require.NoError(t, err)
+	second, err := SealerKey(LocalNodeKey)
+	require.NoError(t, err)
+	require.Equal(t, first, second)
+
+	remote, err := SealerKey("7")
+	require.NoError(t, err)
+	require.NotEqual(t, first, remote)
+
+	decoded, err := base64.StdEncoding.DecodeString(first)
+	require.NoError(t, err)
+	require.Len(t, decoded, 32)
+
+	settings.CryptoSettings.Secret = ""
+	_, err = SealerKey(LocalNodeKey)
+	require.ErrorIs(t, err, ErrSealerKeyUnavailable)
 }
 
 // recordingRunner is a fake module runner for the seeder.
 type recordingRunner struct {
 	statusResult string
+	getResult    string
 	seedErr      error
 	actions      []string
 	params       []map[string]any
@@ -210,6 +308,11 @@ func (r *recordingRunner) Run(_ context.Context, _ *model.Node, _ *agentclient.C
 	switch action {
 	case ActionStatus:
 		return []byte(r.statusResult), nil
+	case ActionGet:
+		if r.getResult == "" {
+			return []byte(`{"ok":false,"error":"certshard: certificate record not found"}`), nil
+		}
+		return []byte(r.getResult), nil
 	case ActionSeed:
 		if r.seedErr != nil {
 			return nil, r.seedErr
@@ -220,9 +323,74 @@ func (r *recordingRunner) Run(_ context.Context, _ *model.Node, _ *agentclient.C
 	}
 }
 
+func TestEnsureCertificateOnOwningNodeSeedsMissingRecord(t *testing.T) {
+	db := newControllerDB(t)
+	require.NoError(t, db.Create(&model.Cert{
+		Name: "local", Filename: "local.conf",
+		Resource: &model.CertificateResource{
+			Domain:     "local.example.com",
+			PrivateKey: []byte("-----BEGIN PRIVATE KEY-----\nKEY\n-----END PRIVATE KEY-----\n"),
+		},
+	}).Error)
+	var cert model.Cert
+	require.NoError(t, db.First(&cert).Error)
+
+	runner := &recordingRunner{}
+	ensurer := NewEnsurer(runner)
+	require.NoError(t, ensurer.EnsureCertificateOnOwningNode(context.Background(), nil, nil, &cert, Options{WithMaterial: true}))
+
+	require.Equal(t, []string{ActionGet, ActionSeed}, runner.actions)
+	require.Equal(t, LocalNodeKey, runner.params[0]["node_key"])
+	require.Equal(t, CertificateUID(cert.ID), runner.params[0]["uid"])
+
+	seedParams := runner.params[1]
+	require.Equal(t, LocalNodeKey, seedParams["node_key"])
+	sealerKey, ok := seedParams["sealer_key"].(string)
+	require.True(t, ok, "the local seed must carry the controller-derived sealing key")
+	require.NotEmpty(t, sealerKey)
+	records, ok := seedParams["certificates"].([]certnode.SeedCertificate)
+	require.True(t, ok)
+	require.Len(t, records, 1)
+}
+
+func TestEnsureCertificateOnOwningNodeSkipsExistingRecord(t *testing.T) {
+	db := newControllerDB(t)
+	require.NoError(t, db.Create(&model.Cert{Name: "local", Filename: "local.conf"}).Error)
+	var cert model.Cert
+	require.NoError(t, db.First(&cert).Error)
+
+	runner := &recordingRunner{getResult: `{"ok":true,"certificate":{"uid":"x"}}`}
+	ensurer := NewEnsurer(runner)
+	require.NoError(t, ensurer.EnsureCertificateOnOwningNode(context.Background(), nil, nil, &cert, Options{WithMaterial: true}))
+	require.Equal(t, []string{ActionGet}, runner.actions)
+}
+
+func TestEnsureCertificateOnOwningNodeFailsOnModuleError(t *testing.T) {
+	db := newControllerDB(t)
+	require.NoError(t, db.Create(&model.Cert{Name: "local", Filename: "local.conf"}).Error)
+	var cert model.Cert
+	require.NoError(t, db.First(&cert).Error)
+
+	runner := &recordingRunner{getResult: `{"ok":false,"error":"node database is unavailable"}`}
+	ensurer := NewEnsurer(runner)
+	err := ensurer.EnsureCertificateOnOwningNode(context.Background(), nil, nil, &cert, Options{})
+	require.ErrorContains(t, err, "node database is unavailable")
+	require.Equal(t, []string{ActionGet}, runner.actions)
+}
+
+func TestSeedParamsRefusesMaterialForRuntimeNode(t *testing.T) {
+	seed := &Seed{Certificates: []certnode.SeedCertificate{{
+		UID:      CertificateUID(1),
+		Material: &certnode.SeedMaterial{PrivateKey: []byte("key")},
+	}}}
+	_, err := seedParams(seed, "7")
+	require.ErrorContains(t, err, "refusing to seed certificate material")
+	require.True(t, seed.HasMaterial())
+}
+
 func TestEnsureNodeSeededSeedsOnce(t *testing.T) {
 	db := newControllerDB(t)
-	require.NoError(t, db.Create(&model.Cert{Name: "one", Filename: "one.conf", SyncNodeIds: []uint64{7}}).Error)
+	require.NoError(t, db.Create(&model.Cert{Name: "one", Filename: "one.conf", IssueNodeID: 7}).Error)
 
 	runner := &recordingRunner{statusResult: `{"ok":true,"counts":{"certificates":0}}`}
 	ensurer := NewEnsurer(runner)
@@ -234,6 +402,8 @@ func TestEnsureNodeSeededSeedsOnce(t *testing.T) {
 	certificates, ok := runner.params[1]["certificates"].([]certnode.SeedCertificate)
 	require.True(t, ok)
 	require.Len(t, certificates, 1)
+	_, hasSealerKey := runner.params[1]["sealer_key"]
+	require.False(t, hasSealerKey, "a runtime node must not receive the controller sealing key")
 
 	// The second call reuses the in-process marker.
 	require.NoError(t, ensurer.EnsureNodeSeeded(context.Background(), node, nil))
@@ -285,7 +455,7 @@ func TestEnsureLocalSeededSeedsNodeKeyZeroOnce(t *testing.T) {
 	require.Equal(t, []string{ActionStatus, ActionSeed}, runner.actions)
 	require.Equal(t, LocalNodeKey, runner.params[1]["node_key"])
 	certificates := runner.params[1]["certificates"].([]certnode.SeedCertificate)
-	require.Len(t, certificates, 1, "the local node owns every record")
+	require.Len(t, certificates, 1, "the local node owns every record without an issue node")
 
 	require.NoError(t, ensurer.EnsureLocalSeeded(context.Background()))
 	require.Len(t, runner.actions, 2)
@@ -319,4 +489,6 @@ func TestModuleActionError(t *testing.T) {
 	require.Error(t, ModuleActionError([]byte(`{"ok":false}`)))
 	require.NoError(t, ModuleActionError([]byte(`not json`)))
 	require.ErrorContains(t, ModuleActionError([]byte(`{"ok":false,"message":"boom"}`)), "boom")
+	require.True(t, IsRecordNotFound(errors.New("certshard: certificate record not found: uid")))
+	require.False(t, IsRecordNotFound(errors.New("node database is unavailable")))
 }

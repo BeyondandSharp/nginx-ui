@@ -84,6 +84,10 @@ type SeedCertificate struct {
 	// UID is the RFC 4122 external identity. An empty value is resolved by
 	// filename.
 	UID string `json:"uid,omitempty"`
+	// LegacyID is the transitional controller certificate id. It is folded
+	// into payload.legacy_id and lets the controller resolve node + legacy id
+	// to the uid. It is not an external cross-node identity.
+	LegacyID *int64 `json:"legacy_id,omitempty"`
 	// Name is the human-readable certificate name.
 	Name string `json:"name,omitempty"`
 	// Filename is the nginx configuration filename that references the
@@ -148,7 +152,9 @@ type SeedReport struct {
 // Seed upserts the payload records. A record is addressed by uid first and by
 // filename when the uid is empty, so repeating a seed neither duplicates a
 // record nor changes the version of an unchanged one. Material is sealed in the
-// same transaction as the record.
+// same transaction as the record. An optional top-level legacy_id is folded
+// into payload.legacy_id; a payload that already carries the key is validated
+// and kept as-is.
 func (n *Node) Seed(ctx context.Context, payload SeedPayload) (SeedReport, error) {
 	report := SeedReport{OK: true, Path: n.Path(), NodeKey: n.nodeKey}
 	records := make([]certshard.ImportCert, 0, len(payload.Certificates))
@@ -172,6 +178,10 @@ func (n *Node) Seed(ctx context.Context, payload SeedPayload) (SeedReport, error
 // seedRecord converts one payload record, resolving its external identity.
 func (n *Node) seedRecord(ctx context.Context, item SeedCertificate) (certshard.ImportCert, error) {
 	uid, err := n.resolveSeedUID(ctx, item)
+	if err != nil {
+		return certshard.ImportCert{}, err
+	}
+	payload, err := mergeLegacyID(item.Payload, item.LegacyID)
 	if err != nil {
 		return certshard.ImportCert{}, err
 	}
@@ -202,7 +212,7 @@ func (n *Node) seedRecord(ctx context.Context, item SeedCertificate) (certshard.
 		Status:                item.Status,
 		LastError:             item.LastError,
 		LastAttemptAt:         item.LastAttemptAt,
-		Payload:               item.Payload,
+		Payload:               payload,
 		Files:                 files,
 	}
 	record := certshard.ImportCert{Cert: cert}

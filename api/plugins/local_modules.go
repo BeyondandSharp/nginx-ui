@@ -54,6 +54,13 @@ var localModuleSpecs = []localModuleSpec{
 	// records and files live in the same node module the runtime agents use, so
 	// the controller no longer persists them in its own tables.
 	{Name: "nginx-management-node", Entry: "nginx-management-node-module", Artifact: "nginx-management-node-module", APIVersion: "action.v1", Runtime: "worker", Permissions: []string{"action", "http"}, Provides: []string{"nginx-management"}, Env: localNginxEnv},
+	// The local full core is the local node (node key 0) for certificates too:
+	// the certificate records, files and sealed material live in the same node
+	// module a runtime agent runs, and the controller only seeds it, dispatches
+	// renewal.run and reads the transitional aggregate. The host adds
+	// NGINX_UI_NODE_DB_ROOT to the module environment, so the module keeps its
+	// database below the module data root.
+	{Name: "cert-store-node", Entry: "nginx-cert-store-node-module", Artifact: "nginx-cert-store-node-module", APIVersion: "action.v1", Runtime: "worker", Permissions: []string{"action"}, Provides: []string{"certificates"}},
 	{Name: "logrotate", Entry: "logrotate", Artifact: "nginx-logrotate-module", APIVersion: "action.v1", Runtime: "worker", Permissions: []string{"action"}},
 	{Name: "geolite", Entry: "geolite", Artifact: "nginx-geolite-module", APIVersion: "action.v1", Runtime: "worker", Permissions: []string{"action", "http", "websocket"}, Provides: []string{"geoip"}, LegacyRoutes: []agentapi.ModuleLegacyRoute{{Prefix: "/api/geolite"}}},
 	{Name: "metrics-history", Entry: "metrics-history", Artifact: "nginx-metrics-history-module", APIVersion: "action.v1", Runtime: "worker", Permissions: []string{"action"}, Provides: []string{"metrics-history"}},

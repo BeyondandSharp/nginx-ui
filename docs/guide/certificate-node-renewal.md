@@ -1,10 +1,12 @@
 # Certificate Renewal on Nodes
 
-> Phase 3 start: `cert-store-node` now owns certificate records, files and
-> sealed material on the node database and exposes a read-only
-> `renewal.plan` action (due/not-due by certificate expiry). The controller
-> renewal cron and the certificate HTTP routes are not wired to it yet; the
-> migration plan records the remaining steps. (Design)
+> Phase 3 in progress (decisions D1B/D2B): `cert-store-node` owns
+> certificate records, files and sealed material on the node database, keeps
+> the transitional integer `legacy_id`, and now executes ACME renewal itself
+> (`renewal.run` with a scoped capability). The controller keeps the due
+> decision and dispatches; it no longer runs ACME renewal. The certificate
+> HTTP routes and the runtime-owned material migration are the remaining
+> steps, recorded in the migration plan and the certificate design page. (Design)
 
 > Status: partially implemented. `IssueNodeID` is recorded at issuance, and
 > automatic renewal asks the origin node for the leaf certificate and dispatches

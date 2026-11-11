@@ -1,10 +1,13 @@
 # Certificate Store and Renewal Node Migration (Design Baseline)
 
-> Status: Phase 3 implementation design. The node module foundation has landed
-> (certificate records, files, sealed material, `renewal.plan`), but the
-> controller certificate routes and the renewal cron are not wired to it yet.
-> This page records the target architecture, the decisions that must be made
-> before the cutover, and the implementation sequence. It complements the
+> Status: Phase 3 implementation in progress. The node module foundation has
+> landed (certificate records, files, sealed material, `renewal.plan`). The
+> decisions are closed: **D1B** (the ACME renewal engine executes inside
+> `cert-store-node`) and **D2B** (transitional per-node integer ids). The
+> controller is a configuration plane only: it provisions nodes, seeds their
+> records, renders scoped capabilities and orchestrates; it does not execute
+> certificate capabilities itself. This page records the target architecture,
+> the decisions, and the implementation sequence. It complements the
 > [Per-Node Database and Node-Owned Module Migration Plan](./node-db-migration-plan.md)
 > and the [Certificate Renewal on Nodes](./certificate-node-renewal.md) guide.
 
@@ -31,7 +34,7 @@
 
 ## Decisions required before the cutover
 
-### D1. Where does ACME renewal execute?
+### D1. Where does ACME renewal execute? (decided: B)
 
 The current node path is already key-safe: `internal/cert/node_issue.go` asks
 `acme-node` for the certificate validity window, decides ARI/threshold in the
@@ -60,7 +63,7 @@ Option A is the smallest conformant step: it moves the renewal state and
 decisioning to the certificate module while keeping the existing key-safe
 execution path.
 
-### D2. External identity and the UI
+### D2. External identity and the UI (decided: B)
 
 Node certificate records use a UUID `uid`. The current certificate API uses
 the controller integer `id` in paths (`/api/certs/:id` for download, modify,
@@ -109,6 +112,67 @@ logging key bytes.
 - Rollback: keep the controller certificate table read-only for one release,
   back up the node databases before the cutover, and restore the previous
   artifacts if the migration fails.
+
+## Controller as a configuration plane
+
+The controller is only the configuration and orchestration plane. It renders
+node configuration (ACME account, DNS credential, renewal policy), seeds the
+node-owned records, decides when a certificate is due, dispatches the
+idempotent tasks and keeps audit/notifications. The node modules execute:
+`cert-store-node` runs the ACME renewal engine with the scoped capability it
+receives for one task, writes the files on the node and stores the sealed
+material; no controller process performs an ACME operation.
+
+## Implementation status
+
+Landed on the current branch:
+
+- **D2B identity**: the node certificate record keeps `legacy_id` = controller
+  certificate id in its payload; `certs.seed` accepts it, `certs.get/list`
+  resolve and return it, and the `uid` remains the external id. The scan is
+  in-memory in the module; a real column is a later storage optimisation.
+- **D1B engine**: `cert-store-node` now performs ACME renewal itself with
+  lego v5. `renewal.run` receives a scoped capability (account key and
+  registration, CA/proxy, HTTP-01 port or DNS-01 provider and env, bundle,
+  profile, preferred chain, must staple, common name) and a target
+  (`uid`/`legacy_id`/`filename`). It rebuilds the lego resource from the
+  sealed material, renews, writes the certificate/key pair atomically at the
+  recorded paths, re-seals the new material and updates the node record
+  (fingerprint, `not_after`, status, last error/attempt) in one transaction.
+  Errors never carry key bytes; the connection layer does not log the
+  capability.
+- **Controller configuration plane**: the renewal cron keeps the due decision
+  (ARI/threshold) but no longer runs ACME. `internal/modules/certstore/noderenewal`
+  renders the scoped capability from the controller ACME account and DNS
+  credential, resolves the owning node, activates the module, seeds the record
+  when missing and dispatches `renewal.run`. The local full core hosts the same
+  module (local module spec) and receives the certificate material during the
+  seed because it is the owner; runtime owners are seeded metadata-only until
+  the D3 material migration.
+- **Transitional read model**: after a node renewal the controller updates its
+  own certificate row status/attempt/error and keeps notifications. Runtime
+  owners keep replica sync through the existing `acme-node` export path until
+  replication becomes a node-to-node task; the local node keeps the existing
+  `SyncToRemoteServer` push.
+
+Known transitional limits (tracked in the migration plan):
+
+1. Runtime-owned certificate material has not been migrated yet (D3), so a
+   runtime certificate renewal fails with a clear "material missing" error
+   until the one-time migration runs; the local node path is complete.
+2. The controller still reads the leaf through `acme-node` for the ARI
+   decision; moving ARI into the node plan is part of the next step.
+3. The certificate HTTP routes still run in the `cert-store` controller
+   artifact; the read/write cutover depends on the D3 migration.
+4. `renewal.run` and `certs.seed` dispatch with the module `action`
+   permission (not `secrets`); the capability stays in memory, but a stronger
+   audit grant is required before the read/write cutover.
+5. The local node sealer key is derived from the controller crypto secret; a
+   rotation invalidates previously sealed local material (documented in the
+   seeder).
+6. Issuance (as opposed to renewal) still runs through the controller/acme-node
+   orchestration; moving it is the next Phase 3 step after D3 and the route
+   cutover.
 
 ## Implementation sequence
 

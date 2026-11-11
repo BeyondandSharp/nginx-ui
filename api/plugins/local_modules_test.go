@@ -32,10 +32,6 @@ func TestLocalModuleSpecsMatchCmd(t *testing.T) {
 		// the controller build and reads its node key from the environment the
 		// node provides, so it has no entry in localModuleSpecs yet.
 		"nginx-nodedb-module": true,
-		// The certificate node module is a node action binary: it is installed
-		// on a node through agentmodules and is not part of the local module
-		// table yet.
-		"nginx-cert-store-node-module": true,
 	}
 	seen := make(map[string]bool)
 	for _, spec := range localModuleSpecs {
@@ -58,6 +54,27 @@ func TestLocalModuleSpecsMatchCmd(t *testing.T) {
 	}
 	if len(localModuleSpecs) != expected {
 		t.Errorf("module table has %d entries, cmd has %d local nginx-* commands", len(localModuleSpecs), expected)
+	}
+}
+
+// TestCertStoreNodeLocalModuleSpec keeps the certificate node module in the
+// local module table so the local full core hosts it like every other node does.
+func TestCertStoreNodeLocalModuleSpec(t *testing.T) {
+	spec, ok := localModuleSpecByName("cert-store-node")
+	if !ok {
+		t.Fatal("cert-store-node is missing from the local module table")
+	}
+	if spec.Artifact != "nginx-cert-store-node-module" || spec.Entry != "nginx-cert-store-node-module" {
+		t.Fatalf("unexpected artifact %q / entry %q", spec.Artifact, spec.Entry)
+	}
+	if spec.Runtime != "worker" {
+		t.Fatalf("runtime = %q, want worker", spec.Runtime)
+	}
+	if len(spec.Permissions) != 1 || spec.Permissions[0] != "action" {
+		t.Fatalf("permissions = %v, want [action]", spec.Permissions)
+	}
+	if len(spec.Provides) != 1 || spec.Provides[0] != "certificates" {
+		t.Fatalf("provides = %v, want [certificates]", spec.Provides)
 	}
 }
 

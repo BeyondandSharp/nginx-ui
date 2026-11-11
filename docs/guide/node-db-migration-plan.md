@@ -273,7 +273,7 @@ tables, `site_configs` seeding and the shard cutover are still open.
 | 0 Baseline and decisions | Done | The four Phase 0 pages are published; the driver, identity, snippet, backup and rollback decisions are recorded |
 | 1 `internal/nodedb` foundation | Done | `internal/nodedb` provides the path layout (`CorePath`, `AgentPath`), open/metadata validation (`ErrNodeKeyMismatch`, `format_version=nodedb.v1`), the ordered per-module migration ledger (`nodedb_migrations`), writer transactions, `VACUUM INTO` backups with a manifest and AES-256-GCM sealing. Verified with a green `GOWORK=off go build ./...`, a CGO-free `CGO_ENABLED=0 go build ./internal/nodedb`, the race test suite and clean `go vet`/`gofmt`; an empty node can initialize and upgrade its database |
 | 2 `nginx-management` shard | Partial | Landed: `internal/nodedb/nginxshard` owns module `nginx-management` with migrations v1-v4 (`sites`, `streams`, `access_lists`, `upstream_configs`), a store, a `storageapi.Provider`, and idempotent `Import`/`Verify`; `internal/nodedbshards` registers both shards. Also landed: the `nginx-management-node` node module (see below) with node-owned records and file writes for runtime nodes and the local full core, controller-side dispatch and seeding, site configs and health-alert state seeded to the node, and the rule that a missing module makes the feature unavailable (no controller artifact fallback). Pending: the read-only transition of the controller tables and their remaining core readers (ingress, cluster sync, site check), the certificate-coupled routes, and the move of the relocated handlers from their transitional GORM schema to `internal/nodedb/nginxshard` |
-| 3 `cert-store` shard | Partial | Landed: `internal/nodedb/certshard` owns module `cert-store` with migrations v1 (`certificates`) and v2 (`cert_files`), AES-256-GCM `sealed_material`, a store, a provider, `Import`/`Verify` and `GetMaterial`/`SetMaterial`. Also landed: the `cert-store-node` node module (see below) with node-owned certificate records, files and sealed material, a controller seeder and read-only `renewal.plan` (due/not-due, ARI-free). Pending: controller dispatch for the certificate record surface, node-executed renewal/issuance/revocation with a scoped ACME/DNS capability, and the artifact switch |
+| 3 `cert-store` shard | Partial | Landed: `internal/nodedb/certshard` owns module `cert-store` with migrations v1 (`certificates`) and v2 (`cert_files`), AES-256-GCM `sealed_material`, a store, a provider, `Import`/`Verify` and `GetMaterial`/`SetMaterial`. Also landed: the `cert-store-node` node module (see below) with node-owned certificate records, files and sealed material, a controller seeder, read-only `renewal.plan`, and (decisions D1B/D2B) the ACME renewal engine itself: `renewal.run` executes on the node with a scoped capability, records keep the transitional integer `legacy_id`, and the controller is a configuration plane only (capability rendering, owning-node seeding, due decision and dispatch). Pending: the D3 material migration for runtime owners, the certificate HTTP route cutover, ARI inside the node plan, issuance, and node-to-node replication |
 | 4 Replication and aggregation | Partial | Landed: the `node-db-export/v1` export/import/verify-import tooling (`internal/nodedb/legacy` and `legacy/archive`) with deterministic UUIDv5 identifiers and per-table manifest hashes. Pending: controller task dispatch, retry and offline-node handling |
 | 5 Cutover and cleanup | Pending | Depends on Phases 2-4; includes the read-only window, controller table removal and the under-30-minute rollback drill |
 
@@ -375,11 +375,20 @@ recorded in the
     16 MiB default request body limit; the operator must raise
     `max_body_bytes` (for example 128 MiB) for the module installation to
     succeed.
-11. `cert-store-node` is a foundation: the certificate record routes and the
-    renewal cron still run on the controller, and node-executed renewal and
-    revocation need the scoped ACME/DNS capability plus a secrets-granted,
-    audited material action. Material export/import must be audited before
-    the controller adapters are enabled.
+11. The certificate HTTP routes still run in the `cert-store` controller
+    artifact, and runtime-owned certificate material has not been migrated
+    (D3) yet, so a runtime certificate renewal fails with a clear
+    "material missing" error until that one-time migration runs. The
+    controller still computes the due decision with `acme-node` `cert_info`
+    (ARI) and keeps replica sync through the existing node export path until
+    replication becomes a node-to-node task.
+12. `renewal.run` and `certs.seed` dispatch with the module `action`
+    permission, not `secrets`; the capability stays in memory, but a stronger
+    audit grant is required before the certificate route cutover.
+13. The local-node sealer key is derived from the controller crypto secret, so
+    rotating that secret invalidates previously sealed local certificate
+    material; the derivation and its rotation rules are documented in the
+    seeder.
 12. The site-navigation reads (`/api/site_navigation` and its status route)
     still come from the controller's in-memory site-check service, which reads
     the controller tables. Site configs and health-alert state are seeded to

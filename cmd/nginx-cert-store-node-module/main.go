@@ -18,14 +18,17 @@
 // Actions:
 //
 //   - certs.seed: upsert the node slice. Parameters are node_key and
-//     certificates [] with the record metadata, files [] and optional material
-//     {private_key, certificate, issuer_certificate, csr}. Records are matched
-//     by uid first and by filename when the uid is empty; material is sealed
-//     before it is stored and is never logged.
-//   - certs.list: list records with the filters uid, filename, name_like,
-//     status, auto_cert and issue_node_id plus limit, offset, order_by and
-//     desc.
-//   - certs.get: read one record by uid, or by filename as a fallback.
+//     certificates [] with the record metadata, an optional legacy_id, files []
+//     and optional material {private_key, certificate, issuer_certificate,
+//     csr}. legacy_id is folded into payload.legacy_id as the transitional
+//     controller integer id; uid stays the external identity. Records are
+//     matched by uid first and by filename when the uid is empty; material is
+//     sealed before it is stored and is never logged.
+//   - certs.list: list records with the filters uid, legacy_id, filename,
+//     name_like, status, auto_cert and issue_node_id plus limit, offset,
+//     order_by and desc. Every record carries uid and legacy_id.
+//   - certs.get: read one record by uid, by filename, or by legacy_id as the
+//     last fallback.
 //   - certs.delete: delete one record by uid, or by filename, with an optional
 //     if_version guard.
 //   - certs.status: report the database path, counts, migration versions and
@@ -34,6 +37,14 @@
 //     their x509 expiry and report due state, remaining days and a reason for
 //     every unreadable file. Parameters are node_key, now (RFC 3339) and
 //     renew_before_days.
+//   - renewal.run: renew one certificate on this node with lego v5 using the
+//     per-call capability {ca_dir, email, account_key_pem, registration,
+//     proxy, challenge_method, http01/dns01 settings, preferred_chain,
+//     must_staple, profile, bundle, enable_common_name}. Parameters are
+//     node_key, uid/legacy_id/filename, capability, options {force,
+//     renew_before_days}, sealer_key and now. The action writes the recorded
+//     certificate and key files atomically, re-seals the material and returns
+//     metadata only; the capability is never persisted.
 //
 // The controller-side seeder (internal/modules/certstore/nodeseed) sends
 // certs.seed and reads certs.status through the node module runner. This binary
@@ -53,6 +64,11 @@ import (
 
 // envWorker selects the persistent JSON-lines worker mode.
 const envWorker = "NGINX_UI_MODULE_WORKER"
+
+// renewalRenewer is the ACME execution seam of renewal.run. It is the lego
+// renewer in production; tests replace it with a fake so no live ACME server is
+// needed.
+var renewalRenewer certnode.Renewer = certnode.LegoRenewer{}
 
 // request is one JSON-lines request from the module host.
 type request struct {
@@ -118,6 +134,8 @@ func handle(ctx context.Context, req request, getenv func(string) string) (respo
 		return actionStatus(ctx, req.Params, getenv)
 	case "renewal.plan":
 		return actionRenewalPlan(ctx, req.Params, getenv)
+	case "renewal.run":
+		return actionRenewalRun(ctx, req.Params, getenv)
 	default:
 		return failure("unsupported action " + req.Action)
 	}
@@ -239,6 +257,24 @@ func actionRenewalPlan(ctx context.Context, params map[string]any, getenv func(s
 		return failure(err.Error())
 	}
 	return plan
+}
+
+// actionRenewalRun executes one ACME renewal on the node.
+func actionRenewalRun(ctx context.Context, params map[string]any, getenv func(string) string) any {
+	renewalParams, err := certnode.ParseRenewalRunParams(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	node, err := openNode(ctx, params, getenv)
+	if err != nil {
+		return failure(err.Error())
+	}
+	defer node.Close()
+	report, err := node.RenewalRunWith(ctx, renewalParams, renewalRenewer)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return report
 }
 
 // failure builds the error envelope of the protocol.

@@ -14,6 +14,10 @@ import (
 type ListQuery struct {
 	// UID, when set, returns exactly that record and ignores the other filters.
 	UID string `json:"uid,omitempty"`
+	// LegacyID filters records by the transitional integer id in
+	// payload.legacy_id. The shard has no legacy_id column, so the filter is
+	// applied after reading the matching records.
+	LegacyID *int64 `json:"legacy_id,omitempty"`
 	// Filename filters records by their configuration filename.
 	Filename string `json:"filename,omitempty"`
 	// NameLike filters records whose name contains the value.
@@ -53,10 +57,13 @@ func (q ListQuery) Options() certshard.ListOptions {
 
 // GetQuery selects one certificate record for certs.get.
 type GetQuery struct {
-	// UID is the external identity.
+	// UID is the external identity and wins over the other lookup keys.
 	UID string `json:"uid,omitempty"`
 	// Filename is the fallback lookup key when UID is empty.
 	Filename string `json:"filename,omitempty"`
+	// LegacyID is the last-resort lookup key: the transitional integer id
+	// stored in payload.legacy_id.
+	LegacyID *int64 `json:"legacy_id,omitempty"`
 }
 
 // DeleteQuery selects one certificate record for certs.delete.
@@ -69,40 +76,139 @@ type DeleteQuery struct {
 	IfVersion *uint64 `json:"if_version,omitempty"`
 }
 
-// List returns one page of certificate records. The returned slice is never
-// nil. No record carries certificate material.
-func (n *Node) List(ctx context.Context, query ListQuery) ([]certshard.Cert, error) {
+// List returns one page of certificate records together with their legacy id.
+// The returned slice is never nil. No record carries certificate material.
+func (n *Node) List(ctx context.Context, query ListQuery) ([]CertView, error) {
 	if uid := strings.TrimSpace(query.UID); uid != "" {
 		cert, err := n.store.Get(ctx, uid)
 		if err != nil {
 			return nil, err
 		}
-		return []certshard.Cert{cert}, nil
+		view, err := newCertView(cert)
+		if err != nil {
+			return nil, err
+		}
+		return []CertView{view}, nil
+	}
+	if query.LegacyID != nil {
+		return n.listByLegacyID(ctx, query)
 	}
 	certs, err := n.store.List(ctx, query.Options())
 	if err != nil {
 		return nil, err
 	}
-	if certs == nil {
-		return []certshard.Cert{}, nil
+	views := make([]CertView, 0, len(certs))
+	for _, cert := range certs {
+		view, err := newCertView(cert)
+		if err != nil {
+			return nil, err
+		}
+		views = append(views, view)
 	}
-	return certs, nil
+	return views, nil
 }
 
-// Get returns one certificate record by uid, or by filename when the uid is
-// empty.
-func (n *Node) Get(ctx context.Context, query GetQuery) (certshard.Cert, error) {
+// listByLegacyID filters records by payload.legacy_id. The shard cannot filter
+// on a payload key, so every record matching the remaining filters is read and
+// the page offset and limit are applied after the payload filter.
+func (n *Node) listByLegacyID(ctx context.Context, query ListQuery) ([]CertView, error) {
+	const pageSize = 500
+	limit := normalizedPageLimit(query.Limit)
+	offset := query.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	matches := make([]CertView, 0)
+	for pageOffset := 0; pageOffset <= pageSize*99; pageOffset += pageSize {
+		options := query.Options()
+		options.Limit = pageSize
+		options.Offset = pageOffset
+		page, err := n.store.List(ctx, options)
+		if err != nil {
+			return nil, err
+		}
+		for _, cert := range page {
+			legacy, err := LegacyID(cert)
+			if err != nil {
+				return nil, fmt.Errorf("certificate %s: %w", cert.UID, err)
+			}
+			if legacy == nil || *legacy != *query.LegacyID {
+				continue
+			}
+			view, err := newCertView(cert)
+			if err != nil {
+				return nil, err
+			}
+			matches = append(matches, view)
+		}
+		if len(page) < pageSize {
+			break
+		}
+	}
+	if offset >= len(matches) {
+		return []CertView{}, nil
+	}
+	end := offset + limit
+	if end > len(matches) {
+		end = len(matches)
+	}
+	return matches[offset:end], nil
+}
+
+// getByLegacyID returns the first record (in uid order) whose payload carries
+// the legacy id.
+func (n *Node) getByLegacyID(ctx context.Context, legacyID int64) (CertView, error) {
+	matches, err := n.listByLegacyID(ctx, ListQuery{LegacyID: &legacyID, Limit: 1})
+	if err != nil {
+		return CertView{}, err
+	}
+	if len(matches) == 0 {
+		return CertView{}, fmt.Errorf("%w: legacy_id %d", certshard.ErrNotFound, legacyID)
+	}
+	return matches[0], nil
+}
+
+// Get returns one certificate record by uid, by filename when the uid is empty,
+// or by legacy id when both are empty.
+func (n *Node) Get(ctx context.Context, query GetQuery) (CertView, error) {
 	if uid := strings.TrimSpace(query.UID); uid != "" {
-		return n.store.Get(ctx, uid)
+		cert, err := n.store.Get(ctx, uid)
+		if err != nil {
+			return CertView{}, err
+		}
+		return newCertView(cert)
 	}
 	if filename := strings.TrimSpace(query.Filename); filename != "" {
 		uid, err := n.uidByFilename(ctx, filename)
 		if err != nil {
-			return certshard.Cert{}, err
+			return CertView{}, err
 		}
-		return n.store.Get(ctx, uid)
+		cert, err := n.store.Get(ctx, uid)
+		if err != nil {
+			return CertView{}, err
+		}
+		return newCertView(cert)
 	}
-	return certshard.Cert{}, errors.New("params.uid or params.filename is required")
+	if query.LegacyID != nil {
+		return n.getByLegacyID(ctx, *query.LegacyID)
+	}
+	return CertView{}, errors.New("params.uid, params.filename or params.legacy_id is required")
+}
+
+// normalizedPageLimit applies the storage contract page bounds without
+// importing the storage API into the node module.
+func normalizedPageLimit(limit int) int {
+	const (
+		defaultLimit = 100
+		maxLimit     = 500
+	)
+	if limit <= 0 {
+		return defaultLimit
+	}
+	if limit > maxLimit {
+		return maxLimit
+	}
+	return limit
 }
 
 // Delete removes one certificate record and its file metadata. It resolves the
