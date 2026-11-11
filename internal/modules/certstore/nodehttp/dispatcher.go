@@ -64,6 +64,13 @@ type Dependencies struct {
 	// cert.SyncToRemoteServer is the default; it is a seam because it reads the
 	// controller filesystem and the local node snapshot.
 	SyncReplicas func(cert *model.Cert) error
+	// TestConfig validates the nginx configuration after a certificate file
+	// write. nginx.Control(nginx.TestConfig) is the default; the seam keeps a
+	// unit test independent of a running nginx.
+	TestConfig func() error
+	// Reload makes nginx load the written certificate files.
+	// nginx.Control(nginx.Reload) is the default.
+	Reload func() error
 }
 
 // Dispatcher serves the certificate read routes from the certificate node
@@ -73,6 +80,8 @@ type Dispatcher struct {
 	loadNode     func(id uint64) (*model.Node, error)
 	newClient    func(node *model.Node) (*agentclient.Client, error)
 	syncReplicas func(cert *model.Cert) error
+	testConfig   func() error
+	reload       func() error
 }
 
 // NewDispatcher returns a dispatcher for the given dependencies.
@@ -96,7 +105,40 @@ func NewDispatcher(deps Dependencies) *Dispatcher {
 	if syncReplicas == nil {
 		syncReplicas = cert.SyncToRemoteServer
 	}
-	return &Dispatcher{client: client, loadNode: loadNode, newClient: newClient, syncReplicas: syncReplicas}
+	testConfig := deps.TestConfig
+	if testConfig == nil {
+		testConfig = defaultTestConfig
+	}
+	reload := deps.Reload
+	if reload == nil {
+		reload = defaultReload
+	}
+	return &Dispatcher{
+		client:       client,
+		loadNode:     loadNode,
+		newClient:    newClient,
+		syncReplicas: syncReplicas,
+		testConfig:   testConfig,
+		reload:       reload,
+	}
+}
+
+// defaultTestConfig validates the nginx configuration of the local target. It
+// is the production implementation of Dependencies.TestConfig.
+func defaultTestConfig() error {
+	if result := nginx.Control(nginx.TestConfig); result.IsError() {
+		return result.GetError()
+	}
+	return nil
+}
+
+// defaultReload makes the local nginx load the written configuration. It is the
+// production implementation of Dependencies.Reload.
+func defaultReload() error {
+	if result := nginx.Control(nginx.Reload); result.IsError() {
+		return result.GetError()
+	}
+	return nil
 }
 
 // defaultDispatcher is the process-wide dispatcher used by the package

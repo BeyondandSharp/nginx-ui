@@ -22,6 +22,7 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/builtinmodules"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
+	"github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	internaluser "github.com/0xJacky/Nginx-UI/internal/user"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -275,6 +276,59 @@ func TestCertImportUsesTheLocalCertificateNodeModule(t *testing.T) {
 	// The seeded controller row survives even though the import failed.
 	stored, err := query.Cert.FirstByID(env.cert.ID)
 	require.NoError(t, err, "the import route removed the seeded controller row")
+	require.Equal(t, env.cert.Name, stored.Name)
+}
+
+// TestCertSyncUsesTheLocalCertificateNodeModule proves PUT /api/cert_sync is
+// registered on the certificate node module instead of the cert-store
+// controller artifact. Sync is local-node only: the controller validates the
+// supplied pair and asks the local node module to record it. The local module is
+// not installed in this fixture, so the strict answer is 409 with the module
+// name; the artifact would otherwise have written a controller certificate row.
+func TestCertSyncUsesTheLocalCertificateNodeModule(t *testing.T) {
+	env := setupCertStoreExternalization(t)
+
+	require.Contains(t, certStoreRouteHandlerString(t, http.MethodPut, "/api/cert_sync"),
+		"nodehttp.ServeSync")
+
+	// The handler validates the pair against the controller nginx directory, so
+	// point the process-wide setting at the fixture and replicate the seeded
+	// pair through the route.
+	nginxDir := filepath.Dir(filepath.Dir(env.cert.SSLCertificatePath))
+	originalConfigDir := settings.NginxSettings.ConfigDir
+	settings.NginxSettings.ConfigDir = nginxDir
+	t.Cleanup(func() {
+		settings.NginxSettings.ConfigDir = originalConfigDir
+	})
+	certPEM, err := os.ReadFile(env.cert.SSLCertificatePath)
+	require.NoError(t, err)
+	keyPEM, err := os.ReadFile(env.cert.SSLCertificateKeyPath)
+	require.NoError(t, err)
+	body, err := json.Marshal(cert.SyncCertificatePayload{
+		Name:                  "sync.example.com",
+		SSLCertificatePath:    env.cert.SSLCertificatePath,
+		SSLCertificateKeyPath: env.cert.SSLCertificateKeyPath,
+		SSLCertificate:        string(certPEM),
+		SSLCertificateKey:     string(keyPEM),
+		KeyType:               "P256",
+	})
+	require.NoError(t, err)
+
+	before := certStoreControllerCertificateCount(t)
+	response := certStoreRequest(t, http.MethodPut, "/api/cert_sync", body, env.token)
+	require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+	require.Contains(t, response.Body.String(), "cert-store-node")
+	require.NotContains(t, response.Body.String(), "-----BEGIN PRIVATE KEY-----")
+	require.Equal(t, before, certStoreControllerCertificateCount(t),
+		"the sync route wrote a controller certificate row")
+	var synced int64
+	require.NoError(t, model.UseDB().Model(&model.Cert{}).
+		Where("name = ?", "sync.example.com").Count(&synced).Error)
+	require.Zero(t, synced, "the sync route reached the cert-store controller artifact")
+
+	// The seeded controller row survives even though the sync failed.
+	stored, err := query.Cert.FirstByID(env.cert.ID)
+	require.NoError(t, err, "the sync route removed the seeded controller row")
 	require.Equal(t, env.cert.Name, stored.Name)
 }
 

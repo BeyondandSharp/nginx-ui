@@ -588,12 +588,13 @@ func InitRouter() {
 			// renewal cron still enumerates controller certificate rows, so a
 			// record created or modified through these routes lives only on the
 			// node and is not auto-renewed until the renewal migration lands.
-			// The remaining certificate file operations and the sync route
-			// still run in the cert-store controller artifact, and they keep
-			// the secure-session step-up gate they had as builtin routes. The
-			// self-signed generation and modification routes moved to the
-			// certificate node module below. The revocation WebSocket stays
-			// core-owned on the WebSocket group below.
+			// The remaining certificate file operations (recommendation,
+			// discovery and archive parsing) still run in the cert-store
+			// controller artifact, and they keep the secure-session step-up gate
+			// they had as builtin routes. The sync route and the self-signed
+			// generation and modification routes moved to the certificate node
+			// module. The revocation WebSocket stays core-owned on the WebSocket
+			// group below.
 			migrated.GET("/certs", certnodehttp.ServeList)
 			migrated.GET("/certs/:id", certnodehttp.ServeGet)
 			migrated.POST("/certs/:id/download", certnodehttp.ServeDownload)
@@ -616,15 +617,22 @@ func InitRouter() {
 			migrated.POST("/cert_import",
 				middleware.RequireSecureSession(),
 				certnodehttp.ServeImport)
+			// The sync route is local-node only: the controller validates the
+			// supplied pair and writes it through the local certificate node
+			// module (node key 0), which records the fingerprint and file
+			// metadata. It is registered explicitly, so the cert-store
+			// controller artifact never writes a certificate row and no
+			// certificate material is returned; a runtime node selection is
+			// refused by the handler. The secure-session gate is unchanged.
+			migrated.PUT("/cert_sync",
+				middleware.RequireSecureSession(),
+				certnodehttp.ServeSync)
 			migrated.POST("/cert_discover_new",
 				middleware.RequireSecureSession(),
 				runtimeOrArtifact(certstore.DiscoverNewCerts, modules.DispatchLegacy))
 			migrated.POST("/cert_parse_archive",
 				middleware.RequireSecureSession(),
 				runtimeOrArtifact(certstore.ParseCertificateArchive, modules.DispatchLegacy))
-			migrated.PUT("/cert_sync",
-				middleware.RequireSecureSession(),
-				runtimeOrArtifact(certstore.SyncCertificate, modules.DispatchLegacy))
 			// The self-signed generation and modification routes own their
 			// records on the certificate node module. The node allocates the
 			// legacy id, so the create handler records metadata first and then

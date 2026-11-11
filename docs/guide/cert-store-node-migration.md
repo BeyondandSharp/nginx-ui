@@ -144,7 +144,11 @@ Landed on the current branch:
   `POST /api/certs` and `POST /api/certs/:id` call `certs.create`/`certs.update`
   (record plus optional PEM pair, atomic bounded writes, per-node legacy-id
   allocation) and return the controller API shape for the local node. The
-  renewal cron now has a node-only pass: after the controller-row loop it scans
+  controller-to-controller sync route (`PUT /api/cert_sync`) is node-served too:
+  it validates the payload, writes the pair through the node record with the
+  old nginx test/reload/rollback semantics and no longer writes a controller
+  certificate row. The renewal cron now has a node-only pass: after the
+  controller-row loop it scans
   the local node and every enabled runtime node with `certs.list` (auto_cert),
   skips records covered by a controller row, plans due state with
   `renewal.plan` (threshold-based, no ARI for node-only records) and dispatches

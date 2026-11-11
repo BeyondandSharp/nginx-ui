@@ -37,13 +37,11 @@ artifact against the controller database. The cutover moves it to
    `used_by` from the controller usage index); a runtime node returns the
    record fields only because its files are not on the controller. Pagination
    total is best-effort until the module exposes a filtered count.
-3. **File and write switch** - download, delete, add and modify run on the node
-   (`certs.export`, `certs.delete`, `certs.create`, `certs.update`); the
-   renewal cron has a node-only pass (list auto_cert, plan, `renewal.run`) so
-   new records are auto-renewed; import and self-signed generation/modification
-   are node-served. The remaining cert-store artifact routes are auxiliary
-   (discover, sync, parse-archive). Material stays in the node database; file
-   reads are node actions.
+3. **File and write switch** - download, delete, add, modify, import,
+   self-signed, sync and the renewal node-only pass run on the node; the
+   remaining cert-store artifact routes are the read-only auxiliary discover,
+   parse-archive and recommendation handlers. Material stays in the node
+   database; file reads are node actions.
 4. **Bulk material migration** - `POST /api/cert_material/migrate` (admin,
    secure session, `dry_run` supported) walks every certificate to its owning
    node, seeds the resource and verifies the fingerprint; the lazy renewal path

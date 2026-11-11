@@ -5,8 +5,9 @@
 // record surface, POST /api/certs creates a record, POST /api/certs/:id
 // modifies one, POST /api/certs/:id/download exports the certificate files,
 // DELETE /api/certs/:id removes one record, POST /api/cert_import records an
-// existing PEM pair, POST /api/self_signed_cert generates a self-signed record
-// and POST /api/self_signed_cert/:id re-issues one. They no longer read or write
+// existing PEM pair, PUT /api/cert_sync replicates one PEM pair, POST
+// /api/self_signed_cert generates a self-signed record and POST
+// /api/self_signed_cert/:id re-issues one. They no longer read or write
 // the controller certificate table or dispatch to the cert-store controller
 // artifact: the selected node's module answers certs.list, certs.get,
 // certs.create, certs.update, certs.export, certs.delete and
@@ -76,6 +77,26 @@
 // import never writes a controller certificate row and always uses the local
 // transformer for the response.
 //
+// # Sync
+//
+// PUT /api/cert_sync is local-node only: it receives the PEM pair a site or
+// stream save replicates and the node writes it, so a runtime node selection is
+// refused with 400 because it cannot write the controller certificate files.
+// The controller validates the pair with cert.Content.ValidateSync, normalizes
+// the key type and resolves the existing node record with certs.get_by_path.
+// When both files already hold exactly the supplied content the handler only
+// ensures the record metadata (a metadata-only create when the node has no
+// record, a metadata-only update when the name or key type changed) and returns
+// {message:ok} without touching nginx. Otherwise it serializes the replacement
+// with the configuration apply lock, snapshots both files, writes the pair
+// through certs.create or certs.update under the nginx allowed roots (the node
+// records the fingerprint and the file metadata), runs the nginx configuration
+// test and reloads. A failed write restores the snapshots; a healthy
+// configuration that fails the test or the reload is rolled back and reloaded,
+// while an already unhealthy configuration keeps the valid pair and reports
+// reload_pending. The handler never writes a controller certificate row and
+// never returns certificate material.
+//
 // # Self-signed generation
 //
 // POST /api/self_signed_cert and POST /api/self_signed_cert/:id are local-node
@@ -132,4 +153,7 @@
 //     a node-side availability failure and answers 409. This keeps a malformed
 //     node answer distinguishable from an unavailable module without adding a
 //     controller fallback.
+//   - A sync pair that fails controller-side validation answers 400, and a
+//     pair write, snapshot, nginx test or reload failure answers 500 with the
+//     rollback outcome included.
 package nodehttp
