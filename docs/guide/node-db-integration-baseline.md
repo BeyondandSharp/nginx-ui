@@ -1395,7 +1395,23 @@ Clustersync now enumerates streams from the node snapshot as well (commit
 Remaining: the runtime-node site-navigation path and the controller table
 read-only transition once issuance is node-owned.
 
-Remaining in this migration: the runtime-node site-navigation path; then the
+## 45. Executed runtime site-navigation read
+
+`GET /api/site_navigation` for a selected runtime node now reads and probes the
+node's own site inventory (commit `17e9199c`):
+
+| Step | Result |
+| --- | --- |
+| Parser | `internal/siteurl` holds the neutral URL parser (server_name/listen/return, included listen files); `internal/site.ParseSiteURLs` delegates, so the node module does not import the site cache |
+| Node action | `navigation.list`: enabled site inventory → parse → bounded HTTP GET probes (5s, redirects ≤3, concurrency 4), returning status/status_code/response_time/last_checked/error; invalid/unreadable entries skip, deterministic ordering |
+| Handler | runtime navigation maps the node entries to `SiteInfo` (no controller site-id filter); the local site-check service view, read-only redaction and response shape are unchanged. The navigation websocket is unchanged |
+| Live check | with `X-Node-ID: 1`: 200 with `nginxtest.fchscastle.com` online (200, 33ms) after refreshing the remote agent module; local navigation still 200 |
+| Tests | parser (server_name/listen/return/includes), action probing/errors/concurrency/order, client, handler runtime/local selection + redaction; full CI suite green |
+
+Remaining: the navigation websocket runtime feed and the controller table
+read-only transition once issuance is node-owned.
+
+Remaining in this migration: the navigation websocket runtime feed; then the
 controller table read-only transition.
 
 
