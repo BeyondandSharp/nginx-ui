@@ -1107,9 +1107,34 @@ Remaining certificate writes: add, modify, delete, import, self-signed and the
 ACME record surface, then removing the controller material copy and the
 read-only controller table transition.
 
-Remaining in this migration: the certificate add/modify/delete/import and
-self-signed routes; the nginx-management import/inventory surface; the
-site-index/service read and runtime navigation; the runtime-node usage reader;
-then the controller table read-only transition.
+## 29. Executed certificate delete route migration
+
+`DELETE /api/certs/:id` now runs on the certificate node module (commit
+`dea56fa5`):
+
+| Step | Result |
+| --- | --- |
+| Node action | `certs.delete` accepts uid/filename/legacy_id, optional `if_version`, `delete_files` and `allowed_roots`; the record is deleted first, then recorded cert/key files are removed only when under an allowed root; a self-signed auto-cert directory is removed only when both files share a directory strictly below a root; outside-root paths are reported as skipped; missing record keeps `certificate_not_found` |
+| Controller adapter | `nodeapi.Delete` mirrors the prepare/ensure/seed path and maps not-found |
+| Handler | `nodehttp.ServeDelete` maps 400/404/409/500 and derives allowed roots from the controller nginx configuration/ssl paths |
+| Router | `DELETE /certs/:id` is node-served; add/modify/import/self-signed/sync remain on the artifact |
+| Live check | deployed controller: `DELETE /api/certs/999` → 404 "certificate not found on the selected node"; local sites, certificate reads and navigation still 200 |
+| Tests | store cleanup cases, action/protocol, adapter, handler and router tests; full CI suite green |
+
+Deployment note: the local module host executes installed copies under
+`plugins/<name>/<version>/`; replacing only the bundled artifact leaves the
+old worker binary active (the first live delete answered 409 from the old
+module parameters). The installed copies for `cert-store-node` and
+`nginx-management-node` were refreshed with the controller stopped and the
+second check returned 404 as expected. A real release must bump the module
+version or reinstall the module; runtime agents need the same refresh.
+
+Remaining certificate writes: add, modify, import and self-signed, then the
+controller material copy removal and the read-only table transition.
+
+Remaining in this migration: the certificate add/modify/import and self-signed
+routes; the nginx-management import/inventory surface; the site-index/service
+read and runtime navigation; the runtime-node usage reader; then the controller
+table read-only transition.
 
 
