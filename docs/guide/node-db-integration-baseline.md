@@ -1364,6 +1364,21 @@ routes (commit `ce8a3d9a`):
 Remaining: the runtime-node site-navigation path and the controller table
 read-only transition once issuance is node-owned.
 
+## 43. Executed cert-store manifest trim
+
+The cert-store artifact manifest now claims only the routes it still serves
+(commit `1af196c6`):
+
+| Step | Result |
+| --- | --- |
+| Manifest | `LegacyRoutes` reduced to `/api/cert_recommendation`, `/api/cert_discover_new` and `/api/cert_parse_archive`; the record/file prefixes are core-served and no longer claimed |
+| Tests | router externalization asserts the exact auxiliary set; full CI suite green |
+| Deploy | controller rebuilt/redeployed, artifact state recreated; installed manifest shows the three auxiliary prefixes |
+| Live check | `POST /api/cert_recommendation` → 200 `{"certificate":null}`, certificate reads 200, sites 200 |
+
+Remaining: the runtime-node site-navigation path and the controller table
+read-only transition once issuance is node-owned.
+
 Remaining in this migration: the runtime-node site-navigation path; then the
 controller table read-only transition.
 
