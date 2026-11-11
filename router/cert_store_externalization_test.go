@@ -660,8 +660,13 @@ func TestCertStoreModuleIsListedAsAnExternalModule(t *testing.T) {
 		for _, route := range plugin.Manifest.LegacyRoutes {
 			prefixes = append(prefixes, route.Prefix)
 		}
-		require.Contains(t, prefixes, "/api/certs")
-		require.Contains(t, prefixes, "/api/self_signed_cert")
+		// The record/file routes moved to cert-store-node; the artifact only
+		// claims its read-only auxiliary prefixes.
+		require.ElementsMatch(t, []string{
+			"/api/cert_recommendation",
+			"/api/cert_discover_new",
+			"/api/cert_parse_archive",
+		}, prefixes)
 	}
 	require.True(t, found, "the cert-store artifact is not registered")
 

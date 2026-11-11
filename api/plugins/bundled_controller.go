@@ -258,14 +258,13 @@ func installCertStoreModule(host *coremodules.Host) error {
 		// database; a runtime node only exposes the external executors.
 		CapabilityScopes: map[string]string{"files": "local"},
 		Env:              env,
+		// The record/file routes moved to cert-store-node and the core serves
+		// them explicitly; the artifact keeps only its read-only auxiliary
+		// handlers.
 		LegacyRoutes: []agentapi.ModuleLegacyRoute{
-			{Prefix: "/api/certs"},
 			{Prefix: "/api/cert_recommendation"},
-			{Prefix: "/api/cert_import"},
 			{Prefix: "/api/cert_discover_new"},
 			{Prefix: "/api/cert_parse_archive"},
-			{Prefix: "/api/cert_sync"},
-			{Prefix: "/api/self_signed_cert"},
 		},
 	}, artifact)
 	return err
