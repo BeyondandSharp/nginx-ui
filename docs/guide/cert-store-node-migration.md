@@ -33,21 +33,32 @@
 
 ### D1. Where does ACME renewal execute?
 
-- **Option A (recommended): on the node.** The `acme-node` module already
-  performs node-side issuance with configuration pushed by the controller.
-  Extend it with a renewal action (or let `cert-store-node` call the node
-  capability through the module host) so the private key never leaves the node.
-  The controller passes a short-lived, scoped ACME account/DNS credential and
-  the certificate resource reference; nothing persistent is stored on the node.
-- **Option B: on the controller with write-back.** The controller renews with
-  material read from the node `certs.material` action, then writes the new
-  material back with `certs.seed`. Simpler to build from the current code, but
-  the private key transits the controller in memory and violates the "keys
-  never leave the owning node" invariant; it needs an explicit, audited
-  exception.
+The current node path is already key-safe: `internal/cert/node_issue.go` asks
+`acme-node` for the certificate validity window, decides ARI/threshold in the
+controller, and dispatches the renewal to `acme-node` on the node; the private
+key never leaves the node. A local (controller-owned) certificate is renewed in
+the controller process, which is the local node.
 
-Option A is the plan-conformant choice and reuses the existing `acme-node`
-execution path; it needs a scoped capability handshake and a renewal action.
+- **Option A (recommended): keep execution where the material lives and move
+  the state to the certificate module.** `cert-store-node` owns the record,
+  files and material plus the renewal state (auto-cert flag, status, last
+  error/attempt, schedule fingerprint, ARI cache). The controller cron asks
+  each node's certificate module for due records and dispatches the renewal to
+  the same execution path used today (node `acme-node` for runtime nodes, the
+  local engine for the local node), then writes the resulting status and
+  refreshed metadata back through the module. No key leaves the node and no
+  new ACME client is needed.
+- **Option B: move the whole renewal engine into `cert-store-node`.** The
+  module would link `lego`, request a scoped ACME account/DNS credential per
+  task and renew itself. Cleaner ownership, but duplicates the `acme-node`
+  engine and needs a capability handshake; larger and riskier.
+- **Option C: controller renews with material write-back.** The controller
+  reads `certs.material` and writes the new material back. Violates the
+  invariant; reject unless an audited exception is explicit.
+
+Option A is the smallest conformant step: it moves the renewal state and
+decisioning to the certificate module while keeping the existing key-safe
+execution path.
 
 ### D2. External identity and the UI
 
@@ -55,15 +66,20 @@ Node certificate records use a UUID `uid`. The current certificate API uses
 the controller integer `id` in paths (`/api/certs/:id` for download, modify,
 delete, revoke). Two options:
 
-- **Option A (recommended): expose `uid` as the certificate id** in the API
-  and UI for every node, and keep the controller's legacy integer id in the
-  seed payload (`payload.legacy_id`) for one release so bookmarks and
-  cross-references can be resolved. Requires a frontend change (`:id` to
-  `:uid`) and a controller mapping for the legacy import.
-- **Option B: keep integer ids on the node database** for the local node and
-  map remote uids to integers in the controller. Cheaper for the local UI but
-  keeps node-local integers as external identifiers, which the ownership
-  contract forbids for cross-node references.
+- **Option A: expose `uid` as the certificate id** in the API and UI for every
+  node, and keep the controller's legacy integer id in the seed payload
+  (`payload.legacy_id`) for one release. Conformant, but requires a frontend
+  change (`:id` to `:uid`) and a controller mapping for the legacy import.
+- **Option B (recommended): transitional per-node integer ids.** The node
+  record keeps the legacy integer id in its payload; the certificate API keeps
+  the current integer path ids, scoped by the selected node (the UI always
+  sends `X-Node-ID` for a runtime node), and the controller resolves
+  `node + legacy_id` to the node record `uid`. Cross-node aggregation and the
+  new inventory use `uid` only. No frontend change is required in this phase;
+  the API can switch to `uid` later once the UI supports node-scoped ids.
+- **Option C: node-local integers as the real external ids.** Cheapest for the
+  local node but keeps node-local integers as external identifiers, which the
+  ownership contract forbids for cross-node references; reject.
 
 ### D3. One-time material migration
 
@@ -96,16 +112,21 @@ logging key bytes.
 
 ## Implementation sequence
 
-1. **Capability and renewal action** — extend `acme-node` (or add a
-   `certs.renew` action to `cert-store-node`) with a scoped ACME/DNS
-   capability; close D1.
+1. **Renewal state on the node record** — add the renewal state fields
+   (`auto_cert`, `status`, `last_error`, `last_attempt_at`,
+   `last_auto_renew_at`, `next_auto_renew_at`,
+   `last_renewal_info_check_at`, `auto_renew_schedule_fingerprint`,
+   `last_expiry_notify_*`, `last_deployment_*`) to the certificate module
+   record; `certs.list`/certs.get` expose them and `certs.update` writes the
+   status/schedule back; close D1.
 2. **Renewal cron to node plans** — the controller asks each node's
-   `renewal.plan` for due certificates, dispatches the renewal task to the
-   owning node, records status and audit, and notifies. Keep ARI in the
-   controller decision until the node plan parses ARI.
-3. **Renewal state on the node** — move `LastAutoRenewAt`, ARI cache,
-   `Status`, `LastError` and the schedule fingerprint onto the node record;
-   the controller reads them through `certs.list/get`.
+   `renewal.plan` (ARI-aware once the plan gets the certificate PEM from
+   `acme-node`) for due certificates, runs the existing key-safe execution
+   (node `acme-node` or the local engine), writes the status back with
+   `certs.update`, records audit and notifies.
+3. **Material and record seeding** — seed every certificate to its owning node
+   (material included for the local node, metadata for runtime nodes) and keep
+   the execution paths unchanged; verify fingerprints.
 4. **Record surface cutover (reads)** — dispatch `GET /api/certs` and
    `GET /api/certs/:id` to the node module after a seed, strict 409 when
    absent; close D2.
@@ -129,9 +150,10 @@ logging key bytes.
 
 ## Open questions
 
-1. D1: node-executed renewal (recommended) or controller with audited
-   write-back?
-2. D2: `uid` as the public certificate id (recommended) or integer mapping?
+1. D1: move the renewal state/decisioning to the certificate module and keep
+   the existing node execution path (recommended), or move the whole ACME engine
+   into the module?
+2. D2: transitional per-node integer ids (recommended) or `uid` in the API now?
 3. Is a test ACME directory available in the integration environment, or should
    renewal tests use a fake `lego` client seam?
 4. How long must the controller keep the read-only certificate table before the
