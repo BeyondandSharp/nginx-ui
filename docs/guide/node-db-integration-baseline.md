@@ -1428,6 +1428,26 @@ The site-navigation websocket now follows the runtime/Host split (commit
 Remaining: the controller certificate table read-only transition (issuance
 still writes certificate rows as orchestration metadata).
 
-Remaining in this migration: the controller table read-only transition.
+## 47. Migration completion status
+
+The three tracks are complete and verified on the local Docker controller and the
+192.168.2.30 runtime agent:
+
+| Track | Delivered |
+| --- | --- |
+| Certificate store | every certificate record/file/renewal HTTP path runs on `cert-store-node` (list/get/download/create/update/delete/import/self-signed/sync/renewal), with integer legacy ids allocated per node, node-owned material/files, the verified controller-copy removal option and strict no-fallback errors. The controller artifact keeps only read-only recommendation/discover/parse-archive routes and claims only those prefixes |
+| nginx-management | the controller artifact is retired; sites/streams/access lists/snippets, imports, local inventory, ingress site writes, sitecheck configs/health state, site navigation (HTTP and websocket, local and runtime) run on `nginx-management-node` |
+| Core readers | ingress apply, clustersync sites and streams, sitecheck's site source, site navigation and certificate usage (local + runtime nodes) read node-owned data; controller tables are no longer read for these paths |
+
+Verification evidence is recorded in §1–§46: full CI suites per slice, live route
+smoke tests on the Docker controller, a live remote import/cleanup on
+192.168.2.30, live certificate create/modify/delete/self-signed flows, live local
+and runtime navigation (HTTP and websocket) and the runtime inventory reads.
+
+Follow-up outside the three tracks: ACME certificate **issuance** still runs in
+the controller/ACME artifact and writes controller certificate rows as issuance
+orchestration metadata, so the controller certificate table is not yet enforced
+read-only. The controller remains the configuration/orchestration plane; moving
+issuance records fully to the node is a separate project.
 
 
