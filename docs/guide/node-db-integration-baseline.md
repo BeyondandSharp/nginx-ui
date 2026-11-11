@@ -1241,9 +1241,27 @@ Site import and the local site inventory now run on the node module (commits
 Remaining in this track: snippet/access-list/stream imports, `GetNodeInventory`
 for the local node, and the remaining site-index/runtime-navigation readers.
 
+## 36. Executed remaining resource imports
+
+Snippet, stream and access-list imports now run on the node module (commit
+`a2eec77a`):
+
+| Step | Result |
+| --- | --- |
+| Node actions | `snippets.import` (file), `streams.import` (file, enabled symlink, node stream row), `access_lists.import` (file, node access-list row from the controller-normalized rules) with stable invalid/conflict codes and identical-import semantics |
+| Controller client | `siteimport` gained ImportSnippet/ImportStream/ImportAccessList with the same local node key 0, module activation/seed and strict error mapping |
+| Handlers | ImportSnippet/ImportStream/ImportAccessList still read the source inventory/file from the selected runtime node but delegate the writes to the local node module; no controller file or row write remains (asserted in tests) |
+| Response shapes | snippet `{name,warnings}`, stream `{stream,warnings}`, access list `{access_list,warnings}`; identical repeat is 200, differing row/file is 409 |
+| Deploy | controller and node module rebuilt/redeployed (installed plugin copy refreshed); UI 200, local sites/certs/inventory 200; controller `sites` rows 0 |
+| Tests | action/protocol, client, handler fake-seam and middleware coverage; full CI suite green |
+
+Remaining in this track: the local-node `GetNodeInventory` reader, the
+certificate material-copy removal/read-only transition, the site-index/runtime
+navigation reader and the runtime-node usage reader.
+
 Remaining in this migration: the certificate material-copy removal and read-only
-table transition; snippet/access-list/stream imports and local node inventory;
-the site-index/service read and runtime navigation; the runtime-node usage
-reader; then the controller table read-only transition.
+table transition; the local-node node inventory; the site-index/service read and
+runtime navigation; the runtime-node usage reader; then the controller table
+read-only transition.
 
 
