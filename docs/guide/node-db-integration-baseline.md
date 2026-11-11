@@ -1089,9 +1089,27 @@ The certificate usage/reference reader now uses node-owned data (commit
 Remaining in the reader track: namespace/global readers outside the cert path
 and the runtime-node variants (the local node is covered).
 
-Remaining in this migration: the certificate write/file route switch; the
-nginx-management import/inventory surface; the site-index/service read and
-runtime navigation; the runtime-node usage reader; then the controller table
-read-only transition.
+## 28. Executed certificate download route migration
+
+`POST /api/certs/:id/download` now runs on the certificate node module (commit
+`59dce908`):
+
+| Step | Result |
+| --- | --- |
+| Node action | `certs.export` resolves uid/legacy_id, reads the recorded certificate/key files, validates the PEM pair and returns them; missing files/records are clear errors, sealed material is never used |
+| Controller adapter | `nodeapi.Export` uses the same module activation/seed sequence as the reads |
+| Handler | `nodehttp.ServeDownload` reproduces the crt/key/pfx/zip formats through the exported certstore helpers, with 400/404/409/500 mapping and sensitive request/response audit marking |
+| Router | the download route is node-served; a missing module answers 409, no artifact fallback. Add/modify/delete/import/self-signed/sync routes remain on the controller artifact |
+| Live check | deployed controller: `POST /api/certs/999/download` → 404 "certificate not found on the selected node"; local sites and certificate reads still 200 |
+| Tests | export action/protocol, adapter and download handler tests cover cert-only, cert+key, missing files/record, formats/defaults, runtime node, 400/404/409/500, context-id fallback and audit markers; full CI suite green (a first run failed only because /cache ran out of space while building router-test artifacts; rerun with a roomy TMPDIR passed) |
+
+Remaining certificate writes: add, modify, delete, import, self-signed and the
+ACME record surface, then removing the controller material copy and the
+read-only controller table transition.
+
+Remaining in this migration: the certificate add/modify/delete/import and
+self-signed routes; the nginx-management import/inventory surface; the
+site-index/service read and runtime navigation; the runtime-node usage reader;
+then the controller table read-only transition.
 
 
