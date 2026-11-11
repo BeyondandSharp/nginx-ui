@@ -56,6 +56,40 @@ func materialCert(name string, issueNodeID uint64) *model.Cert {
 	}
 }
 
+// resourceColumn reads the raw encrypted resource column of one certificate
+// row. A nil result means the column stores SQL NULL, not an empty string.
+func resourceColumn(t *testing.T, db *gorm.DB, id uint64) *string {
+	t.Helper()
+	var rows []struct {
+		Resource *string
+	}
+	require.NoError(t, db.Table("certs").Select("resource").Where("id = ?", id).Scan(&rows).Error)
+	require.Len(t, rows, 1)
+	return rows[0].Resource
+}
+
+// fakeSeeder is a Seeder with scripted outcomes. It covers removal edge cases
+// the real Ensurer cannot produce, such as a node that claims the material when
+// it is migrated but reports none when the controller copy is verified.
+type fakeSeeder struct {
+	material       bool
+	hasMaterial    bool
+	ensureErr      error
+	hasMaterialErr error
+}
+
+func (s *fakeSeeder) EnsureCertificateOnOwningNode(context.Context, *model.Node, *agentclient.Client, *model.Cert, nodeseed.Options) error {
+	return nil
+}
+
+func (s *fakeSeeder) HasMaterial(context.Context, *model.Node, *agentclient.Client, *model.Cert) (bool, error) {
+	return s.hasMaterial, s.hasMaterialErr
+}
+
+func (s *fakeSeeder) EnsureCertificateMaterial(context.Context, *model.Node, *agentclient.Client, *model.Cert) (bool, error) {
+	return s.material, s.ensureErr
+}
+
 // runtimeNode returns an enabled runtime node with the given id.
 func runtimeNode(id uint64) *model.Node {
 	return &model.Node{
@@ -192,6 +226,8 @@ func TestRunMigratesLocalAndRuntimeOwners(t *testing.T) {
 	require.Zero(t, result.AlreadyPresent)
 	require.Zero(t, result.Failed)
 	require.Zero(t, result.Skipped)
+	require.Zero(t, result.Removed)
+	require.Zero(t, result.WouldRemove)
 	require.Len(t, result.Items, 3)
 
 	// Items keep controller id order.
@@ -206,6 +242,8 @@ func TestRunMigratesLocalAndRuntimeOwners(t *testing.T) {
 	require.EqualValues(t, 7, result.Items[2].OwningNode)
 	for _, item := range result.Items {
 		require.Equal(t, StatusMigrated, item.Status)
+		require.False(t, item.Removed)
+		require.False(t, item.WouldRemove)
 		require.Empty(t, item.Error)
 	}
 
@@ -250,7 +288,8 @@ func TestRunMigratesLocalAndRuntimeOwners(t *testing.T) {
 	require.NotContains(t, string(encoded), "local-a-KEY")
 	require.NotContains(t, string(encoded), "remote-KEY")
 
-	// The controller rows are only read.
+	// The controller rows are only read when removal is off.
+	require.NotNil(t, resourceColumn(t, db, remote.ID))
 	var stored model.Cert
 	require.NoError(t, db.First(&stored, remote.ID).Error)
 	require.NotNil(t, stored.Resource)
@@ -312,18 +351,24 @@ func TestRunSkipsDisabledAndMissingOwningNodes(t *testing.T) {
 	node.Enabled = false
 	runner := newFakeRunner()
 	migrator := NewMigrator(testDependencies(runner, map[uint64]*model.Node{7: node}))
-	result, err := migrator.Run(context.Background(), Options{})
+	result, err := migrator.Run(context.Background(), Options{RemoveControllerMaterial: true})
 	require.NoError(t, err)
 	require.Equal(t, 2, result.Checked)
 	require.Zero(t, result.Migrated)
 	require.Equal(t, 2, result.Skipped)
+	require.Zero(t, result.Removed)
+	require.Zero(t, result.WouldRemove)
 	require.Equal(t, StatusSkipped, result.Items[0].Status)
 	require.Equal(t, disabled.ID, result.Items[0].CertID)
+	require.False(t, result.Items[0].Removed)
 	require.ErrorContains(t, errors.New(result.Items[0].Error), "disabled")
 	require.Equal(t, missing.ID, result.Items[1].CertID)
 	require.Equal(t, StatusSkipped, result.Items[1].Status)
 	require.ErrorContains(t, errors.New(result.Items[1].Error), "load owning node 8")
 	require.Empty(t, runner.actions, "a skipped node is never probed or seeded")
+	// A skipped certificate keeps its controller material copy.
+	require.NotNil(t, resourceColumn(t, db, disabled.ID))
+	require.NotNil(t, resourceColumn(t, db, missing.ID))
 }
 
 func TestRunContinuesAfterModuleActivationFailure(t *testing.T) {
@@ -401,6 +446,202 @@ func TestRunReportsMixedResultsInControllerOrder(t *testing.T) {
 		require.Equal(t, wantIDs[index], result.Items[index].CertID)
 		require.Equal(t, wantStatuses[index], result.Items[index].Status)
 	}
+}
+
+func TestRunRemovesVerifiedControllerMaterial(t *testing.T) {
+	db := newControllerDB(t)
+	cert := createCert(t, db, materialCert("local", 0))
+	var before model.Cert
+	require.NoError(t, db.First(&before, cert.ID).Error)
+
+	runner := newFakeRunner()
+	migrator := NewMigrator(testDependencies(runner, nil))
+	result, err := migrator.Run(context.Background(), Options{RemoveControllerMaterial: true})
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Checked)
+	require.Equal(t, 1, result.Migrated)
+	require.Zero(t, result.AlreadyPresent)
+	require.Zero(t, result.Failed)
+	require.Zero(t, result.Skipped)
+	require.Equal(t, 1, result.Removed)
+	require.Zero(t, result.WouldRemove)
+	require.Len(t, result.Items, 1)
+	item := result.Items[0]
+	require.Equal(t, StatusMigrated, item.Status)
+	require.True(t, item.Removed)
+	require.False(t, item.WouldRemove)
+	require.Empty(t, item.Error)
+
+	// The material was migrated to the node before the controller copy was
+	// cleared, and the read-only verification probe ran after the migration.
+	require.Len(t, runner.materialSeeds, 1)
+	require.Equal(t, []string{
+		nodeseed.ActionGet,
+		nodeseed.ActionSeed,
+		nodeseed.ActionMaterialStatus,
+		nodeseed.ActionSeed,
+		nodeseed.ActionMaterialStatus,
+		nodeseed.ActionMaterialStatus,
+	}, runner.actions)
+
+	// Only the encrypted material column is cleared, and it stores SQL NULL.
+	require.Nil(t, resourceColumn(t, db, cert.ID))
+	var stored model.Cert
+	require.NoError(t, db.First(&stored, cert.ID).Error)
+	require.Nil(t, stored.Resource)
+	require.Equal(t, before.Name, stored.Name)
+	require.Equal(t, before.Filename, stored.Filename)
+	require.Equal(t, before.IssueNodeID, stored.IssueNodeID)
+	require.Equal(t, before.Fingerprint, stored.Fingerprint)
+	require.Equal(t, before.Domains, stored.Domains)
+	require.Equal(t, before.AutoCert, stored.AutoCert)
+	require.True(t, before.CreatedAt.Equal(stored.CreatedAt))
+	require.True(t, before.UpdatedAt.Equal(stored.UpdatedAt), "only the resource column is written")
+
+	// The row is kept for ARI and scheduler orchestration.
+	var count int64
+	require.NoError(t, db.Model(&model.Cert{}).Count(&count).Error)
+	require.EqualValues(t, 1, count)
+
+	// The report never carries certificate material.
+	encoded, err := json.Marshal(result)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "local-KEY")
+}
+
+func TestRunRemovesVerifiedControllerMaterialOfRemoteOwner(t *testing.T) {
+	db := newControllerDB(t)
+	cert := createCert(t, db, materialCert("remote", 7))
+
+	node := runtimeNode(7)
+	runner := newFakeRunner()
+	migrator := NewMigrator(testDependencies(runner, map[uint64]*model.Node{7: node}))
+	result, err := migrator.Run(context.Background(), Options{RemoveControllerMaterial: true})
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Checked)
+	require.Equal(t, 1, result.Migrated)
+	require.Equal(t, 1, result.Removed)
+	require.EqualValues(t, 7, result.Items[0].OwningNode)
+	require.True(t, result.Items[0].Removed)
+	require.Nil(t, resourceColumn(t, db, cert.ID))
+	require.Len(t, runner.materialSeeds, 1)
+}
+
+func TestRunDryRunPredictsRemovalWithoutWriting(t *testing.T) {
+	db := newControllerDB(t)
+	present := createCert(t, db, materialCert("present", 0))
+	copyOnly := createCert(t, db, materialCert("copy-only", 0))
+
+	runner := newFakeRunner()
+	runner.records[recordKey("0", nodeseed.CertificateUID(present.ID))] = &fakeRecord{exists: true, hasMaterial: true}
+	migrator := NewMigrator(testDependencies(runner, nil))
+	result, err := migrator.Run(context.Background(), Options{DryRun: true, RemoveControllerMaterial: true})
+	require.NoError(t, err)
+	require.True(t, result.DryRun)
+	require.Equal(t, 2, result.Checked)
+	require.Equal(t, 1, result.Migrated)
+	require.Equal(t, 1, result.AlreadyPresent)
+	require.Zero(t, result.Failed)
+	require.Zero(t, result.Skipped)
+	require.Zero(t, result.Removed, "a dry run never clears the controller copy")
+	require.Equal(t, 1, result.WouldRemove)
+
+	// Only material the owner already reports can be predicted for removal.
+	require.Equal(t, StatusAlreadyPresent, result.Items[0].Status)
+	require.True(t, result.Items[0].WouldRemove)
+	require.False(t, result.Items[0].Removed)
+	require.Equal(t, StatusMigrated, result.Items[1].Status)
+	require.False(t, result.Items[1].WouldRemove)
+	require.False(t, result.Items[1].Removed)
+
+	// Both controller copies and all node records are untouched.
+	require.NotNil(t, resourceColumn(t, db, present.ID))
+	require.NotNil(t, resourceColumn(t, db, copyOnly.ID))
+	require.Empty(t, runner.materialSeeds)
+	for _, params := range runner.params {
+		require.NotContains(t, params, "sealer_key")
+	}
+}
+
+func TestRunKeepsControllerMaterialWhenOwnerReportsNoMaterial(t *testing.T) {
+	db := newControllerDB(t)
+	cert := createCert(t, db, materialCert("local", 0))
+
+	seeder := &fakeSeeder{material: false, hasMaterial: false}
+	deps := testDependencies(newFakeRunner(), nil)
+	deps.Seeder = seeder
+	result, err := NewMigrator(deps).Run(context.Background(), Options{RemoveControllerMaterial: true})
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Checked)
+	require.Equal(t, 1, result.Failed)
+	require.Zero(t, result.Removed)
+	require.False(t, result.Items[0].Removed)
+	require.Equal(t, StatusFailed, result.Items[0].Status)
+	require.Contains(t, result.Items[0].Error, "does not report certificate material")
+	require.Contains(t, result.Items[0].Error, "controller copy kept")
+	require.NotNil(t, resourceColumn(t, db, cert.ID))
+}
+
+func TestRunKeepsControllerMaterialWhenVerificationFails(t *testing.T) {
+	db := newControllerDB(t)
+	cert := createCert(t, db, materialCert("local", 0))
+
+	seeder := &fakeSeeder{material: false, hasMaterial: true, hasMaterialErr: errors.New("agent request failed")}
+	deps := testDependencies(newFakeRunner(), nil)
+	deps.Seeder = seeder
+	result, err := NewMigrator(deps).Run(context.Background(), Options{RemoveControllerMaterial: true})
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Checked)
+	require.Equal(t, 1, result.Failed)
+	require.Zero(t, result.Removed)
+	require.False(t, result.Items[0].Removed)
+	require.Contains(t, result.Items[0].Error, "verify certificate material")
+	require.NotContains(t, result.Items[0].Error, "local-KEY")
+	require.NotNil(t, resourceColumn(t, db, cert.ID))
+}
+
+func TestRunReportsMixedRemovalResults(t *testing.T) {
+	db := newControllerDB(t)
+	migrated := createCert(t, db, materialCert("migrated", 0))
+	already := createCert(t, db, materialCert("already", 7))
+	failed := createCert(t, db, materialCert("failed", 9))
+	skipped := createCert(t, db, materialCert("skipped", 8))
+
+	runner := newFakeRunner()
+	runner.records[recordKey("7", nodeseed.CertificateUID(already.ID))] = &fakeRecord{exists: true, hasMaterial: true}
+	deps := testDependencies(runner, map[uint64]*model.Node{7: runtimeNode(7), 9: runtimeNode(9)})
+	deps.EnsureModule = func(_ context.Context, target *model.Node, _ *agentclient.Client, _ string) error {
+		if target != nil && target.ID == 9 {
+			return errors.New("module \"cert-store-node\" is not enabled")
+		}
+		return nil
+	}
+	migrator := NewMigrator(deps)
+	result, err := migrator.Run(context.Background(), Options{RemoveControllerMaterial: true})
+	require.NoError(t, err)
+	require.Equal(t, 4, result.Checked)
+	require.Equal(t, 1, result.Migrated)
+	require.Equal(t, 1, result.AlreadyPresent)
+	require.Equal(t, 1, result.Failed)
+	require.Equal(t, 1, result.Skipped)
+	require.Equal(t, 2, result.Removed)
+	require.Zero(t, result.WouldRemove)
+
+	wantStatuses := []string{StatusMigrated, StatusAlreadyPresent, StatusFailed, StatusSkipped}
+	wantIDs := []uint64{migrated.ID, already.ID, failed.ID, skipped.ID}
+	wantRemoved := []bool{true, true, false, false}
+	require.Len(t, result.Items, len(wantStatuses))
+	for index := range wantStatuses {
+		require.Equal(t, wantIDs[index], result.Items[index].CertID)
+		require.Equal(t, wantStatuses[index], result.Items[index].Status)
+		require.Equal(t, wantRemoved[index], result.Items[index].Removed)
+	}
+
+	require.Nil(t, resourceColumn(t, db, migrated.ID))
+	require.Nil(t, resourceColumn(t, db, already.ID))
+	require.NotNil(t, resourceColumn(t, db, failed.ID), "a failed migration keeps the controller copy")
+	require.NotNil(t, resourceColumn(t, db, skipped.ID), "a skipped owner keeps the controller copy")
+	require.Contains(t, result.Items[2].Error, "cert-store-node")
 }
 
 func TestRunRequiresControllerDatabase(t *testing.T) {

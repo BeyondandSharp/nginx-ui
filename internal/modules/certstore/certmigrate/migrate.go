@@ -42,6 +42,17 @@ type Options struct {
 	// The record metadata is still ensured so the probe addresses an existing
 	// node record.
 	DryRun bool
+	// RemoveControllerMaterial clears the controller copy of the certificate
+	// material after the owning node reported the verified material. It is off
+	// by default, so a plain run only copies. The controller row itself is kept
+	// for ARI and scheduler orchestration, and the certificate files on the
+	// controller host are never removed.
+	//
+	// With DryRun the removal is a prediction: an owner record that already
+	// reports material is counted as WouldRemove and nothing is written. A dry
+	// run does not copy material itself, so material that is not on the owner
+	// yet cannot be predicted for removal.
+	RemoveControllerMaterial bool
 }
 
 // Item is the outcome of one controller certificate. It never carries
@@ -56,6 +67,13 @@ type Item struct {
 	OwningNode uint64 `json:"owning_node"`
 	// Status is one of the status values of this package.
 	Status string `json:"status"`
+	// Removed reports whether this run cleared the controller certificate
+	// material copy. It is false in a dry run.
+	Removed bool `json:"removed"`
+	// WouldRemove reports a dry run prediction: the owner already reports
+	// material, so a real run with RemoveControllerMaterial would clear the
+	// controller copy. It is always false in a real run.
+	WouldRemove bool `json:"would_remove"`
 	// Error explains a failed or skipped certificate. It never contains
 	// certificate material.
 	Error string `json:"error,omitempty"`
@@ -77,6 +95,11 @@ type Result struct {
 	Failed int `json:"failed"`
 	// Skipped counts the records whose owning node could not be addressed.
 	Skipped int `json:"skipped"`
+	// Removed counts the controller material copies this run cleared.
+	Removed int `json:"removed"`
+	// WouldRemove counts the controller material copies a dry run predicts a
+	// real RemoveControllerMaterial run would clear.
+	WouldRemove int `json:"would_remove"`
 	// Items is the per-certificate outcome in controller id order.
 	Items []Item `json:"items"`
 }
@@ -109,7 +132,9 @@ type Dependencies struct {
 }
 
 // Migrator walks the controller certificate records and copies the material of
-// each record to the node that owns it.
+// each record to the node that owns it. With RemoveControllerMaterial it also
+// clears the controller material copy of every record whose owner reports the
+// verified material.
 type Migrator struct {
 	seeder       Seeder
 	loadNode     func(id uint64) (*model.Node, error)
@@ -159,11 +184,13 @@ func Run(ctx context.Context, options Options) (Result, error) {
 }
 
 // Run walks every controller certificate in id order and migrates its material
-// to the node that owns it.
+// to the node that owns it. The controller certificate rows are only read
+// unless Options.RemoveControllerMaterial asks for the verified controller
+// material copy to be cleared; the rows themselves are always kept.
 //
-// The controller database is only read. A certificate whose owning node cannot
-// be addressed is skipped, and any other failure is reported per certificate;
-// one failure never aborts the remaining migration.
+// A certificate whose owning node cannot be addressed is skipped, and any other
+// failure is reported per certificate; one failure never aborts the remaining
+// migration.
 func (m *Migrator) Run(ctx context.Context, options Options) (Result, error) {
 	db := model.UseDB()
 	if db == nil {
@@ -243,6 +270,12 @@ func (m *Migrator) migrateCertificate(ctx context.Context, cert *model.Cert, sta
 		} else {
 			item.Status = StatusMigrated
 		}
+		// A dry run never writes. It can only predict the removal of material
+		// the owner already carries; material this run would copy cannot be
+		// verified, so it is not predicted for removal.
+		if options.RemoveControllerMaterial && hasMaterial {
+			item.WouldRemove = true
+		}
 		return item
 	}
 	migrated, err := m.seeder.EnsureCertificateMaterial(ctx, target.node, target.client, cert)
@@ -256,7 +289,61 @@ func (m *Migrator) migrateCertificate(ctx context.Context, cert *model.Cert, sta
 	} else {
 		item.Status = StatusAlreadyPresent
 	}
+	if !options.RemoveControllerMaterial {
+		return item
+	}
+	// The controller copy is only cleared after the owner reports the verified
+	// material. A probe failure or a negative answer keeps the controller copy
+	// and reports the certificate as failed: the migration of this certificate
+	// completed, but the removal step did not.
+	hasMaterial, err := m.seeder.HasMaterial(ctx, target.node, target.client, cert)
+	if err != nil {
+		item.Status = StatusFailed
+		item.Error = fmt.Errorf("verify certificate material on node %s before removing the controller copy: %w", nodeKey, err).Error()
+		return item
+	}
+	if !hasMaterial {
+		item.Status = StatusFailed
+		item.Error = fmt.Errorf("node %s does not report certificate material; controller copy kept", nodeKey).Error()
+		return item
+	}
+	if err := m.clearControllerMaterial(ctx, cert.ID); err != nil {
+		item.Status = StatusFailed
+		item.Error = fmt.Errorf("clear controller certificate material migrated to node %s: %w", nodeKey, err).Error()
+		return item
+	}
+	item.Removed = true
 	return item
+}
+
+// clearControllerMaterial clears the encrypted material column of one
+// controller certificate row. Only the resource column is written: the row
+// stays for ARI and scheduler orchestration, and the certificate files on the
+// controller host are untouched.
+//
+// The write is a struct UpdateColumns with Select because the resource column
+// carries the json[aes] serializer. A map update would hand the struct to the
+// SQL driver, and an unselected zero value would be skipped instead of cleared;
+// a selected nil resource serializes to SQL NULL. UpdateColumns skips model
+// hooks and the automatic updated_at write, so every other column keeps its
+// value.
+func (m *Migrator) clearControllerMaterial(ctx context.Context, certID uint64) error {
+	db := model.UseDB()
+	if db == nil {
+		return errors.New("controller database is unavailable")
+	}
+	updates := &model.Cert{Resource: nil}
+	result := db.WithContext(ctx).Model(&model.Cert{}).
+		Where("id = ?", certID).
+		Select("resource").
+		UpdateColumns(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("controller certificate %d does not exist", certID)
+	}
+	return nil
 }
 
 // resolveTarget loads and validates the owning node of one certificate. The
@@ -312,6 +399,12 @@ func (r *Result) appendItem(item Item) {
 		r.Failed++
 	case StatusSkipped:
 		r.Skipped++
+	}
+	if item.Removed {
+		r.Removed++
+	}
+	if item.WouldRemove {
+		r.WouldRemove++
 	}
 	r.Checked = len(r.Items)
 }

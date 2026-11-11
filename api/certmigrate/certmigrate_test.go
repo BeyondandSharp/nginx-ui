@@ -54,16 +54,19 @@ func TestMigrateReturnsResultAndAuditsOneRun(t *testing.T) {
 			Checked:        2,
 			Migrated:       1,
 			AlreadyPresent: 1,
+			Removed:        1,
+			WouldRemove:    1,
 			Items: []internalcertmigrate.Item{
-				{CertID: 1, Filename: "one.conf", OwningNode: 0, Status: internalcertmigrate.StatusMigrated},
-				{CertID: 2, Filename: "two.conf", OwningNode: 7, Status: internalcertmigrate.StatusAlreadyPresent},
+				{CertID: 1, Filename: "one.conf", OwningNode: 0, Status: internalcertmigrate.StatusMigrated, Removed: true},
+				{CertID: 2, Filename: "two.conf", OwningNode: 7, Status: internalcertmigrate.StatusAlreadyPresent, WouldRemove: true},
 			},
 		}, nil
 	})
 
-	recorder := performMigrate(t, `{"dry_run":true}`)
+	recorder := performMigrate(t, `{"dry_run":true,"remove_controller_material":true}`)
 	require.Equal(t, http.StatusOK, recorder.Code)
 	require.True(t, gotOptions.DryRun)
+	require.True(t, gotOptions.RemoveControllerMaterial)
 
 	var result internalcertmigrate.Result
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &result))
@@ -71,8 +74,25 @@ func TestMigrateReturnsResultAndAuditsOneRun(t *testing.T) {
 	require.Equal(t, 2, result.Checked)
 	require.Equal(t, 1, result.Migrated)
 	require.Equal(t, 1, result.AlreadyPresent)
+	require.Equal(t, 1, result.Removed)
+	require.Equal(t, 1, result.WouldRemove)
 	require.Len(t, result.Items, 2)
 	require.Equal(t, internalcertmigrate.StatusMigrated, result.Items[0].Status)
+	require.True(t, result.Items[0].Removed)
+	require.False(t, result.Items[0].WouldRemove)
+	require.True(t, result.Items[1].WouldRemove)
+	require.False(t, result.Items[1].Removed)
+
+	// The response shape keeps the existing keys and adds the removal
+	// counters and per-item flags.
+	var raw map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &raw))
+	for _, key := range []string{
+		"dry_run", "checked", "migrated", "already_present", "failed", "skipped",
+		"removed", "would_remove", "items",
+	} {
+		require.Contains(t, raw, key)
+	}
 
 	// Exactly one audit record covers the whole run.
 	entries := moduleaudit.List(10)
@@ -93,6 +113,35 @@ func TestMigrateAcceptsMissingBodyAsRealRun(t *testing.T) {
 	recorder := performMigrate(t, "")
 	require.Equal(t, http.StatusOK, recorder.Code)
 	require.False(t, gotOptions.DryRun)
+	require.False(t, gotOptions.RemoveControllerMaterial, "removal is off unless the body asks for it")
+}
+
+func TestMigrateForwardsRemoveControllerMaterial(t *testing.T) {
+	t.Setenv("NGINX_UI_MODULE_AUDIT_PATH", filepath.Join(t.TempDir(), "module-audit.jsonl"))
+
+	var gotOptions internalcertmigrate.Options
+	stubMigration(t, func(_ context.Context, options internalcertmigrate.Options) (internalcertmigrate.Result, error) {
+		gotOptions = options
+		return internalcertmigrate.Result{
+			Checked:        1,
+			AlreadyPresent: 1,
+			Removed:        1,
+			Items: []internalcertmigrate.Item{
+				{CertID: 1, Filename: "one.conf", OwningNode: 0, Status: internalcertmigrate.StatusAlreadyPresent, Removed: true},
+			},
+		}, nil
+	})
+
+	recorder := performMigrate(t, `{"remove_controller_material":true}`)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.False(t, gotOptions.DryRun)
+	require.True(t, gotOptions.RemoveControllerMaterial)
+
+	var result internalcertmigrate.Result
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &result))
+	require.Equal(t, 1, result.Removed)
+	require.Zero(t, result.WouldRemove)
+	require.True(t, result.Items[0].Removed)
 }
 
 func TestMigrateRejectsInvalidJSON(t *testing.T) {

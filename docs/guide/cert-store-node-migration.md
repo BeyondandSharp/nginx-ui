@@ -179,8 +179,11 @@ Landed on the current branch:
   (`POST /api/cert_material/migrate`) walks every controller certificate to its
   owning node: it ensures the module and record, probes `certs.material_status`
   and (unless `dry_run` is set) seeds the certificate resource to the owner with
-  the transitional sealing key and verifies the fingerprint. A lazy path also
-  runs before each renewal. Before a renewal the controller probes the
+  the transitional sealing key and verifies the fingerprint. With
+  `remove_controller_material` it then clears the controller copy only after the
+  owner reports material; the certificate row and files stay (the row remains
+  for ARI/scheduler orchestration). A lazy path also runs before each renewal.
+  Before a renewal the controller probes the
   owner record with `certs.material_status`; when the record was seeded
   metadata-only it re-seeds the certificate resource to the owner (never to
   another node), derives the transitional sealing key for that node, verifies
