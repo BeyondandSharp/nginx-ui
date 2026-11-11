@@ -935,4 +935,23 @@ before the certificate HTTP route cutover. The transitional sealing key is
 derived from the controller crypto secret for every node; node-local key
 provisioning replaces it before the cutover.
 
+## 19. Executed node-owned reader checks
+
+First slice of the remaining-reader migration on 2026-11-11:
+
+| Item | Result |
+| --- | --- |
+| `site.snapshot` | new typed action on `nginx-management-node`; run against the real local node database it returned the node-owned records (`default` site) without any file content |
+| Controller client | `internal/modules/nginxmanagement/nodesnapshot` ensures the module and seed and fails strictly when it is unavailable |
+| clustersync | site enumeration reads the node snapshot; the controller site table is no longer required (namespace deploy policy stays a controller configuration read) |
+| Certificate read adapter | `internal/modules/certstore/nodeapi` maps `certs.list/get` node records (`legacy_id`) to the controller API shape; unit-tested against fake runners, not wired to routes yet |
+| Deploy | controller and the nginx-management-node artifact rebuilt and redeployed; controller UI 200 and local/remote `GET /api/sites` 200 |
+| Tests | full CI suite green; nodeserver/nodesnapshot/clustersync/nodeapi packages green |
+
+Remaining in this migration: the certificate read/write route switch and bulk
+material migration; ingress writes and the nginx-management import/inventory
+surface; the site-check service and site-navigation reader; certificate usage
+and replica-reference readers; then the controller table read-only transition
+and artifact retirement.
+
 
