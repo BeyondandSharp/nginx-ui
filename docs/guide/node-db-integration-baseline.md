@@ -1297,8 +1297,24 @@ node inventory, site index/runtime navigation, runtime-node usage reader, and
 the controller table read-only transition (issuance still writes certificate
 rows through the ACME flow).
 
-Remaining in this migration: the local-node node inventory; the
-site-index/service read and runtime navigation; the runtime-node usage reader;
-then the controller table read-only transition.
+## 39. Executed local node inventory migration
+
+`GET /api/node_inventory` now serves the local full core from the node module
+(commit `c8912a8c`):
+
+| Step | Result |
+| --- | --- |
+| Node action | `inventory.list` scans the node nginx layout into agentapi-compatible entries: sites/streams (available + enabled), snippets (`<conf>/snippets`), access lists (`<conf>/nginx-ui/access`), certificates (`<conf>/ssl`); size/mode/mod_time/sha256, enabled state, 2000-entry bound, kind/name order |
+| Controller client | `siteimport.InventoryAll` (local node key 0, ensure/strict); `GetNodeInventory` uses it for the local full core and keeps the agent inventory for a runtime node |
+| Runtime policy | `/api/node_inventory` was missing from the runtime route allowance (409); added with the policy test updated |
+| Live check | deployed: local `GET /api/node_inventory` → 200 with 3 entries (`default` site, two snippets); with `X-Node-ID: 1` → 200 with the remote agent inventory (two sites) |
+| Tests | scanner (empty/kind coverage/enabled/metadata/order/bound), protocol, client and handler selection; full CI suite green |
+
+Remaining readers: the site-check site index / runtime site-navigation path and
+the runtime-node certificate usage reader. Remaining certificate work: the
+controller table read-only transition once issuance is node-owned.
+
+Remaining in this migration: the site-index/service read and runtime navigation;
+the runtime-node usage reader; then the controller table read-only transition.
 
 
