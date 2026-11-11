@@ -1314,7 +1314,25 @@ Remaining readers: the site-check site index / runtime site-navigation path and
 the runtime-node certificate usage reader. Remaining certificate work: the
 controller table read-only transition once issuance is node-owned.
 
+## 40. Executed runtime certificate usage reader
+
+`referencingNodeIDs` now includes runtime nodes whose configurations load a
+certificate (commit `745dce10`):
+
+| Step | Result |
+| --- | --- |
+| Runtime pass | enabled runtime nodes are loaded, the nginx-management-node site/stream snapshot is read, each configuration file is fetched through the agent and compared with `loadsCertificate`; referencing node ids are merged and deduped with the local result and the namespace sync-id union |
+| Failure policy | module unavailable, offline node or unreadable file is logged and that node skipped; no controller site/stream fallback |
+| Cache | per-node reference-set cache, 30s TTL, concurrency-safe and bounded (expired-first eviction); successes cached, failures not |
+| Local path | unchanged local snapshot + `certs.get_by_path` behaviour; a local-snapshot failure no longer aborts the runtime pass |
+| Tests | runtime reference included/excluded, failures, local+runtime merge/dedupe, namespace union, cache reuse/expiry/eviction/race, no controller DB writes; full CI suite green |
+| Deploy | controller rebuilt/redeployed; UI 200, local sites/certs/inventory 200. No live runtime reference scenario was available to exercise end-to-end |
+
+Remaining readers: the site-check site index / runtime site-navigation path.
+Remaining certificate work: the controller table read-only transition once
+issuance is node-owned.
+
 Remaining in this migration: the site-index/service read and runtime navigation;
-the runtime-node usage reader; then the controller table read-only transition.
+then the controller table read-only transition.
 
 
