@@ -186,27 +186,11 @@ func certStoreNodeRequest(t *testing.T, method, path string, body []byte, token 
 	return response
 }
 
-// TestCertStoreArtifactServesTheCertificateAPI proves the migrated certificate
-// list, detail and download routes are answered by the artifact process.
-func TestCertStoreArtifactServesTheCertificateAPI(t *testing.T) {
+// TestCertStoreArtifactServesTheCertificateDownload proves the migrated
+// certificate file route is still answered by the artifact process. The record
+// reads moved to the certificate node module and are covered below.
+func TestCertStoreArtifactServesTheCertificateDownload(t *testing.T) {
 	env := setupCertStoreExternalization(t)
-
-	list := certStoreRequest(t, http.MethodGet, "/api/certs", nil, env.token)
-	require.Equal(t, http.StatusOK, list.Code, list.Body.String())
-	var payload struct {
-		Data []struct {
-			ID   uint64 `json:"id"`
-			Name string `json:"name"`
-		} `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(list.Body.Bytes(), &payload))
-	require.Len(t, payload.Data, 1)
-	require.Equal(t, env.cert.Name, payload.Data[0].Name)
-	require.Equal(t, env.cert.ID, payload.Data[0].ID)
-
-	detail := certStoreRequest(t, http.MethodGet, "/api/certs/"+strconv.FormatUint(env.cert.ID, 10), nil, env.token)
-	require.Equal(t, http.StatusOK, detail.Code, detail.Body.String())
-	require.Contains(t, detail.Body.String(), env.cert.Name)
 
 	download := certStoreRequest(t, http.MethodPost,
 		"/api/certs/"+strconv.FormatUint(env.cert.ID, 10)+"/download",
@@ -215,6 +199,31 @@ func TestCertStoreArtifactServesTheCertificateAPI(t *testing.T) {
 	require.Contains(t, download.Header().Get("Content-Type"), "application/x-x509-ca-cert")
 	require.Contains(t, download.Header().Get("Content-Disposition"), "attachment")
 	require.True(t, strings.HasPrefix(download.Body.String(), "-----BEGIN CERTIFICATE-----"), download.Body.String())
+}
+
+// TestCertReadRoutesUseTheCertificateNodeModule proves GET /api/certs and
+// GET /api/certs/:id are registered on the certificate node module instead of
+// the cert-store controller artifact. The local module is not installed in this
+// fixture, so the strict answer is 409 with the module name; the artifact would
+// have returned the seeded certificate instead.
+func TestCertReadRoutesUseTheCertificateNodeModule(t *testing.T) {
+	env := setupCertStoreExternalization(t)
+
+	require.Contains(t, certStoreRouteHandlerString(t, http.MethodGet, "/api/certs"), "nodehttp.ServeList")
+	require.Contains(t, certStoreRouteHandlerString(t, http.MethodGet, "/api/certs/:id"), "nodehttp.ServeGet")
+
+	for _, target := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/certs"},
+		{http.MethodGet, "/api/certs/" + strconv.FormatUint(env.cert.ID, 10)},
+	} {
+		response := certStoreRequest(t, target.method, target.path, nil, env.token)
+		require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+		require.Contains(t, response.Body.String(), "cert-store-node")
+		require.NotContains(t, response.Body.String(), env.cert.Name)
+	}
 }
 
 // TestCertStoreRoutesRejectAnonymousAndInvalidTokens keeps the authentication
@@ -274,11 +283,12 @@ func TestCertStoreRouteHandlerSelectsWhoServes(t *testing.T) {
 	}
 }
 
-// TestCertStoreRuntimeNodeUsesTheCoreHandler proves a runtime node keeps the
-// pre-migration controller-served list. The core scopes the view to records
-// synced to that node, so the seeded certificate (not synced anywhere) is
-// filtered out; the artifact would have returned it.
-func TestCertStoreRuntimeNodeUsesTheCoreHandler(t *testing.T) {
+// TestCertStoreRuntimeNodeUsesTheNodeModule proves a runtime node read asks
+// that node's certificate module instead of the controller artifact or table.
+// The unreachable agent URL makes the module unavailable, so the strict answer
+// is 409 naming the module; the old controller-served view or the artifact's
+// full list would both have answered 200.
+func TestCertStoreRuntimeNodeUsesTheNodeModule(t *testing.T) {
 	env := setupCertStoreExternalization(t)
 	node := &model.Node{
 		Name:    "cert-store-runtime-agent",
@@ -289,12 +299,9 @@ func TestCertStoreRuntimeNodeUsesTheCoreHandler(t *testing.T) {
 	require.NoError(t, model.UseDB().Create(node).Error)
 
 	response := certStoreNodeRequest(t, http.MethodGet, "/api/certs", nil, env.token, node.ID)
-	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	var payload struct {
-		Data []json.RawMessage `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
-	require.Empty(t, payload.Data, "a runtime node must see the runtime-scoped core view, not the artifact's full list")
+	require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+	require.Contains(t, response.Body.String(), "cert-store-node")
+	require.NotContains(t, response.Body.String(), env.cert.Name)
 }
 
 // TestCertStoreRevocationStaysCoreOwned pins the WebSocket route ownership: the
@@ -426,8 +433,12 @@ func TestCertStoreModuleIsListedAsAnExternalModule(t *testing.T) {
 // 404 rather than a fallback to a compiled handler.
 func TestCertStoreModuleLifecycle(t *testing.T) {
 	env := setupCertStoreExternalization(t)
+	// The record reads moved to the certificate node module, so artifact
+	// availability is observed through a route the artifact still owns.
 	status := func() int {
-		return certStoreRequest(t, http.MethodGet, "/api/certs", nil, env.token).Code
+		return certStoreRequest(t, http.MethodPost,
+			"/api/certs/"+strconv.FormatUint(env.cert.ID, 10)+"/download",
+			[]byte(`{"format":"crt"}`), env.token).Code
 	}
 	require.Equal(t, http.StatusOK, status())
 	require.FileExists(t, certStoreInstalledArtifact(t))

@@ -17,6 +17,7 @@ import (
 	aimcp "github.com/0xJacky/Nginx-UI/internal/modules/ai/mcp"
 	backupmodule "github.com/0xJacky/Nginx-UI/internal/modules/backup"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
+	certnodehttp "github.com/0xJacky/Nginx-UI/internal/modules/certstore/nodehttp"
 	dnsmodule "github.com/0xJacky/Nginx-UI/internal/modules/dns"
 	geoliteapi "github.com/0xJacky/Nginx-UI/internal/modules/geoliteapi"
 	"github.com/0xJacky/Nginx-UI/internal/modules/hostmode"
@@ -571,16 +572,18 @@ func InitRouter() {
 			migrated.GET("/audit/events/export", modules.DispatchLegacy)
 			migrated.GET("/audit/module-actions", modules.DispatchLegacy)
 
-			// The certificate store moved into the cert-store controller
-			// artifact. The artifact claims the certificate HTTP prefixes; the
-			// routes are registered explicitly so the group middleware runs
-			// before the artifact dispatch, and the mutations keep the
-			// secure-session step-up gate they had as builtin routes. A runtime
-			// node is served by the core handler because a minimal agent cannot
-			// host a controller artifact. The revocation WebSocket stays
-			// core-owned on the WebSocket group below.
-			migrated.GET("/certs", runtimeOrArtifact(certstore.GetCertList, modules.DispatchLegacy))
-			migrated.GET("/certs/:id", runtimeOrArtifact(certstore.GetCert, modules.DispatchLegacy))
+			// The certificate record reads moved to the cert-store-node
+			// module: GET /certs and GET /certs/:id ask the selected node's
+			// module (the local full core or a runtime node) and answer 409
+			// when it is unavailable. They are registered explicitly so the
+			// group middleware runs first, and the controller artifact and
+			// table are never a read fallback. The remaining record and file
+			// mutations still run in the cert-store controller artifact, and
+			// they keep the secure-session step-up gate they had as builtin
+			// routes. The revocation WebSocket stays core-owned on the
+			// WebSocket group below.
+			migrated.GET("/certs", certnodehttp.ServeList)
+			migrated.GET("/certs/:id", certnodehttp.ServeGet)
 			migrated.POST("/certs/:id/download", runtimeOrArtifact(certstore.DownloadCert, modules.DispatchLegacy))
 			migrated.POST("/cert_recommendation", runtimeOrArtifact(certstore.RecommendCert, modules.DispatchLegacy))
 			migrated.POST("/certs",

@@ -28,10 +28,14 @@ artifact against the controller database. The cutover moves it to
    `legacy_id`, payload fields) to the controller HTTP shape the UI expects
    (`id` = legacy id, no material). Groundwork package:
    `internal/modules/certstore/nodeapi`.
-2. **Read switch** - dispatch `GET /api/certs` and `GET /api/certs/:id` to the
-   node module (local and runtime), with a strict 409 when it is unavailable;
-   keep `UsedBy`/deployment status from node site data once the site snapshot
-   is available.
+2. **Read switch** - done: `GET /api/certs` and `GET /api/certs/:id` are served
+   by `internal/modules/certstore/nodehttp` from the selected node's
+   certificate module (local and runtime), with a strict 409 when it is
+   unavailable. The local node keeps the previous response shape by running
+   `certstore.Transformer` (files, certificate info, deployment status and
+   `used_by` from the controller usage index); a runtime node returns the
+   record fields only because its files are not on the controller. Pagination
+   total is best-effort until the module exposes a filtered count.
 3. **File and write switch** - import, delete, modify, download and self-signed
    operations run on the node; the controller artifact is retired for the
    record surface. Material stays in the node database; file reads are node
