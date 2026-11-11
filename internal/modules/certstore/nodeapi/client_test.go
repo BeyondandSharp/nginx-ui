@@ -64,6 +64,10 @@ type fakeRunner struct {
 	exportResponse []byte
 	// deleteResponse is returned by certs.delete. Empty means record not found.
 	deleteResponse []byte
+	// createResponse is returned by certs.create. Empty reports a failure.
+	createResponse []byte
+	// updateResponse is returned by certs.update. Empty means record not found.
+	updateResponse []byte
 	// runErr fails every action when set.
 	runErr error
 
@@ -119,6 +123,16 @@ func (f *fakeRunner) Run(_ context.Context, node *model.Node, client *agentclien
 			return []byte(`{"ok":false,"error":"certshard: certificate record not found: 11111111-1111-4111-8111-111111111111","code":"certificate_not_found"}`), nil
 		}
 		return f.deleteResponse, nil
+	case ActionCreate:
+		if f.createResponse == nil {
+			return []byte(`{"ok":false,"error":"certs.create failed"}`), nil
+		}
+		return f.createResponse, nil
+	case ActionUpdate:
+		if f.updateResponse == nil {
+			return []byte(`{"ok":false,"error":"certshard: certificate record not found","code":"certificate_not_found"}`), nil
+		}
+		return f.updateResponse, nil
 	default:
 		return nil, fmt.Errorf("unexpected action %s", action)
 	}

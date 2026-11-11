@@ -256,11 +256,23 @@ var certificateBooleanPayloadKeys = []string{
 	"revoke_old",
 }
 
+// certificateReferencePayloadKeys are the controller configuration references
+// that live in the payload because the shard has no column for them. They point
+// at controller-owned DNS credentials and ACME accounts, so the values are kept
+// as non-negative JSON integers and an update can move a reference or clear it
+// again.
+var certificateReferencePayloadKeys = []string{
+	"dns_credential_id",
+	"acme_user_id",
+}
+
 // updatedCertificatePayload applies the request payload over the stored payload
 // as a full-field update. Unknown keys are copied through, a supplied key wins,
-// the documented boolean flags are written explicitly (absent means false) so a
-// modify request can clear them, and payload.legacy_id always keeps the stored
-// value.
+// the documented boolean flags are written explicitly (absent means false) and
+// the controller configuration references are written explicitly (absent means
+// zero), so a modify request can both set and clear them; unrelated keys such as
+// the issuance log or the ACME resource identifiers stay on the record.
+// payload.legacy_id always keeps the stored value.
 func updatedCertificatePayload(current, incoming certshard.Payload) (certshard.Payload, error) {
 	out := clonePayload(current)
 	for key, raw := range incoming {
@@ -281,6 +293,21 @@ func updatedCertificatePayload(current, incoming certshard.Payload) (certshard.P
 			}
 		}
 		out[key] = json.RawMessage(strconv.FormatBool(value))
+	}
+	for _, key := range certificateReferencePayloadKeys {
+		var value int64
+		if raw, ok := incoming[key]; ok {
+			trimmed := bytes.TrimSpace(raw)
+			if len(trimmed) != 0 && !bytes.Equal(trimmed, []byte("null")) {
+				if err := json.Unmarshal(trimmed, &value); err != nil {
+					return nil, fmt.Errorf("record.payload.%s must be a non-negative integer: %w", key, err)
+				}
+			}
+		}
+		if value < 0 {
+			return nil, fmt.Errorf("record.payload.%s must be a non-negative integer: %d", key, value)
+		}
+		out[key] = json.RawMessage(strconv.FormatInt(value, 10))
 	}
 	if raw, ok := current[LegacyIDKey]; ok {
 		out[LegacyIDKey] = raw

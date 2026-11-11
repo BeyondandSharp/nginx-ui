@@ -31,6 +31,11 @@ const (
 	// ActionDelete removes one certificate record and, when asked, its
 	// recorded files.
 	ActionDelete = "certs.delete"
+	// ActionCreate creates one certificate record on the node. The node
+	// allocates the uid and the transitional legacy id.
+	ActionCreate = "certs.create"
+	// ActionUpdate replaces one certificate record selected by uid or legacy id.
+	ActionUpdate = "certs.update"
 
 	// DefaultPageSize is the page length when Options.PageSize is unset.
 	DefaultPageSize = 20

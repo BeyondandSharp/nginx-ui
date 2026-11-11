@@ -59,6 +59,21 @@ type fakeNodeClient struct {
 	deleteAgent  *agentclient.Client
 	deleteID     uint64
 	deleteRoots  []string
+
+	createResult  nodeapi.Certificate
+	createErr     error
+	createCalls   int
+	createNode    *model.Node
+	createAgent   *agentclient.Client
+	createRequest nodeapi.CertificateWrite
+
+	updateResult  nodeapi.Certificate
+	updateErr     error
+	updateCalls   int
+	updateNode    *model.Node
+	updateAgent   *agentclient.Client
+	updateID      uint64
+	updateRequest nodeapi.CertificateWrite
 }
 
 func (f *fakeNodeClient) List(_ context.Context, node *model.Node, client *agentclient.Client, options nodeapi.Options) (nodeapi.ListResult, error) {
@@ -92,6 +107,23 @@ func (f *fakeNodeClient) Delete(_ context.Context, node *model.Node, client *age
 	f.deleteID = legacyID
 	f.deleteRoots = allowedRoots
 	return f.deleteResult, f.deleteErr
+}
+
+func (f *fakeNodeClient) Create(_ context.Context, node *model.Node, client *agentclient.Client, request nodeapi.CertificateWrite) (nodeapi.Certificate, error) {
+	f.createCalls++
+	f.createNode = node
+	f.createAgent = client
+	f.createRequest = request
+	return f.createResult, f.createErr
+}
+
+func (f *fakeNodeClient) Update(_ context.Context, node *model.Node, client *agentclient.Client, legacyID uint64, request nodeapi.CertificateWrite) (nodeapi.Certificate, error) {
+	f.updateCalls++
+	f.updateNode = node
+	f.updateAgent = client
+	f.updateID = legacyID
+	f.updateRequest = request
+	return f.updateResult, f.updateErr
 }
 
 // testNginxConfig points the nginx helpers at an empty temporary directory so

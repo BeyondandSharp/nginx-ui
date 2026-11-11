@@ -573,20 +573,26 @@ func InitRouter() {
 			migrated.GET("/audit/events/export", modules.DispatchLegacy)
 			migrated.GET("/audit/module-actions", modules.DispatchLegacy)
 
-			// The certificate record reads, the file download and the record
-			// delete moved to the cert-store-node module: GET /certs,
-			// GET /certs/:id, POST /certs/:id/download and DELETE /certs/:id
+			// The certificate record reads, the file download, the add and
+			// modify writes and the record delete moved to the cert-store-node
+			// module: GET /certs, GET /certs/:id, POST /certs,
+			// POST /certs/:id, POST /certs/:id/download and DELETE /certs/:id
 			// ask the selected node's module (the local full core or a runtime
 			// node) and answer 409 when it is unavailable. They are registered
 			// explicitly so the group middleware runs first, and the controller
-			// artifact and table are never a read, export or delete fallback.
-			// The delete passes the nginx configuration directories as allowed
-			// roots, so the node only removes recorded certificate files and a
-			// self-signed auto-cert directory below them. The remaining record
-			// and file mutations still run in the cert-store controller
-			// artifact, and they keep the secure-session step-up gate they had
-			// as builtin routes. The revocation WebSocket stays core-owned on
-			// the WebSocket group below.
+			// artifact and table are never a read, write, export or delete
+			// fallback. The writes pass the nginx configuration directories as
+			// allowed roots, so the node only writes a supplied PEM pair below
+			// them, and the delete only removes recorded certificate files and
+			// a self-signed auto-cert directory below them. The certificate
+			// renewal cron still enumerates controller certificate rows, so a
+			// record created or modified through these routes lives only on the
+			// node and is not auto-renewed until the renewal migration lands.
+			// The remaining file mutations and the import/self-signed/sync
+			// routes still run in the cert-store controller artifact, and they
+			// keep the secure-session step-up gate they had as builtin routes.
+			// The revocation WebSocket stays core-owned on the WebSocket group
+			// below.
 			migrated.GET("/certs", certnodehttp.ServeList)
 			migrated.GET("/certs/:id", certnodehttp.ServeGet)
 			migrated.POST("/certs/:id/download", certnodehttp.ServeDownload)
@@ -596,10 +602,10 @@ func InitRouter() {
 			migrated.POST("/cert_recommendation", runtimeOrArtifact(certstore.RecommendCert, modules.DispatchLegacy))
 			migrated.POST("/certs",
 				middleware.RequireSecureSession(),
-				runtimeOrArtifact(certstore.AddCert, modules.DispatchLegacy))
+				certnodehttp.ServeCreate)
 			migrated.POST("/certs/:id",
 				middleware.RequireSecureSession(),
-				runtimeOrArtifact(certstore.ModifyCert, modules.DispatchLegacy))
+				certnodehttp.ServeUpdate)
 			migrated.POST("/cert_import",
 				middleware.RequireSecureSession(),
 				runtimeOrArtifact(certstore.ImportExistingCert, modules.DispatchLegacy))

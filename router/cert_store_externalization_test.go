@@ -230,6 +230,70 @@ func TestCertReadRoutesUseTheCertificateNodeModule(t *testing.T) {
 	}
 }
 
+// TestCertWriteRoutesUseTheCertificateNodeModule proves POST /api/certs and
+// POST /api/certs/:id are registered on the certificate node module instead of
+// the cert-store controller artifact. The local module is not installed in this
+// fixture, so the strict answer is 409 with the module name; the artifact would
+// otherwise have written a controller certificate row.
+func TestCertWriteRoutesUseTheCertificateNodeModule(t *testing.T) {
+	env := setupCertStoreExternalization(t)
+
+	require.Contains(t, certStoreRouteHandlerString(t, http.MethodPost, "/api/certs"),
+		"nodehttp.ServeCreate")
+	require.Contains(t, certStoreRouteHandlerString(t, http.MethodPost, "/api/certs/:id"),
+		"nodehttp.ServeUpdate")
+
+	sslDir := filepath.Dir(env.cert.SSLCertificatePath)
+	addBody, err := json.Marshal(map[string]any{
+		"name":                     "added.example.com",
+		"domains":                  []string{"added.example.com"},
+		"filename":                 "added.conf",
+		"ssl_certificate_path":     filepath.Join(sslDir, "added.pem"),
+		"ssl_certificate_key_path": filepath.Join(sslDir, "added.key"),
+		"auto_cert":                model.AutoCertEnabled,
+	})
+	require.NoError(t, err)
+
+	before := certStoreControllerCertificateCount(t)
+	addResponse := certStoreRequest(t, http.MethodPost, "/api/certs", addBody, env.token)
+	require.Equal(t, http.StatusConflict, addResponse.Code, addResponse.Body.String())
+	require.Contains(t, addResponse.Body.String(), "cert-store-node")
+	require.Equal(t, before, certStoreControllerCertificateCount(t),
+		"the add route wrote a controller certificate row")
+	var added int64
+	require.NoError(t, model.UseDB().Model(&model.Cert{}).
+		Where("name = ?", "added.example.com").Count(&added).Error)
+	require.Zero(t, added, "the add route reached the cert-store controller artifact")
+
+	modifyBody, err := json.Marshal(map[string]any{
+		"name":                     "modified.example.com",
+		"filename":                 "modified.conf",
+		"ssl_certificate_path":     env.cert.SSLCertificatePath,
+		"ssl_certificate_key_path": env.cert.SSLCertificateKeyPath,
+	})
+	require.NoError(t, err)
+
+	modifyResponse := certStoreRequest(t, http.MethodPost,
+		"/api/certs/"+strconv.FormatUint(env.cert.ID, 10), modifyBody, env.token)
+	require.Equal(t, http.StatusConflict, modifyResponse.Code, modifyResponse.Body.String())
+	require.Contains(t, modifyResponse.Body.String(), "cert-store-node")
+
+	// The modify route never reads or writes the controller row, so the seeded
+	// name survives even though the write failed.
+	stored, err := query.Cert.FirstByID(env.cert.ID)
+	require.NoError(t, err, "the certificate modify reached the controller artifact")
+	require.Equal(t, env.cert.Name, stored.Name)
+}
+
+// certStoreControllerCertificateCount returns the number of controller
+// certificate rows. The write routes must never change it.
+func certStoreControllerCertificateCount(t *testing.T) int64 {
+	t.Helper()
+	var count int64
+	require.NoError(t, model.UseDB().Model(&model.Cert{}).Count(&count).Error)
+	return count
+}
+
 // TestCertDeleteUsesTheCertificateNodeModule proves DELETE /api/certs/:id is
 // registered on the certificate node module instead of the cert-store
 // controller artifact. The local module is not installed in this fixture, so
@@ -266,6 +330,7 @@ func TestCertStoreRoutesRejectAnonymousAndInvalidTokens(t *testing.T) {
 			{http.MethodGet, "/api/certs/1"},
 			{http.MethodPost, "/api/certs/1/download"},
 			{http.MethodPost, "/api/certs"},
+			{http.MethodPost, "/api/certs/1"},
 			{http.MethodDelete, "/api/certs/1"},
 		} {
 			response := certStoreRequest(t, target.method, target.path, nil, token)

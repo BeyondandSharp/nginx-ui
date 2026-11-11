@@ -10,6 +10,7 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/agentclient"
+	"github.com/0xJacky/Nginx-UI/internal/cert"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore/nodeapi"
@@ -40,6 +41,11 @@ type Client interface {
 	// Delete removes one certificate record and, when allowedRoots is not
 	// empty, the recorded files that stay under one of the roots.
 	Delete(ctx context.Context, node *model.Node, client *agentclient.Client, legacyID uint64, allowedRoots []string) (nodeapi.DeleteResult, error)
+	// Create creates one certificate record from the controller write payload.
+	Create(ctx context.Context, node *model.Node, client *agentclient.Client, request nodeapi.CertificateWrite) (nodeapi.Certificate, error)
+	// Update replaces one certificate record selected by its transitional
+	// legacy id.
+	Update(ctx context.Context, node *model.Node, client *agentclient.Client, legacyID uint64, request nodeapi.CertificateWrite) (nodeapi.Certificate, error)
 }
 
 // Dependencies are the seams of a Dispatcher. The zero value uses the
@@ -51,14 +57,19 @@ type Dependencies struct {
 	LoadNode func(id uint64) (*model.Node, error)
 	// NewClient creates the agent client of a runtime node.
 	NewClient func(node *model.Node) (*agentclient.Client, error)
+	// SyncReplicas replicates a written certificate to its sync nodes.
+	// cert.SyncToRemoteServer is the default; it is a seam because it reads the
+	// controller filesystem and the local node snapshot.
+	SyncReplicas func(cert *model.Cert) error
 }
 
 // Dispatcher serves the certificate read routes from the certificate node
 // module of the selected node.
 type Dispatcher struct {
-	client    Client
-	loadNode  func(id uint64) (*model.Node, error)
-	newClient func(node *model.Node) (*agentclient.Client, error)
+	client       Client
+	loadNode     func(id uint64) (*model.Node, error)
+	newClient    func(node *model.Node) (*agentclient.Client, error)
+	syncReplicas func(cert *model.Cert) error
 }
 
 // NewDispatcher returns a dispatcher for the given dependencies.
@@ -78,7 +89,11 @@ func NewDispatcher(deps Dependencies) *Dispatcher {
 	if newClient == nil {
 		newClient = agentclient.New
 	}
-	return &Dispatcher{client: client, loadNode: loadNode, newClient: newClient}
+	syncReplicas := deps.SyncReplicas
+	if syncReplicas == nil {
+		syncReplicas = cert.SyncToRemoteServer
+	}
+	return &Dispatcher{client: client, loadNode: loadNode, newClient: newClient, syncReplicas: syncReplicas}
 }
 
 // defaultDispatcher is the process-wide dispatcher used by the package

@@ -140,11 +140,13 @@ Landed on the current branch:
   `certs.export` (recorded files only, PEM validation, sensitive audit
   marking); delete uses `certs.delete` with bounded file cleanup (only paths
   under the controller nginx roots, self-signed directory only for the
-  self-signed auto-cert case). The node also exposes `certs.create` and
-  `certs.update` (record plus optional PEM pair, atomic bounded writes, per-node
-  legacy-id allocation); the controller handlers for add/modify are the next
-  wiring step. Import and self-signed creation still use the controller
-  artifact.
+  self-signed auto-cert case). Add and modify are node-served too:
+  `POST /api/certs` and `POST /api/certs/:id` call `certs.create`/`certs.update`
+  (record plus optional PEM pair, atomic bounded writes, per-node legacy-id
+  allocation) and return the controller API shape for the local node. The
+  renewal cron still enumerates controller rows, so newly created node-only
+  records are not auto-renewed until that migration; import and self-signed
+  creation still use the controller artifact.
 - **D1B engine**: `cert-store-node` now performs ACME renewal itself with
   lego v5. `renewal.run` receives a scoped capability (account key and
   registration, CA/proxy, HTTP-01 port or DNS-01 provider and env, bundle,

@@ -469,3 +469,83 @@ func TestUpdateCertificateMissingRecord(t *testing.T) {
 		t.Fatalf("missing selector error = %v", err)
 	}
 }
+
+// TestUpdateCertificateMergesControllerPayloadKeys proves the update action
+// writes the controller configuration references explicitly, clears the known
+// boolean flags that the request omits, and keeps unrelated payload keys.
+func TestUpdateCertificateMergesControllerPayloadKeys(t *testing.T) {
+	ctx := context.Background()
+	node, _ := openTestNode(t, "7", nil)
+	record := createTestRecord("/etc/nginx/ssl/payload.pem", "/etc/nginx/ssl/payload.key")
+	record.Payload = certshard.Payload{
+		"dns_credential_id":          json.RawMessage("3"),
+		"acme_user_id":               json.RawMessage("4"),
+		"must_staple":                json.RawMessage("true"),
+		"lego_disable_cname_support": json.RawMessage("true"),
+		"log":                        json.RawMessage("\"issuance log\""),
+	}
+	created, err := node.Create(ctx, CreateRequest{Record: record})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	update := createTestRecord("/etc/nginx/ssl/payload.pem", "/etc/nginx/ssl/payload.key")
+	update.Payload = certshard.Payload{
+		"dns_credential_id":  json.RawMessage("7"),
+		"acme_user_id":       json.RawMessage("8"),
+		"enable_common_name": json.RawMessage("true"),
+	}
+	view, err := node.Update(ctx, UpdateRequest{UID: created.UID, Record: update})
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+
+	var dnsCredentialID, acmeUserID int64
+	if err := json.Unmarshal(view.Payload["dns_credential_id"], &dnsCredentialID); err != nil || dnsCredentialID != 7 {
+		t.Fatalf("payload.dns_credential_id = %s (err %v), want 7", view.Payload["dns_credential_id"], err)
+	}
+	if err := json.Unmarshal(view.Payload["acme_user_id"], &acmeUserID); err != nil || acmeUserID != 8 {
+		t.Fatalf("payload.acme_user_id = %s (err %v), want 8", view.Payload["acme_user_id"], err)
+	}
+	var mustStaple, commonName, disableCNAME bool
+	if err := json.Unmarshal(view.Payload["must_staple"], &mustStaple); err != nil || mustStaple {
+		t.Fatalf("payload.must_staple = %s (err %v), want false", view.Payload["must_staple"], err)
+	}
+	if err := json.Unmarshal(view.Payload["enable_common_name"], &commonName); err != nil || !commonName {
+		t.Fatalf("payload.enable_common_name = %s (err %v), want true", view.Payload["enable_common_name"], err)
+	}
+	if err := json.Unmarshal(view.Payload["lego_disable_cname_support"], &disableCNAME); err != nil || disableCNAME {
+		t.Fatalf("payload.lego_disable_cname_support = %s (err %v), want false", view.Payload["lego_disable_cname_support"], err)
+	}
+	if string(view.Payload["log"]) != "\"issuance log\"" {
+		t.Fatalf("payload.log = %s, want the unrelated key preserved", view.Payload["log"])
+	}
+	var legacy int64
+	if err := json.Unmarshal(view.Payload[LegacyIDKey], &legacy); err != nil || created.LegacyID == nil || legacy != *created.LegacyID {
+		t.Fatalf("payload.%s = %s, want the stored legacy id", LegacyIDKey, view.Payload[LegacyIDKey])
+	}
+}
+
+// TestUpdateCertificateRejectsInvalidControllerReferencePayload proves a
+// malformed dns_credential_id/acme_user_id is rejected before the record is
+// written.
+func TestUpdateCertificateRejectsInvalidControllerReferencePayload(t *testing.T) {
+	ctx := context.Background()
+	node, _ := openTestNode(t, "7", nil)
+	created, err := node.Create(ctx, CreateRequest{Record: createTestRecord("/etc/nginx/ssl/ref.pem", "/etc/nginx/ssl/ref.key")})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	for key, raw := range map[string]string{
+		"dns_credential_id": "-1",
+		"acme_user_id":      "1.5",
+	} {
+		t.Run(key, func(t *testing.T) {
+			update := createTestRecord("/etc/nginx/ssl/ref.pem", "/etc/nginx/ssl/ref.key")
+			update.Payload = certshard.Payload{key: json.RawMessage(raw)}
+			if _, err := node.Update(ctx, UpdateRequest{UID: created.UID, Record: update}); err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("invalid %s error = %v", key, err)
+			}
+		})
+	}
+}

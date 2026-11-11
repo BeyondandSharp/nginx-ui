@@ -1,13 +1,14 @@
-// Package nodeapi is the controller-side read adapter for the certificate
-// records owned by the cert-store-node module.
+// Package nodeapi is the controller-side adapter for the certificate records
+// owned by the cert-store-node module.
 //
 // The node database is the only persistent owner of certificate records, so a
-// controller reader asks the node module instead of the certificate table.
-// List and Get activate the module, seed the node database when it is still
-// empty, run certs.list or certs.get through the module runner and map the node
-// record view to the controller HTTP shape the certificate UI consumes. A
-// missing module or a failed seed is a hard error: this package has
-// deliberately no controller-table fallback.
+// controller reader or writer asks the node module instead of the certificate
+// table. List, Get, Create and Update activate the module, seed the node
+// database when it is still empty, run certs.list, certs.get, certs.create or
+// certs.update through the module runner and map the node record view to the
+// controller HTTP shape the certificate UI consumes. A missing module or a
+// failed seed is a hard error: this package has deliberately no controller-table
+// fallback.
 //
 // # Contract
 //
@@ -30,9 +31,27 @@
 //     ErrNotFound. The controller passes the allowed roots, so file removal
 //     stays bounded to the controller-computed nginx directories; an empty root
 //     list deletes the record only.
+//   - Create builds one certs.create record from CertificateWrite and returns
+//     the created node record. The node allocates the uid and the transitional
+//     legacy id, and the caller passes the allowed roots that bound an optional
+//     PEM pair write. The record is built from the request alone: no controller
+//     certificate row is read or written.
+//   - Update applies one CertificateWrite to the record of a transitional
+//     legacy id through certs.update and maps the result back. A missing record
+//     is reported as ErrNotFound, and an optional PEM pair replaces the recorded
+//     files under the caller's allowed roots.
 //   - No mapped field is certificate material. certs.list and certs.get carry
 //     record metadata only, and this package never decodes a material field;
-//     the payload is read only for the known non-secret metadata keys.
+//     the payload is read only for the known non-secret metadata keys. The
+//     create/update request carries an optional PEM pair only so the node can
+//     write it, and the returned certificate never echoes it.
+//
+// # Renewal
+//
+// The certificate renewal cron still enumerates controller certificate rows.
+// A certificate created or modified through these actions therefore lives only
+// on the node and is not auto-renewed until the renewal migration lands; this
+// package does not write a controller row to bridge that gap.
 //
 // # Pagination total
 //
