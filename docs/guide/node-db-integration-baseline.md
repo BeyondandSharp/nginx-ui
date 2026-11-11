@@ -1150,9 +1150,27 @@ Remaining for the certificate write switch: the core add/modify handlers that
 call these actions (and id-aware responses), then import/self-signed, the
 controller material copy removal and the read-only table transition.
 
-Remaining in this migration: the certificate add/modify handlers, import and
-self-signed; the nginx-management import/inventory surface; the
-site-index/service read and runtime navigation; the runtime-node usage reader;
-then the controller table read-only transition.
+## 31. Executed certificate add/modify route migration
+
+`POST /api/certs` and `POST /api/certs/:id` now run on the certificate node
+module (commit `45b78390`):
+
+| Step | Result |
+| --- | --- |
+| Adapter | `nodeapi.Create/Update` map the controller write payload (paths, optional PEM pair, challenge/key type, dns/acme ids, booleans) to `certs.create/update` with allowed roots; `certnode` update merges `dns_credential_id`/`acme_user_id` |
+| Handlers | `nodehttp.ServeCreate/ServeUpdate` validate required absolute distinct paths, challenge method and key type, require a paired PEM, return the local Transformer shape (runtime node: record fields only), map 400/404/409/500, best-effort local replica sync |
+| Router | add/modify are node-served; import, self-signed and sync remain on the artifact |
+| Live end-to-end | `POST /api/certs` → 200, id 1 `smoke`; `POST /api/certs/1` → 200, `smoke2` + second domain; list shows it; `DELETE /api/certs/1` → 200 `{"ok":true}`; list empty. Controller `certs` table still 0 and the local node `certificates` table 0 after the delete |
+| Caveats | the renewal cron still enumerates controller rows, so node-only records are not auto-renewed yet (documented in code/docs); a metadata-only create leaves the node fingerprint empty until a PEM pair is supplied |
+| Tests | adapter/handler/router tests; full CI suite green |
+
+Remaining certificate work: import and self-signed creation, the renewal/auto-cert
+enumeration switch to node records, material-copy removal and the read-only
+controller table transition.
+
+Remaining in this migration: certificate import and self-signed creation; the
+renewal/auto-cert enumeration switch to node records; the nginx-management
+import/inventory surface; the site-index/service read and runtime navigation;
+the runtime-node usage reader; then the controller table read-only transition.
 
 
