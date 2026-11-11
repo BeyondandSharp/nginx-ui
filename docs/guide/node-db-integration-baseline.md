@@ -1205,9 +1205,28 @@ controller material copy removal and read-only table transition. The
 nginx-management import/inventory surface and the site-index/runtime navigation
 remain from the other tracks.
 
-Remaining in this migration: certificate self-signed creation; the
-nginx-management import/inventory surface; the site-index/service read and
-runtime navigation; the runtime-node usage reader; then the controller table
-read-only transition.
+## 34. Executed self-signed certificate migration
+
+`POST /api/self_signed_cert` and `POST /api/self_signed_cert/:id` now run on the
+certificate node module (commits `cda7228f` and `b4c89db2`):
+
+| Step | Result |
+| --- | --- |
+| Create | validates name/SAN/key type/validity, generates the pair with the controller crypto helper, creates a metadata-only node record (auto_cert 3, self_signed_config payload) and updates it with the final `<slug>_<legacy_id>` paths and PEM pair; failures delete the record and partial directory; nginx reload and local replica sync are best-effort |
+| Modify | requires the self-signed auto-cert record, reuses its paths and key type, regenerates in place, updates name/domains/config/sync ids without changing uid/legacy id |
+| Adapter | `CertificateWrite` carries the optional `self_signed_config` payload (ordinary writes keep the stored value) |
+| Router | both self-signed routes are node-served; discover, sync and parse-archive remain on the controller artifact |
+| Live end-to-end | `POST /api/self_signed_cert` (domains only) → 200 id 2, `/etc/nginx/ssl/smoke-ss_2/fullchain.cer` created (BEGIN CERTIFICATE); modify → 200 name/domains updated, same path; `DELETE /api/certs/2` → 200 and the self-signed directory was removed |
+| Regression fix | `buildSelfSignedOptions` indexed `ipAddresses[0]` before checking domains, panicking on domains-only requests; the common name now comes from domains first, then IPs, with domains-only/IP-only tests |
+| Tests | create/modify/validation/rollback/runtime rejection/module failure, router coverage, and the regression tests; full CI suite green |
+
+The whole certificate HTTP surface now runs on `cert-store-node` except the
+auxiliary discover/sync/parse-archive routes. Remaining certificate work:
+remove the controller material copy and make the certificate table read-only.
+
+Remaining in this migration: the certificate material-copy removal and read-only
+table transition; the nginx-management import/inventory surface; the
+site-index/service read and runtime navigation; the runtime-node usage reader;
+then the controller table read-only transition.
 
 
