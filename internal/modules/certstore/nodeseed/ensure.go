@@ -225,6 +225,28 @@ func (e *Ensurer) EnsureCertificateMaterial(ctx context.Context, node *model.Nod
 	return true, nil
 }
 
+// HasMaterial reports whether the owner record of one certificate already
+// carries sealed certificate material. It is read-only: it probes
+// certs.material_status and never seeds or verifies material, so an operator can
+// dry-run the material migration without writing to the node database.
+func (e *Ensurer) HasMaterial(ctx context.Context, node *model.Node, client *agentclient.Client, cert *model.Cert) (bool, error) {
+	if cert == nil {
+		return false, errors.New("certificate is nil")
+	}
+	nodeKey := NodeKey(OwningNodeID(cert))
+	status, err := e.readMaterialStatus(ctx, node, client, nodeKey, cert.ID)
+	if err != nil {
+		return false, err
+	}
+	return status.HasMaterial, nil
+}
+
+// HasMaterial reports whether the owner record of one certificate already
+// carries sealed certificate material, using the process-wide Ensurer.
+func HasMaterial(ctx context.Context, node *model.Node, client *agentclient.Client, cert *model.Cert) (bool, error) {
+	return defaultEnsurer.HasMaterial(ctx, node, client, cert)
+}
+
 // readMaterialStatus runs certs.material_status for one controller record.
 func (e *Ensurer) readMaterialStatus(ctx context.Context, node *model.Node, client *agentclient.Client, nodeKey string, certID uint64) (certnode.MaterialStatus, error) {
 	raw, err := e.run.Run(ctx, node, client, ModuleName, ActionMaterialStatus, map[string]any{

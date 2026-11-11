@@ -3,6 +3,7 @@ package router
 import (
 	"net/http"
 
+	certmigrateapi "github.com/0xJacky/Nginx-UI/api/certmigrate"
 	"github.com/0xJacky/Nginx-UI/api/crypto"
 	"github.com/0xJacky/Nginx-UI/api/event"
 	modules "github.com/0xJacky/Nginx-UI/api/modules"
@@ -613,6 +614,19 @@ func InitRouter() {
 			migrated.POST("/self_signed_cert/:id",
 				middleware.RequireSecureSession(),
 				runtimeOrArtifact(certstore.ModifySelfSignedCert, modules.DispatchLegacy))
+
+			// The D3 material migration is an administrator action: it walks
+			// every controller certificate and copies the missing material to
+			// the node that owns each record. The path is registered explicitly
+			// on this group and does not live under the /certs prefix the
+			// cert-store artifact claims, so the artifact cannot shadow it. It
+			// writes private keys into node databases, so it keeps the
+			// interactive-user, secure-session and demo gates.
+			migrated.POST("/cert_material/migrate",
+				middleware.RequireInteractiveUser(),
+				middleware.RequireSecureSession(),
+				middleware.RejectInDemo(),
+				certmigrateapi.Migrate)
 
 			// The ACME management API moved into the acme controller artifact:
 			// account CRUD, registration and key rotation, DNS credentials and

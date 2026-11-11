@@ -581,6 +581,35 @@ func TestEnsureCertificateMaterialRequiresControllerMaterial(t *testing.T) {
 	require.Equal(t, []string{ActionMaterialStatus}, runner.actions)
 }
 
+func TestHasMaterialProbesWithoutSeeding(t *testing.T) {
+	db := newControllerDB(t)
+	cert := &model.Cert{
+		Name: "remote", Filename: "remote.conf", IssueNodeID: 7,
+		Resource: &model.CertificateResource{
+			Domain:     "remote.example.com",
+			PrivateKey: []byte("-----BEGIN PRIVATE KEY-----\nKEY\n-----END PRIVATE KEY-----\n"),
+		},
+	}
+	require.NoError(t, db.Create(cert).Error)
+
+	runner := &recordingRunner{}
+	ensurer := NewEnsurer(runner)
+	hasMaterial, err := ensurer.HasMaterial(context.Background(), nil, nil, cert)
+	require.NoError(t, err)
+	require.False(t, hasMaterial)
+	require.Equal(t, []string{ActionMaterialStatus}, runner.actions, "the probe must not seed")
+	require.Equal(t, "7", runner.params[0]["node_key"])
+	require.Equal(t, CertificateUID(cert.ID), runner.params[0]["uid"])
+
+	runner.material = true
+	hasMaterial, err = ensurer.HasMaterial(context.Background(), nil, nil, cert)
+	require.NoError(t, err)
+	require.True(t, hasMaterial)
+
+	_, err = ensurer.HasMaterial(context.Background(), nil, nil, nil)
+	require.ErrorContains(t, err, "certificate is nil")
+}
+
 func TestEnsureCertificateMaterialRejectsFingerprintMismatch(t *testing.T) {
 	db := newControllerDB(t)
 	cert := &model.Cert{

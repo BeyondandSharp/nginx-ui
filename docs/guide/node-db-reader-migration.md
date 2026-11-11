@@ -41,9 +41,12 @@ artifact against the controller database. The cutover moves it to
    operations run on the node; the controller artifact is retired for the
    record surface. Material stays in the node database; file reads are node
    actions.
-4. **Bulk material migration** - copy every remaining certificate resource to
-   its owning node, verify fingerprints, then remove the controller copy and
-   make the controller certificate table read-only.
+4. **Bulk material migration** - `POST /api/cert_material/migrate` (admin,
+   secure session, `dry_run` supported) walks every certificate to its owning
+   node, seeds the resource and verifies the fingerprint; the lazy renewal path
+   covers certificates renewed before the bulk run. The controller keeps its
+   copy until the write/file route switch, then the copy is removed and the
+   table becomes read-only.
 
 ## Track B - nginx-management artifact retirement
 

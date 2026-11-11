@@ -155,7 +155,12 @@ Landed on the current branch:
   module (local module spec) and receives the certificate material during the
   seed because it is the owner; runtime owners are seeded metadata-only until
   the D3 material migration.
-- **D3 material migration (lazy)**: before a renewal the controller probes the
+- **D3 material migration**: an admin dry-run/real endpoint
+  (`POST /api/cert_material/migrate`) walks every controller certificate to its
+  owning node: it ensures the module and record, probes `certs.material_status`
+  and (unless `dry_run` is set) seeds the certificate resource to the owner with
+  the transitional sealing key and verifies the fingerprint. A lazy path also
+  runs before each renewal. Before a renewal the controller probes the
   owner record with `certs.material_status`; when the record was seeded
   metadata-only it re-seeds the certificate resource to the owner (never to
   another node), derives the transitional sealing key for that node, verifies
