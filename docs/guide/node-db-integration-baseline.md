@@ -1411,7 +1411,23 @@ node's own site inventory (commit `17e9199c`):
 Remaining: the navigation websocket runtime feed and the controller table
 read-only transition once issuance is node-owned.
 
-Remaining in this migration: the navigation websocket runtime feed; then the
-controller table read-only transition.
+## 46. Executed runtime navigation websocket feed
+
+The site-navigation websocket now follows the runtime/Host split (commit
+`72322845`):
+
+| Step | Result |
+| --- | --- |
+| Runtime session | reads `navigation.list` from the node module, sends the initial snapshot, polls on the site-check interval (60s fallback) and sends updates; a client refresh triggers an immediate refetch; fetch errors are logged and the session stays open |
+| Isolation | no controller site-id filter and no controller site-check broadcasts; runtime clients are not registered in the shared WS manager. Local sessions keep the service feed unchanged |
+| Redaction | read-only service-token redaction still applies per client |
+| Lifecycle | the poller is context-canceled and joined before the connection closes; initial snapshot is written before polling |
+| Tests | initial/poll/refresh/fetch-error/session-stop/redaction/local feed and ignore-controller-broadcast cases; full CI suite green |
+| Live check | dialing `/api/site_navigation_ws` with `X-Node-ID: 1`: initial message with `nginxtest.fchscastle.com` online (200) |
+
+Remaining: the controller certificate table read-only transition (issuance
+still writes certificate rows as orchestration metadata).
+
+Remaining in this migration: the controller table read-only transition.
 
 
