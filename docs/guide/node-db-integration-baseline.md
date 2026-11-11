@@ -872,4 +872,21 @@ The local node keeps the same strict boundary as the runtime node for writes
 (it never writes the controller tables). A missing module answers 409 with the
 module name; the controller artifact is not a fallback.
 
+## 16. No-fallback dispatch and certificate module foundation
+
+Follow-up on 2026-11-11 after the working-tree review:
+
+| Item | Result |
+| --- | --- |
+| Fallback removal | the dispatcher no longer routes to the controller artifact: a local or runtime request whose nginx-management-node module is absent answers 409 with the module name; the strict-env escape hatch is gone |
+| Site-check state | site configs and site health-alert state are seeded to the node database (db.seed counts `site_configs`, `site_health_alert_states`) |
+| Certificate module | `cert-store-node` built over `internal/nodedb` + `certshard`; cert records, files and sealed material seed, list/get/delete/status and a read-only `renewal.plan` are implemented and unit-tested; controller-side seeder exists |
+| Live local/full-core dispatch | after redeploying the controller from the commit: `GET /api/sites` (no node header) 200 from the local module (`default`), `GET /api/sites` with `X-Node-ID: 1` 200 from the remote module, controller `sites` table still 0 |
+| Cert module artifact | `nginx-cert-store-node-module` (8.5 MB static) placed in the controller bundled-modules directory; controller certificate routes and the renewal cron are not wired to it yet |
+
+Remaining after this step: wiring the certificate record routes and the renewal
+cron to `cert-store-node` (with a scoped ACME/DNS capability and an audited
+material action), and moving the remaining controller readers (ingress apply,
+cluster sync, site-check/navigation) off the controller tables.
+
 
