@@ -1278,9 +1278,27 @@ read-only (including the auxiliary `cert_sync` route) and the aux discover/sync
 routes. Remaining readers: local-node `GetNodeInventory`, site index/runtime
 navigation and the runtime-node usage reader.
 
-Remaining in this migration: the controller certificate table read-only
-transition (including the auxiliary `cert_sync` route); the local-node node
-inventory; the site-index/service read and runtime navigation; the runtime-node
-usage reader; then the controller table read-only transition.
+## 38. Executed certificate sync route migration
+
+`PUT /api/cert_sync` now runs on the certificate node module (commit
+`c988927c`):
+
+| Step | Result |
+| --- | --- |
+| Handler | `nodehttp.ServeSync` validates the payload, resolves the node record by path and writes the pair through the node module with the old nginx test/reload/rollback semantics; identical files take the metadata-only path (no rewrite, no reload). Local-only; runtime selection 400 |
+| Controller table | no controller certificate row is written on this path (router test asserts the seeded controller row is intact) |
+| Router | `PUT /cert_sync` is node-served; discover, parse-archive and recommendation remain read-only artifact handlers |
+| Live check | deployed controller: invalid `PUT /api/cert_sync {}` → 400 "certificate sync is invalid: provide both --cert and --key"; certificate reads and sites still 200 |
+| Tests | create/update/identical/runtime rejection/validation/module-failure/rollback and router coverage; full CI suite green |
+
+The certificate HTTP surface is now fully node-owned except the read-only
+auxiliary discover/parse-archive/recommendation handlers. Remaining: local-node
+node inventory, site index/runtime navigation, runtime-node usage reader, and
+the controller table read-only transition (issuance still writes certificate
+rows through the ACME flow).
+
+Remaining in this migration: the local-node node inventory; the
+site-index/service read and runtime navigation; the runtime-node usage reader;
+then the controller table read-only transition.
 
 
