@@ -1,0 +1,413 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"io"
+	"math/big"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/0xJacky/Nginx-UI/internal/modules/certnode"
+	"github.com/0xJacky/Nginx-UI/internal/nodedb"
+)
+
+// testNodeKey is the node key used by the protocol tests.
+const testNodeKey = "7"
+
+// testUIDA is a fixed external identity.
+const testUIDA = "11111111-1111-4111-8111-111111111111"
+
+// testSealerKey is a fixed 32-byte AES key in base64 form.
+const testSealerKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+
+// moduleRequest encodes one protocol request line.
+func moduleRequest(t *testing.T, action string, params map[string]any) string {
+	t.Helper()
+	payload := map[string]any{"action": action}
+	if params != nil {
+		payload["params"] = params
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("encode request: %v", err)
+	}
+	return string(data)
+}
+
+// runModule serves input through the JSON-lines protocol and decodes every
+// response line.
+func runModule(t *testing.T, input string) []map[string]any {
+	t.Helper()
+	var stdout bytes.Buffer
+	if err := run(strings.NewReader(input), &stdout, os.Getenv); err != nil {
+		t.Fatalf("module run failed: %v", err)
+	}
+	decoder := json.NewDecoder(&stdout)
+	responses := make([]map[string]any, 0)
+	for {
+		var response map[string]any
+		err := decoder.Decode(&response)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("decode response: %v\n%s", err, stdout.String())
+		}
+		responses = append(responses, response)
+	}
+	return responses
+}
+
+// requireModuleOK asserts a successful response.
+func requireModuleOK(t *testing.T, response map[string]any) {
+	t.Helper()
+	if response["ok"] != true {
+		t.Fatalf("response is not ok: %v", response)
+	}
+}
+
+// requireModuleError asserts a failed response whose error contains want.
+func requireModuleError(t *testing.T, response map[string]any, want string) {
+	t.Helper()
+	if response["ok"] != false {
+		t.Fatalf("response ok = %v, want false: %v", response["ok"], response)
+	}
+	message, _ := response["error"].(string)
+	if !strings.Contains(message, want) {
+		t.Fatalf("error = %q, want it to contain %q", message, want)
+	}
+}
+
+// setModuleEnv installs a clean module environment for one test.
+func setModuleEnv(t *testing.T, root, nodeKey, keyMaterial string) {
+	t.Helper()
+	t.Setenv(certnode.EnvNodeDBRoot, root)
+	t.Setenv(certnode.EnvNodeKey, nodeKey)
+	t.Setenv(certnode.EnvNodeDBKey, keyMaterial)
+	t.Setenv(envWorker, "")
+}
+
+// countValue reads one count from a status response.
+func countValue(t *testing.T, response map[string]any, name string) float64 {
+	t.Helper()
+	counts, ok := response["counts"].(map[string]any)
+	if !ok {
+		t.Fatalf("status has no counts: %v", response)
+	}
+	value, ok := counts[name].(float64)
+	if !ok {
+		t.Fatalf("status count %q is missing: %v", name, counts)
+	}
+	return value
+}
+
+// seedParams builds a certs.seed payload.
+func seedParams(certificates ...map[string]any) map[string]any {
+	return map[string]any{"node_key": testNodeKey, "certificates": certificates}
+}
+
+// sampleCertificate returns a metadata-only seed certificate.
+func sampleCertificate(uid, filename string) map[string]any {
+	return map[string]any{
+		"uid":                      uid,
+		"name":                     filename,
+		"filename":                 filename + ".conf",
+		"ssl_certificate_path":     "/etc/nginx/ssl/" + filename + ".pem",
+		"ssl_certificate_key_path": "/etc/nginx/ssl/" + filename + ".key",
+		"domains":                  []string{filename + ".example.com"},
+		"auto_cert":                1,
+		"issue_node_id":            7,
+		"status":                   "success",
+		"files": []map[string]any{
+			{"kind": "certificate", "path": "/etc/nginx/ssl/" + filename + ".pem", "sha256": "abc", "size": 10},
+			{"kind": "private_key", "path": "/etc/nginx/ssl/" + filename + ".key", "sha256": "def", "size": 20},
+		},
+	}
+}
+
+func TestModuleMissingEnvironment(t *testing.T) {
+	setModuleEnv(t, "", "", "")
+	responses := runModule(t, moduleRequest(t, "certs.status", nil))
+	if len(responses) != 1 {
+		t.Fatalf("got %d responses, want 1", len(responses))
+	}
+	requireModuleError(t, responses[0], certnode.EnvNodeDBRoot)
+
+	root := filepath.Join(t.TempDir(), "module-data")
+	setModuleEnv(t, root, "not-a-node", "")
+	responses = runModule(t, moduleRequest(t, "certs.status", nil))
+	if len(responses) != 1 {
+		t.Fatalf("got %d responses, want 1", len(responses))
+	}
+	requireModuleError(t, responses[0], "invalid node key")
+
+	setModuleEnv(t, root, testNodeKey, "short")
+	responses = runModule(t, moduleRequest(t, "certs.status", nil))
+	if len(responses) != 1 {
+		t.Fatalf("got %d responses, want 1", len(responses))
+	}
+	requireModuleError(t, responses[0], certnode.EnvNodeDBKey)
+}
+
+func TestModuleSeedListGetDeleteStatus(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "module-data")
+	setModuleEnv(t, root, testNodeKey, "")
+	t.Setenv(envWorker, "1")
+
+	input := strings.Join([]string{
+		moduleRequest(t, "certs.status", nil),
+		moduleRequest(t, "certs.seed", seedParams(
+			sampleCertificate(testUIDA, "a.example.com"),
+			sampleCertificate("22222222-2222-4222-8222-222222222222", "b.example.com"),
+		)),
+		moduleRequest(t, "certs.seed", seedParams(
+			sampleCertificate(testUIDA, "a.example.com"),
+			sampleCertificate("22222222-2222-4222-8222-222222222222", "b.example.com"),
+		)),
+		moduleRequest(t, "certs.list", map[string]any{"status": "success"}),
+		moduleRequest(t, "certs.get", map[string]any{"uid": testUIDA}),
+		moduleRequest(t, "certs.delete", map[string]any{"uid": testUIDA}),
+		moduleRequest(t, "certs.status", nil),
+	}, "\n")
+	responses := runModule(t, input)
+	if len(responses) != 7 {
+		t.Fatalf("got %d responses, want 7", len(responses))
+	}
+	requireModuleOK(t, responses[0])
+	if got := countValue(t, responses[0], "certificates"); got != 0 {
+		t.Fatalf("initial certificates = %v, want 0", got)
+	}
+	requireModuleOK(t, responses[1])
+	if responses[1]["created"] != float64(2) {
+		t.Fatalf("first seed = %v, want created 2", responses[1])
+	}
+	requireModuleOK(t, responses[2])
+	if responses[2]["skipped"] != float64(2) || responses[2]["created"] != float64(0) {
+		t.Fatalf("second seed = %v, want skipped 2", responses[2])
+	}
+	requireModuleOK(t, responses[3])
+	if responses[3]["count"] != float64(2) {
+		t.Fatalf("list = %v, want count 2", responses[3])
+	}
+	requireModuleOK(t, responses[4])
+	if _, ok := responses[4]["certificate"].(map[string]any); !ok {
+		t.Fatalf("get response = %v, want a certificate", responses[4])
+	}
+	requireModuleOK(t, responses[5])
+	if responses[5]["uid"] != testUIDA {
+		t.Fatalf("delete uid = %v, want %s", responses[5]["uid"], testUIDA)
+	}
+	requireModuleOK(t, responses[6])
+	if got := countValue(t, responses[6], "certificates"); got != 1 {
+		t.Fatalf("final certificates = %v, want 1", got)
+	}
+	if responses[6]["integrity"] != "ok" {
+		t.Fatalf("status integrity = %v, want ok", responses[6]["integrity"])
+	}
+	if responses[6]["schema_version"] != float64(2) {
+		t.Fatalf("schema version = %v, want 2", responses[6]["schema_version"])
+	}
+}
+
+func TestModuleOneShotServesOneRequest(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "module-data")
+	setModuleEnv(t, root, testNodeKey, "")
+	input := moduleRequest(t, "certs.status", nil) + "\n" + moduleRequest(t, "certs.status", nil) + "\n"
+	responses := runModule(t, input)
+	if len(responses) != 1 {
+		t.Fatalf("one-shot mode returned %d responses, want 1", len(responses))
+	}
+	requireModuleOK(t, responses[0])
+	dbPath := filepath.Join(root, testNodeKey, "node.db")
+	info, err := os.Stat(dbPath)
+	if err != nil {
+		t.Fatalf("stat database: %v", err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Fatalf("database mode = %04o, want 0600", mode)
+	}
+}
+
+func TestModuleWorkerModeKeepsServing(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "module-data")
+	setModuleEnv(t, root, testNodeKey, "")
+	t.Setenv(envWorker, "1")
+
+	input := "not-json\n" +
+		moduleRequest(t, "certs.status", nil) + "\n" +
+		moduleRequest(t, "certs.unknown", nil) + "\n" +
+		moduleRequest(t, "certs.seed", map[string]any{"certificates": []any{}}) + "\n"
+	responses := runModule(t, input)
+	if len(responses) != 4 {
+		t.Fatalf("worker mode returned %d responses, want 4", len(responses))
+	}
+	requireModuleError(t, responses[0], "invalid request")
+	requireModuleOK(t, responses[1])
+	requireModuleError(t, responses[2], "unsupported action")
+	requireModuleOK(t, responses[3])
+	if responses[3]["created"] != float64(0) {
+		t.Fatalf("empty seed = %v, want created 0", responses[3])
+	}
+}
+
+func TestModuleSeedMaterialWithParamKey(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "module-data")
+	setModuleEnv(t, root, testNodeKey, "")
+	t.Setenv(envWorker, "1")
+	const secret = "SUPER-SECRET-PROTOCOL-KEY"
+	certificate := sampleCertificate(testUIDA, "a.example.com")
+	certificate["material"] = map[string]any{
+		"domain":      "a.example.com",
+		"private_key": []byte("-----BEGIN PRIVATE KEY-----\n" + secret + "\n-----END PRIVATE KEY-----\n"),
+		"certificate": []byte("-----BEGIN CERTIFICATE-----\nCERT\n-----END CERTIFICATE-----\n"),
+	}
+	params := seedParams(certificate)
+	params["sealer_key"] = testSealerKey
+
+	input := strings.Join([]string{
+		moduleRequest(t, "certs.seed", params),
+		moduleRequest(t, "certs.list", map[string]any{"uid": testUIDA}),
+	}, "\n")
+	responses := runModule(t, input)
+	if len(responses) != 2 {
+		t.Fatalf("got %d responses, want 2", len(responses))
+	}
+	requireModuleOK(t, responses[0])
+	if responses[0]["created"] != float64(1) {
+		t.Fatalf("seed = %v, want created 1", responses[0])
+	}
+	requireModuleOK(t, responses[1])
+	rawList, err := json.Marshal(responses[1])
+	if err != nil {
+		t.Fatalf("marshal list response: %v", err)
+	}
+	if strings.Contains(string(rawList), secret) {
+		t.Fatalf("list response leaks material: %s", rawList)
+	}
+
+	// The material is encrypted at rest and readable with the same key.
+	sealerKey, err := certnode.DecodeSealerKey(testSealerKey)
+	if err != nil {
+		t.Fatalf("DecodeSealerKey: %v", err)
+	}
+	sealer, err := nodedb.NewAESSealer(sealerKey)
+	if err != nil {
+		t.Fatalf("NewAESSealer: %v", err)
+	}
+	node, err := certnode.Open(context.Background(), certnode.Config{Root: root, NodeKey: testNodeKey, Sealer: sealer})
+	if err != nil {
+		t.Fatalf("open node: %v", err)
+	}
+	defer node.Close()
+	material, err := node.Store().GetMaterial(context.Background(), testUIDA)
+	if err != nil {
+		t.Fatalf("GetMaterial: %v", err)
+	}
+	if !strings.Contains(string(material.PrivateKey), secret) {
+		t.Fatalf("material did not round trip")
+	}
+	dbBytes, err := os.ReadFile(node.Path())
+	if err != nil {
+		t.Fatalf("read database: %v", err)
+	}
+	if strings.Contains(string(dbBytes), secret) {
+		t.Fatalf("plaintext material found in the database file")
+	}
+}
+
+func TestModuleSeedMaterialWithoutSealerFails(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "module-data")
+	setModuleEnv(t, root, testNodeKey, "")
+	certificate := sampleCertificate(testUIDA, "a.example.com")
+	certificate["material"] = map[string]any{"private_key": []byte("-----BEGIN PRIVATE KEY-----\nKEY\n-----END PRIVATE KEY-----\n")}
+	responses := runModule(t, moduleRequest(t, "certs.seed", seedParams(certificate)))
+	if len(responses) != 1 {
+		t.Fatalf("got %d responses, want 1", len(responses))
+	}
+	requireModuleError(t, responses[0], "sealing key")
+}
+
+// writeTestCertificate writes a self-signed PEM certificate valid until
+// notAfter and returns its path.
+func writeTestCertificate(t *testing.T, path string, notAfter time.Time) string {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "renew.example.com"},
+		DNSNames:     []string{"renew.example.com"},
+		NotBefore:    notAfter.Add(-90 * 24 * time.Hour),
+		NotAfter:     notAfter,
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatalf("create certificate: %v", err)
+	}
+	data := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("write certificate: %v", err)
+	}
+	return path
+}
+
+func TestModuleRenewalPlan(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "module-data")
+	setModuleEnv(t, root, testNodeKey, "")
+	t.Setenv(envWorker, "1")
+	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	duePath := writeTestCertificate(t, filepath.Join(t.TempDir(), "due.pem"), now.Add(5*24*time.Hour))
+	due := sampleCertificate(testUIDA, "a.example.com")
+	due["files"] = []map[string]any{{"kind": "certificate", "path": duePath}}
+	missing := sampleCertificate("22222222-2222-4222-8222-222222222222", "b.example.com")
+	missing["files"] = []map[string]any{{"kind": "certificate", "path": filepath.Join(t.TempDir(), "missing.pem")}}
+
+	input := moduleRequest(t, "certs.seed", seedParams(due, missing)) + "\n" +
+		moduleRequest(t, "renewal.plan", map[string]any{
+			"now":               now.Format(time.RFC3339),
+			"renew_before_days": 30,
+		})
+	responses := runModule(t, input)
+	if len(responses) != 2 {
+		t.Fatalf("got %d responses, want 2", len(responses))
+	}
+	requireModuleOK(t, responses[0])
+	requireModuleOK(t, responses[1])
+	if responses[1]["checked"] != float64(2) {
+		t.Fatalf("checked = %v, want 2", responses[1]["checked"])
+	}
+	if responses[1]["due_count"] != float64(1) {
+		t.Fatalf("due_count = %v, want 1", responses[1]["due_count"])
+	}
+	if responses[1]["missing_count"] != float64(1) {
+		t.Fatalf("missing_count = %v, want 1", responses[1]["missing_count"])
+	}
+	entries, ok := responses[1]["entries"].([]any)
+	if !ok || len(entries) != 2 {
+		t.Fatalf("entries = %v", responses[1]["entries"])
+	}
+}
+
+func TestModuleProtocolErrors(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "module-data")
+	setModuleEnv(t, root, testNodeKey, "")
+	requireModuleError(t, runModule(t, moduleRequest(t, "certs.unknown", nil))[0], "unsupported action")
+	requireModuleError(t, runModule(t, "{not json}")[0], "invalid request")
+	requireModuleError(t, runModule(t, moduleRequest(t, "certs.get", map[string]any{}))[0], "params.uid")
+	requireModuleError(t, runModule(t, moduleRequest(t, "renewal.plan", map[string]any{"now": "yesterday"}))[0], "params.now")
+}

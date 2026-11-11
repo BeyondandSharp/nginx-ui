@@ -272,8 +272,8 @@ tables, `site_configs` seeding and the shard cutover are still open.
 | --- | --- | --- |
 | 0 Baseline and decisions | Done | The four Phase 0 pages are published; the driver, identity, snippet, backup and rollback decisions are recorded |
 | 1 `internal/nodedb` foundation | Done | `internal/nodedb` provides the path layout (`CorePath`, `AgentPath`), open/metadata validation (`ErrNodeKeyMismatch`, `format_version=nodedb.v1`), the ordered per-module migration ledger (`nodedb_migrations`), writer transactions, `VACUUM INTO` backups with a manifest and AES-256-GCM sealing. Verified with a green `GOWORK=off go build ./...`, a CGO-free `CGO_ENABLED=0 go build ./internal/nodedb`, the race test suite and clean `go vet`/`gofmt`; an empty node can initialize and upgrade its database |
-| 2 `nginx-management` shard | Partial | Landed: `internal/nodedb/nginxshard` owns module `nginx-management` with migrations v1-v4 (`sites`, `streams`, `access_lists`, `upstream_configs`), a store, a `storageapi.Provider`, and idempotent `Import`/`Verify`; `internal/nodedbshards` registers both shards. Also landed: the `nginx-management-node` node module (see below) with node-owned records and file writes for runtime nodes and the local full core, controller-side dispatch and seeding, and the strict capability policy for runtime nodes (the local node prefers the module and keeps the artifact only as a transitional fallback). Pending: the read-only transition of the controller tables, `site_configs` seeding, the certificate-coupled routes, and the move of the relocated handlers from their transitional GORM schema to `internal/nodedb/nginxshard` |
-| 3 `cert-store` shard | Partial | Landed: `internal/nodedb/certshard` owns module `cert-store` with migrations v1 (`certificates`) and v2 (`cert_files`), AES-256-GCM `sealed_material`, a store, a provider, `Import`/`Verify` and `GetMaterial`/`SetMaterial`. Pending: ACME issuance, renewal and revocation on the node, and the artifact switch |
+| 2 `nginx-management` shard | Partial | Landed: `internal/nodedb/nginxshard` owns module `nginx-management` with migrations v1-v4 (`sites`, `streams`, `access_lists`, `upstream_configs`), a store, a `storageapi.Provider`, and idempotent `Import`/`Verify`; `internal/nodedbshards` registers both shards. Also landed: the `nginx-management-node` node module (see below) with node-owned records and file writes for runtime nodes and the local full core, controller-side dispatch and seeding, site configs and health-alert state seeded to the node, and the rule that a missing module makes the feature unavailable (no controller artifact fallback). Pending: the read-only transition of the controller tables and their remaining core readers (ingress, cluster sync, site check), the certificate-coupled routes, and the move of the relocated handlers from their transitional GORM schema to `internal/nodedb/nginxshard` |
+| 3 `cert-store` shard | Partial | Landed: `internal/nodedb/certshard` owns module `cert-store` with migrations v1 (`certificates`) and v2 (`cert_files`), AES-256-GCM `sealed_material`, a store, a provider, `Import`/`Verify` and `GetMaterial`/`SetMaterial`. Also landed: the `cert-store-node` node module (see below) with node-owned certificate records, files and sealed material, a controller seeder and read-only `renewal.plan` (due/not-due, ARI-free). Pending: controller dispatch for the certificate record surface, node-executed renewal/issuance/revocation with a scoped ACME/DNS capability, and the artifact switch |
 | 4 Replication and aggregation | Partial | Landed: the `node-db-export/v1` export/import/verify-import tooling (`internal/nodedb/legacy` and `legacy/archive`) with deterministic UUIDv5 identifiers and per-table manifest hashes. Pending: controller task dispatch, retry and offline-node handling |
 | 5 Cutover and cleanup | Pending | Depends on Phases 2-4; includes the read-only window, controller table removal and the under-30-minute rollback drill |
 
@@ -296,11 +296,11 @@ first use and seeding the node database from the controller records
 upstream configs, certificate metadata without material). The local node is
 the controller host: its module database lives at
 `<data>/module-data/0/nginx-management.db` and the seed copies every record.
-Dispatched requests never write the controller database. The default policy is
-strict for runtime nodes: a runtime node without the module answers 409;
-`NGINX_UI_NGINX_MGMT_NODE_STRICT=0` keeps the transitional controller handler.
-The local node falls back to the controller artifact only when the module is
-not installed, so a local deployment stays manageable during rollout.
+Dispatched requests never write the controller database. A missing module means
+the feature is unavailable: both the local full core and a runtime node answer
+409 with the module name, and the controller artifact and its tables are never a
+fallback. Certificate issuance, import, ingress and the stateful navigation
+reads stay controller-side.
 Certificate issuance (`https`, `auto_cert`, certificate import), ingress and
 every WebSocket route stay controller-side in this phase.
 
@@ -309,6 +309,26 @@ rejects installs above its body limit (16 MiB by default), so a node that
 installs it needs `max_body_bytes` raised (for example 128 MiB) in
 `agent.ini`; the integration evidence for the paired remote node is recorded
 in the [integration baseline](./node-db-integration-baseline.md).
+
+### cert-store node module (Phase 3 start)
+
+`cert-store-node` (`cmd/nginx-cert-store-node-module`) owns certificate
+records, certificate/private-key files and sealed material on the node, using
+`internal/nodedb` with the `cert-store` shard in
+`<NGINX_UI_NODE_DB_ROOT>/<node-key>/node.db`. It serves `certs.seed`,
+`certs.list`, `certs.get`, `certs.delete`, `certs.status` and
+`renewal.plan` over the node action protocol. The renewal plan is read-only:
+it reads the recorded certificate files, parses their expiry and reports the
+records that are due (or why a file is missing), so the controller can decide
+what to renew. The module never returns or logs material, and `certs.seed`
+accepts the controller certificate material only when a node sealer is
+configured, re-sealing it with the node key.
+
+Controller-side seeding lives in `internal/modules/certstore/nodeseed`
+(metadata by default, material only on request) and is not yet wired to the
+certificate routes or the renewal cron: ACME accounts, DNS credentials and
+issuance stay controller-side until a scoped capability is handed to a
+node-executed renewal action. That wiring is the next step of Phase 3.
 
 The controller binary ships the `nginx-ui node-db` CLI and
 `cmd/nginx-nodedb-module` provides the static node action surface; the
@@ -334,12 +354,12 @@ recorded in the
    `acme_user_id`) are not mapped to the node shard.
 6. `--with-secrets` archives contain plaintext certificate key material in a
    `0600` file.
-7. The local full core prefers `nginx-management-node` and falls back to the
-   controller artifact when the module is not installed (the fallback keeps a
-   local node manageable during rollout). The controller tables are no longer
-   written by the nginx-management HTTP surface, but core services (certificate
-   renewal, ingress, cluster sync, site check) still read them; making that
-   read-only and moving those readers is the next step of Phase 2.
+7. The nginx-management HTTP surface (local and runtime) is executed by
+   `nginx-management-node`; a missing module answers 409 and there is no
+   controller artifact fallback. The controller tables are no longer written by
+   that surface, but core services (certificate renewal, ingress, cluster sync,
+   site check) still read them; making that read-only and moving those readers
+   is the next step of Phase 2.
 8. The relocated handlers keep their transitional GORM schema in
    `nginx-management.db`, next to the Phase 2 shard database `node.db`; the
    move onto `internal/nodedb/nginxshard` at one file per node is still open.
@@ -351,6 +371,17 @@ recorded in the
     16 MiB default request body limit; the operator must raise
     `max_body_bytes` (for example 128 MiB) for the module installation to
     succeed.
+11. `cert-store-node` is a foundation: the certificate record routes and the
+    renewal cron still run on the controller, and node-executed renewal and
+    revocation need the scoped ACME/DNS capability plus a secrets-granted,
+    audited material action. Material export/import must be audited before
+    the controller adapters are enabled.
+12. The site-navigation reads (`/api/site_navigation` and its status route)
+    still come from the controller's in-memory site-check service, which reads
+    the controller tables. Site configs and health-alert state are seeded to
+    the node, but moving the site-check service itself (and the ingress apply
+    queue and the cluster sync writers that still touch the controller site
+    records) is the remaining Phase 2 work.
 
 Verification commands for the phases that touch code:
 

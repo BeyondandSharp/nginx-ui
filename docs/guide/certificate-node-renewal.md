@@ -1,4 +1,10 @@
-# Certificate Renewal on Nodes (Design)
+# Certificate Renewal on Nodes
+
+> Phase 3 start: `cert-store-node` now owns certificate records, files and
+> sealed material on the node database and exposes a read-only
+> `renewal.plan` action (due/not-due by certificate expiry). The controller
+> renewal cron and the certificate HTTP routes are not wired to it yet; the
+> migration plan records the remaining steps. (Design)
 
 > Status: partially implemented. `IssueNodeID` is recorded at issuance, and
 > automatic renewal asks the origin node for the leaf certificate and dispatches

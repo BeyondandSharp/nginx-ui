@@ -181,7 +181,7 @@ func TestSeedIsIdempotentAndFiltersCertificateMaterial(t *testing.T) {
 	first, err := store.Seed(context.Background(), payload)
 	require.NoError(t, err)
 	require.True(t, first.OK)
-	require.Equal(t, 6, first.Created)
+	require.Equal(t, 8, first.Created)
 	require.Zero(t, first.Updated)
 	for kind, counts := range first.Counts {
 		require.Equal(t, 1, counts.Created, "created %s", kind)
@@ -191,7 +191,7 @@ func TestSeedIsIdempotentAndFiltersCertificateMaterial(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, second.Created)
 	require.Zero(t, second.Updated)
-	require.Equal(t, 6, second.Skipped)
+	require.Equal(t, 8, second.Skipped)
 
 	// The namespace snapshot keeps the controller id the seeded site
 	// references.

@@ -1,0 +1,267 @@
+package nodeseed
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/0xJacky/Nginx-UI/internal/modules/certnode"
+	"github.com/0xJacky/Nginx-UI/internal/nodedb/certshard"
+	"github.com/0xJacky/Nginx-UI/internal/nodedb/legacy/archive"
+	"github.com/0xJacky/Nginx-UI/model"
+)
+
+// Options controls what one seed contains.
+type Options struct {
+	// WithMaterial forwards the certificate resource as well as the metadata.
+	// The controller row is decrypted by the model serializer; the node seals it
+	// again with its own database key. It is off by default because private keys
+	// must not leave the controlling process without an explicit decision.
+	WithMaterial bool
+}
+
+// Seed is the controller snapshot for one node.
+type Seed struct {
+	// Certificates is the node slice. The slice is non-nil after Build.
+	Certificates []certnode.SeedCertificate
+}
+
+// Counts returns the number of certificates in the seed.
+func (s *Seed) Counts() map[string]int {
+	if s == nil {
+		return map[string]int{"certificates": 0}
+	}
+	return map[string]int{"certificates": len(s.Certificates)}
+}
+
+// Params renders the certs.seed action parameters for one node key. The
+// certificates array is always present so the payload shape never depends on
+// whether a node has records.
+func (s *Seed) Params(nodeKey string) map[string]any {
+	certificates := []certnode.SeedCertificate{}
+	if s != nil && s.Certificates != nil {
+		certificates = s.Certificates
+	}
+	return map[string]any{
+		"node_key":     nodeKey,
+		"certificates": certificates,
+	}
+}
+
+// metadataColumns selects the non-secret certificate columns. Selecting the
+// resource column would make the model serializer decrypt a private key the
+// node must never receive, so the metadata build omits it entirely.
+var metadataColumns = []string{
+	"id", "name", "domains", "filename",
+	"ssl_certificate_path", "ssl_certificate_key_path", "fingerprint",
+	"auto_cert", "challenge_method", "profile", "key_type", "sync_node_ids",
+	"issue_node_id", "status", "last_error", "last_attempt_at",
+	"must_staple", "lego_disable_cname_support",
+	"disable_authoritative_ns_propagation", "enable_common_name",
+	"revoke_old", "self_signed_config", "log",
+}
+
+// Build loads the controller certificate rows that belong on the node. It only
+// reads the controller database.
+//
+// A record is included when its issue_node_id is nodeID or its sync_node_ids
+// contains nodeID. The external uid is the deterministic version 5 identity the
+// migration tool uses (archive.DeriveUID with the "cert" kind), so repeated
+// seeds and legacy imports address the same record.
+func Build(ctx context.Context, nodeID uint64, options Options) (*Seed, error) {
+	return build(ctx, nodeID, false, options)
+}
+
+// BuildLocal loads every controller certificate for the local full core. The
+// local node is the controller itself, so there is no sync filter to apply.
+func BuildLocal(ctx context.Context, options Options) (*Seed, error) {
+	return build(ctx, 0, true, options)
+}
+
+func build(ctx context.Context, nodeID uint64, includeAll bool, options Options) (*Seed, error) {
+	db := model.UseDB()
+	if db == nil {
+		return nil, errors.New("controller database is unavailable")
+	}
+	query := db.WithContext(ctx).Model(&model.Cert{}).Order("id")
+	if !options.WithMaterial {
+		query = query.Select(metadataColumns)
+	}
+	var certs []model.Cert
+	if err := query.Find(&certs).Error; err != nil {
+		return nil, fmt.Errorf("list certificate records: %w", err)
+	}
+	seed := &Seed{Certificates: make([]certnode.SeedCertificate, 0, len(certs))}
+	for index := range certs {
+		cert := &certs[index]
+		if !includeAll && cert.IssueNodeID != nodeID && !containsNodeID(cert.SyncNodeIds, nodeID) {
+			continue
+		}
+		seed.Certificates = append(seed.Certificates, SeedCertificate(cert, options))
+	}
+	return seed, nil
+}
+
+// SeedCertificate converts one controller certificate row into its node seed
+// record. Material is forwarded only when options.WithMaterial is set.
+func SeedCertificate(cert *model.Cert, options Options) certnode.SeedCertificate {
+	record := certnode.SeedCertificate{
+		UID:                   archive.DeriveUID(archive.UIDKindCertificate, cert.ID),
+		Name:                  cert.Name,
+		Filename:              cert.Filename,
+		SSLCertificatePath:    cert.SSLCertificatePath,
+		SSLCertificateKeyPath: cert.SSLCertificateKeyPath,
+		Fingerprint:           cert.Fingerprint,
+		Domains:               nonNilStrings(cert.Domains),
+		AutoCert:              cert.AutoCert,
+		ChallengeMethod:       cert.ChallengeMethod,
+		Profile:               cert.Profile,
+		KeyType:               string(cert.KeyType),
+		IssueNodeID:           cert.IssueNodeID,
+		SyncNodeIDs:           nonNilUint64s(cert.SyncNodeIds),
+		Status:                cert.Status,
+		LastError:             cert.LastError,
+		LastAttemptAt:         cert.LastAttemptAt,
+		Payload:               certPayload(cert),
+		Files:                 certFiles(cert),
+	}
+	if options.WithMaterial {
+		record.Material = certMaterial(cert)
+	}
+	return record
+}
+
+// certPayload maps the non-secret controller fields without a shard column to
+// the shard payload. The keys are the same ones the legacy archive uses.
+func certPayload(cert *model.Cert) certshard.Payload {
+	payload := certshard.Payload{}
+	add := func(key string, value any) {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return
+		}
+		payload[key] = encoded
+	}
+	if cert.MustStaple {
+		add("must_staple", true)
+	}
+	if cert.LegoDisableCNAMESupport {
+		add("lego_disable_cname_support", true)
+	}
+	if cert.DisableAuthoritativeNSPropagation {
+		add("disable_authoritative_ns_propagation", true)
+	}
+	if cert.EnableCommonName {
+		add("enable_common_name", true)
+	}
+	if cert.RevokeOld {
+		add("revoke_old", true)
+	}
+	if cert.SelfSignedConfig != nil {
+		add("self_signed_config", cert.SelfSignedConfig)
+	}
+	if strings.TrimSpace(cert.Log) != "" {
+		add("log", cert.Log)
+	}
+	if len(payload) == 0 {
+		return nil
+	}
+	return payload
+}
+
+// certFiles records the certificate and private-key paths of one record. The
+// file digest and size are filled when the file is readable from the controller
+// process, which is the case for the local full core; a remote node path is
+// recorded without a digest and keeps the fingerprint it already has.
+func certFiles(cert *model.Cert) []certnode.SeedFile {
+	files := make([]certnode.SeedFile, 0, 2)
+	add := func(kind, path string) {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			return
+		}
+		sha, size := fileFingerprint(path)
+		files = append(files, certnode.SeedFile{Kind: kind, Path: path, SHA256: sha, Size: size})
+	}
+	add(certshard.FileKindCertificate, cert.SSLCertificatePath)
+	add(certshard.FileKindPrivateKey, cert.SSLCertificateKeyPath)
+	return files
+}
+
+// fileFingerprint returns the hex SHA-256 and size of a readable file. A
+// missing or unreadable file yields an empty digest and a zero size.
+func fileFingerprint(path string) (string, int64) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", 0
+	}
+	defer file.Close()
+	hash := sha256.New()
+	size, err := io.Copy(hash, file)
+	if err != nil {
+		return "", 0
+	}
+	return hex.EncodeToString(hash.Sum(nil)), size
+}
+
+// certMaterial converts the decrypted controller resource into the seed
+// material. It returns nil when the resource is absent or empty.
+func certMaterial(cert *model.Cert) *certnode.SeedMaterial {
+	if cert.Resource == nil {
+		return nil
+	}
+	resource := cert.Resource
+	material := &certnode.SeedMaterial{
+		Domain:            resource.Domain,
+		PrivateKey:        resource.PrivateKey,
+		Certificate:       resource.Certificate,
+		IssuerCertificate: resource.IssuerCertificate,
+		CSR:               resource.CSR,
+	}
+	if material.Empty() {
+		return nil
+	}
+	return material
+}
+
+// NodeKey returns the decimal controller node id used as the node database
+// directory name.
+func NodeKey(nodeID uint64) string {
+	return strconv.FormatUint(nodeID, 10)
+}
+
+// LocalNodeKey is the node key of the local full core.
+const LocalNodeKey = "0"
+
+// containsNodeID reports whether ids contains nodeID.
+func containsNodeID(ids []uint64, nodeID uint64) bool {
+	for _, id := range ids {
+		if id == nodeID {
+			return true
+		}
+	}
+	return false
+}
+
+// nonNilStrings returns an empty slice instead of nil.
+func nonNilStrings(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}
+
+// nonNilUint64s returns an empty slice instead of nil.
+func nonNilUint64s(values []uint64) []uint64 {
+	if values == nil {
+		return []uint64{}
+	}
+	return values
+}

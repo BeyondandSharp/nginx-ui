@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,7 +16,7 @@ import (
 	plugins "github.com/0xJacky/Nginx-UI/api/plugins"
 	"github.com/0xJacky/Nginx-UI/internal/builtinmodules"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
-	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/nodeseed"
 	internaluser "github.com/0xJacky/Nginx-UI/internal/user"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
@@ -38,10 +39,18 @@ type nginxManagementTestEnvironment struct {
 }
 
 // setupNginxManagementExternalization prepares a file-backed database because
-// the artifact opens the controller database from its own process; the shared
-// in-memory test database is not visible across processes. app.ini carries the
-// same database name and nginx directory, so the artifact resolves both the
-// way the kernel does.
+// the controller artifact opens the controller database from its own process;
+// the shared in-memory test database is not visible across processes. app.ini
+// carries the same database name and nginx directory, so the artifact resolves
+// both the way the kernel does.
+//
+// The nginx-management HTTP surface is served by the nginx-management-node
+// module, which the local full core runs as its local node (node key 0). The
+// setup therefore installs that node module as well: the record and file
+// requests below travel through the real handlers in a worker process whose
+// database is <NGINX_UI_MODULE_DATA_ROOT>/0/nginx-management.db. The controller
+// artifact is still installed because the module manager and navigation tests
+// pin its manifest and pages; dispatch never routes to it.
 func setupNginxManagementExternalization(t *testing.T) *nginxManagementTestEnvironment {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -169,6 +178,10 @@ Demo = false
 	cSettings.ConfPath = confPath
 	payload, err := internaluser.GenerateJWT(currentUser)
 	require.NoError(t, err)
+	// Install the node module first: it builds the local host with the module
+	// and data roots this fixture sets, and the controller artifact install
+	// below reuses that host.
+	InstallNginxManagementNodeModule(t)
 	InstallArtifactModule(t, "nginx-management")
 	return &nginxManagementTestEnvironment{
 		user: currentUser, token: payload.Token, confPath: confPath, siteName: "artifact.example.com",
@@ -207,7 +220,8 @@ func nginxManagementNodeRequest(t *testing.T, method, path string, body []byte, 
 
 // TestNginxManagementArtifactServesTheManagementAPI proves the migrated site,
 // stream, snippet, configuration, template, upstream and ingress reads are
-// answered by the artifact process.
+// answered by the local node module (or, for the core-owned ingress reads, by
+// the core handler).
 func TestNginxManagementArtifactServesTheManagementAPI(t *testing.T) {
 	env := setupNginxManagementExternalization(t)
 
@@ -261,14 +275,14 @@ func TestNginxManagementRoutesRejectAnonymousAndInvalidTokens(t *testing.T) {
 	}
 }
 
-// TestNginxManagementMutationGatesRunBeforeTheArtifact proves the core still
+// TestNginxManagementMutationGatesRunBeforeTheNodeModule proves the core still
 // applies the builtin secure-session and demo gates before dispatching a
-// mutation to the artifact.
-func TestNginxManagementMutationGatesRunBeforeTheArtifact(t *testing.T) {
+// mutation to the node module.
+func TestNginxManagementMutationGatesRunBeforeTheNodeModule(t *testing.T) {
 	env := setupNginxManagementExternalization(t)
 
 	// The seeded user has OTP enabled, so the mutation needs a verified secure
-	// session. An artifact handler would update the row; the gate must stop the
+	// session. A module handler would update the row; the gate must stop the
 	// request first.
 	body := []byte(`{
 		"health_check_enabled": true,
@@ -288,51 +302,59 @@ func TestNginxManagementMutationGatesRunBeforeTheArtifact(t *testing.T) {
 	require.Equal(t, http.StatusOK, authorized.Code, authorized.Body.String())
 
 	// A demo instance refuses the same route even with a secure session; the
-	// refusal runs before the dispatch, so the artifact cannot bypass it.
+	// refusal runs before the dispatch, so the module cannot bypass it.
 	settings.NodeSettings.Demo = true
 	blocked := nginxManagementRequest(t, http.MethodPost, "/api/site_navigation/health_check/1", body, env.token, session)
 	require.Contains(t, blocked.Body.String(), "disabled in demo mode")
 }
 
-// TestNginxManagementRouteHandlerSelectsWhoServes pins the wrapper selection:
-// only a runtime node uses the core handler, while a local full core dispatches
-// to the artifact. The artifact handler never runs for a runtime node and the
-// core handler never runs for a full node.
-func TestNginxManagementRouteHandlerSelectsWhoServes(t *testing.T) {
+// TestNginxManagementNodeRouteSelectsWhoServes pins the wrapper selection: a
+// route the node module owns is forwarded to the local node module, while a
+// route the module does not own (certificate import) runs its core handler
+// without asking the module host.
+func TestNginxManagementNodeRouteSelectsWhoServes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	tests := []struct {
-		name        string
-		node        *model.Node
-		wantRuntime bool
-	}{
-		{name: "local full core", node: nil, wantRuntime: false},
-		{name: "runtime node", node: &model.Node{Kind: model.NodeKindRuntime}, wantRuntime: true},
-		{name: "full node", node: &model.Node{Kind: model.NodeKindFull}, wantRuntime: false},
+	original := defaultNginxManagementNodeDispatcher
+	t.Cleanup(func() { defaultNginxManagementNodeDispatcher = original })
+	recorder := &dispatchRecorder{status: installedStatus(), statusOK: true}
+	defaultNginxManagementNodeDispatcher = &nginxManagementNodeDispatcher{
+		run:    recorder.exec,
+		status: recorder.readStatus,
 	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			runtimeServed, artifactServed := false, false
-			handler := runtimeOrArtifact(
-				func(*gin.Context) { runtimeServed = true },
-				func(*gin.Context) { artifactServed = true },
-			)
-			context, _ := gin.CreateTestContext(httptest.NewRecorder())
-			context.Request = httptest.NewRequest(http.MethodGet, "/api/sites", nil)
-			if test.node != nil {
-				nodecontext.Set(context, test.node)
-			}
-			handler(context)
-			require.Equal(t, test.wantRuntime, runtimeServed)
-			require.Equal(t, !test.wantRuntime, artifactServed)
-		})
+
+	serve := func(pattern, requestPath string) (*httptest.ResponseRecorder, *int) {
+		gin.SetMode(gin.TestMode)
+		engine := gin.New()
+		coreCalls := 0
+		engine.POST(pattern, nginxManagementNodeRoute(func(*gin.Context) { coreCalls++ }))
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, httptest.NewRequest(http.MethodPost, requestPath, nil))
+		return response, &coreCalls
 	}
+
+	// A record/file route is owned by the node module: the core handler stays
+	// untouched and the action is forwarded to the local node (node key 0).
+	response, coreCalls := serve("/api/sites/:name", "/api/sites/example.com")
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Zero(t, *coreCalls)
+	require.Equal(t, 1, recorder.runs)
+	require.Equal(t, nodeseed.ActionHTTP, recorder.action)
+	require.Equal(t, "0", recorder.params[0]["node_key"])
+
+	// Certificate import is registered behind the same wrapper but stays
+	// controller-side, so it must run the core handler and never start a module
+	// action.
+	response, coreCalls = serve("/api/certificate_import", "/api/certificate_import")
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, 1, *coreCalls)
+	require.Equal(t, 1, recorder.runs, "a core-owned route must not reach the module")
 }
 
-// TestNginxManagementRuntimeNodeDispatchPolicy pins the runtime-node dispatch
-// policy: a runtime node without the node module answers 409 under the default
-// strict policy, the transitional controller handler returns when
-// NGINX_UI_NGINX_MGMT_NODE_STRICT=0, and the local full core keeps the
-// controller artifact.
+// TestNginxManagementRuntimeNodeDispatchPolicy pins the no-fallback dispatch
+// policy: the local full core is served by the local node module (node key 0),
+// and a runtime node without that module answers 409 unconditionally. There is
+// no strict-policy environment escape and no fallback to the controller
+// database or the controller artifact.
 func TestNginxManagementRuntimeNodeDispatchPolicy(t *testing.T) {
 	env := setupNginxManagementExternalization(t)
 	node := &model.Node{
@@ -341,43 +363,91 @@ func TestNginxManagementRuntimeNodeDispatchPolicy(t *testing.T) {
 	}
 	require.NoError(t, model.UseDB().Create(node).Error)
 
+	// The local full core is the local node: the node module answers with the
+	// real handlers, and the controller artifact plays no part.
 	local := nginxManagementRequest(t, http.MethodGet, "/api/sites/"+env.siteName, nil, env.token, "")
 	require.Equal(t, http.StatusOK, local.Code, local.Body.String())
-	require.Contains(t, local.Body.String(), env.siteName, "the artifact must serve the local full core")
+	require.Contains(t, local.Body.String(), env.siteName)
 
-	// Strict is the default: the runtime node has no nginx-management-node
-	// module, so the request is refused instead of falling back to the
-	// controller database.
+	// A leftover strict flag must not restore the removed controller fallback.
+	t.Setenv("NGINX_UI_NGINX_MGMT_NODE_STRICT", "0")
 	runtimeResponse := nginxManagementNodeRequest(t, http.MethodGet, "/api/sites/"+env.siteName, nil, env.token, "", node.ID)
 	require.Equal(t, http.StatusConflict, runtimeResponse.Code, runtimeResponse.Body.String())
-	require.Contains(t, runtimeResponse.Body.String(), "nginx-management-node")
-	require.Contains(t, runtimeResponse.Body.String(), nginxManagementNodeStrictEnv)
+	require.Contains(t, runtimeResponse.Body.String(), nodeseed.ModuleName)
+	require.Contains(t, runtimeResponse.Body.String(), "not installed, enabled or active")
+	require.NotContains(t, runtimeResponse.Body.String(), "site is not deployed to this node",
+		"a runtime node without the module must not fall back to the controller handler")
 
-	// The documented escape hatch restores the pre-migration controller
-	// handler. It answers 404 because the site is not deployed to the node;
-	// the artifact has no node scope and would answer 200 for the local file.
-	t.Setenv(nginxManagementNodeStrictEnv, "0")
-	runtimeResponse = nginxManagementNodeRequest(t, http.MethodGet, "/api/sites/"+env.siteName, nil, env.token, "", node.ID)
-	require.Equal(t, http.StatusNotFound, runtimeResponse.Code, runtimeResponse.Body.String())
-	require.Contains(t, runtimeResponse.Body.String(), "site is not deployed to this node")
-
-	UninstallArtifactModule(t, "nginx-management")
+	// The refused runtime request does not disturb the local node.
 	local = nginxManagementRequest(t, http.MethodGet, "/api/sites/"+env.siteName, nil, env.token, "")
-	require.Equal(t, http.StatusNotFound, local.Code,
-		"a local full core must not fall back once the artifact is removed")
-	require.Contains(t, local.Body.String(), "module route not found")
+	require.Equal(t, http.StatusOK, local.Code, local.Body.String())
+	require.Contains(t, local.Body.String(), env.siteName)
+}
 
-	t.Setenv(nginxManagementNodeStrictEnv, "1")
-	runtimeResponse = nginxManagementNodeRequest(t, http.MethodGet, "/api/sites/"+env.siteName, nil, env.token, "", node.ID)
-	require.Equal(t, http.StatusConflict, runtimeResponse.Code, runtimeResponse.Body.String())
+// TestNginxManagementLocalNodeModuleLifecycle covers the module the dispatcher
+// installs for the local node: disabling it makes the owned routes answer 409
+// with the module message, an uninstall self-heals from the bundled artifact,
+// and a missing bundled artifact leaves the same routes unavailable instead of
+// falling back to the controller database.
+func TestNginxManagementLocalNodeModuleLifecycle(t *testing.T) {
+	env := setupNginxManagementExternalization(t)
+	session := internaluser.SetSecureSessionID(env.user.ID)
+	status := func() *httptest.ResponseRecorder {
+		return nginxManagementRequest(t, http.MethodGet, "/api/sites", nil, env.token, "")
+	}
 
-	t.Setenv(nginxManagementNodeStrictEnv, "0")
-	runtimeResponse = nginxManagementNodeRequest(t, http.MethodGet, "/api/sites/"+env.siteName, nil, env.token, "", node.ID)
-	require.Equal(t, http.StatusNotFound, runtimeResponse.Code, runtimeResponse.Body.String())
-	require.Contains(t, runtimeResponse.Body.String(), "site is not deployed to this node",
-		"a runtime node keeps the controller handler after the artifact is removed when not strict")
+	require.Equal(t, http.StatusOK, status().Code)
+	installed := nginxManagementNodeInstalledArtifact(t)
+	require.FileExists(t, installed)
 
-	InstallArtifactModule(t, "nginx-management")
+	// A disabled module keeps its artifact but makes the module-owned surface
+	// unavailable. The dispatcher neither falls back nor re-enables a
+	// non-builtin module.
+	response := nginxManagementRequest(t, http.MethodPost, "/api/plugins/nginx-management-node/disable", nil, env.token, session)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	disabled := status()
+	require.Equal(t, http.StatusConflict, disabled.Code, disabled.Body.String())
+	require.Contains(t, disabled.Body.String(), nodeseed.ModuleName)
+	require.Contains(t, disabled.Body.String(), "not installed, enabled or active")
+	require.FileExists(t, installed, "disabling a module must keep its artifact")
+
+	response = nginxManagementRequest(t, http.MethodPost, "/api/plugins/nginx-management-node/enable", nil, env.token, session)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, http.StatusOK, status().Code)
+
+	// Removing the module drops the installed artifact; the next request
+	// reinstalls it from the bundled artifact before serving.
+	response = nginxManagementRequest(t, http.MethodDelete, "/api/plugins/nginx-management-node", nil, env.token, session)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.NoFileExists(t, installed, "uninstalling a module must remove its artifact")
+	require.Equal(t, http.StatusOK, status().Code)
+	require.FileExists(t, installed, "the bundled artifact is reinstalled on first use")
+
+	// Without the bundled artifact the module cannot be installed, so the
+	// owned routes answer 409 instead of reaching the controller tables.
+	bundled := filepath.Join(artifactModulesDir(t), runtime.GOOS+"-"+runtime.GOARCH, nginxManagementNodeArtifact)
+	require.FileExists(t, bundled)
+	hidden := bundled + ".hidden"
+	require.NoError(t, os.Rename(bundled, hidden))
+	t.Cleanup(func() {
+		if _, err := os.Stat(hidden); err == nil {
+			require.NoError(t, os.Rename(hidden, bundled))
+		}
+		defaultNginxManagementNodeDispatcher.clearEnsureFailure(0)
+	})
+	response = nginxManagementRequest(t, http.MethodDelete, "/api/plugins/nginx-management-node", nil, env.token, session)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	unavailable := status()
+	require.Equal(t, http.StatusConflict, unavailable.Code, unavailable.Body.String())
+	require.Contains(t, unavailable.Body.String(), nodeseed.ModuleName)
+	require.Contains(t, unavailable.Body.String(), "not installed, enabled or active")
+
+	// Restoring the artifact lets the next request install the module instead
+	// of staying unavailable behind the failed-install backoff.
+	require.NoError(t, os.Rename(hidden, bundled))
+	defaultNginxManagementNodeDispatcher.clearEnsureFailure(0)
+	require.Equal(t, http.StatusOK, status().Code)
+	require.FileExists(t, installed)
 }
 
 // TestNginxManagementWebSocketsAndStatefulRoutesStayCoreOwned pins the routes
@@ -400,7 +470,7 @@ func TestNginxManagementWebSocketsAndStatefulRoutesStayCoreOwned(t *testing.T) {
 		parts := strings.SplitN(route, " ", 2)
 		handler := nginxManagementRouteHandlerString(t, parts[0], parts[1])
 		require.Contains(t, handler, want, "%s must stay core-owned", route)
-		require.NotContains(t, handler, "runtimeOrArtifact", "%s must not dispatch to the artifact", route)
+		require.NotContains(t, handler, "nginxManagementNodeRoute", "%s must not dispatch to the node module", route)
 	}
 
 	// The HTTPS onboarding WebSocket keeps its caller gates.
@@ -441,7 +511,7 @@ func TestNginxManagementArtifactRoutesKeepTheBuiltinGates(t *testing.T) {
 		names := nginxManagementRouteHandlerNames(t, target.method, target.path, target.requestPath)
 		require.Contains(t, names, "github.com/0xJacky/Nginx-UI/internal/middleware.RequireSecureSession.func1",
 			"%s %s lost its secure-session gate", target.method, target.path)
-		require.Contains(t, strings.Join(names, ","), "nginxManagementNodeOrFallback",
+		require.Contains(t, strings.Join(names, ","), "nginxManagementNodeRoute",
 			"%s %s is not selected by the node-dispatch wrapper", target.method, target.path)
 		if target.demo {
 			require.Contains(t, names, "github.com/0xJacky/Nginx-UI/internal/middleware.RejectInDemo.func1",
@@ -567,10 +637,12 @@ func nginxManagementInstalledArtifact(t *testing.T) string {
 	return filepath.Join(root, "nginx-management", "1.0.0", artifactModuleName("nginx-management"))
 }
 
-// TestNginxManagementModuleLifecycle covers disable, enable, remove, purge and
-// reinstall. The artifact serves the migrated prefix; a missing artifact is a
-// 404 rather than a fallback to a compiled handler.
-func TestNginxManagementModuleLifecycle(t *testing.T) {
+// TestNginxManagementControllerArtifactLifecycle covers disable, enable,
+// remove, purge and reinstall of the controller artifact. The artifact no
+// longer serves the management API: the node module does, so the local routes
+// keep answering 200 while the artifact lifecycle only affects the pages it
+// still contributes to the navigation.
+func TestNginxManagementControllerArtifactLifecycle(t *testing.T) {
 	env := setupNginxManagementExternalization(t)
 	session := internaluser.SetSecureSessionID(env.user.ID)
 	status := func() int {
@@ -598,7 +670,8 @@ func TestNginxManagementModuleLifecycle(t *testing.T) {
 
 	response := nginxManagementRequest(t, http.MethodPost, "/api/plugins/nginx-management/disable", nil, env.token, session)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	require.Equal(t, http.StatusNotFound, status())
+	require.Equal(t, http.StatusOK, status(),
+		"the node module keeps serving the local node after the controller artifact is disabled")
 	require.FileExists(t, nginxManagementInstalledArtifact(t), "disabling a module must keep its artifact")
 	found, enabled := navEnabled()
 	require.True(t, found, "a disabled module keeps its page in the navigation")
@@ -610,7 +683,8 @@ func TestNginxManagementModuleLifecycle(t *testing.T) {
 
 	response = nginxManagementRequest(t, http.MethodDelete, "/api/plugins/nginx-management", nil, env.token, session)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	require.Equal(t, http.StatusNotFound, status())
+	require.Equal(t, http.StatusOK, status(),
+		"a removed controller artifact must not affect the node module dispatch")
 	require.NoFileExists(t, nginxManagementInstalledArtifact(t), "uninstalling a module must remove its artifact")
 	_, found = navEnabled()
 	require.False(t, found, "removing the nginx-management module must hide its pages")
@@ -626,7 +700,7 @@ func TestNginxManagementModuleLifecycle(t *testing.T) {
 
 	response = nginxManagementRequest(t, http.MethodDelete, "/api/plugins/nginx-management?purge=true", nil, env.token, session)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	require.Equal(t, http.StatusNotFound, status())
+	require.Equal(t, http.StatusOK, status())
 	require.NoFileExists(t, nginxManagementInstalledArtifact(t), "purging a module must remove its artifact")
 
 	InstallArtifactModule(t, "nginx-management")

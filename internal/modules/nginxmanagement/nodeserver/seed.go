@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
+	"time"
 
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/go-acme/lego/v5/certcrypto"
@@ -22,7 +24,12 @@ type SeedPayload struct {
 	Streams         []model.Stream         `json:"streams"`
 	AccessLists     []model.AccessList     `json:"access_lists"`
 	UpstreamConfigs []model.UpstreamConfig `json:"upstream_configs"`
-	Certificates    []CertificateSeed      `json:"certificates"`
+	// SiteConfigs are the site-check/navigation records. They keep their
+	// controller ids because the navigation, health-check and order routes
+	// address them by id.
+	SiteConfigs           []model.SiteConfig           `json:"site_configs"`
+	SiteHealthAlertStates []model.SiteHealthAlertState `json:"site_health_alert_states"`
+	Certificates          []CertificateSeed            `json:"certificates"`
 }
 
 // CertificateSeed is the certificate metadata the node stores. It mirrors the
@@ -81,12 +88,14 @@ func (s *Store) Seed(ctx context.Context, payload SeedPayload) (SeedResult, erro
 		Path:    s.path,
 		NodeKey: s.nodeKey,
 		Counts: map[string]SeedCounts{
-			"namespaces":       {},
-			"sites":            {},
-			"streams":          {},
-			"access_lists":     {},
-			"upstream_configs": {},
-			"certificates":     {},
+			"namespaces":               {},
+			"sites":                    {},
+			"streams":                  {},
+			"access_lists":             {},
+			"upstream_configs":         {},
+			"site_configs":             {},
+			"site_health_alert_states": {},
+			"certificates":             {},
 		},
 	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -117,6 +126,18 @@ func (s *Store) Seed(ctx context.Context, payload SeedPayload) (SeedResult, erro
 		for _, upstream := range payload.UpstreamConfigs {
 			outcome, err := upsertUpstreamConfig(tx, upstream)
 			if err := recordOutcome(&result, "upstream_configs", outcome, err); err != nil {
+				return err
+			}
+		}
+		for _, siteConfig := range payload.SiteConfigs {
+			outcome, err := upsertSiteConfig(tx, siteConfig)
+			if err := recordOutcome(&result, "site_configs", outcome, err); err != nil {
+				return err
+			}
+		}
+		for _, state := range payload.SiteHealthAlertStates {
+			outcome, err := upsertSiteHealthAlertState(tx, state)
+			if err := recordOutcome(&result, "site_health_alert_states", outcome, err); err != nil {
 				return err
 			}
 		}
@@ -558,4 +579,120 @@ func cloneRules(values []model.AccessRule) []model.AccessRule {
 		return nil
 	}
 	return append([]model.AccessRule(nil), values...)
+}
+
+// upsertSiteConfig matches a site-check record by id. The controller ids are
+// preserved because the site navigation, health-check and order routes address
+// the record by id.
+func upsertSiteConfig(tx *gorm.DB, in model.SiteConfig) (seedOutcome, error) {
+	if in.ID == 0 {
+		return outcomeSkipped, nil
+	}
+	var existing model.SiteConfig
+	err := tx.Where("id = ?", in.ID).First(&existing).Error
+	desired := in
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		desired.Model = model.Model{ID: in.ID}
+		if err := tx.Create(&desired).Error; err != nil {
+			return outcomeSkipped, fmt.Errorf("create site config %d: %w", in.ID, err)
+		}
+		return outcomeCreated, nil
+	}
+	if err != nil {
+		return outcomeSkipped, fmt.Errorf("find site config %d: %w", in.ID, err)
+	}
+	if sameSiteConfig(existing, desired) {
+		return outcomeSkipped, nil
+	}
+	existing.SiteKey = desired.SiteKey
+	existing.SiteName = desired.SiteName
+	existing.SiteID = desired.SiteID
+	existing.SiteIndex = desired.SiteIndex
+	existing.Host = desired.Host
+	existing.Port = desired.Port
+	existing.Scheme = desired.Scheme
+	existing.DisplayURL = desired.DisplayURL
+	existing.CustomOrder = desired.CustomOrder
+	existing.HealthCheckEnabled = desired.HealthCheckEnabled
+	existing.CheckInterval = desired.CheckInterval
+	existing.Timeout = desired.Timeout
+	existing.UserAgent = desired.UserAgent
+	existing.MaxRedirects = desired.MaxRedirects
+	existing.FollowRedirects = desired.FollowRedirects
+	existing.CheckFavicon = desired.CheckFavicon
+	existing.HealthCheckConfig = desired.HealthCheckConfig
+	existing.HealthCheckAlert = desired.HealthCheckAlert
+	if err := tx.Save(&existing).Error; err != nil {
+		return outcomeSkipped, fmt.Errorf("update site config %d: %w", in.ID, err)
+	}
+	return outcomeUpdated, nil
+}
+
+// sameSiteConfig compares the mutable site-check fields, including the nested
+// JSON configuration.
+func sameSiteConfig(a, b model.SiteConfig) bool {
+	return a.SiteKey == b.SiteKey &&
+		a.SiteName == b.SiteName &&
+		a.SiteID == b.SiteID &&
+		a.SiteIndex == b.SiteIndex &&
+		a.Host == b.Host &&
+		a.Port == b.Port &&
+		a.Scheme == b.Scheme &&
+		a.DisplayURL == b.DisplayURL &&
+		a.CustomOrder == b.CustomOrder &&
+		a.HealthCheckEnabled == b.HealthCheckEnabled &&
+		a.CheckInterval == b.CheckInterval &&
+		a.Timeout == b.Timeout &&
+		a.UserAgent == b.UserAgent &&
+		a.MaxRedirects == b.MaxRedirects &&
+		a.FollowRedirects == b.FollowRedirects &&
+		a.CheckFavicon == b.CheckFavicon &&
+		reflect.DeepEqual(a.HealthCheckConfig, b.HealthCheckConfig) &&
+		reflect.DeepEqual(a.HealthCheckAlert, b.HealthCheckAlert)
+}
+
+// upsertSiteHealthAlertState matches a health-alert transition record by site
+// key. The controller keeps the notification state; the node stores its copy so
+// a relocated reader sees the same transition.
+func upsertSiteHealthAlertState(tx *gorm.DB, in model.SiteHealthAlertState) (seedOutcome, error) {
+	key := strings.TrimSpace(in.SiteKey)
+	if key == "" {
+		return outcomeSkipped, nil
+	}
+	var existing model.SiteHealthAlertState
+	err := tx.Where("site_key = ?", key).First(&existing).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		record := in
+		record.Model = model.Model{ID: in.ID}
+		if err := tx.Create(&record).Error; err != nil {
+			return outcomeSkipped, fmt.Errorf("create site health alert state %q: %w", key, err)
+		}
+		return outcomeCreated, nil
+	}
+	if err != nil {
+		return outcomeSkipped, fmt.Errorf("find site health alert state %q: %w", key, err)
+	}
+	if existing.LastStatus == in.LastStatus &&
+		existing.ConsecutiveFailures == in.ConsecutiveFailures &&
+		existing.FailureNotified == in.FailureNotified &&
+		sameTimePtr(existing.LastNotifiedAt, in.LastNotifiedAt) {
+		return outcomeSkipped, nil
+	}
+	updates := map[string]any{
+		"last_status":          in.LastStatus,
+		"consecutive_failures": in.ConsecutiveFailures,
+		"failure_notified":     in.FailureNotified,
+		"last_notified_at":     in.LastNotifiedAt,
+	}
+	if err := tx.Model(&existing).Updates(updates).Error; err != nil {
+		return outcomeSkipped, fmt.Errorf("update site health alert state %q: %w", key, err)
+	}
+	return outcomeUpdated, nil
+}
+
+func sameTimePtr(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Equal(*b)
 }

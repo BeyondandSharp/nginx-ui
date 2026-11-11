@@ -5,12 +5,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/0xJacky/Nginx-UI/api/modules"
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
 	"github.com/0xJacky/Nginx-UI/internal/agentclient"
 	"github.com/0xJacky/Nginx-UI/internal/audit"
@@ -24,13 +21,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/uozi-tech/cosy/logger"
 )
-
-// nginxManagementNodeStrictEnv selects the fallback policy for a runtime node
-// that does not have the nginx-management-node module. Strict is the default:
-// the request answers 409 instead of silently touching the controller
-// database. An explicit 0 keeps the transitional controller behaviour until
-// every node is provisioned with the module.
-const nginxManagementNodeStrictEnv = "NGINX_UI_NGINX_MGMT_NODE_STRICT"
 
 // maxNginxManagementNodeBody bounds the request body forwarded to the node
 // module. Configuration saves travel through the same action, so the limit
@@ -55,18 +45,17 @@ type nginxManagementNodeSeeder func(ctx context.Context, node *model.Node, clien
 type nginxManagementLocalSeeder func(ctx context.Context) error
 
 // nginxManagementNodeDispatcher decides who serves one nginx-management route
-// and forwards the runtime-node record/file surface to the node module.
+// and forwards the record/file surface to the node module.
 type nginxManagementNodeDispatcher struct {
 	run       nginxManagementActionRunner
 	status    nginxManagementModuleStatus
 	ensure    nginxManagementModuleEnsurer
 	seed      nginxManagementNodeSeeder
 	seedLocal nginxManagementLocalSeeder
-	strict    func() bool
 
 	// ensureMu guards ensureFailedAt: a failed install is retried only after
 	// the backoff, so a node without room for the artifact does not receive a
-	// full module upload on every page load.
+	// full module upload on every request.
 	ensureMu       sync.Mutex
 	ensureFailedAt map[uint64]time.Time
 }
@@ -83,28 +72,26 @@ var defaultNginxManagementNodeDispatcher = &nginxManagementNodeDispatcher{
 	ensure:    nodemodule.Ensure,
 	seed:      nodeseed.EnsureNodeSeeded,
 	seedLocal: nodeseed.EnsureLocalSeeded,
-	strict:    nginxManagementNodeStrict,
 }
 
 // nginxManagementDispatchDecision is who serves one nginx-management request.
 type nginxManagementDispatchDecision int
 
 const (
-	// nginxManagementDispatchLocal streams the request to the local full
+	// nginxManagementDispatchLocalNode streams the request to the local full
 	// core's node module (the controller host is the local node).
 	nginxManagementDispatchLocalNode nginxManagementDispatchDecision = iota
-	// nginxManagementDispatchLocal keeps the pre-migration controller
-	// artifact dispatch. It is the transitional local fallback when the local
-	// module is not installed.
-	nginxManagementDispatchLocal
-	// nginxManagementDispatchNode forwards the request to the node module.
+	// nginxManagementDispatchNode forwards the request to the selected runtime
+	// node's module.
 	nginxManagementDispatchNode
-	// nginxManagementDispatchFallback runs the pre-migration controller
-	// handler for a runtime node without the module.
-	nginxManagementDispatchFallback
-	// nginxManagementDispatchConflict answers 409 because a strict policy
-	// refuses the controller fallback.
-	nginxManagementDispatchConflict
+	// nginxManagementDispatchCore runs the core handler of a route the module
+	// does not own (certificate issuance/import, ingress reads, the stateful
+	// navigation snapshots).
+	nginxManagementDispatchCore
+	// nginxManagementDispatchUnavailable answers 409: the module owns the
+	// feature, so a missing module makes the feature unavailable. There is no
+	// controller database fallback.
+	nginxManagementDispatchUnavailable
 )
 
 // ensureDue reports whether a module install may run for nodeID now. A nil
@@ -133,98 +120,68 @@ func (d *nginxManagementNodeDispatcher) clearEnsureFailure(nodeID uint64) {
 	delete(d.ensureFailedAt, nodeID)
 }
 
-// nginxManagementNodeStrict reports whether a missing node module is an error.
-// The environment accepts the same falsy spellings as the rest of the core so
-// an operator can keep the transitional controller behaviour with 0, false,
-// off or no.
-func nginxManagementNodeStrict() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(nginxManagementNodeStrictEnv))) {
-	case "0", "false", "off", "no":
-		return false
-	default:
-		return true
-	}
-}
-
-// decide returns who serves the request. A non-runtime request is served by
-// the controller artifact. A runtime request outside the dispatched prefix
-// surface, or one whose module is absent under the non-strict policy, is
-// served by the pre-migration controller handler.
+// decide returns who serves the request. Routes the module does not own run
+// their core handler. Every route the module owns is executed by the module on
+// the selected node (the local host for a local full core); a missing module
+// makes the feature unavailable instead of falling back to the controller
+// database.
 func (d *nginxManagementNodeDispatcher) decide(c *gin.Context) (nginxManagementDispatchDecision, *model.Node, *agentclient.Client, error) {
-	if !nodecontext.IsRuntime(c) {
-		// Certificate issuance/import and the other excluded routes stay on the
-		// controller even for the local node: the node module does not mount
-		// them, so they keep the controller artifact path.
-		if !middleware.NginxManagementNodeRoute(c.FullPath()) {
-			return nginxManagementDispatchLocal, nil, nil, nil
-		}
-		return d.decideLocal(c), nil, nil, nil
-	}
 	if !middleware.NginxManagementNodeRoute(c.FullPath()) {
-		return nginxManagementDispatchFallback, nil, nil, nil
+		return nginxManagementDispatchCore, nil, nil, nil
+	}
+	if !nodecontext.IsRuntime(c) {
+		return d.decideLocal(c), nil, nil, nil
 	}
 	node, client, err := nodemodule.Target(c)
 	if err != nil {
-		return nginxManagementDispatchFallback, nil, nil, err
+		return nginxManagementDispatchUnavailable, nil, nil, err
 	}
-	ctx := c.Request.Context()
-	state, ok := d.status(ctx, node, client, nodeseed.ModuleName)
-	if !ok || !state.Installed || !state.Enabled || !state.Active {
-		// The module is a capability provider: install or activate it on first
-		// use, exactly like the other node capabilities (dns, acme, reboot).
-		// A failed install leaves the missing state so the strict policy still
-		// answers 409 instead of silently touching the controller database.
-		if d.ensure != nil && d.ensureDue(node.ID) {
-			if err := d.ensure(ctx, node, client, nodeseed.ModuleName); err != nil {
-				d.recordEnsureFailure(node.ID)
-				logger.Warnf("Install nginx-management-node on node %d: %v", node.ID, err)
-			} else {
-				d.clearEnsureFailure(node.ID)
-				state, ok = d.status(ctx, node, client, nodeseed.ModuleName)
-			}
-		}
-	}
-	if !ok || !state.Installed || !state.Enabled || !state.Active {
-		if d.strict() {
-			return nginxManagementDispatchConflict, node, client, nil
-		}
-		return nginxManagementDispatchFallback, node, client, nil
+	if !d.moduleActive(c, node, client) {
+		return nginxManagementDispatchUnavailable, node, client, nil
 	}
 	return nginxManagementDispatchNode, node, client, nil
 }
 
-// decideLocal prefers the local full core's node module. The controller host is
-// the local node (node key 0), so the request runs against the same node
-// database the node uses. When the module is not installed, the transitional
-// controller artifact keeps serving the request: the local node must stay
-// manageable while the module rolls out, and the controller tables remain the
-// fallback until every local deployment has the module.
+// decideLocal asks the local module host, which runs the same module for the
+// local node (node key 0). A missing module is unavailable: the controller
+// tables are not a fallback.
 func (d *nginxManagementNodeDispatcher) decideLocal(c *gin.Context) nginxManagementDispatchDecision {
-	ctx := c.Request.Context()
-	const localNodeID uint64 = 0
-	state, ok := d.status(ctx, nil, nil, nodeseed.ModuleName)
-	if ok && state.Installed && state.Enabled && state.Active {
+	if d.moduleActive(c, nil, nil) {
 		return nginxManagementDispatchLocalNode
 	}
-	if d.ensure != nil && d.ensureDue(localNodeID) {
-		if err := d.ensure(ctx, nil, nil, nodeseed.ModuleName); err != nil {
-			d.recordEnsureFailure(localNodeID)
-			logger.Warnf("Install nginx-management-node on the local node: %v", err)
-		} else {
-			d.clearEnsureFailure(localNodeID)
-			if state, ok = d.status(ctx, nil, nil, nodeseed.ModuleName); ok && state.Installed && state.Enabled && state.Active {
-				return nginxManagementDispatchLocalNode
-			}
-		}
+	return nginxManagementDispatchUnavailable
+}
+
+// moduleActive ensures the module is installed on first use, then reports
+// whether it is installed, enabled and active. A failed install starts the
+// retry backoff so a node without the artifact is not retried on every request.
+func (d *nginxManagementNodeDispatcher) moduleActive(c *gin.Context, node *model.Node, client *agentclient.Client) bool {
+	ctx := c.Request.Context()
+	state, ok := d.status(ctx, node, client, nodeseed.ModuleName)
+	if ok && state.Installed && state.Enabled && state.Active {
+		return true
 	}
-	return nginxManagementDispatchLocal
+	var nodeID uint64
+	if node != nil {
+		nodeID = node.ID
+	}
+	if d.ensure != nil && d.ensureDue(nodeID) {
+		if err := d.ensure(ctx, node, client, nodeseed.ModuleName); err != nil {
+			d.recordEnsureFailure(nodeID)
+			logger.Warnf("Install nginx-management-node on node %d: %v", nodeID, err)
+			return false
+		}
+		d.clearEnsureFailure(nodeID)
+		state, ok = d.status(ctx, node, client, nodeseed.ModuleName)
+	}
+	return ok && state.Installed && state.Enabled && state.Active
 }
 
 // serveRoute runs the decision for one request. It runs after the group
 // middleware (authentication, proxy node selection, caller gates), so a
 // dispatched request has already been authenticated and the runtime node
-// context is set.
-func (d *nginxManagementNodeDispatcher) serveRoute(c *gin.Context, runtimeFallback gin.HandlerFunc) {
+// context is set. coreHandler serves the routes the module does not own.
+func (d *nginxManagementNodeDispatcher) serveRoute(c *gin.Context, coreHandler gin.HandlerFunc) {
 	decision, node, client, err := d.decide(c)
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusBadGateway, gin.H{
@@ -235,16 +192,12 @@ func (d *nginxManagementNodeDispatcher) serveRoute(c *gin.Context, runtimeFallba
 	switch decision {
 	case nginxManagementDispatchLocalNode:
 		d.serveLocal(c)
-	case nginxManagementDispatchLocal:
-		// The local module is not available: the transitional controller
-		// artifact still serves the local node.
-		modules.DispatchLegacy(c)
 	case nginxManagementDispatchNode:
 		d.serve(c, node, client)
-	case nginxManagementDispatchConflict:
+	case nginxManagementDispatchUnavailable:
 		abortNginxManagementNodeMissing(c)
 	default:
-		runtimeFallback(c)
+		coreHandler(c)
 	}
 }
 
@@ -354,26 +307,25 @@ func nginxManagementUserID(c *gin.Context) uint64 {
 	return user.ID
 }
 
-// abortNginxManagementNodeMissing answers a runtime node that cannot serve the
-// nginx-management surface under the strict policy.
+// abortNginxManagementNodeMissing answers a request whose node module is not
+// installed, enabled or active. The module owns the feature, so the answer is
+// always "unavailable"; the controller database is never a fallback.
 func abortNginxManagementNodeMissing(c *gin.Context) {
 	message := fmt.Sprintf(
-		"nginx-management is not available on the selected node: the %s module is not installed, enabled or active. "+
-			"Install the module on the node, or set %s=0 to keep the transitional controller behaviour.",
-		nodeseed.ModuleName, nginxManagementNodeStrictEnv,
+		"nginx-management is not available: the %s module is not installed, enabled or active on the selected node. "+
+			"Install or enable the module to use this feature.",
+		nodeseed.ModuleName,
 	)
 	c.AbortWithStatusJSON(http.StatusConflict, gin.H{
 		"code": agentapi.CodeUnsupported, "message": message,
 	})
 }
 
-// nginxManagementNodeOrFallback selects who serves one nginx-management
-// record/file route. A local full core dispatches to the controller artifact
-// as before. A runtime node dispatches to the nginx-management-node module
-// after seeding its database; the pre-migration controller handler runs only
-// for a route the module does not own or when the strict policy is disabled.
-func nginxManagementNodeOrFallback(runtimeFallback gin.HandlerFunc) gin.HandlerFunc {
+// nginxManagementNodeRoute selects who serves one nginx-management record/file
+// route: the node module (local or runtime) for the routes it owns, its core
+// handler for the remaining routes, and 409 when the module is unavailable.
+func nginxManagementNodeRoute(coreHandler gin.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		defaultNginxManagementNodeDispatcher.serveRoute(c, runtimeFallback)
+		defaultNginxManagementNodeDispatcher.serveRoute(c, coreHandler)
 	}
 }

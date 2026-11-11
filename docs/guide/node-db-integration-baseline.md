@@ -854,7 +854,7 @@ follow-up below.
 ## 15. Executed local full-core checks
 
 After the local full-core switch, the same module runs on the controller host
-(node key 0) and the controller artifact is only the fallback. Evidence
+(node key 0) and a missing module makes the surface unavailable. Evidence
 collected on 2026-11-11 against the Docker controller:
 
 | Step | Result |
@@ -869,7 +869,7 @@ collected on 2026-11-11 against the Docker controller:
 | Controller DB after every step | `sites` count remained 0 |
 
 The local node keeps the same strict boundary as the runtime node for writes
-(it never writes the controller tables); only the transitional fallback to the
-controller artifact remains while the module is absent.
+(it never writes the controller tables). A missing module answers 409 with the
+module name; the controller artifact is not a fallback.
 
 

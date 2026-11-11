@@ -29,6 +29,7 @@ func newControllerDB(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(
 		&model.Namespace{}, &model.Site{}, &model.Stream{},
 		&model.AccessList{}, &model.UpstreamConfig{}, &model.Cert{},
+		&model.SiteConfig{}, &model.SiteHealthAlertState{},
 	))
 	model.Use(db)
 	t.Cleanup(func() { model.Use(nil) })

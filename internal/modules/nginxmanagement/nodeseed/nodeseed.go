@@ -77,7 +77,11 @@ type Seed struct {
 	Streams         []*model.Stream
 	AccessLists     []*model.AccessList
 	UpstreamConfigs []*model.UpstreamConfig
-	Certificates    []CertificateMetadata
+	// SiteConfigs are the site-check/navigation records; the node keeps their
+	// controller ids because the routes address them by id.
+	SiteConfigs           []*model.SiteConfig
+	SiteHealthAlertStates []*model.SiteHealthAlertState
+	Certificates          []CertificateMetadata
 }
 
 // Counts returns the number of records of each collection.
@@ -86,12 +90,14 @@ func (s *Seed) Counts() map[string]int {
 		return map[string]int{}
 	}
 	return map[string]int{
-		"namespaces":       len(s.Namespaces),
-		"sites":            len(s.Sites),
-		"streams":          len(s.Streams),
-		"access_lists":     len(s.AccessLists),
-		"upstream_configs": len(s.UpstreamConfigs),
-		"certificates":     len(s.Certificates),
+		"namespaces":               len(s.Namespaces),
+		"sites":                    len(s.Sites),
+		"streams":                  len(s.Streams),
+		"access_lists":             len(s.AccessLists),
+		"upstream_configs":         len(s.UpstreamConfigs),
+		"site_configs":             len(s.SiteConfigs),
+		"site_health_alert_states": len(s.SiteHealthAlertStates),
+		"certificates":             len(s.Certificates),
 	}
 }
 
@@ -101,13 +107,15 @@ func (s *Seed) Params(nodeKey string) map[string]any {
 		s = &Seed{}
 	}
 	return map[string]any{
-		"node_key":         nodeKey,
-		"namespaces":       nonNilSlice(s.Namespaces),
-		"sites":            nonNilSlice(s.Sites),
-		"streams":          nonNilSlice(s.Streams),
-		"access_lists":     nonNilSlice(s.AccessLists),
-		"upstream_configs": nonNilSlice(s.UpstreamConfigs),
-		"certificates":     nonNilCertificates(s.Certificates),
+		"node_key":                 nodeKey,
+		"namespaces":               nonNilSlice(s.Namespaces),
+		"sites":                    nonNilSlice(s.Sites),
+		"streams":                  nonNilSlice(s.Streams),
+		"access_lists":             nonNilSlice(s.AccessLists),
+		"upstream_configs":         nonNilSlice(s.UpstreamConfigs),
+		"site_configs":             nonNilSlice(s.SiteConfigs),
+		"site_health_alert_states": nonNilSlice(s.SiteHealthAlertStates),
+		"certificates":             nonNilCertificates(s.Certificates),
 	}
 }
 
@@ -151,12 +159,14 @@ func build(ctx context.Context, nodeID uint64, includeAll bool) (*Seed, error) {
 		return nil, errors.New("controller database is unavailable")
 	}
 	seed := &Seed{
-		Namespaces:      []*model.Namespace{},
-		Sites:           []*model.Site{},
-		Streams:         []*model.Stream{},
-		AccessLists:     []*model.AccessList{},
-		UpstreamConfigs: []*model.UpstreamConfig{},
-		Certificates:    []CertificateMetadata{},
+		Namespaces:            []*model.Namespace{},
+		Sites:                 []*model.Site{},
+		Streams:               []*model.Stream{},
+		AccessLists:           []*model.AccessList{},
+		UpstreamConfigs:       []*model.UpstreamConfig{},
+		SiteConfigs:           []*model.SiteConfig{},
+		SiteHealthAlertStates: []*model.SiteHealthAlertState{},
+		Certificates:          []CertificateMetadata{},
 	}
 
 	var namespaces []*model.Namespace
@@ -210,6 +220,18 @@ func build(ctx context.Context, nodeID uint64, includeAll bool) (*Seed, error) {
 		return nil, fmt.Errorf("list upstream configs: %w", err)
 	}
 	seed.UpstreamConfigs = nonNilSlice(upstreams)
+
+	var siteConfigs []*model.SiteConfig
+	if err := db.WithContext(ctx).Order("id").Find(&siteConfigs).Error; err != nil {
+		return nil, fmt.Errorf("list site configs: %w", err)
+	}
+	seed.SiteConfigs = nonNilSlice(siteConfigs)
+
+	var alertStates []*model.SiteHealthAlertState
+	if err := db.WithContext(ctx).Order("id").Find(&alertStates).Error; err != nil {
+		return nil, fmt.Errorf("list site health alert states: %w", err)
+	}
+	seed.SiteHealthAlertStates = nonNilSlice(alertStates)
 
 	// Select the metadata columns only: reading Resource would decrypt the
 	// private key for a record the node must never receive.

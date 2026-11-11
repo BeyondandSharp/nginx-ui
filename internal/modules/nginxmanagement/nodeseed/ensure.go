@@ -178,7 +178,8 @@ func ModuleActionError(raw []byte) error {
 // seedCollectionNames are the db.status count keys that prove the node
 // database already holds controller records.
 var seedCollectionNames = []string{
-	"namespaces", "sites", "streams", "access_lists", "upstream_configs", "certificates",
+	"namespaces", "sites", "streams", "access_lists", "upstream_configs",
+	"site_configs", "site_health_alert_states", "certificates",
 }
 
 // nodeHasRecords reports whether a db.status result says the node database

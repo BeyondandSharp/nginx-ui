@@ -65,7 +65,7 @@ func (s *Store) Reset(ctx context.Context) (ResetResult, error) {
 		// Delete the tables that reference another record first; foreign keys
 		// are off but the order keeps the action correct if a future schema
 		// turns them on.
-		order := []string{"config_backups", "configs", "site_configs", "certificates", "upstream_configs", "access_lists", "streams", "sites", "namespaces"}
+		order := []string{"config_backups", "configs", "site_health_alert_states", "site_configs", "certificates", "upstream_configs", "access_lists", "streams", "sites", "namespaces"}
 		models := make(map[string]any, len(recordModels()))
 		for _, record := range recordModels() {
 			models[record.Name] = record.Model

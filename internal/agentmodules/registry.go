@@ -50,6 +50,7 @@ var moduleDescriptions = map[string]string{
 	terminalSpec.Name:  "Interactive node PTY exposed over the module WebSocket.",
 
 	nginxManagementNodeSpec.Name: "nginx-management record and file surface executed on the node database.",
+	certStoreNodeSpec.Name:       "Certificate records, files, material and renewal planning executed on the node database.",
 }
 
 // nginxManagementNodeSpec is the node-side owner of the nginx-management
@@ -62,8 +63,18 @@ var nginxManagementNodeSpec = moduleSpec{
 	Permissions: []string{"action", "http"}, Provides: []string{"nginx-management"},
 }
 
+// certStoreNodeSpec is the node-side owner of certificate records, files,
+// material and renewal planning. The controller still keeps ACME accounts and
+// DNS credentials and will hand a scoped capability to a renewal action; the
+// module is not wired to controller routes yet.
+var certStoreNodeSpec = moduleSpec{
+	Runtime: "worker", Name: "cert-store-node", Version: "1.0.0", APIVersion: "action.v1",
+	Entry: "nginx-cert-store-node-module", Artifact: "nginx-cert-store-node-module",
+	Permissions: []string{"action"}, Provides: []string{"certificates"},
+}
+
 func specs() []moduleSpec {
-	return []moduleSpec{collectorSpec, logSpec, logIndexSpec, metricsHistorySpec, backupNodeSpec, agentUpgradeSpec, geoliteSpec, logrotateSpec, terminalSpec, dnsSpec, acmeSpec, rebootSpec, selfcheckSpec, filesSpec, nginxManagementNodeSpec}
+	return []moduleSpec{collectorSpec, logSpec, logIndexSpec, metricsHistorySpec, backupNodeSpec, agentUpgradeSpec, geoliteSpec, logrotateSpec, terminalSpec, dnsSpec, acmeSpec, rebootSpec, selfcheckSpec, filesSpec, nginxManagementNodeSpec, certStoreNodeSpec}
 }
 
 // List returns the state of every module the controller knows how to manage.

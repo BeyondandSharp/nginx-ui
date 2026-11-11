@@ -75,12 +75,14 @@ func installedStatus() agentapi.ModuleState {
 	return agentapi.ModuleState{Name: nodeseed.ModuleName, Installed: true, Enabled: true, Active: true}
 }
 
-func newTestDispatcher(recorder *dispatchRecorder, strict bool) *nginxManagementNodeDispatcher {
+// newTestDispatcher builds a dispatcher whose decision inputs are the recorder.
+// The installer stays nil: the matrix tests the decision, not the install, and a
+// nil installer keeps the status-call counts pinned.
+func newTestDispatcher(recorder *dispatchRecorder) *nginxManagementNodeDispatcher {
 	return &nginxManagementNodeDispatcher{
 		run:    recorder.exec,
 		status: recorder.readStatus,
 		seed:   recorder.seed,
-		strict: func() bool { return strict },
 	}
 }
 
@@ -96,6 +98,8 @@ func runtimeTestNode() *model.Node {
 // serveDispatch registers one route on a private engine so c.FullPath() is the
 // registered pattern, exactly like the production router. The prepare hook
 // models the group middleware (runtime node selection, caller and principal).
+// coreHandler is the handler serveRoute runs for a route the node module does
+// not own.
 func serveDispatch(
 	t *testing.T,
 	dispatcher *nginxManagementNodeDispatcher,
@@ -103,7 +107,7 @@ func serveDispatch(
 	body string,
 	node *model.Node,
 	prepare func(*gin.Context),
-	fallback gin.HandlerFunc,
+	coreHandler gin.HandlerFunc,
 ) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -118,7 +122,7 @@ func serveDispatch(
 		c.Next()
 	})
 	engine.Handle(method, pattern, func(c *gin.Context) {
-		dispatcher.serveRoute(c, fallback)
+		dispatcher.serveRoute(c, coreHandler)
 	})
 	request := httptest.NewRequest(method, requestPath, strings.NewReader(body))
 	if body != "" {
@@ -149,14 +153,12 @@ func decisionFor(t *testing.T, dispatcher *nginxManagementNodeDispatcher, method
 		switch value {
 		case nginxManagementDispatchLocalNode:
 			decision = "local-node"
-		case nginxManagementDispatchLocal:
-			decision = "local"
 		case nginxManagementDispatchNode:
 			decision = "node"
-		case nginxManagementDispatchFallback:
-			decision = "fallback"
-		case nginxManagementDispatchConflict:
-			decision = "conflict"
+		case nginxManagementDispatchCore:
+			decision = "core"
+		case nginxManagementDispatchUnavailable:
+			decision = "unavailable"
 		}
 	})
 	request := httptest.NewRequest(method, requestPath, nil)
@@ -173,89 +175,82 @@ func TestNginxManagementNodeDispatchDecisionMatrix(t *testing.T) {
 		request    string
 		status     agentapi.ModuleState
 		statusOK   bool
-		strict     bool
 		want       string
 		wantStatus int
 	}{
 		{
-			name:   "local full core without the module keeps the artifact",
+			name:   "local full core without the module is unavailable",
 			method: http.MethodGet, pattern: "/api/sites", request: "/api/sites",
-			want: "local", wantStatus: 1,
+			want: "unavailable", wantStatus: 1,
 		},
 		{
-			name:   "local full core uses the node module when installed",
+			name:   "local full core is served by the node module when installed",
 			method: http.MethodGet, pattern: "/api/sites", request: "/api/sites",
 			status: installedStatus(), statusOK: true,
 			want: "local-node", wantStatus: 1,
 		},
 		{
-			name:   "local certificate import stays on the controller",
+			name:   "local certificate import stays on the core",
 			method: http.MethodPost, pattern: "/api/certificate_import", request: "/api/certificate_import",
 			status: installedStatus(), statusOK: true,
-			want: "local", wantStatus: 0,
+			want: "core", wantStatus: 0,
 		},
 		{
 			name: "runtime node with the module installed",
 			node: runtimeTestNode(), method: http.MethodGet, pattern: "/api/sites", request: "/api/sites",
-			status: installedStatus(), statusOK: true, strict: true,
+			status: installedStatus(), statusOK: true,
 			want: "node", wantStatus: 1,
 		},
 		{
-			name: "runtime node without the module is strict",
+			name: "runtime node without the module is unavailable",
 			node: runtimeTestNode(), method: http.MethodGet, pattern: "/api/sites", request: "/api/sites",
-			statusOK: false, strict: true,
-			want: "conflict", wantStatus: 1,
+			statusOK: false,
+			want:     "unavailable", wantStatus: 1,
 		},
 		{
-			name: "runtime node without the module falls back when not strict",
+			name: "installed but disabled module is unavailable",
 			node: runtimeTestNode(), method: http.MethodGet, pattern: "/api/sites", request: "/api/sites",
-			statusOK: false, strict: false,
-			want: "fallback", wantStatus: 1,
+			status: agentapi.ModuleState{Installed: true, Enabled: false}, statusOK: true,
+			want: "unavailable", wantStatus: 1,
 		},
 		{
-			name: "installed but disabled module is strict",
-			node: runtimeTestNode(), method: http.MethodGet, pattern: "/api/sites", request: "/api/sites",
-			status: agentapi.ModuleState{Installed: true, Enabled: false}, statusOK: true, strict: true,
-			want: "conflict", wantStatus: 1,
-		},
-		{
-			name: "https onboarding check stays local",
+			name: "https onboarding check stays on the core",
 			node: runtimeTestNode(), method: http.MethodPost, pattern: "/api/sites/:name/https/check",
 			request: "/api/sites/example.com/https/check",
-			status:  installedStatus(), statusOK: true, strict: true,
-			want: "fallback", wantStatus: 0,
+			status:  installedStatus(), statusOK: true,
+			want: "core", wantStatus: 0,
 		},
 		{
-			name: "certificate import stays local",
+			name: "certificate import stays on the core",
 			node: runtimeTestNode(), method: http.MethodPost, pattern: "/api/certificate_import",
 			request: "/api/certificate_import",
-			status:  installedStatus(), statusOK: true, strict: true,
-			want: "fallback", wantStatus: 0,
+			status:  installedStatus(), statusOK: true,
+			want: "core", wantStatus: 0,
 		},
 		{
-			name: "auto cert stays local",
+			name: "auto cert stays on the core",
 			node: runtimeTestNode(), method: http.MethodPost, pattern: "/api/auto_cert/:name",
 			request: "/api/auto_cert/example.com",
-			status:  installedStatus(), statusOK: true, strict: true,
-			want: "fallback", wantStatus: 0,
+			status:  installedStatus(), statusOK: true,
+			want: "core", wantStatus: 0,
 		},
 		{
-			name: "ingress reads stay local",
+			name: "ingress reads stay on the core",
 			node: runtimeTestNode(), method: http.MethodGet, pattern: "/api/ingresses", request: "/api/ingresses",
-			status: installedStatus(), statusOK: true, strict: true,
-			want: "fallback", wantStatus: 0,
+			status: installedStatus(), statusOK: true,
+			want: "core", wantStatus: 0,
 		},
 		{
-			name: "agent inventory reads stay local",
+			name: "agent inventory reads stay on the core",
 			node: runtimeTestNode(), method: http.MethodGet, pattern: "/api/site_inventory", request: "/api/site_inventory",
-			status: installedStatus(), statusOK: true, strict: true,
-			want: "fallback", wantStatus: 0,
+			status: installedStatus(), statusOK: true,
+			want: "core", wantStatus: 0,
 		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			recorder := &dispatchRecorder{status: test.status, statusOK: test.statusOK}
-			dispatcher := newTestDispatcher(recorder, test.strict)
+			dispatcher := newTestDispatcher(recorder)
 			got := decisionFor(t, dispatcher, test.method, test.pattern, test.request, test.node)
 			require.Equal(t, test.want, got)
 			require.Equal(t, test.wantStatus, recorder.statusCalls)
@@ -269,9 +264,9 @@ func TestNginxManagementNodeDispatchMapsRequestAndResponse(t *testing.T) {
 		statusOK:  true,
 		runResult: `{"ok":true,"status":201,"content_type":"text/plain; charset=utf-8","headers":{"X-Node-Result":"yes"},"body":"created"}`,
 	}
-	dispatcher := newTestDispatcher(recorder, true)
-	fallbackCalled := false
-	fallback := func(*gin.Context) { fallbackCalled = true }
+	dispatcher := newTestDispatcher(recorder)
+	coreCalled := false
+	coreHandler := func(*gin.Context) { coreCalled = true }
 
 	response := serveDispatch(t, dispatcher, http.MethodPost, "/api/sites/:name", "/api/sites/example.com?force=1",
 		`{"content":"server {}"}`, runtimeTestNode(), func(c *gin.Context) {
@@ -279,9 +274,9 @@ func TestNginxManagementNodeDispatchMapsRequestAndResponse(t *testing.T) {
 			c.Set(internalmcp.ServiceTokenPrincipalKey, &internalmcp.ServiceTokenPrincipal{
 				Name: "test", Scopes: []string{model.APITokenScopeRead},
 			})
-		}, fallback)
+		}, coreHandler)
 
-	require.False(t, fallbackCalled, "a dispatched request must not reach the controller fallback")
+	require.False(t, coreCalled, "a dispatched request must not reach the core handler")
 	require.Equal(t, http.StatusCreated, response.Code)
 	require.Equal(t, "text/plain; charset=utf-8", response.Header().Get("Content-Type"))
 	require.Equal(t, "yes", response.Header().Get("X-Node-Result"))
@@ -309,10 +304,10 @@ func TestNginxManagementNodeDispatchWritesBinaryBody(t *testing.T) {
 			`{"ok":true,"status":200,"content_type":"application/octet-stream","body":"PLACEHOLDER","base64":true}`,
 			"PLACEHOLDER", base64.StdEncoding.EncodeToString(binary), 1),
 	}
-	dispatcher := newTestDispatcher(recorder, true)
+	dispatcher := newTestDispatcher(recorder)
 
 	response := serveDispatch(t, dispatcher, http.MethodGet, "/api/snippets/:file", "/api/snippets/binary.bin",
-		"", runtimeTestNode(), nil, func(*gin.Context) { t.Fatal("fallback must not run") })
+		"", runtimeTestNode(), nil, func(*gin.Context) { t.Fatal("core handler must not run") })
 
 	require.Equal(t, http.StatusOK, response.Code)
 	require.Equal(t, "application/octet-stream", response.Header().Get("Content-Type"))
@@ -325,25 +320,25 @@ func TestNginxManagementNodeDispatchFailureEnvelope(t *testing.T) {
 		statusOK:  true,
 		runResult: `{"ok":false,"error":"node database is unavailable"}`,
 	}
-	dispatcher := newTestDispatcher(recorder, true)
+	dispatcher := newTestDispatcher(recorder)
 	response := serveDispatch(t, dispatcher, http.MethodGet, "/api/sites", "/api/sites", "", runtimeTestNode(), nil,
-		func(*gin.Context) { t.Fatal("fallback must not run") })
+		func(*gin.Context) { t.Fatal("core handler must not run") })
 	require.Equal(t, http.StatusBadGateway, response.Code)
 	require.Contains(t, response.Body.String(), "node database is unavailable")
 }
 
 func TestNginxManagementNodeDispatchRunError(t *testing.T) {
 	recorder := &dispatchRecorder{status: installedStatus(), statusOK: true, runErr: errors.New("agent offline")}
-	dispatcher := newTestDispatcher(recorder, true)
+	dispatcher := newTestDispatcher(recorder)
 	response := serveDispatch(t, dispatcher, http.MethodGet, "/api/sites", "/api/sites", "", runtimeTestNode(), nil,
-		func(*gin.Context) { t.Fatal("fallback must not run") })
+		func(*gin.Context) { t.Fatal("core handler must not run") })
 	require.Equal(t, http.StatusBadGateway, response.Code)
 	require.Contains(t, response.Body.String(), "agent offline")
 }
 
 func TestNginxManagementNodeDispatchSeedsBeforeFirstRequest(t *testing.T) {
 	recorder := &dispatchRecorder{status: installedStatus(), statusOK: true}
-	dispatcher := newTestDispatcher(recorder, true)
+	dispatcher := newTestDispatcher(recorder)
 	response := serveDispatch(t, dispatcher, http.MethodGet, "/api/sites", "/api/sites", "", runtimeTestNode(), nil, nil)
 	require.Equal(t, http.StatusOK, response.Code)
 	require.Equal(t, []string{"seed", "run"}, recorder.order, "the node database is seeded before the request is forwarded")
@@ -351,7 +346,7 @@ func TestNginxManagementNodeDispatchSeedsBeforeFirstRequest(t *testing.T) {
 
 func TestNginxManagementNodeDispatchSeedFailureStopsTheRequest(t *testing.T) {
 	recorder := &dispatchRecorder{status: installedStatus(), statusOK: true, seedErr: errors.New("seed rejected")}
-	dispatcher := newTestDispatcher(recorder, true)
+	dispatcher := newTestDispatcher(recorder)
 	response := serveDispatch(t, dispatcher, http.MethodGet, "/api/sites", "/api/sites", "", runtimeTestNode(), nil, nil)
 	require.Equal(t, http.StatusBadGateway, response.Code)
 	require.Contains(t, response.Body.String(), "seed rejected")
@@ -362,14 +357,14 @@ func TestNginxManagementNodeDispatchSeedFailureStopsTheRequest(t *testing.T) {
 // forwards to its local node module with node key 0 after the local seed.
 func TestNginxManagementNodeDispatchServesLocalNode(t *testing.T) {
 	recorder := &dispatchRecorder{status: installedStatus(), statusOK: true}
-	dispatcher := newTestDispatcher(recorder, true)
+	dispatcher := newTestDispatcher(recorder)
 	seedLocalCalls := 0
 	dispatcher.seedLocal = func(context.Context) error {
 		seedLocalCalls++
 		return nil
 	}
 	response := serveDispatch(t, dispatcher, http.MethodGet, "/api/sites", "/api/sites", "", nil, nil,
-		func(*gin.Context) { t.Fatal("the local fallback must not run when the module is installed") })
+		func(*gin.Context) { t.Fatal("the core handler must not run when the module is installed") })
 
 	require.Equal(t, http.StatusOK, response.Code)
 	require.Equal(t, 1, seedLocalCalls, "the local node database is seeded before the request")
@@ -393,6 +388,7 @@ func TestNginxManagementNodeDispatchDoesNotWriteControllerDB(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(
 		&model.Namespace{}, &model.Site{}, &model.Stream{},
 		&model.AccessList{}, &model.UpstreamConfig{}, &model.Cert{},
+		&model.SiteConfig{}, &model.SiteHealthAlertState{},
 	))
 	model.Use(db)
 	t.Cleanup(func() { model.Use(nil) })
@@ -430,11 +426,10 @@ func TestNginxManagementNodeDispatchDoesNotWriteControllerDB(t *testing.T) {
 		run:    httpRecorder.exec,
 		status: httpRecorder.readStatus,
 		seed:   ensurer.EnsureNodeSeeded,
-		strict: func() bool { return true },
 	}
 
 	response := serveDispatch(t, dispatcher, http.MethodGet, "/api/sites", "/api/sites", "", runtimeTestNode(), nil,
-		func(*gin.Context) { t.Fatal("fallback must not run") })
+		func(*gin.Context) { t.Fatal("core handler must not run") })
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	require.Equal(t, int64(0), writes.Load(), "a dispatched request must not write the controller database")
 
@@ -449,34 +444,40 @@ func TestNginxManagementNodeDispatchDoesNotWriteControllerDB(t *testing.T) {
 	require.Len(t, sites, 1, "the seed payload carries the targeted controller site")
 }
 
-func TestNginxManagementNodeStrictFromEnvironment(t *testing.T) {
-	for _, value := range []string{"", "1", "true", "yes"} {
-		t.Setenv(nginxManagementNodeStrictEnv, value)
-		require.True(t, nginxManagementNodeStrict(), "%q must keep the strict policy", value)
-	}
-	for _, value := range []string{"0", "false", "off", "no", "FALSE"} {
-		t.Setenv(nginxManagementNodeStrictEnv, value)
-		require.False(t, nginxManagementNodeStrict(), "%q must enable the controller fallback", value)
+// TestNginxManagementNodeUnavailableResponse pins the 409 of a route the module
+// owns. There is no strict flag and no controller fallback: both a local full
+// core and a runtime node answer 409 with the module message, and the core
+// handler never runs.
+func TestNginxManagementNodeUnavailableResponse(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		node *model.Node
+	}{
+		{name: "local full core", node: nil},
+		{name: "runtime node", node: runtimeTestNode()},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			recorder := &dispatchRecorder{statusOK: false}
+			dispatcher := newTestDispatcher(recorder)
+			response := serveDispatch(t, dispatcher, http.MethodGet, "/api/sites", "/api/sites", "",
+				test.node, nil, func(*gin.Context) { t.Fatal("the core handler must not run") })
+			require.Equal(t, http.StatusConflict, response.Code)
+			require.Contains(t, response.Body.String(), nodeseed.ModuleName)
+			require.Contains(t, response.Body.String(), "not installed, enabled or active")
+			require.NotContains(t, response.Body.String(), "fallback")
+			require.Zero(t, recorder.runs)
+			require.Equal(t, 1, recorder.statusCalls)
+		})
 	}
 }
 
-func TestNginxManagementNodeStrictConflictResponse(t *testing.T) {
-	recorder := &dispatchRecorder{statusOK: false}
-	dispatcher := newTestDispatcher(recorder, true)
-	response := serveDispatch(t, dispatcher, http.MethodGet, "/api/sites", "/api/sites", "", runtimeTestNode(), nil, nil)
-	require.Equal(t, http.StatusConflict, response.Code)
-	require.Contains(t, response.Body.String(), nodeseed.ModuleName)
-	require.Contains(t, response.Body.String(), nginxManagementNodeStrictEnv)
-	require.Zero(t, recorder.runs)
-}
-
-func TestNginxManagementNodeRawJSONFallback(t *testing.T) {
+func TestNginxManagementNodeDispatchWritesRawJSON(t *testing.T) {
 	recorder := &dispatchRecorder{
 		status:    installedStatus(),
 		statusOK:  true,
 		runResult: `{"data":[]}`,
 	}
-	dispatcher := newTestDispatcher(recorder, true)
+	dispatcher := newTestDispatcher(recorder)
 	response := serveDispatch(t, dispatcher, http.MethodGet, "/api/sites", "/api/sites", "", runtimeTestNode(), nil, nil)
 	require.Equal(t, http.StatusOK, response.Code)
 	require.Equal(t, "application/json; charset=utf-8", response.Header().Get("Content-Type"))

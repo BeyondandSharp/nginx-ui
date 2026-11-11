@@ -100,6 +100,67 @@ func InstallArtifactModule(t *testing.T, dir string) {
 	require.NoError(t, plugins.EnsureBundledControllerModules())
 }
 
+// nginxManagementNodeModuleName is the module that owns the nginx-management
+// record and file surface. The local full core is the local node (node key 0),
+// so the controller host runs the same artifact a runtime agent installs.
+const nginxManagementNodeModuleName = "nginx-management-node"
+
+// nginxManagementNodeArtifact is the artifact file name the module manifest
+// points at. It differs from the module name because the binary ships as
+// nginx-management-node-module.
+const nginxManagementNodeArtifact = "nginx-management-node-module"
+
+// InstallNginxManagementNodeModule builds the nginx-management node module once
+// per test binary and installs it into the process-wide local module host as
+// the local node's module. It points the host at the shared artifact directory
+// and a throwaway module data root before the host is built, so the node
+// database (<NGINX_UI_MODULE_DATA_ROOT>/0/nginx-management.db) stays inside the
+// test tree instead of /etc/nginx-ui.
+//
+// The artifact is CGO-free: the node module opens its SQLite database through
+// the pure-Go driver, exactly like the binary the agent ships. The build is
+// cached by artifact name so a second test reuses the binary. The package host
+// is dropped first because an earlier test may have built it against another
+// module data root.
+func InstallNginxManagementNodeModule(t *testing.T) {
+	t.Helper()
+	root := artifactModulesDir(t)
+	value, _ := artifactBuilds.LoadOrStore(nginxManagementNodeArtifact, &artifactBuild{})
+	build := value.(*artifactBuild)
+	build.once.Do(func() {
+		target := filepath.Join(root, runtime.GOOS+"-"+runtime.GOARCH)
+		if err := os.MkdirAll(target, 0o755); err != nil {
+			build.err = err
+			return
+		}
+		artifact := filepath.Join(target, nginxManagementNodeArtifact)
+		cmd := exec.Command("go", "build", "-tags=unembed", "-o", artifact, "./cmd/nginx-management-node-module")
+		cmd.Dir = ".."
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			build.err = fmt.Errorf("build %s artifact: %w: %s", nginxManagementNodeArtifact, err, out)
+		}
+	})
+	require.NoError(t, build.err)
+	plugins.ResetHostForTest()
+	// A previous test's install persisted the module manifest, including the
+	// nginx directory environment of that test, in the host state file. Remove
+	// it so the install below binds the worker to this test's settings, whose
+	// temporary nginx tree is gone once the previous test ends.
+	_, err := plugins.UninstallArtifactModuleForTest(nginxManagementNodeModuleName)
+	require.NoError(t, err)
+	require.NoError(t, plugins.EnsureLocalModuleForTest(nginxManagementNodeModuleName))
+}
+
+// nginxManagementNodeInstalledArtifact returns the installed entry of the node
+// module. A disable keeps it while an uninstall removes it.
+func nginxManagementNodeInstalledArtifact(t *testing.T) string {
+	t.Helper()
+	path, err := plugins.LocalModuleArtifactPathForTest(nginxManagementNodeModuleName)
+	require.NoError(t, err)
+	return path
+}
+
 // UninstallArtifactModule removes a module installed by InstallArtifactModule.
 // Calling InstallArtifactModule again reinstalls it, so a test can cover
 // remove, reinstatement and the post-removal 404.

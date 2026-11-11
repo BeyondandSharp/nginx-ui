@@ -232,16 +232,15 @@ func registerDNSHTTPRoutes(r *gin.RouterGroup) {
 // reads, upstream availability snapshots, ingress mutations) keeps its core
 // handler instead of dispatching to the artifact.
 //
-// A runtime node is served by the nginx-management-node module: the wrapper
-// seeds the node database on first use and forwards the record/file routes
-// with HTTP semantics. A local full core keeps the controller artifact
-// dispatch. A runtime node without the module is refused (409) under the
-// default strict policy; NGINX_UI_NGINX_MGMT_NODE_STRICT=0 restores the
-// transitional controller handler. Certificate issuance and import routes and
-// the WebSocket surface never dispatch to the node module.
+// The routes are served by the nginx-management-node module on the selected
+// node (the local host for the local full core): the wrapper seeds the node
+// database on first use and forwards the record/file routes with HTTP
+// semantics. A missing module means the feature is unavailable (409); the
+// controller tables are never a fallback. Certificate issuance and import
+// routes and the WebSocket surface never dispatch to the node module.
 func registerNginxManagementHTTPRoutes(r *gin.RouterGroup) {
 	wrap := func(handler gin.HandlerFunc) gin.HandlerFunc {
-		return nginxManagementNodeOrFallback(handler)
+		return nginxManagementNodeRoute(handler)
 	}
 	nginxsites.RegisterCoreHTTP(r, wrap)
 	nginxstreams.RegisterCoreHTTP(r, wrap)

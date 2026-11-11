@@ -634,16 +634,15 @@ controller records, and then serves the nginx-management HTTP surface.
 | Database | `<NGINX_UI_NODE_DB_ROOT>/<node-key>/nginx-management.db`, directory `0700`, file `0600`; the local full core uses node key `0`, so the file is `<data>/module-data/0/nginx-management.db` |
 | Actions | `http`, `db.seed`, `db.status`, `db.reset` (debug only) |
 | Controller dispatch | claimed nginx-management prefixes for a runtime node, after seed |
-| Strict policy | `NGINX_UI_NGINX_MGMT_NODE_STRICT=0` restores the transitional controller handler |
+| Missing module | The feature is unavailable (409 with the module name); the controller artifact and its tables are never a fallback |
 | Stays controller-side | HTTPS onboarding, auto-cert enrolment, certificate import, ingress, WebSockets |
 | Artifact size | about 80 MB; raise the agent `max_body_bytes` (for example 128 MiB) before installing |
 
-The local full core is the local node: when the module is installed the
-controller host executes its own nginx-management record and file surface
-through the same module and the same database layout (node key `0`). The
-controller artifact remains only as the transitional fallback while the module
-is missing. Dispatched local requests write the node files and the node
-database, not the controller tables.
+The local full core is the local node: the controller host executes its own
+nginx-management record and file surface through the same module and the same
+database layout (node key `0`). A missing module makes the surface unavailable;
+there is no controller artifact fallback. Dispatched local requests write the
+node files and the node database, not the controller tables.
 
 The module database is separate from the `node.db` the shard tooling owns:
 the relocated handlers still use their transitional GORM schema and cannot

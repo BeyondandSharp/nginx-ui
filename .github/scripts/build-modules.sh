@@ -50,6 +50,7 @@ modules=(
   nginx-logrotate-module
   nginx-terminal-module
   nginx-management-node-module
+  nginx-cert-store-node-module
 )
 
 target="${out}/${goos}-${goarch}"

@@ -32,6 +32,10 @@ func TestLocalModuleSpecsMatchCmd(t *testing.T) {
 		// the controller build and reads its node key from the environment the
 		// node provides, so it has no entry in localModuleSpecs yet.
 		"nginx-nodedb-module": true,
+		// The certificate node module is a node action binary: it is installed
+		// on a node through agentmodules and is not part of the local module
+		// table yet.
+		"nginx-cert-store-node-module": true,
 	}
 	seen := make(map[string]bool)
 	for _, spec := range localModuleSpecs {
