@@ -1132,9 +1132,27 @@ version or reinstall the module; runtime agents need the same refresh.
 Remaining certificate writes: add, modify, import and self-signed, then the
 controller material copy removal and the read-only table transition.
 
-Remaining in this migration: the certificate add/modify/import and self-signed
-routes; the nginx-management import/inventory surface; the site-index/service
-read and runtime navigation; the runtime-node usage reader; then the controller
-table read-only transition.
+## 30. Executed certificate create/update node actions
+
+The node module can now own certificate creation and modification (commit
+`dbde4380`), as the groundwork for the add/modify route switch:
+
+| Step | Result |
+| --- | --- |
+| Actions | `certs.create` and `certs.update`: record fields plus an optional PEM pair; per-node integer `legacy_id` allocated from a meta counter initialised from the highest stored payload id (monotonic, never reused); new records get a UUIDv4 uid |
+| File writes | the PEM pair is validated (x509 cert, private key, matching public keys) and written atomically only under `allowed_roots` (cert 0644/key 0600/dir 0755); fingerprint and file metadata are stored; responses never contain PEMs or material |
+| Update | keeps uid/legacy_id/status/fingerprint/material, applies the provided record fields and payload booleans, optionally replaces the PEM pair and refreshes the file set |
+| Smoke | temporary node database: create (legacy_id 1, name `new`), update by legacy_id (name `renamed`, two domains, `auto_cert=1`), list shows the updated record |
+| Tests | create/update/store/protocol tests cover bounded writes, cross-root rejection, incomplete/mismatched PEM pairs, legacy-id monotonicity, metadata-only update, DB/WAL/log key secrecy; full CI suite green |
+| Deploy | the rebuilt module artifact replaced both the bundled and the installed plugin copy (controller stopped) so the new actions are active on the local host |
+
+Remaining for the certificate write switch: the core add/modify handlers that
+call these actions (and id-aware responses), then import/self-signed, the
+controller material copy removal and the read-only table transition.
+
+Remaining in this migration: the certificate add/modify handlers, import and
+self-signed; the nginx-management import/inventory surface; the
+site-index/service read and runtime navigation; the runtime-node usage reader;
+then the controller table read-only transition.
 
 
