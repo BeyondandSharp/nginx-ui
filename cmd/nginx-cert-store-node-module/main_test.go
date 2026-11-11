@@ -411,3 +411,42 @@ func TestModuleProtocolErrors(t *testing.T) {
 	requireModuleError(t, runModule(t, moduleRequest(t, "certs.get", map[string]any{}))[0], "params.uid")
 	requireModuleError(t, runModule(t, moduleRequest(t, "renewal.plan", map[string]any{"now": "yesterday"}))[0], "params.now")
 }
+
+func TestModuleMaterialStatus(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "module-data")
+	setModuleEnv(t, root, testNodeKey, testSealerKey)
+	t.Setenv(envWorker, "1")
+	metadata := sampleCertificate(testUIDA, "a.example.com")
+	withMaterial := sampleCertificate("22222222-2222-4222-8222-222222222222", "b.example.com")
+	withMaterial["material"] = map[string]any{
+		"domain": "b.example.com",
+		"private_key": []byte(`-----BEGIN PRIVATE KEY-----
+SECRET
+-----END PRIVATE KEY-----
+`),
+		"certificate": []byte(`-----BEGIN CERTIFICATE-----
+CERT
+-----END CERTIFICATE-----
+`),
+	}
+	input := strings.Join([]string{
+		moduleRequest(t, "certs.seed", seedParams(metadata, withMaterial)),
+		moduleRequest(t, "certs.material_status", map[string]any{"uid": testUIDA}),
+		moduleRequest(t, "certs.material_status", map[string]any{"uid": "22222222-2222-4222-8222-222222222222"}),
+		moduleRequest(t, "certs.material_status", map[string]any{"uid": "33333333-3333-4333-8333-333333333333"}),
+	}, "\n")
+	responses := runModule(t, input)
+	if len(responses) != 4 {
+		t.Fatalf("got %d responses, want 4", len(responses))
+	}
+	requireModuleOK(t, responses[0])
+	requireModuleOK(t, responses[1])
+	if responses[1]["status"].(map[string]any)["has_material"] != false {
+		t.Fatalf("metadata record material status = %v, want false", responses[1])
+	}
+	requireModuleOK(t, responses[2])
+	if responses[2]["status"].(map[string]any)["has_material"] != true {
+		t.Fatalf("sealed record material status = %v, want true", responses[2])
+	}
+	requireModuleError(t, responses[3], "not found")
+}

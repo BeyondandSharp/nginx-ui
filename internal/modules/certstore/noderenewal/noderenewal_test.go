@@ -208,10 +208,28 @@ type fakeRunner struct {
 	seedResult  string
 	renewResult string
 	renewErr    error
-	actions     []string
-	params      []map[string]any
-	nodes       []*model.Node
-	clients     []*agentclient.Client
+	// hasMaterial reports that a pre-existing record already carries material.
+	hasMaterial bool
+	// material tracks material seeded during this dispatch.
+	material bool
+	actions  []string
+	params   []map[string]any
+	nodes    []*model.Node
+	clients  []*agentclient.Client
+}
+
+// seedHasMaterial reports whether a certs.seed payload carries material.
+func seedHasMaterial(params map[string]any) bool {
+	records, ok := params["certificates"].([]certnode.SeedCertificate)
+	if !ok {
+		return false
+	}
+	for _, record := range records {
+		if record.Material != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *fakeRunner) Run(_ context.Context, node *model.Node, client *agentclient.Client, _ string, action string, params map[string]any) ([]byte, error) {
@@ -226,10 +244,16 @@ func (r *fakeRunner) Run(_ context.Context, node *model.Node, client *agentclien
 		}
 		return []byte(r.getResult), nil
 	case nodeseed.ActionSeed:
+		if seedHasMaterial(params) {
+			r.material = true
+		}
 		if r.seedResult == "" {
 			return []byte(`{"ok":true,"created":1}`), nil
 		}
 		return []byte(r.seedResult), nil
+	case nodeseed.ActionMaterialStatus:
+		has := r.material || r.hasMaterial
+		return []byte(`{"ok":true,"status":{"has_material":` + map[bool]string{true: "true", false: "false"}[has] + `}}`), nil
 	case ActionRenewalRun:
 		if r.renewErr != nil {
 			return nil, r.renewErr
@@ -285,7 +309,7 @@ func TestDispatcherRenewLocalNode(t *testing.T) {
 	require.True(t, result.Renewed)
 	require.Equal(t, "2026-12-01T00:00:00Z", result.NotAfter)
 
-	require.Equal(t, []string{nodeseed.ActionGet, nodeseed.ActionSeed, ActionRenewalRun}, runner.actions)
+	require.Equal(t, []string{nodeseed.ActionGet, nodeseed.ActionSeed, nodeseed.ActionMaterialStatus, ActionRenewalRun}, runner.actions)
 	for _, node := range runner.nodes {
 		require.Nil(t, node, "the local node dispatches without a node row")
 	}
@@ -298,7 +322,7 @@ func TestDispatcherRenewLocalNode(t *testing.T) {
 	require.NotNil(t, records[0].Material)
 
 	// The renewal action carries the scoped capability and the force decision.
-	renewParams := runner.params[2]
+	renewParams := runner.params[3]
 	require.Equal(t, "0", renewParams["node_key"])
 	require.EqualValues(t, cert.ID, renewParams["legacy_id"])
 	require.Equal(t, archive.DeriveUID(archive.UIDKindCertificate, cert.ID), renewParams["uid"])
@@ -342,26 +366,42 @@ func TestDispatcherRenewRemoteNode(t *testing.T) {
 	_, err := dispatcher.Renew(context.Background(), cert, Options{Force: true})
 	require.NoError(t, err)
 	require.Equal(t, []uint64{7}, loaded)
-	require.Equal(t, []string{nodeseed.ActionGet, nodeseed.ActionSeed, ActionRenewalRun}, runner.actions)
+	require.Equal(t, []string{
+		nodeseed.ActionGet,
+		nodeseed.ActionSeed,
+		nodeseed.ActionMaterialStatus,
+		nodeseed.ActionSeed,
+		nodeseed.ActionMaterialStatus,
+		ActionRenewalRun,
+	}, runner.actions)
 	for _, item := range runner.nodes {
 		require.Same(t, node, item)
 	}
 
-	// No private key ever travels to the runtime node and the local sealing key
-	// is not sent either.
+	// The first seed is metadata-only: the owner record is created without the
+	// private key.
 	seedParams := runner.params[1]
 	require.Equal(t, "7", seedParams["node_key"])
 	require.NotContains(t, seedParams, "sealer_key")
 	records := seedParams["certificates"].([]certnode.SeedCertificate)
 	require.Len(t, records, 1)
 	require.Nil(t, records[0].Material)
-	raw, err := json.Marshal(records)
-	require.NoError(t, err)
-	require.NotContains(t, string(raw), "REMOTE-KEY")
 
-	renewParams := runner.params[2]
+	// D3 migration upgrades the owner record with the material and the
+	// controller-derived sealing key, then verifies it persisted.
+	materialSeed := runner.params[3]
+	require.Equal(t, "7", materialSeed["node_key"])
+	require.NotEmpty(t, materialSeed["sealer_key"])
+	materialRecords := materialSeed["certificates"].([]certnode.SeedCertificate)
+	require.Len(t, materialRecords, 1)
+	require.NotNil(t, materialRecords[0].Material)
+	require.Equal(t, "-----BEGIN PRIVATE KEY-----\nREMOTE-KEY\n-----END PRIVATE KEY-----\n", string(materialRecords[0].Material.PrivateKey))
+
+	// The renewal carries the node sealing key so the module can open the
+	// material it just received.
+	renewParams := runner.params[5]
 	require.Equal(t, "7", renewParams["node_key"])
-	require.NotContains(t, renewParams, "sealer_key")
+	require.NotEmpty(t, renewParams["sealer_key"])
 }
 
 func TestDispatcherRenewSkipsSeedForExistingRecord(t *testing.T) {
@@ -369,11 +409,11 @@ func TestDispatcherRenewSkipsSeedForExistingRecord(t *testing.T) {
 	user := createACMECredential(t, db)
 	cert := localCertificate(t, db, user)
 
-	runner := &fakeRunner{getResult: `{"ok":true,"certificate":{"uid":"x"}}`}
+	runner := &fakeRunner{getResult: `{"ok":true,"certificate":{"uid":"x"}}`, hasMaterial: true}
 	dispatcher := NewDispatcher(testDependencies(runner))
 	_, err := dispatcher.Renew(context.Background(), cert, Options{Force: true})
 	require.NoError(t, err)
-	require.Equal(t, []string{nodeseed.ActionGet, ActionRenewalRun}, runner.actions)
+	require.Equal(t, []string{nodeseed.ActionGet, nodeseed.ActionMaterialStatus, ActionRenewalRun}, runner.actions)
 }
 
 func TestDispatcherRenewFailsWhenModuleCannotBeActivated(t *testing.T) {

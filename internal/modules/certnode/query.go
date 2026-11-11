@@ -195,6 +195,37 @@ func (n *Node) Get(ctx context.Context, query GetQuery) (CertView, error) {
 	return CertView{}, errors.New("params.uid, params.filename or params.legacy_id is required")
 }
 
+// MaterialStatus is the material probe certs.material_status returns. It never
+// decrypts or returns the sealed material: the caller only learns whether the
+// node record holds any and can compare the certificate fingerprint.
+type MaterialStatus struct {
+	// UID is the normalized record identity.
+	UID string `json:"uid"`
+	// Fingerprint is the certificate fingerprint stored on the record.
+	Fingerprint string `json:"fingerprint"`
+	// HasMaterial reports whether the record carries sealed material.
+	HasMaterial bool `json:"has_material"`
+}
+
+// MaterialStatus reports whether one record carries sealed material without
+// opening it. The controller uses it to decide whether it still has to migrate
+// the certificate resource to the owning node before a renewal.
+func (n *Node) MaterialStatus(ctx context.Context, query GetQuery) (MaterialStatus, error) {
+	view, err := n.Get(ctx, query)
+	if err != nil {
+		return MaterialStatus{}, err
+	}
+	var sealed string
+	if err := n.store.DB().SQL().QueryRowContext(ctx, "SELECT sealed_material FROM certificates WHERE uid = ?", view.UID).Scan(&sealed); err != nil {
+		return MaterialStatus{}, fmt.Errorf("read certificate material state %s: %w", view.UID, err)
+	}
+	return MaterialStatus{
+		UID:         view.UID,
+		Fingerprint: view.Fingerprint,
+		HasMaterial: strings.TrimSpace(sealed) != "",
+	}, nil
+}
+
 // normalizedPageLimit applies the storage contract page bounds without
 // importing the storage API into the node module.
 func normalizedPageLimit(limit int) int {

@@ -25,6 +25,9 @@ const (
 	// ActionGet reads one certificate record, used to probe whether the record
 	// of a renewal exists on the node.
 	ActionGet = "certs.get"
+	// ActionMaterialStatus reports whether a node record carries sealed
+	// material without decrypting it.
+	ActionMaterialStatus = "certs.material_status"
 )
 
 // Runner executes one module action on the selected node. nodemodule.Run is
@@ -134,7 +137,7 @@ func (e *Ensurer) ensure(ctx context.Context, marker uint64, nodeKey string, nod
 		if err != nil {
 			return fmt.Errorf("build certificate node seed: %w", err)
 		}
-		if err := e.seed(ctx, node, client, nodeKey, seed); err != nil {
+		if err := e.seed(ctx, node, client, nodeKey, seed, options.AllowNonLocalMaterial); err != nil {
 			return err
 		}
 	}
@@ -172,18 +175,82 @@ func (e *Ensurer) EnsureCertificateOnOwningNode(ctx context.Context, node *model
 		if buildErr != nil {
 			return fmt.Errorf("build certificate node seed: %w", buildErr)
 		}
-		if seedErr := e.seed(ctx, node, client, nodeKey, seed); seedErr != nil {
+		if seedErr := e.seed(ctx, node, client, nodeKey, seed, options.AllowNonLocalMaterial); seedErr != nil {
 			return seedErr
 		}
 	}
 	return nil
 }
 
+// EnsureCertificateMaterial makes sure the owning node record carries the
+// certificate material a renewal needs. It is the transitional D3 migration:
+// the controller still holds the only copy until the certificate HTTP surface
+// moves to the node, so an owner record seeded metadata-only is upgraded once.
+//
+// It never sends material to a node other than the owner and returns true when
+// it migrated a record. The controller side keeps its copy until the route
+// cutover, so this is a copy, not a move.
+func (e *Ensurer) EnsureCertificateMaterial(ctx context.Context, node *model.Node, client *agentclient.Client, cert *model.Cert) (bool, error) {
+	if cert == nil {
+		return false, errors.New("certificate is nil")
+	}
+	nodeKey := NodeKey(OwningNodeID(cert))
+	status, err := e.readMaterialStatus(ctx, node, client, nodeKey, cert.ID)
+	if err != nil {
+		return false, err
+	}
+	if status.HasMaterial {
+		return false, nil
+	}
+	seed, err := BuildRecord(ctx, cert.ID, Options{WithMaterial: true, AllowNonLocalMaterial: true})
+	if err != nil {
+		return false, fmt.Errorf("build certificate material seed: %w", err)
+	}
+	if !seed.HasMaterial() {
+		return false, fmt.Errorf("certificate %d has no controller material to migrate", cert.ID)
+	}
+	if err := e.seed(ctx, node, client, nodeKey, seed, true); err != nil {
+		return false, err
+	}
+	status, err = e.readMaterialStatus(ctx, node, client, nodeKey, cert.ID)
+	if err != nil {
+		return false, err
+	}
+	if !status.HasMaterial {
+		return false, errors.New("certificate material migration did not persist on the node")
+	}
+	if cert.Fingerprint != "" && status.Fingerprint != "" && !strings.EqualFold(cert.Fingerprint, status.Fingerprint) {
+		return false, fmt.Errorf("certificate material fingerprint mismatch on node %s: controller %s, node %s", nodeKey, cert.Fingerprint, status.Fingerprint)
+	}
+	return true, nil
+}
+
+// readMaterialStatus runs certs.material_status for one controller record.
+func (e *Ensurer) readMaterialStatus(ctx context.Context, node *model.Node, client *agentclient.Client, nodeKey string, certID uint64) (certnode.MaterialStatus, error) {
+	raw, err := e.run.Run(ctx, node, client, ModuleName, ActionMaterialStatus, map[string]any{
+		"node_key": nodeKey,
+		"uid":      CertificateUID(certID),
+	})
+	if err != nil {
+		return certnode.MaterialStatus{}, fmt.Errorf("read certificate material state on node %s: %w", nodeKey, err)
+	}
+	if actionErr := ModuleActionError(raw); actionErr != nil {
+		return certnode.MaterialStatus{}, fmt.Errorf("read certificate material state on node %s: %w", nodeKey, actionErr)
+	}
+	var payload struct {
+		Status certnode.MaterialStatus `json:"status"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return certnode.MaterialStatus{}, fmt.Errorf("decode certificate material state on node %s: %w", nodeKey, err)
+	}
+	return payload.Status, nil
+}
+
 // seed sends one seed to a node. A seed that carries certificate material is
 // only allowed for the local node, and only then does it need the optional
 // controller-derived sealing key.
-func (e *Ensurer) seed(ctx context.Context, node *model.Node, client *agentclient.Client, nodeKey string, seed *Seed) error {
-	params, err := seedParams(seed, nodeKey)
+func (e *Ensurer) seed(ctx context.Context, node *model.Node, client *agentclient.Client, nodeKey string, seed *Seed, allowNonLocalMaterial bool) error {
+	params, err := seedParams(seed, nodeKey, allowNonLocalMaterial)
 	if err != nil {
 		return err
 	}
@@ -194,15 +261,16 @@ func (e *Ensurer) seed(ctx context.Context, node *model.Node, client *agentclien
 }
 
 // seedParams renders the certs.seed parameters and enforces the material
-// policy: material never travels to a node that does not own the local record,
-// and the local seed carries the controller-derived sealing key.
-func seedParams(seed *Seed, nodeKey string) (map[string]any, error) {
+// policy: material only travels to the node that owns the record, the default
+// is the local node, and an explicit migration may target another owner. A
+// seed with material carries the controller-derived sealing key.
+func seedParams(seed *Seed, nodeKey string, allowNonLocalMaterial bool) (map[string]any, error) {
 	params := seed.Params(nodeKey)
 	if !seed.HasMaterial() {
 		return params, nil
 	}
-	if nodeKey != LocalNodeKey {
-		return nil, fmt.Errorf("refusing to seed certificate material to node %s: material is only seeded to the local node", nodeKey)
+	if nodeKey != LocalNodeKey && !allowNonLocalMaterial {
+		return nil, fmt.Errorf("refusing to seed certificate material to node %s: material is only seeded to its owning node through an explicit migration", nodeKey)
 	}
 	key, err := SealerKey(nodeKey)
 	if err != nil {

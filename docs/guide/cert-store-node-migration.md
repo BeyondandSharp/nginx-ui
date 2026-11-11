@@ -149,6 +149,14 @@ Landed on the current branch:
   module (local module spec) and receives the certificate material during the
   seed because it is the owner; runtime owners are seeded metadata-only until
   the D3 material migration.
+- **D3 material migration (lazy)**: before a renewal the controller probes the
+  owner record with `certs.material_status`; when the record was seeded
+  metadata-only it re-seeds the certificate resource to the owner (never to
+  another node), derives the transitional sealing key for that node, verifies
+  the persisted fingerprint and only then dispatches `renewal.run`. The
+  controller keeps its copy until the certificate HTTP surface moves, so this
+  is a copy; a certificate that is never renewed is not migrated yet and the
+  route cutover waits for the bulk migration.
 - **Transitional read model**: after a node renewal the controller updates its
   own certificate row status/attempt/error and keeps notifications. Runtime
   owners keep replica sync through the existing `acme-node` export path until
@@ -157,9 +165,10 @@ Landed on the current branch:
 
 Known transitional limits (tracked in the migration plan):
 
-1. Runtime-owned certificate material has not been migrated yet (D3), so a
-   runtime certificate renewal fails with a clear "material missing" error
-   until the one-time migration runs; the local node path is complete.
+1. Runtime-owned certificate material is migrated lazily on the first
+   renewal (D3); a certificate that is never renewed still has its material only
+   in the controller, so the bulk migration is required before the certificate
+   route cutover.
 2. The controller still reads the leaf through `acme-node` for the ARI
    decision; moving ARI into the node plan is part of the next step.
 3. The certificate HTTP routes still run in the `cert-store` controller
@@ -167,9 +176,10 @@ Known transitional limits (tracked in the migration plan):
 4. `renewal.run` and `certs.seed` dispatch with the module `action`
    permission (not `secrets`); the capability stays in memory, but a stronger
    audit grant is required before the read/write cutover.
-5. The local node sealer key is derived from the controller crypto secret; a
-   rotation invalidates previously sealed local material (documented in the
-   seeder).
+5. The transitional sealer key is derived from the controller crypto secret
+   for every node during the migration; a rotation invalidates previously
+   sealed node material (documented in the seeder). Node-local key provisioning
+   replaces the derivation before the route cutover.
 6. Issuance (as opposed to renewal) still runs through the controller/acme-node
    orchestration; moving it is the next Phase 3 step after D3 and the route
    cutover.
@@ -181,7 +191,7 @@ Known transitional limits (tracked in the migration plan):
    `last_auto_renew_at`, `next_auto_renew_at`,
    `last_renewal_info_check_at`, `auto_renew_schedule_fingerprint`,
    `last_expiry_notify_*`, `last_deployment_*`) to the certificate module
-   record; `certs.list`/certs.get` expose them and `certs.update` writes the
+   record; `certs.list`/`certs.get` expose them and `certs.update` writes the
    status/schedule back; close D1.
 2. **Renewal cron to node plans** — the controller asks each node's
    `renewal.plan` (ARI-aware once the plan gets the certificate PEM from

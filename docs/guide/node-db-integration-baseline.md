@@ -912,4 +912,27 @@ and the controller dispatch by fake runners. Remaining before the cutover:
 D3 material migration for runtime-owned certificates, the certificate HTTP
 route switch, ARI inside the node plan, issuance, and node-to-node replication.
 
+## 18. Executed D3 material migration checks
+
+The D3 migration landed on 2026-11-11: before a renewal the controller probes
+the owner record with `certs.material_status`; a metadata-only owner record is
+upgraded with the certificate resource (never sent to another node), the
+sealing key for that node is derived, and the persisted fingerprint is
+verified before `renewal.run` is dispatched.
+
+| Step | Result |
+| --- | --- |
+| Build | controller and the certificate module rebuilt from the D3 commit; the module artifact replaced in the bundled directory |
+| Unit | `certs.material_status` (metadata vs sealed), owner migration success, already-material skip, missing controller material, fingerprint mismatch, non-owner material refusal, renewal after migration; full CI suite green |
+| Local node smoke | seeded a metadata-only record in a temporary node database: `certs.material_status` answered `has_material:false` with the stored fingerprint |
+| Remote node smoke | copied the static module to `192.168.2.30`, ran it against a temporary node database (Alpine): `certs.status` reported `nodedb.v1`, cert-store schema 2, integrity ok, mode `-rw-------`; `certs.material_status` of an absent record failed with "certificate record not found" |
+| Local node database | `module-data/0/node.db` exists with the certificate shard, alongside the transitional `nginx-management.db` |
+| Site surfaces | local `GET /api/sites` 200 and with `X-Node-ID: 1` 200 after the redeploy |
+
+Remaining material work: the lazy migration only covers certificates that
+renew; a bulk migration of every certificate to its owner is still required
+before the certificate HTTP route cutover. The transitional sealing key is
+derived from the controller crypto secret for every node; node-local key
+provisioning replaces it before the cutover.
+
 

@@ -295,11 +295,27 @@ func TestSealerKeyIsDeterministicPerNode(t *testing.T) {
 
 // recordingRunner is a fake module runner for the seeder.
 type recordingRunner struct {
-	statusResult string
-	getResult    string
-	seedErr      error
-	actions      []string
-	params       []map[string]any
+	statusResult        string
+	getResult           string
+	seedErr             error
+	material            bool
+	materialFingerprint string
+	actions             []string
+	params              []map[string]any
+}
+
+// seedPayloadHasMaterial reports whether a certs.seed payload carries material.
+func seedPayloadHasMaterial(params map[string]any) bool {
+	records, ok := params["certificates"].([]certnode.SeedCertificate)
+	if !ok {
+		return false
+	}
+	for _, record := range records {
+		if record.Material != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *recordingRunner) Run(_ context.Context, _ *model.Node, _ *agentclient.Client, _ string, action string, params map[string]any) ([]byte, error) {
@@ -317,7 +333,13 @@ func (r *recordingRunner) Run(_ context.Context, _ *model.Node, _ *agentclient.C
 		if r.seedErr != nil {
 			return nil, r.seedErr
 		}
+		if seedPayloadHasMaterial(params) {
+			r.material = true
+		}
 		return []byte(`{"ok":true,"created":1}`), nil
+	case ActionMaterialStatus:
+		fingerprint := r.materialFingerprint
+		return []byte(`{"ok":true,"status":{"has_material":` + map[bool]string{true: "true", false: "false"}[r.material] + `,"fingerprint":"` + fingerprint + `"}}`), nil
 	default:
 		return nil, errors.New("unexpected action " + action)
 	}
@@ -383,7 +405,7 @@ func TestSeedParamsRefusesMaterialForRuntimeNode(t *testing.T) {
 		UID:      CertificateUID(1),
 		Material: &certnode.SeedMaterial{PrivateKey: []byte("key")},
 	}}}
-	_, err := seedParams(seed, "7")
+	_, err := seedParams(seed, "7", false)
 	require.ErrorContains(t, err, "refusing to seed certificate material")
 	require.True(t, seed.HasMaterial())
 }
@@ -491,4 +513,84 @@ func TestModuleActionError(t *testing.T) {
 	require.ErrorContains(t, ModuleActionError([]byte(`{"ok":false,"message":"boom"}`)), "boom")
 	require.True(t, IsRecordNotFound(errors.New("certshard: certificate record not found: uid")))
 	require.False(t, IsRecordNotFound(errors.New("node database is unavailable")))
+}
+
+func TestSeedParamsAllowsOwnerMaterialMigration(t *testing.T) {
+	_ = newControllerDB(t) // sets the crypto secret the sealing key derives from
+	seed := &Seed{Certificates: []certnode.SeedCertificate{{
+		UID:      CertificateUID(1),
+		Material: &certnode.SeedMaterial{PrivateKey: []byte("key")},
+	}}}
+	params, err := seedParams(seed, "7", true)
+	require.NoError(t, err)
+	require.Equal(t, "7", params["node_key"])
+	require.NotEmpty(t, params["sealer_key"])
+	records, ok := params["certificates"].([]certnode.SeedCertificate)
+	require.True(t, ok)
+	require.NotNil(t, records[0].Material)
+}
+
+func TestEnsureCertificateMaterialMigratesOwnerRecord(t *testing.T) {
+	db := newControllerDB(t)
+	cert := &model.Cert{
+		Name: "remote", Filename: "remote.conf", IssueNodeID: 7, Fingerprint: "AA:BB",
+		Resource: &model.CertificateResource{
+			Domain:     "remote.example.com",
+			PrivateKey: []byte("-----BEGIN PRIVATE KEY-----\nKEY\n-----END PRIVATE KEY-----\n"),
+		},
+	}
+	require.NoError(t, db.Create(cert).Error)
+
+	runner := &recordingRunner{materialFingerprint: "AA:BB"}
+	ensurer := NewEnsurer(runner)
+	migrated, err := ensurer.EnsureCertificateMaterial(context.Background(), nil, nil, cert)
+	require.NoError(t, err)
+	require.True(t, migrated)
+
+	require.Equal(t, []string{ActionMaterialStatus, ActionSeed, ActionMaterialStatus}, runner.actions)
+	seedParams := runner.params[1]
+	require.Equal(t, "7", seedParams["node_key"])
+	require.NotEmpty(t, seedParams["sealer_key"])
+	records := seedParams["certificates"].([]certnode.SeedCertificate)
+	require.Len(t, records, 1)
+	require.NotNil(t, records[0].Material)
+}
+
+func TestEnsureCertificateMaterialSkipsExistingMaterial(t *testing.T) {
+	db := newControllerDB(t)
+	cert := &model.Cert{Name: "remote", Filename: "remote.conf", IssueNodeID: 7, Fingerprint: "AA:BB"}
+	require.NoError(t, db.Create(cert).Error)
+
+	runner := &recordingRunner{material: true, materialFingerprint: "AA:BB"}
+	ensurer := NewEnsurer(runner)
+	migrated, err := ensurer.EnsureCertificateMaterial(context.Background(), nil, nil, cert)
+	require.NoError(t, err)
+	require.False(t, migrated)
+	require.Equal(t, []string{ActionMaterialStatus}, runner.actions)
+}
+
+func TestEnsureCertificateMaterialRequiresControllerMaterial(t *testing.T) {
+	db := newControllerDB(t)
+	cert := &model.Cert{Name: "remote", Filename: "remote.conf", IssueNodeID: 7}
+	require.NoError(t, db.Create(cert).Error)
+
+	runner := &recordingRunner{}
+	ensurer := NewEnsurer(runner)
+	_, err := ensurer.EnsureCertificateMaterial(context.Background(), nil, nil, cert)
+	require.ErrorContains(t, err, "no controller material")
+	require.Equal(t, []string{ActionMaterialStatus}, runner.actions)
+}
+
+func TestEnsureCertificateMaterialRejectsFingerprintMismatch(t *testing.T) {
+	db := newControllerDB(t)
+	cert := &model.Cert{
+		Name: "remote", Filename: "remote.conf", IssueNodeID: 7, Fingerprint: "AA:BB",
+		Resource: &model.CertificateResource{Domain: "remote.example.com", PrivateKey: []byte("KEY")},
+	}
+	require.NoError(t, db.Create(cert).Error)
+
+	runner := &recordingRunner{materialFingerprint: "ZZ:ZZ"}
+	ensurer := NewEnsurer(runner)
+	_, err := ensurer.EnsureCertificateMaterial(context.Background(), nil, nil, cert)
+	require.ErrorContains(t, err, "fingerprint mismatch")
 }

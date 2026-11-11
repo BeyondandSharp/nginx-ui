@@ -376,12 +376,14 @@ recorded in the
     `max_body_bytes` (for example 128 MiB) for the module installation to
     succeed.
 11. The certificate HTTP routes still run in the `cert-store` controller
-    artifact, and runtime-owned certificate material has not been migrated
-    (D3) yet, so a runtime certificate renewal fails with a clear
-    "material missing" error until that one-time migration runs. The
-    controller still computes the due decision with `acme-node` `cert_info`
-    (ARI) and keeps replica sync through the existing node export path until
-    replication becomes a node-to-node task.
+    artifact. Runtime-owned certificate material is migrated lazily on the
+    first renewal (D3): the controller probes `certs.material_status`, seeds
+    the resource to the owner when missing and verifies the fingerprint before
+    dispatching `renewal.run`. A certificate that is never renewed still has
+    its material only in the controller, so the bulk migration is required
+    before the route cutover. The controller still computes the due decision
+    with `acme-node` `cert_info` (ARI) and keeps replica sync through the
+    existing node export path until replication becomes a node-to-node task.
 12. `renewal.run` and `certs.seed` dispatch with the module `action`
     permission, not `secrets`; the capability stays in memory, but a stronger
     audit grant is required before the certificate route cutover.

@@ -9,10 +9,12 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentclient"
+	"github.com/0xJacky/Nginx-UI/internal/moduleaudit"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore/nodeseed"
 	"github.com/0xJacky/Nginx-UI/internal/nodemodule"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
+	"github.com/uozi-tech/cosy/logger"
 )
 
 const (
@@ -150,11 +152,10 @@ func Renew(ctx context.Context, certModel *model.Cert, options Options) (Result,
 // Renew dispatches one renewal to the node that owns the certificate.
 //
 // The owning node is the node recorded in issue_node_id, or the local full core
-// (node key 0) when it is zero. The node record is seeded first when the node
-// does not have it yet: the local node receives the certificate material
-// because renewal resumes an existing certificate, while a runtime node
-// receives metadata only. A missing module or an unseeded record fails here;
-// there is no controller ACME fallback.
+// (node key 0) when it is zero. The record is seeded first when the node does
+// not have it yet, then the D3 migration upgrades the owner record with the
+// certificate material a renewal resumes. A missing module, an unseeded record
+// or missing material fails here; there is no controller ACME fallback.
 func (d *Dispatcher) Renew(ctx context.Context, certModel *model.Cert, options Options) (Result, error) {
 	if certModel == nil {
 		return Result{}, errors.New("certificate is nil")
@@ -169,12 +170,24 @@ func (d *Dispatcher) Renew(ctx context.Context, certModel *model.Cert, options O
 		return Result{}, fmt.Errorf("activate certificate node module on node %s: %w", nodeKey, err)
 	}
 
-	// Only the local node keeps the material the renewal resumes: the controller
-	// can decrypt and seal it with the same controller-scoped key. A runtime node
-	// owns its own material, so the controller never sends a private key to it.
+	// The record is seeded metadata-first; the local owner also receives the
+	// material with the seed. A runtime owner gets its material through the
+	// explicit D3 migration below, never through a bulk seed of another node.
 	seedOptions := nodeseed.Options{WithMaterial: owningNodeID == 0}
 	if err := d.seeder.EnsureCertificateOnOwningNode(ctx, node, client, certModel, seedOptions); err != nil {
 		return Result{}, fmt.Errorf("ensure certificate record on node %s: %w", nodeKey, err)
+	}
+	// D3: the controller is still the only holder of certificates issued before
+	// the node database existed. Upgrade the owner record once, then verify the
+	// material persisted. The controller keeps its copy until the certificate
+	// HTTP surface moves to the node, so this is a copy, not a move.
+	migrated, err := d.seeder.EnsureCertificateMaterial(ctx, node, client, certModel)
+	if err != nil {
+		return Result{}, fmt.Errorf("ensure certificate material on node %s: %w", nodeKey, err)
+	}
+	if migrated {
+		moduleaudit.Record(ModuleName, "certs.seed.material")
+		logger.Infof("Migrated certificate %d material to owning node %s", certModel.ID, nodeKey)
 	}
 
 	capability, err := BuildCapability(certModel)
@@ -247,14 +260,14 @@ func renewalParams(certModel *model.Cert, owningNodeID uint64, capability Capabi
 	if !now.IsZero() {
 		params["now"] = now.UTC().Format(time.RFC3339)
 	}
-	if owningNodeID == 0 {
-		key, err := nodeseed.SealerKey(nodeseed.LocalNodeKey)
-		if err != nil {
-			return nil, fmt.Errorf("derive node database sealing key: %w", err)
-		}
-		// The local node re-opens the material sealed with this key. A runtime
-		// node keeps its own key and never receives this parameter.
-		params["sealer_key"] = key
+	key, err := nodeseed.SealerKey(nodeKey)
+	if err != nil {
+		return nil, fmt.Errorf("derive node database sealing key: %w", err)
 	}
+	// The node re-opens the material sealed with this transitional key. The key
+	// is derived from the controller crypto secret for every node during the
+	// migration; node-local key provisioning replaces it before the certificate
+	// route cutover.
+	params["sealer_key"] = key
 	return params, nil
 }

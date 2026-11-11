@@ -33,6 +33,10 @@
 //     if_version guard.
 //   - certs.status: report the database path, counts, migration versions and
 //     integrity.
+//   - certs.material_status: report whether one record carries sealed material
+//     plus its fingerprint, without decrypting the material. Parameters are
+//     node_key and uid/filename/legacy_id. The controller uses it to decide
+//     whether the D3 material migration still has to run before a renewal.
 //   - renewal.plan: read the recorded certificate files on this node, parse
 //     their x509 expiry and report due state, remaining days and a reason for
 //     every unreadable file. Parameters are node_key, now (RFC 3339) and
@@ -132,6 +136,8 @@ func handle(ctx context.Context, req request, getenv func(string) string) (respo
 		return actionDelete(ctx, req.Params, getenv)
 	case "certs.status":
 		return actionStatus(ctx, req.Params, getenv)
+	case "certs.material_status":
+		return actionMaterialStatus(ctx, req.Params, getenv)
 	case "renewal.plan":
 		return actionRenewalPlan(ctx, req.Params, getenv)
 	case "renewal.run":
@@ -207,6 +213,25 @@ func actionGet(ctx context.Context, params map[string]any, getenv func(string) s
 		return failure(err.Error())
 	}
 	return map[string]any{"ok": true, "certificate": cert}
+}
+
+// actionMaterialStatus reports whether a record carries sealed material
+// without decrypting it.
+func actionMaterialStatus(ctx context.Context, params map[string]any, getenv func(string) string) any {
+	var query certnode.GetQuery
+	if err := certnode.DecodeParams(params, &query); err != nil {
+		return failure(err.Error())
+	}
+	node, err := openNode(ctx, params, getenv)
+	if err != nil {
+		return failure(err.Error())
+	}
+	defer node.Close()
+	status, err := node.MaterialStatus(ctx, query)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return map[string]any{"ok": true, "status": status}
 }
 
 // actionDelete removes one certificate record.
