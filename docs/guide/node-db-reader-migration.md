@@ -25,10 +25,10 @@ The certificate record and file API still runs in the `cert-store` controller
 artifact against the controller database. The cutover moves it to
 `cert-store-node`:
 
-1. **Read adapter** - map the node record view (`certs.list/get`, integer
-   `legacy_id`, payload fields) to the controller HTTP shape the UI expects
-   (`id` = legacy id, no material). Groundwork package:
-   `internal/modules/certstore/nodeapi`.
+1. **Read adapter** - done: `internal/modules/certstore/nodeapi` maps the node
+   record view (`certs.list/get`, integer `legacy_id`, payload fields) to the
+   controller HTTP shape; download moved too (`certs.export` plus
+   `nodehttp.ServeDownload`).
 2. **Read switch** - done: `GET /api/certs` and `GET /api/certs/:id` are served
    by `internal/modules/certstore/nodehttp` from the selected node's
    certificate module (local and runtime), with a strict 409 when it is

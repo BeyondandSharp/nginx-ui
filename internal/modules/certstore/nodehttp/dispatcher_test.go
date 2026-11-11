@@ -41,6 +41,14 @@ type fakeNodeClient struct {
 	getNode   *model.Node
 	getAgent  *agentclient.Client
 	getID     uint64
+
+	exportCertPEM string
+	exportKeyPEM  string
+	exportErr     error
+	exportCalls   int
+	exportNode    *model.Node
+	exportAgent   *agentclient.Client
+	exportID      uint64
 }
 
 func (f *fakeNodeClient) List(_ context.Context, node *model.Node, client *agentclient.Client, options nodeapi.Options) (nodeapi.ListResult, error) {
@@ -57,6 +65,14 @@ func (f *fakeNodeClient) Get(_ context.Context, node *model.Node, client *agentc
 	f.getAgent = client
 	f.getID = legacyID
 	return f.getResult, f.getErr
+}
+
+func (f *fakeNodeClient) Export(_ context.Context, node *model.Node, client *agentclient.Client, legacyID uint64) (string, string, error) {
+	f.exportCalls++
+	f.exportNode = node
+	f.exportAgent = client
+	f.exportID = legacyID
+	return f.exportCertPEM, f.exportKeyPEM, f.exportErr
 }
 
 // testNginxConfig points the nginx helpers at an empty temporary directory so

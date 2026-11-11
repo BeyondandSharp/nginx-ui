@@ -25,6 +25,9 @@ const (
 	// ActionGetByPath returns the newest node certificate record configured for
 	// an ssl_certificate path, or the certificate_not_found code.
 	ActionGetByPath = "certs.get_by_path"
+	// ActionExport returns the PEM certificate and private key recorded on the
+	// node for one certificate record.
+	ActionExport = "certs.export"
 
 	// DefaultPageSize is the page length when Options.PageSize is unset.
 	DefaultPageSize = 20
@@ -228,6 +231,54 @@ func (c *Client) Get(ctx context.Context, node *model.Node, client *agentclient.
 	return certificate, nil
 }
 
+// Export reads the PEM certificate and private key of one certificate record
+// from the selected node by its transitional legacy id. It activates the module
+// and seeds the node database exactly like Get, and reports a missing record as
+// ErrNotFound. The returned PEMs are the contents of the certificate files
+// recorded on the node; sealed material is never involved.
+func Export(ctx context.Context, node *model.Node, client *agentclient.Client, legacyID uint64) (string, string, error) {
+	return defaultClient.Export(ctx, node, client, legacyID)
+}
+
+// Export reads the PEM certificate and private key of one certificate record.
+func (c *Client) Export(ctx context.Context, node *model.Node, client *agentclient.Client, legacyID uint64) (string, string, error) {
+	if c == nil {
+		return "", "", errors.New("certificate node api client is nil")
+	}
+	if legacyID == 0 {
+		return "", "", ErrInvalidLegacyID
+	}
+	if legacyID > uint64(math.MaxInt64) {
+		return "", "", fmt.Errorf("%w: %d is beyond the signed integer range", ErrInvalidLegacyID, legacyID)
+	}
+	nodeKey, err := c.prepare(ctx, node, client)
+	if err != nil {
+		return "", "", err
+	}
+	raw, err := c.run.Run(ctx, node, client, ModuleName, ActionExport, map[string]any{
+		"node_key":    nodeKey,
+		"legacy_id":   int64(legacyID),
+		"include_key": true,
+	})
+	if err != nil {
+		return "", "", fmt.Errorf("export certificate %d from node %s: %w", legacyID, nodeKey, err)
+	}
+	if actionErr := nodeseed.ModuleActionError(raw); actionErr != nil {
+		if nodeseed.IsRecordNotFound(actionErr) {
+			return "", "", fmt.Errorf("%w: legacy id %d on node %s", ErrNotFound, legacyID, nodeKey)
+		}
+		return "", "", fmt.Errorf("export certificate %d from node %s: %w", legacyID, nodeKey, actionErr)
+	}
+	var envelope exportEnvelope
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return "", "", fmt.Errorf("decode certificate export %d of node %s: %w", legacyID, nodeKey, err)
+	}
+	if strings.TrimSpace(envelope.CertificatePEM) == "" {
+		return "", "", fmt.Errorf("%w: legacy id %d on node %s", ErrNotFound, legacyID, nodeKey)
+	}
+	return envelope.CertificatePEM, envelope.KeyPEM, nil
+}
+
 // GetByPath reads the node-owned certificate record configured for one
 // ssl_certificate path. It prepares the module and seeds the node database
 // exactly like Get, so a first call can activate and seed the module before the
@@ -362,6 +413,14 @@ type listEnvelope struct {
 // getEnvelope is the certs.get response shape.
 type getEnvelope struct {
 	Certificate *nodeRecord `json:"certificate"`
+}
+
+// exportEnvelope is the certs.export response shape. The PEM fields are the
+// recorded file contents the node returns for one certificate record.
+type exportEnvelope struct {
+	UID            string `json:"uid"`
+	CertificatePEM string `json:"certificate_pem"`
+	KeyPEM         string `json:"key_pem"`
 }
 
 // decodeList validates and decodes one certs.list result and maps every

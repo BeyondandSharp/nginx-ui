@@ -80,6 +80,28 @@ func DownloadCert(c *gin.Context) {
 	}
 }
 
+// EncodePFX encodes a PEM certificate chain and its PEM private key as a
+// PKCS#12 archive. The certificate node module serves the download route and
+// keeps exactly the encoding the controller handler used.
+func EncodePFX(certPEM, keyPEM []byte, password string) ([]byte, error) {
+	return encodePFX(certPEM, keyPEM, password)
+}
+
+// BuildCertificateZip packs the requested formats into one archive, each entry
+// named after the certificate like the standalone downloads. The certificate
+// node module serves the download route and keeps exactly the archive layout
+// the controller handler produced.
+func BuildCertificateZip(filename string, formats []string, certPEM, keyPEM []byte, pfxPassword string) ([]byte, error) {
+	return buildCertificateZip(filename, formats, certPEM, keyPEM, pfxPassword)
+}
+
+// DownloadCertFileName returns the attachment base name of a certificate
+// download. The certificate node module serves the download route and keeps
+// exactly the file names the controller handler produced.
+func DownloadCertFileName(name string) string {
+	return downloadCertFileName(name)
+}
+
 // buildCertificateZip packs the requested formats into one archive, each
 // entry named after the certificate like the standalone downloads.
 func buildCertificateZip(filename string, formats []string, certPEM, keyPEM []byte, pfxPassword string) ([]byte, error) {

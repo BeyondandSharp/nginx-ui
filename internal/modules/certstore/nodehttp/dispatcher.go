@@ -32,6 +32,9 @@ type Client interface {
 	// Get returns one certificate record selected by its transitional legacy
 	// integer id.
 	Get(ctx context.Context, node *model.Node, client *agentclient.Client, legacyID uint64) (nodeapi.Certificate, error)
+	// Export returns the PEM certificate and private key recorded on the node
+	// for one certificate record.
+	Export(ctx context.Context, node *model.Node, client *agentclient.Client, legacyID uint64) (string, string, error)
 }
 
 // Dependencies are the seams of a Dispatcher. The zero value uses the

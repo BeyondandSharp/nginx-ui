@@ -60,6 +60,8 @@ type fakeRunner struct {
 	// getByPathResponse is returned by certs.get_by_path. Empty means record
 	// not found with the stable certificate_not_found code.
 	getByPathResponse []byte
+	// exportResponse is returned by certs.export. Empty means record not found.
+	exportResponse []byte
 	// runErr fails every action when set.
 	runErr error
 
@@ -105,6 +107,11 @@ func (f *fakeRunner) Run(_ context.Context, node *model.Node, client *agentclien
 			return []byte(`{"ok":false,"error":"certshard: certificate record not found: ssl_certificate_path","code":"certificate_not_found"}`), nil
 		}
 		return f.getByPathResponse, nil
+	case ActionExport:
+		if f.exportResponse == nil {
+			return []byte(`{"ok":false,"error":"certshard: certificate record not found"}`), nil
+		}
+		return f.exportResponse, nil
 	default:
 		return nil, fmt.Errorf("unexpected action %s", action)
 	}
@@ -639,4 +646,109 @@ func TestGetRejectsMalformedResponse(t *testing.T) {
 	client := newTestClient(runner)
 	_, err := client.Get(context.Background(), nil, nil, 55)
 	require.ErrorContains(t, err, "decode certificate 55")
+}
+
+func TestExportReadsRecordedPEMs(t *testing.T) {
+	runner := &fakeRunner{
+		statusCount: 1,
+		exportResponse: []byte(`{"ok":true,"uid":"uid-55",
+			"certificate_pem":"-----BEGIN CERTIFICATE-----\nCERT\n-----END CERTIFICATE-----\n",
+			"key_pem":"-----BEGIN PRIVATE KEY-----\nKEY\n-----END PRIVATE KEY-----\n"}`),
+	}
+	client := newTestClient(runner)
+
+	certPEM, keyPEM, err := client.Export(context.Background(), nil, nil, 55)
+	require.NoError(t, err)
+	require.Equal(t, []string{nodeseed.ActionStatus, ActionExport}, runner.actions)
+	require.Equal(t, ModuleName, runner.names[1])
+	require.Nil(t, runner.nodes[1], "the local full core dispatches without a node row")
+	require.Equal(t, nodeseed.LocalNodeKey, runner.params[1]["node_key"])
+	require.Equal(t, int64(55), runner.params[1]["legacy_id"])
+	require.Equal(t, true, runner.params[1]["include_key"], "the download needs the key for the key, pfx and zip formats")
+	require.Contains(t, certPEM, "BEGIN CERTIFICATE")
+	require.Contains(t, keyPEM, "BEGIN PRIVATE KEY")
+}
+
+func TestExportSeedsLocalNodeBeforeReading(t *testing.T) {
+	newControllerDB(t)
+	runner := &fakeRunner{
+		statusCount:    0,
+		exportResponse: []byte(`{"ok":true,"uid":"uid-55","certificate_pem":"CERT","key_pem":"KEY"}`),
+	}
+	client := newTestClient(runner)
+
+	_, _, err := client.Export(context.Background(), nil, nil, 55)
+	require.NoError(t, err)
+	require.Equal(t, []string{nodeseed.ActionStatus, nodeseed.ActionSeed, ActionExport}, runner.actions)
+	require.Equal(t, nodeseed.LocalNodeKey, runner.params[1]["node_key"])
+}
+
+func TestExportOfRuntimeNodeUsesTheNode(t *testing.T) {
+	runner := &fakeRunner{
+		statusCount:    1,
+		exportResponse: []byte(`{"ok":true,"uid":"uid-55","certificate_pem":"CERT","key_pem":"KEY"}`),
+	}
+	client := newTestClient(runner)
+	node := runtimeNode(7)
+
+	_, _, err := client.Export(context.Background(), node, nil, 55)
+	require.NoError(t, err)
+	require.Equal(t, []string{nodeseed.ActionStatus, ActionExport}, runner.actions)
+	require.Same(t, node, runner.nodes[1])
+	require.Equal(t, "7", runner.params[1]["node_key"])
+}
+
+func TestExportRejectsInvalidLegacyID(t *testing.T) {
+	runner := &fakeRunner{statusCount: 1}
+	client := newTestClient(runner)
+
+	_, _, err := client.Export(context.Background(), nil, nil, 0)
+	require.ErrorIs(t, err, ErrInvalidLegacyID)
+	_, _, err = client.Export(context.Background(), nil, nil, math.MaxUint64)
+	require.ErrorIs(t, err, ErrInvalidLegacyID)
+	require.Empty(t, runner.actions)
+}
+
+func TestExportReportsMissingRecord(t *testing.T) {
+	t.Run("module reports not found", func(t *testing.T) {
+		runner := &fakeRunner{
+			statusCount:    1,
+			exportResponse: []byte(`{"ok":false,"error":"certshard: certificate record not found"}`),
+		}
+		client := newTestClient(runner)
+		_, _, err := client.Export(context.Background(), nil, nil, 55)
+		require.ErrorIs(t, err, ErrNotFound)
+		require.ErrorContains(t, err, "legacy id 55")
+	})
+	t.Run("module returns no certificate PEM", func(t *testing.T) {
+		runner := &fakeRunner{statusCount: 1, exportResponse: []byte(`{"ok":true,"uid":"uid-55"}`)}
+		client := newTestClient(runner)
+		_, _, err := client.Export(context.Background(), nil, nil, 55)
+		require.ErrorIs(t, err, ErrNotFound)
+	})
+}
+
+func TestExportPropagatesModuleFailure(t *testing.T) {
+	runner := &fakeRunner{
+		statusCount:    1,
+		exportResponse: []byte(`{"ok":false,"error":"read recorded ssl_certificate_path: no such file or directory"}`),
+	}
+	client := newTestClient(runner)
+	_, _, err := client.Export(context.Background(), nil, nil, 55)
+	require.ErrorContains(t, err, "ssl_certificate_path")
+	require.NotErrorIs(t, err, ErrNotFound)
+}
+
+func TestExportRejectsMalformedResponse(t *testing.T) {
+	runner := &fakeRunner{statusCount: 1, exportResponse: []byte(`not-json`)}
+	client := newTestClient(runner)
+	_, _, err := client.Export(context.Background(), nil, nil, 55)
+	require.ErrorContains(t, err, "decode certificate export 55")
+}
+
+func TestExportPropagatesRunnerError(t *testing.T) {
+	runner := &fakeRunner{statusCount: 1, runErr: errors.New("agent is offline")}
+	client := newTestClient(runner)
+	_, _, err := client.Export(context.Background(), nil, nil, 55)
+	require.ErrorContains(t, err, "agent is offline")
 }

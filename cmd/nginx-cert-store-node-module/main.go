@@ -41,6 +41,10 @@
 //     plus its fingerprint, without decrypting the material. Parameters are
 //     node_key and uid/filename/legacy_id. The controller uses it to decide
 //     whether the D3 material migration still has to run before a renewal.
+//   - certs.export: return the PEM certificate and, with include_key, the PEM
+//     private key of one record. Parameters are node_key, uid/legacy_id and
+//     include_key. The PEMs are read from the recorded ssl_certificate_path and
+//     ssl_certificate_key_path files; sealed material is never read.
 //   - renewal.plan: read the recorded certificate files on this node, parse
 //     their x509 expiry and report due state, remaining days and a reason for
 //     every unreadable file. Parameters are node_key, now (RFC 3339) and
@@ -144,6 +148,8 @@ func handle(ctx context.Context, req request, getenv func(string) string) (respo
 		return actionStatus(ctx, req.Params, getenv)
 	case "certs.material_status":
 		return actionMaterialStatus(ctx, req.Params, getenv)
+	case "certs.export":
+		return actionExport(ctx, req.Params, getenv)
 	case "renewal.plan":
 		return actionRenewalPlan(ctx, req.Params, getenv)
 	case "renewal.run":
@@ -266,6 +272,26 @@ func actionMaterialStatus(ctx context.Context, params map[string]any, getenv fun
 		return failure(err.Error())
 	}
 	return map[string]any{"ok": true, "status": status}
+}
+
+// actionExport returns the PEM certificate and optional private key of one
+// record. The PEMs are read from the recorded certificate files and never from
+// the sealed material.
+func actionExport(ctx context.Context, params map[string]any, getenv func(string) string) any {
+	var query certnode.ExportQuery
+	if err := certnode.DecodeParams(params, &query); err != nil {
+		return failure(err.Error())
+	}
+	node, err := openNode(ctx, params, getenv)
+	if err != nil {
+		return failure(err.Error())
+	}
+	defer node.Close()
+	result, err := node.Export(ctx, query)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
 }
 
 // actionDelete removes one certificate record.

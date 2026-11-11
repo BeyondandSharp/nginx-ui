@@ -471,6 +471,91 @@ func TestModuleGetByPath(t *testing.T) {
 	requireModuleError(t, runModule(t, moduleRequest(t, "certs.get_by_path", map[string]any{}))[0], "params.path")
 }
 
+// writeTestExportPair writes a self-signed certificate and its PKCS#8 private
+// key into a temporary directory and returns their paths and contents.
+func writeTestExportPair(t *testing.T) (string, string, []byte, []byte) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "export.example.com"},
+		DNSNames:     []string{"export.example.com"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatalf("create certificate: %v", err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatalf("marshal key: %v", err)
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+
+	dir := t.TempDir()
+	certPath := filepath.Join(dir, "export.pem")
+	keyPath := filepath.Join(dir, "export.key")
+	if err := os.WriteFile(certPath, certPEM, 0o644); err != nil {
+		t.Fatalf("write certificate: %v", err)
+	}
+	if err := os.WriteFile(keyPath, keyPEM, 0o600); err != nil {
+		t.Fatalf("write key: %v", err)
+	}
+	return certPath, keyPath, certPEM, keyPEM
+}
+
+// TestModuleExport proves certs.export returns the PEM files recorded on the
+// node and reports a missing file instead of falling back to sealed material.
+func TestModuleExport(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "module-data")
+	setModuleEnv(t, root, testNodeKey, "")
+	t.Setenv(envWorker, "1")
+	certPath, keyPath, certPEM, keyPEM := writeTestExportPair(t)
+
+	record := sampleCertificate(testUIDA, "a.example.com")
+	record["ssl_certificate_path"] = certPath
+	record["ssl_certificate_key_path"] = keyPath
+	record["legacy_id"] = 41
+	missing := sampleCertificate("22222222-2222-4222-8222-222222222222", "b.example.com")
+	missing["legacy_id"] = 42
+	missing["ssl_certificate_path"] = filepath.Join(t.TempDir(), "missing.pem")
+	missing["ssl_certificate_key_path"] = filepath.Join(t.TempDir(), "missing.key")
+
+	input := strings.Join([]string{
+		moduleRequest(t, "certs.seed", seedParams(record, missing)),
+		moduleRequest(t, "certs.export", map[string]any{"legacy_id": 41, "include_key": true}),
+		moduleRequest(t, "certs.export", map[string]any{"uid": testUIDA}),
+		moduleRequest(t, "certs.export", map[string]any{"legacy_id": 42, "include_key": true}),
+		moduleRequest(t, "certs.export", map[string]any{"legacy_id": 999}),
+	}, "\n")
+	responses := runModule(t, input)
+	if len(responses) != 5 {
+		t.Fatalf("got %d responses, want 5", len(responses))
+	}
+	requireModuleOK(t, responses[0])
+	requireModuleOK(t, responses[1])
+	if responses[1]["uid"] != testUIDA {
+		t.Fatalf("export uid = %v, want %s", responses[1]["uid"], testUIDA)
+	}
+	if responses[1]["certificate_pem"] != string(certPEM) {
+		t.Fatalf("export certificate PEM does not match the recorded file")
+	}
+	if responses[1]["key_pem"] != string(keyPEM) {
+		t.Fatalf("export key PEM does not match the recorded file")
+	}
+	requireModuleOK(t, responses[2])
+	if _, ok := responses[2]["key_pem"]; ok {
+		t.Fatalf("certificate-only export returned a key: %v", responses[2])
+	}
+	requireModuleError(t, responses[3], "read recorded")
+	requireModuleError(t, responses[4], "not found")
+}
+
 func TestModuleProtocolErrors(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "module-data")
 	setModuleEnv(t, root, testNodeKey, "")

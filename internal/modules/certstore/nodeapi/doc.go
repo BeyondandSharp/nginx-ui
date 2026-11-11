@@ -18,6 +18,11 @@
 //     records the node the record was read from.
 //   - Get resolves one record by its transitional legacy id through certs.get,
 //     rejects a zero id and reports a missing record as ErrNotFound.
+//   - Export resolves one record by its transitional legacy id through
+//     certs.export and returns the PEM certificate and private key read from the
+//     files recorded on the node. It has the same activation and seed sequence
+//     as Get, rejects a zero id and reports a missing record as ErrNotFound. The
+//     PEMs are the recorded file contents; the sealed material is never read.
 //   - No mapped field is certificate material. certs.list and certs.get carry
 //     record metadata only, and this package never decodes a material field;
 //     the payload is read only for the known non-secret metadata keys.

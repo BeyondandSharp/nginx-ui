@@ -186,19 +186,23 @@ func certStoreNodeRequest(t *testing.T, method, path string, body []byte, token 
 	return response
 }
 
-// TestCertStoreArtifactServesTheCertificateDownload proves the migrated
-// certificate file route is still answered by the artifact process. The record
-// reads moved to the certificate node module and are covered below.
-func TestCertStoreArtifactServesTheCertificateDownload(t *testing.T) {
+// TestCertDownloadUsesTheCertificateNodeModule proves POST
+// /api/certs/:id/download is registered on the certificate node module instead
+// of the cert-store controller artifact. The local module is not installed in
+// this fixture, so the strict answer is 409 with the module name; the artifact
+// would have exported the seeded certificate instead.
+func TestCertDownloadUsesTheCertificateNodeModule(t *testing.T) {
 	env := setupCertStoreExternalization(t)
+
+	require.Contains(t, certStoreRouteHandlerString(t, http.MethodPost, "/api/certs/:id/download"),
+		"nodehttp.ServeDownload")
 
 	download := certStoreRequest(t, http.MethodPost,
 		"/api/certs/"+strconv.FormatUint(env.cert.ID, 10)+"/download",
 		[]byte(`{"format":"crt"}`), env.token)
-	require.Equal(t, http.StatusOK, download.Code, download.Body.String())
-	require.Contains(t, download.Header().Get("Content-Type"), "application/x-x509-ca-cert")
-	require.Contains(t, download.Header().Get("Content-Disposition"), "attachment")
-	require.True(t, strings.HasPrefix(download.Body.String(), "-----BEGIN CERTIFICATE-----"), download.Body.String())
+	require.Equal(t, http.StatusConflict, download.Code, download.Body.String())
+	require.Contains(t, download.Body.String(), "cert-store-node")
+	require.NotContains(t, download.Body.String(), "-----BEGIN CERTIFICATE-----")
 }
 
 // TestCertReadRoutesUseTheCertificateNodeModule proves GET /api/certs and
@@ -433,12 +437,12 @@ func TestCertStoreModuleIsListedAsAnExternalModule(t *testing.T) {
 // 404 rather than a fallback to a compiled handler.
 func TestCertStoreModuleLifecycle(t *testing.T) {
 	env := setupCertStoreExternalization(t)
-	// The record reads moved to the certificate node module, so artifact
-	// availability is observed through a route the artifact still owns.
+	// The record reads and the file download moved to the certificate node
+	// module, so artifact availability is observed through a route the artifact
+	// still owns.
 	status := func() int {
 		return certStoreRequest(t, http.MethodPost,
-			"/api/certs/"+strconv.FormatUint(env.cert.ID, 10)+"/download",
-			[]byte(`{"format":"crt"}`), env.token).Code
+			"/api/cert_recommendation", []byte(`{"domains":[]}`), env.token).Code
 	}
 	require.Equal(t, http.StatusOK, status())
 	require.FileExists(t, certStoreInstalledArtifact(t))
