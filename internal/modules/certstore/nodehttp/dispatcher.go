@@ -41,6 +41,9 @@ type Client interface {
 	// Delete removes one certificate record and, when allowedRoots is not
 	// empty, the recorded files that stay under one of the roots.
 	Delete(ctx context.Context, node *model.Node, client *agentclient.Client, legacyID uint64, allowedRoots []string) (nodeapi.DeleteResult, error)
+	// GetByPath returns the node record configured for one ssl_certificate
+	// path, or nodeapi.ErrNotFound when the node holds no such record.
+	GetByPath(ctx context.Context, node *model.Node, client *agentclient.Client, path string) (nodeapi.Certificate, error)
 	// Create creates one certificate record from the controller write payload.
 	Create(ctx context.Context, node *model.Node, client *agentclient.Client, request nodeapi.CertificateWrite) (nodeapi.Certificate, error)
 	// Update replaces one certificate record selected by its transitional

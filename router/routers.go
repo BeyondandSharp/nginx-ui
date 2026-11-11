@@ -588,9 +588,9 @@ func InitRouter() {
 			// renewal cron still enumerates controller certificate rows, so a
 			// record created or modified through these routes lives only on the
 			// node and is not auto-renewed until the renewal migration lands.
-			// The remaining file mutations and the import/self-signed/sync
-			// routes still run in the cert-store controller artifact, and they
-			// keep the secure-session step-up gate they had as builtin routes.
+			// The remaining file mutations and the self-signed/sync routes
+			// still run in the cert-store controller artifact, and they keep
+			// the secure-session step-up gate they had as builtin routes.
 			// The revocation WebSocket stays core-owned on the WebSocket group
 			// below.
 			migrated.GET("/certs", certnodehttp.ServeList)
@@ -606,9 +606,15 @@ func InitRouter() {
 			migrated.POST("/certs/:id",
 				middleware.RequireSecureSession(),
 				certnodehttp.ServeUpdate)
+			// The import route is local-node only: the controller resolves an
+			// existing PEM pair on its own filesystem and records it through
+			// the local certificate node module (node key 0). It is registered
+			// explicitly, so the cert-store controller artifact is never a
+			// fallback and no controller certificate row is written; a
+			// runtime node selection is refused by the handler.
 			migrated.POST("/cert_import",
 				middleware.RequireSecureSession(),
-				runtimeOrArtifact(certstore.ImportExistingCert, modules.DispatchLegacy))
+				certnodehttp.ServeImport)
 			migrated.POST("/cert_discover_new",
 				middleware.RequireSecureSession(),
 				runtimeOrArtifact(certstore.DiscoverNewCerts, modules.DispatchLegacy))

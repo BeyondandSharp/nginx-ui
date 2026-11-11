@@ -40,8 +40,8 @@ artifact against the controller database. The cutover moves it to
 3. **File and write switch** - download, delete, add and modify run on the node
    (`certs.export`, `certs.delete`, `certs.create`, `certs.update`); the
    renewal cron has a node-only pass (list auto_cert, plan, `renewal.run`) so
-   new records are auto-renewed. Import and self-signed creation are the
-   remaining controller artifact paths. Material stays in the node database;
+   new records are auto-renewed; import is node-served. Self-signed creation is
+   the remaining controller artifact path. Material stays in the node database;
    file reads are node actions.
 4. **Bulk material migration** - `POST /api/cert_material/migrate` (admin,
    secure session, `dry_run` supported) walks every certificate to its owning

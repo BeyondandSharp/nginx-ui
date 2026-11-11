@@ -67,6 +67,13 @@ type fakeNodeClient struct {
 	createAgent   *agentclient.Client
 	createRequest nodeapi.CertificateWrite
 
+	getByPathResult nodeapi.Certificate
+	getByPathErr    error
+	getByPathCalls  int
+	getByPathNode   *model.Node
+	getByPathAgent  *agentclient.Client
+	getByPathPath   string
+
 	updateResult  nodeapi.Certificate
 	updateErr     error
 	updateCalls   int
@@ -107,6 +114,14 @@ func (f *fakeNodeClient) Delete(_ context.Context, node *model.Node, client *age
 	f.deleteID = legacyID
 	f.deleteRoots = allowedRoots
 	return f.deleteResult, f.deleteErr
+}
+
+func (f *fakeNodeClient) GetByPath(_ context.Context, node *model.Node, client *agentclient.Client, path string) (nodeapi.Certificate, error) {
+	f.getByPathCalls++
+	f.getByPathNode = node
+	f.getByPathAgent = client
+	f.getByPathPath = path
+	return f.getByPathResult, f.getByPathErr
 }
 
 func (f *fakeNodeClient) Create(_ context.Context, node *model.Node, client *agentclient.Client, request nodeapi.CertificateWrite) (nodeapi.Certificate, error) {

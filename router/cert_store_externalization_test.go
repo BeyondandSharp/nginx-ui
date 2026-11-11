@@ -230,6 +230,54 @@ func TestCertReadRoutesUseTheCertificateNodeModule(t *testing.T) {
 	}
 }
 
+// TestCertImportUsesTheLocalCertificateNodeModule proves POST /api/cert_import
+// is registered on the certificate node module instead of the cert-store
+// controller artifact. Import is local-node only: the controller resolves the
+// existing pair on its own filesystem and the local node module records it. The
+// local module is not installed in this fixture, so the strict answer is 409
+// with the module name; the artifact would otherwise have imported the pair as
+// a controller certificate row.
+func TestCertImportUsesTheLocalCertificateNodeModule(t *testing.T) {
+	env := setupCertStoreExternalization(t)
+
+	require.Contains(t, certStoreRouteHandlerString(t, http.MethodPost, "/api/cert_import"),
+		"nodehttp.ServeImport")
+
+	// The import handler resolves the pair through the controller nginx
+	// directory, so point the process-wide setting at the fixture too.
+	nginxDir := filepath.Dir(filepath.Dir(env.cert.SSLCertificatePath))
+	originalConfigDir := settings.NginxSettings.ConfigDir
+	settings.NginxSettings.ConfigDir = nginxDir
+	t.Cleanup(func() {
+		settings.NginxSettings.ConfigDir = originalConfigDir
+	})
+
+	body, err := json.Marshal(map[string]any{
+		"name":                     "imported.example.com",
+		"ssl_certificate_path":     env.cert.SSLCertificatePath,
+		"ssl_certificate_key_path": env.cert.SSLCertificateKeyPath,
+		"key_type":                 "P256",
+	})
+	require.NoError(t, err)
+
+	before := certStoreControllerCertificateCount(t)
+	response := certStoreRequest(t, http.MethodPost, "/api/cert_import", body, env.token)
+	require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+	require.Contains(t, response.Body.String(), "cert-store-node")
+	require.NotContains(t, response.Body.String(), "-----BEGIN PRIVATE KEY-----")
+	require.Equal(t, before, certStoreControllerCertificateCount(t),
+		"the import route wrote a controller certificate row")
+	var imported int64
+	require.NoError(t, model.UseDB().Model(&model.Cert{}).
+		Where("name = ?", "imported.example.com").Count(&imported).Error)
+	require.Zero(t, imported, "the import route reached the cert-store controller artifact")
+
+	// The seeded controller row survives even though the import failed.
+	stored, err := query.Cert.FirstByID(env.cert.ID)
+	require.NoError(t, err, "the import route removed the seeded controller row")
+	require.Equal(t, env.cert.Name, stored.Name)
+}
+
 // TestCertWriteRoutesUseTheCertificateNodeModule proves POST /api/certs and
 // POST /api/certs/:id are registered on the certificate node module instead of
 // the cert-store controller artifact. The local module is not installed in this

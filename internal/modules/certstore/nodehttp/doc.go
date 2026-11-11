@@ -3,14 +3,15 @@
 //
 // GET /api/certs and GET /api/certs/:id are the read routes of the certificate
 // record surface, POST /api/certs creates a record, POST /api/certs/:id
-// modifies one, POST /api/certs/:id/download exports the certificate files and
-// DELETE /api/certs/:id removes one record. They no longer read or write the
-// controller certificate table or dispatch to the cert-store controller
-// artifact: the selected node's module answers certs.list, certs.get,
-// certs.create, certs.update, certs.export and certs.delete, and the adapter
-// package internal/modules/certstore/nodeapi maps the node records to the
-// controller HTTP shape. The controller remains a pure reader and writer of the
-// node records here.
+// modifies one, POST /api/certs/:id/download exports the certificate files,
+// DELETE /api/certs/:id removes one record and POST /api/cert_import records an
+// existing PEM pair. They no longer read or write the controller certificate
+// table or dispatch to the cert-store controller artifact: the selected node's
+// module answers certs.list, certs.get, certs.create, certs.update, certs.export,
+// certs.delete and certs.get_by_path, and the adapter package
+// internal/modules/certstore/nodeapi maps the node records to the controller
+// HTTP shape. The controller remains a pure reader and writer of the node
+// records here.
 //
 // The write routes keep the validation of the old controller handlers: both ssl
 // paths are required and must be absolute and distinct, challenge_method is
@@ -54,6 +55,24 @@
 // node cannot read the controller filesystem, so it answers the model.Cert
 // fields only and never opens a certificate file. A read-only service token
 // receives the same redacted private key the old detail handler returned.
+//
+// # Import
+//
+// POST /api/cert_import is local-node only. The controller resolves the
+// existing PEM pair on its own filesystem with cert.ResolveExistingCertificate,
+// which requires both paths to stay under the nginx configuration root; an
+// empty, missing, malformed or outside-root path answers 400 before any node
+// action runs, and a runtime node selection is refused with 400 because that
+// node cannot read the controller files. The controller reads the PEM files and
+// passes them to the node module (node key 0) together with the nginx allowed
+// roots, so the node validates the pair, rewrites it atomically and records the
+// fingerprint and file metadata. The record already configured for the resolved
+// ssl_certificate_path is looked up with certs.get_by_path and updated by its
+// legacy id, so a repeated import does not duplicate it; otherwise a new record
+// is created. The fields the import does not own (filename, ACME configuration,
+// flags and deployment targets) are carried over from the matched record. The
+// import never writes a controller certificate row and always uses the local
+// transformer for the response.
 //
 // # Replica sync
 //

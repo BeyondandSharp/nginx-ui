@@ -148,8 +148,11 @@ Landed on the current branch:
   the local node and every enabled runtime node with `certs.list` (auto_cert),
   skips records covered by a controller row, plans due state with
   `renewal.plan` (threshold-based, no ARI for node-only records) and dispatches
-  `renewal.run` per due record. Import and self-signed creation still use the
-  controller artifact.
+  `renewal.run` per due record. Import is node-served too: `POST /api/cert_import`
+  resolves the local pair, reads the PEMs, updates an existing node record by
+  `ssl_certificate_path` (carrying over its config) or creates one on the local
+  node; runtime selection and outside-root pairs are rejected. Self-signed
+  creation still uses the controller artifact.
 - **D1B engine**: `cert-store-node` now performs ACME renewal itself with
   lego v5. `renewal.run` receives a scoped capability (account key and
   registration, CA/proxy, HTTP-01 port or DNS-01 provider and env, bundle,
