@@ -328,7 +328,11 @@ Controller-side seeding lives in `internal/modules/certstore/nodeseed`
 (metadata by default, material only on request) and is not yet wired to the
 certificate routes or the renewal cron: ACME accounts, DNS credentials and
 issuance stay controller-side until a scoped capability is handed to a
-node-executed renewal action. That wiring is the next step of Phase 3.
+node-executed renewal action. That wiring is the next step of Phase 3; the
+target architecture, the decisions to close (where ACME renewal executes, how
+the certificate `uid` maps to the public API id, how material moves once) and
+the implementation sequence are in
+[Certificate Store and Renewal Node Migration](./cert-store-node-migration.md).
 
 The controller binary ships the `nginx-ui node-db` CLI and
 `cmd/nginx-nodedb-module` provides the static node action surface; the

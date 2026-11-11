@@ -50,6 +50,7 @@ export const enConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
             { text: 'Node DB Schema Snapshot', link: '/guide/node-db-schema-snapshot' },
             { text: 'Node DB Rollback', link: '/guide/node-db-rollback' },
             { text: 'Node DB Operations', link: '/guide/node-db-operations' },
+            { text: 'Cert Store Node Migration', link: '/guide/cert-store-node-migration' },
             { text: 'Core Migration Notes', link: '/guide/core-migration' },
             { text: 'Certificate Renewal on Nodes', link: '/guide/certificate-node-renewal' },
             { text: 'Project Structure', link: '/guide/project-structure' },
