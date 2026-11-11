@@ -984,10 +984,25 @@ Remaining in the nginx-management track: imports/inventory routes, the
 site-check service and site-navigation reader, and then the controller artifact
 retirement and controller-table read-only transition.
 
+## 22. Executed nginx-management artifact retirement
+
+The dead controller artifact was removed (commit `ce57f23d`):
+
+| Item | Result |
+| --- | --- |
+| Catalog/installer | the `nginx-management` entry, installer, switch case and `EnsureBundledControllerModules` call are gone; `cmd/plugins/nginx-management` is deleted |
+| Build | controller artifacts still build from the remaining `cmd/plugins/*` directories; the build script no longer names the retired artifact |
+| Tests | api/plugins coverage now uses `cert-store`/`nodes` for the generic artifact lifecycle and asserts the retirement; router externalization tests assert no controller legacy routes and that `nginx-management-node` provides the capability; full CI suite green, `./router/` green |
+| Deploy | controller rebuilt and redeployed; UI 200, local/remote sites 200, local/remote certificate reads 200 |
+| Residual state | the running controller's persisted module state still lists the previously installed `nginx-management` artifact; the router no longer dispatches to it and no code installs it on a fresh deployment, so it is inert. Removing the stale entry/binary is an operational cleanup, not a code path. |
+
+Remaining in the nginx-management track: imports/inventory routes, the
+site-check service and site-navigation reader, and the controller-table
+read-only transition.
+
 Remaining in this migration: the certificate write/file route switch and bulk
 material migration; the nginx-management import/inventory surface; the
 site-check service and site-navigation reader; certificate usage and
-replica-reference readers; then the controller table read-only transition and
-artifact retirement.
+replica-reference readers; then the controller table read-only transition.
 
 
