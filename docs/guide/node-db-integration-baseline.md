@@ -948,7 +948,26 @@ First slice of the remaining-reader migration on 2026-11-11:
 | Deploy | controller and the nginx-management-node artifact rebuilt and redeployed; controller UI 200 and local/remote `GET /api/sites` 200 |
 | Tests | full CI suite green; nodeserver/nodesnapshot/clustersync/nodeapi packages green |
 
-Remaining in this migration: the certificate read/write route switch and bulk
+## 20. Executed certificate read switch
+
+The certificate read API now runs on the node module (commit `8343518b`):
+
+| Step | Result |
+| --- | --- |
+| Routes | `GET /api/certs` and `GET /api/certs/:id` are served by `internal/modules/certstore/nodehttp` from the selected node's `cert-store-node`; every other certificate route still uses the controller artifact |
+| Local node | 200 with `{"data":[],"pagination":{"total":0,...}}` (the certificate table is empty); the local response keeps the previous shape through `certstore.Transformer` |
+| Runtime node | 200 with the same empty page; the request activated and installed `cert-store-node` on `192.168.2.30` (module directory present) and created `/var/lib/nginx-ui-agent/module-data/1/node.db` |
+| Not found | `GET /api/certs/999` → 404 "certificate not found on the selected node" |
+| Sites | local and `X-Node-ID: 1` `GET /api/sites` still 200 |
+| Strict policy | no controller artifact/table fallback on the read path; tests cover 409 when the module cannot be activated |
+| Tests | full CI suite green; `./router/` green (the package ran ~5 minutes) |
+
+Remaining in the certificate track: the write/file routes (import, add, modify,
+delete, download, self-signed), the bulk material migration and removal of the
+controller copy, and the definitive retirement of the `cert-store` artifact.
+Pagination total is best-effort until the node module exposes a filtered count.
+
+Remaining in this migration: the certificate write/file route switch and bulk
 material migration; ingress writes and the nginx-management import/inventory
 surface; the site-check service and site-navigation reader; certificate usage
 and replica-reference readers; then the controller table read-only transition
