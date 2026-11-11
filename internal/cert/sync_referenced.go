@@ -2,10 +2,15 @@ package cert
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentclient"
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore/nodeapi"
@@ -86,6 +91,138 @@ var certificateRecordLookup = func(certPath string) (nodeapi.Certificate, error)
 var localNodeSnapshot = func() (nodesnapshot.Snapshot, error) {
 	node, client := nodesnapshot.LocalNode()
 	return nodesnapshot.Default().Snapshot(context.Background(), node, client)
+}
+
+// runtimeNodeDependencies are the seams of the runtime-node certificate
+// reference pass. Production values enumerate the enabled runtime nodes and
+// talk to each node through an agent client; tests replace them so the reader
+// runs without a live agent.
+var runtimeNodeDependencies = struct {
+	loadNodes func() ([]*model.Node, error)
+	newClient func(node *model.Node) (*agentclient.Client, error)
+	snapshot  func(ctx context.Context, node *model.Node, client *agentclient.Client) (nodesnapshot.Snapshot, error)
+	readFile  func(ctx context.Context, client *agentclient.Client, path string) (string, error)
+}{
+	loadNodes: loadEnabledRuntimeNodes,
+	newClient: agentclient.New,
+	snapshot: func(ctx context.Context, node *model.Node, client *agentclient.Client) (nodesnapshot.Snapshot, error) {
+		return nodesnapshot.Default().Snapshot(ctx, node, client)
+	},
+	readFile: readRuntimeNodeFile,
+}
+
+// readRuntimeNodeFile reads one site or stream file through the agent file
+// primitive, which the agent allowlists to its nginx layout. The controller
+// never reads the node filesystem directly.
+func readRuntimeNodeFile(ctx context.Context, client *agentclient.Client, path string) (string, error) {
+	payload, err := client.ReadNodeFile(ctx, path)
+	if err != nil {
+		return "", err
+	}
+	if payload.Encoding == "base64" {
+		decoded, err := base64.StdEncoding.DecodeString(payload.Content)
+		if err != nil {
+			return "", fmt.Errorf("decode node file %q: %w", path, err)
+		}
+		return string(decoded), nil
+	}
+	return payload.Content, nil
+}
+
+const (
+	// runtimeReferenceCacheTTL bounds how stale a runtime node's certificate
+	// references may be. A renewal sweep asks for many certificates, so the
+	// node files are read once per TTL instead of once per certificate.
+	runtimeReferenceCacheTTL = 30 * time.Second
+	// runtimeReferenceCacheMaxEntries bounds the cache so a large fleet cannot
+	// grow it without limit.
+	runtimeReferenceCacheMaxEntries = 1024
+	// runtimeNodeReferenceTimeout bounds the reads of one node during a sweep.
+	runtimeNodeReferenceTimeout = 2 * time.Minute
+)
+
+// runtimeNodeReferenceEntry is the cached certificate reference set of one
+// node.
+type runtimeNodeReferenceEntry struct {
+	paths   map[string]struct{}
+	expires time.Time
+}
+
+// runtimeNodeReferenceCache caches, per runtime node, the certificate files its
+// site and stream configuration loads. It is safe for concurrent use and
+// bounded: expired entries are dropped first, and a live entry is evicted when
+// the cache is still full.
+type runtimeNodeReferenceCache struct {
+	ttl     time.Duration
+	max     int
+	now     func() time.Time
+	mu      sync.Mutex
+	entries map[uint64]runtimeNodeReferenceEntry
+}
+
+func newRuntimeNodeReferenceCache(ttl time.Duration, max int) *runtimeNodeReferenceCache {
+	return &runtimeNodeReferenceCache{
+		ttl:     ttl,
+		max:     max,
+		now:     time.Now,
+		entries: make(map[uint64]runtimeNodeReferenceEntry),
+	}
+}
+
+// runtimeReferenceCache is the process-wide cache of the runtime-node pass. It
+// is a variable so a test can replace it with a fresh or short-lived cache.
+var runtimeReferenceCache = newRuntimeNodeReferenceCache(runtimeReferenceCacheTTL, runtimeReferenceCacheMaxEntries)
+
+// get returns the cached reference set of a node. A max of zero disables the
+// cache, and an expired entry is dropped on the way out.
+func (c *runtimeNodeReferenceCache) get(nodeID uint64) (map[string]struct{}, bool) {
+	if c == nil {
+		return nil, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	entry, ok := c.entries[nodeID]
+	if !ok {
+		return nil, false
+	}
+	if !c.now().Before(entry.expires) {
+		delete(c.entries, nodeID)
+		return nil, false
+	}
+	return entry.paths, true
+}
+
+func (c *runtimeNodeReferenceCache) set(nodeID uint64, paths map[string]struct{}) {
+	if c == nil || c.max <= 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if _, ok := c.entries[nodeID]; !ok && len(c.entries) >= c.max {
+		c.evictLocked()
+	}
+	c.entries[nodeID] = runtimeNodeReferenceEntry{paths: paths, expires: c.now().Add(c.ttl)}
+}
+
+// evictLocked removes expired entries first, then one live entry when the cache
+// is still full. An evicted node is rebuilt on its next sweep, so strict LRU
+// bookkeeping is not worth the extra lock time.
+func (c *runtimeNodeReferenceCache) evictLocked() {
+	now := c.now()
+	for nodeID, entry := range c.entries {
+		if !now.Before(entry.expires) {
+			delete(c.entries, nodeID)
+		}
+	}
+	if len(c.entries) < c.max {
+		return
+	}
+	for nodeID := range c.entries {
+		delete(c.entries, nodeID)
+		return
+	}
 }
 
 // describeCertificatePair returns the name, key path and key type recorded for
@@ -202,13 +339,15 @@ func loadsCertificate(content, certPath string) bool {
 }
 
 // referencingNodeIDs returns the sync nodes of every site and stream that
-// loads the certificate, including the nodes inherited from its namespace.
+// loads the certificate, including the nodes inherited from its namespace,
+// plus every enabled runtime node whose own site or stream files load it.
 // Those nodes serve the certificate, so they need every renewal even when the
 // certificate record itself has no sync nodes configured.
 //
-// The site and stream records come from the local full core's node snapshot.
-// A snapshot failure is logged and yields no node ids, matching the previous
-// behaviour of an unreadable controller table; the reader never falls back to
+// The site and stream records of the local full core come from its node
+// snapshot, and the records of a runtime node come from that node. A local
+// snapshot failure is logged and yields no local ids, and a runtime node that
+// cannot be inspected is logged and skipped; the reader never falls back to
 // the controller site or stream tables.
 func referencingNodeIDs(c *model.Cert) []uint64 {
 	if c == nil || c.SSLCertificatePath == "" {
@@ -217,8 +356,10 @@ func referencingNodeIDs(c *model.Cert) []uint64 {
 
 	snapshot, err := localNodeSnapshot()
 	if err != nil {
-		logger.Errorf("Loading the node site and stream snapshot for certificate sync failed: %v", err)
-		return nil
+		// The runtime nodes below are read independently, so a failed local
+		// snapshot loses only the local full core's references.
+		logger.Errorf("Loading the local node site and stream snapshot for certificate sync failed: %v", err)
+		snapshot = nodesnapshot.Snapshot{}
 	}
 
 	type syncedFile struct {
@@ -254,7 +395,85 @@ func referencingNodeIDs(c *model.Cert) []uint64 {
 		}
 	}
 
+	nodeIDs = append(nodeIDs, runtimeReferencingNodeIDs(c.SSLCertificatePath)...)
 	return lo.Uniq(nodeIDs)
+}
+
+// runtimeReferencingNodeIDs returns the enabled runtime nodes whose site or
+// stream files load the certificate. A node that cannot be inspected is logged
+// and skipped: an unreachable node is never treated as a reference, and the
+// reader never falls back to the controller site or stream tables.
+func runtimeReferencingNodeIDs(certPath string) []uint64 {
+	nodes, err := runtimeNodeDependencies.loadNodes()
+	if err != nil {
+		logger.Errorf("Loading runtime nodes for certificate sync failed: %v", err)
+		return nil
+	}
+
+	var nodeIDs []uint64
+	for _, node := range nodes {
+		if node == nil || node.ID == 0 {
+			continue
+		}
+		paths, err := runtimeNodeCertificatePaths(node)
+		if err != nil {
+			logger.Warnf("Skipping certificate references of runtime node %q: %v", node.Name, err)
+			continue
+		}
+		if _, ok := paths[filepath.Clean(certPath)]; ok {
+			nodeIDs = append(nodeIDs, node.ID)
+		}
+	}
+	return nodeIDs
+}
+
+// runtimeNodeCertificatePaths returns the certificate files the site and stream
+// records of a runtime node load, resolved like Nginx resolves them. The result
+// is cached for the cache TTL. A file that cannot be read makes the node view
+// incomplete, so it is reported instead of silently dropping a reference.
+func runtimeNodeCertificatePaths(node *model.Node) (map[string]struct{}, error) {
+	if paths, ok := runtimeReferenceCache.get(node.ID); ok {
+		return paths, nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), runtimeNodeReferenceTimeout)
+	defer cancel()
+
+	client, err := runtimeNodeDependencies.newClient(node)
+	if err != nil {
+		return nil, fmt.Errorf("create agent client: %w", err)
+	}
+	snapshot, err := runtimeNodeDependencies.snapshot(ctx, node, client)
+	if err != nil {
+		return nil, fmt.Errorf("read site and stream snapshot: %w", err)
+	}
+
+	paths := make(map[string]struct{})
+	for _, path := range runtimeSnapshotFilePaths(snapshot) {
+		content, err := runtimeNodeDependencies.readFile(ctx, client, path)
+		if err != nil {
+			return nil, fmt.Errorf("read %q: %w", path, err)
+		}
+		for _, certPath := range ConfiguredCertificatePaths(content) {
+			paths[certPath] = struct{}{}
+		}
+	}
+
+	runtimeReferenceCache.set(node.ID, paths)
+	return paths, nil
+}
+
+// runtimeSnapshotFilePaths returns the site and stream file paths of a runtime
+// node snapshot without duplicates.
+func runtimeSnapshotFilePaths(snapshot nodesnapshot.Snapshot) []string {
+	paths := make([]string, 0, len(snapshot.Sites)+len(snapshot.Streams))
+	for _, site := range snapshot.Sites {
+		paths = append(paths, site.Path)
+	}
+	for _, stream := range snapshot.Streams {
+		paths = append(paths, stream.Path)
+	}
+	return lo.Uniq(lo.Compact(paths))
 }
 
 // namespaceSyncNodeIDs returns the sync node ids of the controller namespaces

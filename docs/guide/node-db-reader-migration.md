@@ -90,7 +90,7 @@ dispatches the claimed prefixes to the node module, and a missing module answers
 | Reader | Current source | Target |
 | --- | --- | --- |
 | clustersync site enumeration | `query.Site` | done: node `site.snapshot` |
-| certificate usage / replica references | controller sites and streams | done for the local node: node site/stream snapshot + `certs.get_by_path`; namespace sync ids still come from the controller namespace table |
+| certificate usage / replica references | controller sites and streams | done: local node snapshot + `certs.get_by_path`, plus enabled runtime nodes scanned through `nginx-management-node` snapshots and agent file reads (30s cache); namespace sync ids still come from the controller namespace table |
 | sitecheck service | controller site/config tables and files | health-alert state and site configs/site index done (node actions); the in-memory site-check service still runs on the controller and site navigation is the remaining read |
 | site-navigation route | in-memory sitecheck service | local view no longer reads controller site ids (sitecheck service + node configs/state); runtime view still filters by controller-targeted ids until the runtime read moves to the node module |
 | ingress apply | controller site rows, controller files | done: site rows via node `sites.*` actions; files still rendered on the controller host (the local node) |

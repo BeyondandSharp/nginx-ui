@@ -1,13 +1,17 @@
 package cert
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentclient"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore/nodeapi"
 	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/nodesnapshot"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
@@ -40,7 +44,7 @@ func withSyncConfDir(t *testing.T, files map[string]string) string {
 	return confDir
 }
 
-// withSyncDB opens the controller database that holds the namespace
+// withSyncDB opens the controller database that holds the namespace and node
 // configuration. The site, stream and certificate records come from the node
 // seams instead; only the controller configuration tables are migrated here.
 func withSyncDB(t *testing.T) *gorm.DB {
@@ -51,7 +55,7 @@ func withSyncDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
-	if err = db.AutoMigrate(&model.Namespace{}, &model.Site{}); err != nil {
+	if err = db.AutoMigrate(&model.Namespace{}, &model.Site{}, &model.Node{}); err != nil {
 		t.Fatalf("migrate database: %v", err)
 	}
 	model.Use(db)
@@ -111,6 +115,79 @@ func stubLocalNodeSnapshotError(t *testing.T, err error) {
 		return nodesnapshot.Snapshot{}, err
 	}
 	t.Cleanup(func() { localNodeSnapshot = original })
+}
+
+// stubRuntimeNodeDependencies replaces the runtime-node seams for one test and
+// resets the reference cache so the test observes its own node reads. snapshot
+// and readFile receive the node or path the production pass would use, so no
+// live agent is involved.
+func stubRuntimeNodeDependencies(t *testing.T,
+	nodes []*model.Node,
+	snapshot func(node *model.Node) (nodesnapshot.Snapshot, error),
+	readFile func(path string) (string, error),
+) {
+	t.Helper()
+
+	originalDeps := runtimeNodeDependencies
+	originalCache := runtimeReferenceCache
+
+	deps := runtimeNodeDependencies
+	deps.loadNodes = func() ([]*model.Node, error) {
+		return nodes, nil
+	}
+	deps.newClient = func(*model.Node) (*agentclient.Client, error) {
+		return nil, nil
+	}
+	deps.snapshot = func(_ context.Context, node *model.Node, _ *agentclient.Client) (nodesnapshot.Snapshot, error) {
+		if snapshot == nil {
+			return nodesnapshot.Snapshot{}, nil
+		}
+		return snapshot(node)
+	}
+	deps.readFile = func(_ context.Context, _ *agentclient.Client, path string) (string, error) {
+		if readFile == nil {
+			return "", nil
+		}
+		return readFile(path)
+	}
+	runtimeNodeDependencies = deps
+	runtimeReferenceCache = newRuntimeNodeReferenceCache(runtimeReferenceCacheTTL, runtimeReferenceCacheMaxEntries)
+
+	t.Cleanup(func() {
+		runtimeNodeDependencies = originalDeps
+		runtimeReferenceCache = originalCache
+	})
+}
+
+// stubRuntimeNodeLoadError makes the runtime node enumeration fail for one
+// test.
+func stubRuntimeNodeLoadError(t *testing.T, err error) {
+	t.Helper()
+
+	originalDeps := runtimeNodeDependencies
+	originalCache := runtimeReferenceCache
+
+	deps := runtimeNodeDependencies
+	deps.loadNodes = func() ([]*model.Node, error) {
+		return nil, err
+	}
+	runtimeNodeDependencies = deps
+	runtimeReferenceCache = newRuntimeNodeReferenceCache(runtimeReferenceCacheTTL, runtimeReferenceCacheMaxEntries)
+
+	t.Cleanup(func() {
+		runtimeNodeDependencies = originalDeps
+		runtimeReferenceCache = originalCache
+	})
+}
+
+// newRuntimeTestNode returns an enabled runtime node row for the reader tests.
+func newRuntimeTestNode(id uint64, name string) *model.Node {
+	return &model.Node{
+		Model:   model.Model{ID: id},
+		Name:    name,
+		Kind:    model.NodeKindRuntime,
+		Enabled: true,
+	}
 }
 
 func TestReferencedSyncPayloadsCollectsLoadablePairs(t *testing.T) {
@@ -413,4 +490,348 @@ func TestClientCertificateAuthorityIsUsedButNeverSynced(t *testing.T) {
 	if got, want := UsedCertificatePaths(content), []string{caPath, upstreamPath}; !slices.Equal(got, want) {
 		t.Fatalf("used certificate paths = %v, want %v", got, want)
 	}
+}
+
+func TestReferencingNodeIDsIncludesRuntimeNodeLoadingTheCertificate(t *testing.T) {
+	withSyncDB(t)
+	confDir := withSyncConfDir(t, nil)
+	certPath := filepath.Join(confDir, "ssl/runtime/fullchain.cer")
+	sitePath := filepath.Join(confDir, "sites-available/runtime")
+	streamPath := filepath.Join(confDir, "streams-available/unrelated")
+
+	stubLocalNodeSnapshot(t, nodesnapshot.Snapshot{})
+	stubRuntimeNodeDependencies(t, []*model.Node{newRuntimeTestNode(7, "edge")},
+		func(*model.Node) (nodesnapshot.Snapshot, error) {
+			return nodesnapshot.Snapshot{
+				Sites:   []nodesnapshot.Site{{ID: 1, Path: sitePath}},
+				Streams: []nodesnapshot.Stream{{ID: 1, Path: streamPath}},
+			}, nil
+		},
+		func(path string) (string, error) {
+			switch path {
+			case sitePath:
+				return fmt.Sprintf("server { ssl_certificate %s; }", certPath), nil
+			case streamPath:
+				return "server { listen 8080; }", nil
+			default:
+				t.Fatalf("unexpected runtime read %q", path)
+				return "", nil
+			}
+		})
+
+	got := referencingNodeIDs(&model.Cert{SSLCertificatePath: certPath})
+	if want := []uint64{7}; !slices.Equal(got, want) {
+		t.Fatalf("referencing nodes = %v, want %v", got, want)
+	}
+}
+
+func TestReferencingNodeIDsExcludesRuntimeNodeWithoutReference(t *testing.T) {
+	withSyncDB(t)
+	confDir := withSyncConfDir(t, nil)
+	certPath := filepath.Join(confDir, "ssl/runtime/fullchain.cer")
+	sitePath := filepath.Join(confDir, "sites-available/other")
+
+	stubLocalNodeSnapshot(t, nodesnapshot.Snapshot{})
+	stubRuntimeNodeDependencies(t, []*model.Node{newRuntimeTestNode(7, "edge")},
+		func(*model.Node) (nodesnapshot.Snapshot, error) {
+			return nodesnapshot.Snapshot{Sites: []nodesnapshot.Site{{ID: 1, Path: sitePath}}}, nil
+		},
+		func(string) (string, error) {
+			return "server { listen 80; }", nil
+		})
+
+	if got := referencingNodeIDs(&model.Cert{SSLCertificatePath: certPath}); len(got) != 0 {
+		t.Fatalf("referencing nodes = %v, want none for a node without the certificate", got)
+	}
+}
+
+func TestReferencingNodeIDsSkipsRuntimeNodeOnSnapshotFailure(t *testing.T) {
+	withSyncDB(t)
+	confDir := withSyncConfDir(t, nil)
+	certPath := filepath.Join(confDir, "ssl/runtime/fullchain.cer")
+
+	stubLocalNodeSnapshot(t, nodesnapshot.Snapshot{})
+	stubRuntimeNodeDependencies(t, []*model.Node{newRuntimeTestNode(7, "offline")},
+		func(*model.Node) (nodesnapshot.Snapshot, error) {
+			return nodesnapshot.Snapshot{}, errors.New("nginx-management-node module is not available")
+		},
+		nil)
+
+	if got := referencingNodeIDs(&model.Cert{SSLCertificatePath: certPath}); len(got) != 0 {
+		t.Fatalf("referencing nodes = %v, want none when the node snapshot fails", got)
+	}
+}
+
+func TestReferencingNodeIDsSkipsRuntimeNodeWithUnreadableFile(t *testing.T) {
+	withSyncDB(t)
+	confDir := withSyncConfDir(t, nil)
+	certPath := filepath.Join(confDir, "ssl/runtime/fullchain.cer")
+	referencingPath := filepath.Join(confDir, "sites-available/referencing")
+	unreadablePath := filepath.Join(confDir, "sites-available/unreadable")
+
+	stubLocalNodeSnapshot(t, nodesnapshot.Snapshot{})
+	stubRuntimeNodeDependencies(t, []*model.Node{newRuntimeTestNode(7, "edge")},
+		func(*model.Node) (nodesnapshot.Snapshot, error) {
+			return nodesnapshot.Snapshot{Sites: []nodesnapshot.Site{
+				{ID: 1, Path: referencingPath},
+				{ID: 2, Path: unreadablePath},
+			}}, nil
+		},
+		func(path string) (string, error) {
+			if path == unreadablePath {
+				return "", errors.New("permission denied")
+			}
+			return fmt.Sprintf("server { ssl_certificate %s; }", certPath), nil
+		})
+
+	// The node view is incomplete, so a partially read node never becomes a
+	// reference.
+	if got := referencingNodeIDs(&model.Cert{SSLCertificatePath: certPath}); len(got) != 0 {
+		t.Fatalf("referencing nodes = %v, want none when a node file is unreadable", got)
+	}
+}
+
+func TestReferencingNodeIDsKeepsLocalReferencesWhenRuntimeNodesFail(t *testing.T) {
+	withSyncDB(t)
+	confDir := withSyncConfDir(t, nil)
+	certPath := filepath.Join(confDir, "ssl/local/fullchain.cer")
+	sitePath := filepath.Join(confDir, "sites-available/local")
+	if err := os.MkdirAll(filepath.Dir(sitePath), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(sitePath,
+		[]byte(fmt.Sprintf("server { ssl_certificate %s; }", certPath)), 0o644); err != nil {
+		t.Fatalf("write site: %v", err)
+	}
+
+	stubLocalNodeSnapshot(t, nodesnapshot.Snapshot{
+		Sites: []nodesnapshot.Site{{ID: 1, Path: sitePath, SyncNodeIDs: []uint64{1, 2}}},
+	})
+	stubRuntimeNodeLoadError(t, errors.New("controller database is unavailable"))
+
+	got := referencingNodeIDs(&model.Cert{SSLCertificatePath: certPath})
+	slices.Sort(got)
+	if want := []uint64{1, 2}; !slices.Equal(got, want) {
+		t.Fatalf("referencing nodes = %v, want the local references %v", got, want)
+	}
+}
+
+func TestReferencingNodeIDsMergesLocalAndRuntimeNodesAndDedupes(t *testing.T) {
+	db := withSyncDB(t)
+	confDir := withSyncConfDir(t, nil)
+	certPath := filepath.Join(confDir, "ssl/merged/fullchain.cer")
+
+	directPath := filepath.Join(confDir, "sites-available/direct")
+	namespacedPath := filepath.Join(confDir, "sites-available/namespaced")
+	for _, path := range []string{directPath, namespacedPath} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(path,
+			[]byte(fmt.Sprintf("server { ssl_certificate %s; }", certPath)), 0o644); err != nil {
+			t.Fatalf("write site: %v", err)
+		}
+	}
+
+	namespace := &model.Namespace{Name: "edge", SyncNodeIds: []uint64{4}}
+	if err := db.Create(namespace).Error; err != nil {
+		t.Fatalf("create namespace: %v", err)
+	}
+	stubLocalNodeSnapshot(t, nodesnapshot.Snapshot{
+		Sites: []nodesnapshot.Site{
+			{ID: 1, Path: directPath, SyncNodeIDs: []uint64{2}},
+			{ID: 2, Path: namespacedPath, NamespaceID: namespace.ID, SyncNodeIDs: []uint64{3}},
+		},
+	})
+
+	referencingPath := filepath.Join(confDir, "sites-available/runtime-referencing")
+	unrelatedPath := filepath.Join(confDir, "sites-available/runtime-unrelated")
+	stubRuntimeNodeDependencies(t,
+		[]*model.Node{
+			newRuntimeTestNode(2, "duplicate"),
+			newRuntimeTestNode(7, "edge"),
+			newRuntimeTestNode(8, "unrelated"),
+		},
+		func(node *model.Node) (nodesnapshot.Snapshot, error) {
+			path := referencingPath
+			if node.ID == 8 {
+				path = unrelatedPath
+			}
+			return nodesnapshot.Snapshot{Sites: []nodesnapshot.Site{{ID: 1, Path: path}}}, nil
+		},
+		func(path string) (string, error) {
+			if path == unrelatedPath {
+				return "server { listen 80; }", nil
+			}
+			return fmt.Sprintf("server { ssl_certificate %s; }", certPath), nil
+		})
+
+	got := referencingNodeIDs(&model.Cert{SSLCertificatePath: certPath})
+	slices.Sort(got)
+	if want := []uint64{2, 3, 4, 7}; !slices.Equal(got, want) {
+		t.Fatalf("referencing nodes = %v, want the merged and deduped set %v", got, want)
+	}
+}
+
+func TestReferencingNodeIDsNeverFallsBackToControllerSiteRows(t *testing.T) {
+	db := withSyncDB(t)
+	confDir := withSyncConfDir(t, nil)
+	certPath := filepath.Join(confDir, "ssl/local/fullchain.cer")
+	controllerSitePath := filepath.Join(confDir, "sites-available/controller")
+	if err := os.MkdirAll(filepath.Dir(controllerSitePath), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(controllerSitePath,
+		[]byte(fmt.Sprintf("server { ssl_certificate %s; }", certPath)), 0o644); err != nil {
+		t.Fatalf("write site: %v", err)
+	}
+	controllerSite := &model.Site{Path: controllerSitePath, SyncNodeIDs: []uint64{9}}
+	if err := db.Create(controllerSite).Error; err != nil {
+		t.Fatalf("create controller site: %v", err)
+	}
+	node := newRuntimeTestNode(7, "edge")
+	if err := db.Create(node).Error; err != nil {
+		t.Fatalf("create node: %v", err)
+	}
+
+	stubLocalNodeSnapshotError(t, errors.New("local nginx-management-node module is not available"))
+	stubRuntimeNodeDependencies(t, []*model.Node{node},
+		func(*model.Node) (nodesnapshot.Snapshot, error) {
+			return nodesnapshot.Snapshot{Sites: []nodesnapshot.Site{{ID: 1, Path: filepath.Join(confDir, "sites-available/other")}}}, nil
+		},
+		func(string) (string, error) {
+			return "server { listen 80; }", nil
+		})
+
+	if got := referencingNodeIDs(&model.Cert{SSLCertificatePath: certPath}); len(got) != 0 {
+		t.Fatalf("referencing nodes = %v, want none: the reader never reads controller site rows", got)
+	}
+
+	// The reader is read-only for the controller database.
+	var siteCount int64
+	if err := db.Model(&model.Site{}).Count(&siteCount).Error; err != nil {
+		t.Fatalf("count sites: %v", err)
+	}
+	if siteCount != 1 {
+		t.Fatalf("controller site rows = %d, want 1 (the reader must not write rows)", siteCount)
+	}
+	var storedSite model.Site
+	if err := db.First(&storedSite, controllerSite.ID).Error; err != nil {
+		t.Fatalf("read controller site: %v", err)
+	}
+	if !slices.Equal(storedSite.SyncNodeIDs, []uint64{9}) || storedSite.Path != controllerSitePath {
+		t.Fatalf("controller site changed: %+v", storedSite)
+	}
+	var storedNode model.Node
+	if err := db.First(&storedNode, node.ID).Error; err != nil {
+		t.Fatalf("read node: %v", err)
+	}
+	if !storedNode.Enabled || storedNode.Kind != model.NodeKindRuntime {
+		t.Fatalf("node row changed: %+v", storedNode)
+	}
+}
+
+func TestReferencingNodeIDsCachesRuntimeNodeReads(t *testing.T) {
+	withSyncDB(t)
+	confDir := withSyncConfDir(t, nil)
+	certPath := filepath.Join(confDir, "ssl/cached/fullchain.cer")
+	sitePath := filepath.Join(confDir, "sites-available/cached")
+
+	stubLocalNodeSnapshot(t, nodesnapshot.Snapshot{})
+	snapshotCalls, readCalls := 0, 0
+	stubRuntimeNodeDependencies(t, []*model.Node{newRuntimeTestNode(7, "edge")},
+		func(*model.Node) (nodesnapshot.Snapshot, error) {
+			snapshotCalls++
+			return nodesnapshot.Snapshot{Sites: []nodesnapshot.Site{{ID: 1, Path: sitePath}}}, nil
+		},
+		func(string) (string, error) {
+			readCalls++
+			return fmt.Sprintf("server { ssl_certificate %s; }", certPath), nil
+		})
+
+	for i := 0; i < 3; i++ {
+		if got := referencingNodeIDs(&model.Cert{SSLCertificatePath: certPath}); !slices.Equal(got, []uint64{7}) {
+			t.Fatalf("call %d referencing nodes = %v, want [7]", i, got)
+		}
+	}
+	if snapshotCalls != 1 || readCalls != 1 {
+		t.Fatalf("snapshot calls = %d, read calls = %d, want the node read once inside the TTL",
+			snapshotCalls, readCalls)
+	}
+
+	// An entry that is already expired is read again on the next sweep.
+	runtimeReferenceCache = newRuntimeNodeReferenceCache(0, runtimeReferenceCacheMaxEntries)
+	if got := referencingNodeIDs(&model.Cert{SSLCertificatePath: certPath}); !slices.Equal(got, []uint64{7}) {
+		t.Fatalf("referencing nodes after the TTL = %v, want [7]", got)
+	}
+	if snapshotCalls != 2 || readCalls != 2 {
+		t.Fatalf("snapshot calls = %d, read calls = %d, want a re-read after the TTL",
+			snapshotCalls, readCalls)
+	}
+}
+
+func TestRuntimeNodeReferenceCacheExpiresEntries(t *testing.T) {
+	now := time.Now()
+	cache := newRuntimeNodeReferenceCache(time.Minute, 8)
+	cache.now = func() time.Time { return now }
+
+	cache.set(1, map[string]struct{}{"/cert": {}})
+	if _, ok := cache.get(1); !ok {
+		t.Fatal("a fresh entry must be returned")
+	}
+
+	now = now.Add(time.Minute)
+	if _, ok := cache.get(1); ok {
+		t.Fatal("an expired entry must not be returned")
+	}
+
+	disabled := newRuntimeNodeReferenceCache(time.Minute, 0)
+	disabled.set(1, map[string]struct{}{"/cert": {}})
+	if _, ok := disabled.get(1); ok {
+		t.Fatal("a cache with no capacity must not store entries")
+	}
+}
+
+func TestRuntimeNodeReferenceCacheIsBounded(t *testing.T) {
+	cache := newRuntimeNodeReferenceCache(time.Minute, 2)
+	for id := uint64(1); id <= 3; id++ {
+		cache.set(id, map[string]struct{}{"/cert": {}})
+	}
+	cache.mu.Lock()
+	size := len(cache.entries)
+	cache.mu.Unlock()
+	if size != 2 {
+		t.Fatalf("cache entries = %d, want the capacity 2", size)
+	}
+
+	// Expired entries are dropped before a live one is evicted.
+	expiring := newRuntimeNodeReferenceCache(0, 2)
+	expiring.set(1, map[string]struct{}{"/cert": {}})
+	expiring.set(2, map[string]struct{}{"/cert": {}})
+	expiring.set(3, map[string]struct{}{"/cert": {}})
+	expiring.mu.Lock()
+	_, hasThree := expiring.entries[3]
+	size = len(expiring.entries)
+	expiring.mu.Unlock()
+	if size != 1 || !hasThree {
+		t.Fatalf("cache entries = %d, want only the new entry after dropping the expired ones", size)
+	}
+}
+
+func TestRuntimeNodeReferenceCacheIsConcurrencySafe(t *testing.T) {
+	cache := newRuntimeNodeReferenceCache(time.Minute, 4)
+
+	var wg sync.WaitGroup
+	for worker := 0; worker < 8; worker++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for i := 0; i < 100; i++ {
+				nodeID := uint64(worker%3 + 1)
+				cache.set(nodeID, map[string]struct{}{"/cert": {}})
+				cache.get(nodeID)
+			}
+		}(worker)
+	}
+	wg.Wait()
 }
