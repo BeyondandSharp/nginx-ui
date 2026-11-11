@@ -1000,9 +1000,25 @@ Remaining in the nginx-management track: imports/inventory routes, the
 site-check service and site-navigation reader, and the controller-table
 read-only transition.
 
-Remaining in this migration: the certificate write/file route switch and bulk
-material migration; the nginx-management import/inventory surface; the
-site-check service and site-navigation reader; certificate usage and
-replica-reference readers; then the controller table read-only transition.
+## 23. Executed bulk certificate material migration
+
+The D3 bulk migration is available as an admin endpoint (commit `a66008e4`):
+
+| Step | Result |
+| --- | --- |
+| Route | `POST /api/cert_material/migrate` on the authenticated group with interactive user, secure session and demo guard |
+| Behaviour | walks controller certificates in id order, resolves the owning node, ensures the module and record, probes `certs.material_status` for `dry_run` and otherwise seeds the resource to the owner with the transitional sealing key and verifies the fingerprint; one failure never aborts, per-item statuses `migrated/already_present/failed/skipped` |
+| Audit | one `cert-store-node/certs.material.migrate` audit record per run; counts only in the log, no material in the response |
+| Live dry run | deployed controller answered `200` with `{"dry_run":true,"checked":0,...}` (the certificate table is empty); local/remote sites and local certificate reads still 200 |
+| Tests | full CI suite green; certmigrate/nodeseed/api packages green; `./router/` green |
+
+Remaining in the certificate track: the write/file route switch (import, add,
+modify, delete, download, self-signed), then removing the controller material
+copy and making the certificate table read-only.
+
+Remaining in this migration: the certificate write/file route switch; the
+nginx-management import/inventory surface; the site-check service and
+site-navigation reader; certificate usage and replica-reference readers; then
+the controller table read-only transition.
 
 
