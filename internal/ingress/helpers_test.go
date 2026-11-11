@@ -26,11 +26,13 @@ import (
 const brokenMarker = "BROKEN"
 
 // testEnv is an nginx configuration tree with fake test and reload commands
-// that count their calls, and an in-memory database.
+// that count their calls, an in-memory database and a fake node-owned site-row
+// client.
 type testEnv struct {
 	confDir string
 	logDir  string
 	certs   *fakeCerts
+	sites   *fakeSiteRows
 
 	mu        sync.Mutex
 	refreshed []string
@@ -76,6 +78,9 @@ func setupEnv(t *testing.T) *testEnv {
 	originalSync, originalRemoveSync := syncToNodes, syncRemoveToNodes
 	syncToNodes = func(context.Context, *preparedItem) {}
 	syncRemoveToNodes = func(context.Context, *preparedItem) {}
+	originalSiteRows := siteRows
+	env.sites = newFakeSiteRows()
+	siteRows = env.sites
 	originalRefresh := refreshHealthAfterApply
 	refreshHealthAfterApply = env.recordHealthRefresh
 	originalQuiet, originalMax := coalesceQuiet, coalesceMax
@@ -88,6 +93,7 @@ func setupEnv(t *testing.T) *testEnv {
 		settings.IngressSettings.AllowedBackends = originalAllowed
 		supportsHTTP2Directive = originalHTTP2
 		syncToNodes, syncRemoveToNodes = originalSync, originalRemoveSync
+		siteRows = originalSiteRows
 		coalesceQuiet, coalesceMax = originalQuiet, originalMax
 		refreshHealthAfterApply = originalRefresh
 		SetCertManager(noCerts{})

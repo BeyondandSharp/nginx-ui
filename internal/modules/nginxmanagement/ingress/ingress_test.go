@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/0xJacky/Nginx-UI/internal/ingress"
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/ingresssite"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
@@ -56,6 +58,11 @@ func setupAPI(t *testing.T) *gin.Engine {
 	query.Use(db)
 	query.SetDefault(db)
 
+	// The API tests run without a node module. The site-row actions are
+	// answered in memory: no row exists (the ownership check falls back to the
+	// file marker) and the writes succeed.
+	t.Cleanup(ingress.SetSiteRowStore(fakeSiteRows{}))
+
 	r := gin.New()
 	g := r.Group("/api")
 	g.GET("/ingresses", ListIngresses)
@@ -66,6 +73,22 @@ func setupAPI(t *testing.T) *gin.Engine {
 	g.PATCH("/ingresses/:name/backends/:backend/servers", PatchIngressServer)
 	g.POST("/ingresses/:name/reconcile", ReconcileIngress)
 	return r
+}
+
+// fakeSiteRows stands in for the node-owned site-row client of the apply
+// path, which needs a node module the API tests do not run.
+type fakeSiteRows struct{}
+
+func (fakeSiteRows) GetSite(context.Context, string) (ingresssite.Site, error) {
+	return ingresssite.Site{}, fmt.Errorf("%w: test", ingresssite.ErrSiteNotFound)
+}
+
+func (fakeSiteRows) UpsertSite(context.Context, string, uint64, string) (ingresssite.Site, error) {
+	return ingresssite.Site{ID: 1}, nil
+}
+
+func (fakeSiteRows) DeleteSite(context.Context, string, string) (int64, error) {
+	return 1, nil
 }
 
 func spec(host string) model.IngressSpec {

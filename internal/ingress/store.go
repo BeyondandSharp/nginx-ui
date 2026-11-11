@@ -113,7 +113,7 @@ func Upsert(ctx context.Context, name string, req UpsertRequest) (*model.Ingress
 	}
 
 	storeMu.Lock()
-	existing, err := checkUpsert(d, req.Force)
+	existing, err := checkUpsert(ctx, d, req.Force)
 	if err == nil {
 		err = store(d, existing)
 	}
@@ -142,7 +142,7 @@ func desiredFromUpsert(name string, req UpsertRequest) *desired {
 
 // checkUpsert runs the checks that need the stored ingresses and returns the
 // existing ingress, if any.
-func checkUpsert(d *desired, force bool) (*model.Ingress, error) {
+func checkUpsert(ctx context.Context, d *desired, force bool) (*model.Ingress, error) {
 	existing, err := findIngress(d.name)
 	if err != nil {
 		return nil, err
@@ -163,7 +163,7 @@ func checkUpsert(d *desired, force bool) (*model.Ingress, error) {
 	if err := checkConflicts([]*desired{d}, others); err != nil {
 		return nil, err
 	}
-	if err := checkGeneratedFiles(d); err != nil {
+	if err := checkGeneratedFiles(ctx, d); err != nil {
 		return nil, err
 	}
 	return existing, nil
@@ -171,12 +171,12 @@ func checkUpsert(d *desired, force bool) (*model.Ingress, error) {
 
 // checkGeneratedFiles refuses an ingress whose generated site or upstream
 // names are taken by files it does not manage.
-func checkGeneratedFiles(d *desired) error {
+func checkGeneratedFiles(ctx context.Context, d *desired) error {
 	sitePath, err := config.ResolveConfPathInDir("sites-available", SiteName(d.name))
 	if err != nil {
 		return err
 	}
-	if err := checkSiteOwnership(d.name, sitePath); err != nil {
+	if err := checkSiteOwnership(ctx, d.name, sitePath, d.namespaceID); err != nil {
 		return err
 	}
 	upstreams := make(map[string]string, len(d.spec.Backends))
@@ -305,7 +305,7 @@ func DryRun(ctx context.Context, name string, req UpsertRequest) (*ApplyResult, 
 		return nil, err
 	}
 	storeMu.Lock()
-	_, err := checkUpsert(d, req.Force)
+	_, err := checkUpsert(ctx, d, req.Force)
 	storeMu.Unlock()
 	if err != nil {
 		return nil, err
@@ -398,7 +398,7 @@ func SyncOwnerPruned(ctx context.Context, owner string, req SyncRequest, prune b
 	}
 
 	storeMu.Lock()
-	pruned, err := syncLocked(owner, items, listed, prune)
+	pruned, err := syncLocked(ctx, owner, items, listed, prune)
 	storeMu.Unlock()
 	if err != nil {
 		return nil, nil, err
@@ -430,7 +430,7 @@ func SyncOwnerPruned(ctx context.Context, owner string, req SyncRequest, prune b
 // syncLocked checks and stores the items of a sync in one transaction,
 // queues the deletes of the owner's ingresses missing from items and returns
 // their names.
-func syncLocked(owner string, items []*desired, listed map[string]struct{}, prune bool) ([]string, error) {
+func syncLocked(ctx context.Context, owner string, items []*desired, listed map[string]struct{}, prune bool) ([]string, error) {
 	all, err := List("")
 	if err != nil {
 		return nil, err
@@ -459,7 +459,7 @@ func syncLocked(owner string, items []*desired, listed map[string]struct{}, prun
 		return nil, err
 	}
 	for _, d := range items {
-		if err := checkGeneratedFiles(d); err != nil {
+		if err := checkGeneratedFiles(ctx, d); err != nil {
 			return nil, err
 		}
 	}

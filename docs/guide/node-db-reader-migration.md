@@ -56,9 +56,12 @@ surface is:
 2. **Site navigation and health state** - move the in-memory site-check service
    (or its site/config data source) to node-owned records; navigation and
    health-alert state become node reads.
-3. **Ingress writes** - ingress apply currently writes controller site rows and
-   renders files on the controller host. It must write through the node module
-   (record plus file) for the selected node; the ingress policy and queue stay
+3. **Ingress writes** - done for the record: ingress apply writes node-owned
+   site rows through the `nginx-management-node` `sites.upsert` / `sites.delete_by_path`
+   / `sites.get_by_path` actions on the local node, and no controller
+   `model.Site` write remains in the apply path. Files are still rendered on the
+   controller host, which is the local node; moving the render into a node file
+   action is a later optimisation. The ingress policy and queue stay
    controller-owned.
 4. **Imports and inventory** - site/stream/access-list/snippet imports and the
    inventory routes still write or read controller tables; move them to node
@@ -72,7 +75,7 @@ surface is:
 | certificate usage / replica references | controller sites and streams | node site/stream snapshot per node |
 | sitecheck service | controller site/config tables and files | node snapshot + node file reads |
 | site-navigation route | in-memory sitecheck service | node snapshot + health state |
-| ingress apply | controller site rows, controller files | node write action + node files |
+| ingress apply | controller site rows, controller files | done: site rows via node `sites.*` actions; files still rendered on the controller host (the local node) |
 
 ## Contracts
 

@@ -2,15 +2,13 @@ package ingress
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
-	"time"
 
-	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 func TestApplyWritesFilesEnablesSiteAndReloadsOnce(t *testing.T) {
@@ -32,8 +30,8 @@ func TestApplyWritesFilesEnablesSiteAndReloadsOnce(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, env.path("sites-available", SiteName(r.Name)), target)
 
-		var site model.Site
-		require.NoError(t, model.UseDB().Where("path = ?", env.path("sites-available", SiteName(r.Name))).First(&site).Error)
+		site, ok := env.sites.row(env.path("sites-available", SiteName(r.Name)))
+		require.True(t, ok, r.Name)
 		assert.Equal(t, ManagedBy(r.Name), site.ManagedBy)
 	}
 	assert.Equal(t, 1, env.tests())
@@ -82,9 +80,8 @@ func TestApplyTestFailureRollsBackEveryFile(t *testing.T) {
 	assert.False(t, env.exists("conf.d", "upstream-ig-broken-app.conf"))
 	assert.Equal(t, 1, env.reloads(), "a failed test must not reload")
 
-	var count int64
-	model.UseDB().Model(&model.Site{}).Where("managed_by = ?", ManagedBy("broken")).Count(&count)
-	assert.Zero(t, count)
+	_, ok := env.sites.row(env.path("sites-available", "ingress-broken"))
+	assert.False(t, ok)
 }
 
 func TestApplyReloadFailureRestoresAndReloadsPreviousConfig(t *testing.T) {
@@ -104,7 +101,7 @@ func TestApplyRefusesUnmanagedSite(t *testing.T) {
 	env := setupEnv(t)
 	handWritten := "server { listen 80; server_name mine.example.com; }\n"
 	require.NoError(t, os.WriteFile(env.path("sites-available", "ingress-mine"), []byte(handWritten), 0o644))
-	require.NoError(t, model.UseDB().Create(&model.Site{Path: env.path("sites-available", "ingress-mine")}).Error)
+	env.sites.setRow(env.path("sites-available", "ingress-mine"), "", 0)
 
 	results, err := Apply(context.Background(), []*model.Ingress{newIngress("mine", "mine.example.com")}, ApplyOptions{})
 	requireCode(t, err, ErrApplyFailed)
@@ -119,13 +116,13 @@ func TestApplyAdoptsOwnFileWithoutSiteRow(t *testing.T) {
 	ing := newIngress("own", "own.example.com")
 	_, err := Apply(context.Background(), []*model.Ingress{ing}, ApplyOptions{})
 	require.NoError(t, err)
-	require.NoError(t, model.UseDB().Unscoped().Where("managed_by = ?", ManagedBy("own")).Delete(&model.Site{}).Error)
+	env.sites.clearRow(env.path("sites-available", "ingress-own"))
 
 	_, err = Apply(context.Background(), []*model.Ingress{ing}, ApplyOptions{})
 	require.NoError(t, err)
-	var site model.Site
-	require.NoError(t, model.UseDB().Where("managed_by = ?", ManagedBy("own")).First(&site).Error)
-	assert.Equal(t, env.path("sites-available", "ingress-own"), site.Path)
+	site, ok := env.sites.row(env.path("sites-available", "ingress-own"))
+	require.True(t, ok)
+	assert.Equal(t, ManagedBy("own"), site.ManagedBy)
 }
 
 func TestApplyRemovesStaleUpstreams(t *testing.T) {
@@ -174,10 +171,7 @@ func TestApplyDryRunRollsBackAndNeverReloads(t *testing.T) {
 	assert.Contains(t, results[0].TestOutput, "broken config")
 	assert.False(t, env.exists("sites-available", "ingress-dry"))
 	assert.Zero(t, env.reloads())
-
-	var count int64
-	model.UseDB().Model(&model.Site{}).Count(&count)
-	assert.Zero(t, count)
+	assert.Zero(t, env.sites.count(), "a dry run writes no site row")
 }
 
 func TestApplyRefusesRemoteNamespace(t *testing.T) {
@@ -202,8 +196,8 @@ func TestApplyRecordsNamespaceOnSiteRow(t *testing.T) {
 
 	_, err := Apply(context.Background(), []*model.Ingress{ing}, ApplyOptions{})
 	require.NoError(t, err)
-	var site model.Site
-	require.NoError(t, model.UseDB().Where("path = ?", env.path("sites-available", "ingress-ns")).First(&site).Error)
+	site, ok := env.sites.row(env.path("sites-available", "ingress-ns"))
+	require.True(t, ok)
 	assert.Equal(t, namespace.ID, site.NamespaceID)
 }
 
@@ -218,10 +212,7 @@ func TestRemoveDeletesFilesAndSiteRow(t *testing.T) {
 	assert.False(t, env.exists("sites-enabled", "ingress-gone"))
 	assert.False(t, env.exists("conf.d", "upstream-ig-gone-app.conf"))
 	assert.Equal(t, 2, env.reloads())
-
-	var count int64
-	model.UseDB().Model(&model.Site{}).Count(&count)
-	assert.Zero(t, count)
+	assert.Zero(t, env.sites.count())
 }
 
 func TestRemoveRollsBackWhenTestFails(t *testing.T) {
@@ -304,54 +295,106 @@ func TestApplyClaimsBackfilledSiteRow(t *testing.T) {
 	_, err := Apply(context.Background(), []*model.Ingress{ing}, ApplyOptions{})
 	require.NoError(t, err)
 	sitePath := env.path("sites-available", "ingress-own")
-	require.NoError(t, model.UseDB().Model(&model.Site{}).Where("path = ?", sitePath).Update("managed_by", "").Error)
+	env.sites.setRow(sitePath, "", 0)
 
 	_, err = Upsert(context.Background(), "own", UpsertRequest{Owner: "tester", Spec: basicSpec("own.example.com")})
 	require.NoError(t, err)
-	var row model.Site
-	require.NoError(t, model.UseDB().Where("path = ?", sitePath).First(&row).Error)
+	row, ok := env.sites.row(sitePath)
+	require.True(t, ok)
 	assert.Equal(t, ManagedBy("own"), row.ManagedBy)
 
 	// A row without managed_by whose file lacks the marker stays the user's.
 	require.NoError(t, os.WriteFile(env.path("sites-available", "ingress-mine"), []byte("server {}\n"), 0o644))
-	require.NoError(t, model.UseDB().Create(&model.Site{Path: env.path("sites-available", "ingress-mine")}).Error)
+	env.sites.setRow(env.path("sites-available", "ingress-mine"), "", 0)
 	_, err = Upsert(context.Background(), "mine", UpsertRequest{Owner: "tester", Spec: basicSpec("mine.example.com")})
 	requireCode(t, err, ErrSiteConflict)
 }
 
-// The site checker creates the sites row of a newly enabled site
-// (FirstOrCreate) as soon as the file watcher reports it, racing the apply
-// that records the same row. The apply must take the row over instead of
-// failing on the unique path.
+// The site checker creates the sites row of a newly enabled site without an
+// owner as soon as the file watcher reports it, racing the apply that records
+// the same row. The node upsert takes the row over instead of failing on the
+// unique path, so the apply succeeds and the row carries the ingress owner.
 func TestApplyTakesOverSiteRowCreatedConcurrently(t *testing.T) {
-	setupEnv(t)
+	env := setupEnv(t)
 	ing := newIngress("racy", "racy.example.com")
-	sitePath, err := config.ResolveConfPathInDir("sites-available", SiteName(ing.Name))
-	require.NoError(t, err)
-
-	db := model.UseDB()
-	raced := false
-	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("test:race_site_row", func(d *gorm.DB) {
-		site, ok := d.Statement.Dest.(*model.Site)
-		if raced || !ok || site.Path != sitePath {
-			return
-		}
-		raced = true
-		now := time.Now()
-		require.NoError(t, d.Session(&gorm.Session{NewDB: true}).
-			Exec("INSERT INTO sites (path, created_at, updated_at) VALUES (?, ?, ?)", sitePath, now, now).Error)
-	}))
-	t.Cleanup(func() { _ = db.Callback().Create().Remove("test:race_site_row") })
+	sitePath := env.path("sites-available", SiteName(ing.Name))
+	// The row exists before the first apply, as if the site checker had
+	// created it from the file watcher report.
+	env.sites.setRow(sitePath, "", 0)
 
 	results, err := Apply(context.Background(), []*model.Ingress{ing}, ApplyOptions{})
 	require.NoError(t, err)
 	require.Len(t, results, 1)
-	require.True(t, raced, "the racing insert did not run")
 	assert.Empty(t, results[0].Error)
 
-	var rows []model.Site
-	require.NoError(t, db.Unscoped().Where("path = ?", sitePath).Find(&rows).Error)
-	require.Len(t, rows, 1)
-	assert.Equal(t, ManagedBy(ing.Name), rows[0].ManagedBy)
-	assert.Nil(t, rows[0].DeletedAt)
+	row, ok := env.sites.row(sitePath)
+	require.True(t, ok)
+	assert.Equal(t, ManagedBy(ing.Name), row.ManagedBy)
+	assert.Equal(t, 1, env.sites.count(), "the take-over reuses the row")
+}
+
+// A node action failure keeps the apply semantics: the item fails with the
+// render reason and the error wraps the node failure, like the controller
+// write it replaced.
+func TestApplySiteRowFailureUsesRenderReason(t *testing.T) {
+	env := setupEnv(t)
+	env.sites.upsertErr = errors.New("node module unavailable")
+
+	ing := newIngress("row-fail", "row-fail.example.com")
+	res := runBatch(context.Background(), []*model.Ingress{ing}, nil, nil, false)
+	result := res.applies[ing.Name]
+	require.NotNil(t, result)
+	assert.True(t, result.failed)
+	assert.Equal(t, applyReasonRenderFailed, result.Reason)
+	assert.Contains(t, result.Error, "record site")
+	assert.Contains(t, result.Error, "node module unavailable")
+}
+
+// A node failure while reading the ownership row fails the item with the
+// render reason, exactly like a controller read failure did.
+func TestApplySiteRowReadFailureUsesRenderReason(t *testing.T) {
+	env := setupEnv(t)
+	env.sites.getErr = errors.New("node module unavailable")
+	ing := newIngress("row-read", "row-read.example.com")
+	// The site file must exist for the ownership read to run.
+	require.NoError(t, os.WriteFile(env.path("sites-available", SiteName(ing.Name)), []byte("server {}\n"), 0o644))
+
+	res := runBatch(context.Background(), []*model.Ingress{ing}, nil, nil, false)
+	result := res.applies[ing.Name]
+	require.NotNil(t, result)
+	assert.True(t, result.failed)
+	assert.Equal(t, applyReasonRenderFailed, result.Reason)
+	assert.Contains(t, result.Error, "node module unavailable")
+}
+
+// A failed site-row delete keeps the remove semantics of the controller
+// delete: the item fails with the render reason and the file removal stands.
+func TestRemoveSiteRowFailureUsesRenderReason(t *testing.T) {
+	env := setupEnv(t)
+	ing := newIngress("row-del", "row-del.example.com")
+	_, err := Apply(context.Background(), []*model.Ingress{ing}, ApplyOptions{})
+	require.NoError(t, err)
+	env.sites.deleteErr = errors.New("node module unavailable")
+
+	err = Remove(context.Background(), []*model.Ingress{ing})
+	requireCode(t, err, ErrApplyFailed)
+	require.ErrorContains(t, err, "delete site row")
+	require.ErrorContains(t, err, "node module unavailable")
+	assert.False(t, env.exists("sites-available", "ingress-row-del"))
+}
+
+// A row of another owner is not the ingress's to delete: the removal keeps it
+// and leaves it for its owner.
+func TestRemoveKeepsSiteRowOfAnotherOwner(t *testing.T) {
+	env := setupEnv(t)
+	ing := newIngress("owned-row", "owned-row.example.com")
+	_, err := Apply(context.Background(), []*model.Ingress{ing}, ApplyOptions{})
+	require.NoError(t, err)
+	sitePath := env.path("sites-available", "ingress-owned-row")
+	env.sites.setRow(sitePath, "ingress:someone-else", 0)
+
+	require.NoError(t, Remove(context.Background(), []*model.Ingress{ing}))
+	row, ok := env.sites.row(sitePath)
+	require.True(t, ok)
+	assert.Equal(t, "ingress:someone-else", row.ManagedBy)
 }

@@ -296,6 +296,66 @@ func TestProtocolRejectsUnsafeNodeKey(t *testing.T) {
 	require.NoDirExists(t, filepath.Join(fixture.base, "outside"))
 }
 
+// The site-row actions carry the ingress apply's row writes over the
+// protocol: upsert creates the row, get reads it, delete removes it only for
+// its owner, and a missing row reports the stable not-found code.
+func TestProtocolSiteRowActions(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	fixture.env[envWorker] = "1"
+	const path = "sites-available/ingress-demo"
+
+	upsert := requestLine(t, "sites.upsert", map[string]any{
+		"node_key":     "7",
+		"path":         path,
+		"namespace_id": 5,
+		"managed_by":   "ingress:demo",
+	})
+	get := requestLine(t, "sites.get_by_path", map[string]any{"node_key": "7", "path": path})
+	deleteOther := requestLine(t, "sites.delete_by_path", map[string]any{
+		"node_key": "7", "path": path, "managed_by": "ingress:other",
+	})
+	deleteOwn := requestLine(t, "sites.delete_by_path", map[string]any{
+		"node_key": "7", "path": path, "managed_by": "ingress:demo",
+	})
+
+	responses := runProtocol(t, fixture.workerGetenv, upsert, get, deleteOther, get, deleteOwn, get)
+	require.Len(t, responses, 6)
+
+	require.Equal(t, true, responses[0]["ok"], responses[0])
+	require.EqualValues(t, path, responses[0]["path"])
+	require.NotZero(t, responses[0]["id"])
+
+	require.Equal(t, true, responses[1]["ok"], responses[1])
+	site := responses[1]["site"].(map[string]any)
+	require.EqualValues(t, path, site["path"])
+	require.EqualValues(t, 5, site["namespace_id"])
+	require.Equal(t, "ingress:demo", site["managed_by"])
+
+	require.Equal(t, true, responses[2]["ok"], responses[2])
+	require.EqualValues(t, 0, responses[2]["deleted"], "another owner's row survives")
+
+	require.Equal(t, true, responses[3]["ok"], responses[3])
+
+	require.Equal(t, true, responses[4]["ok"], responses[4])
+	require.EqualValues(t, 1, responses[4]["deleted"])
+
+	require.Equal(t, false, responses[5]["ok"], responses[5])
+	require.Equal(t, "site_not_found", responses[5]["code"])
+}
+
+func TestProtocolSiteGetReportsMissingRow(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	line := requestLine(t, "sites.get_by_path", map[string]any{
+		"node_key": "7",
+		"path":     "sites-available/missing",
+	})
+	responses := runProtocol(t, fixture.getenv, line)
+	require.Len(t, responses, 1)
+	require.Equal(t, false, responses[0]["ok"], responses[0])
+	require.Equal(t, "site_not_found", responses[0]["code"])
+	require.Contains(t, responses[0]["error"], "site not found")
+}
+
 func TestProtocolRequiresNodeDatabaseRoot(t *testing.T) {
 	fixture := newProtocolFixture(t)
 	getenv := func(key string) string {

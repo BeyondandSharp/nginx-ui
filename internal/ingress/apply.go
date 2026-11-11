@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/config"
+	"github.com/0xJacky/Nginx-UI/internal/modules/nginxmanagement/ingresssite"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/site"
 	"github.com/0xJacky/Nginx-UI/internal/upstream"
@@ -19,8 +20,30 @@ import (
 	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/logger"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
+
+// SiteRowStore is the node-owned site-row client the apply path writes
+// through. The node database owns the rows and ingresssite.Client is the
+// production implementation; the apply path never falls back to a controller
+// site table.
+type SiteRowStore interface {
+	UpsertSite(ctx context.Context, path string, namespaceID uint64, managedBy string) (ingresssite.Site, error)
+	DeleteSite(ctx context.Context, path, managedBy string) (int64, error)
+	GetSite(ctx context.Context, path string) (ingresssite.Site, error)
+}
+
+// siteRows is the site-row client of the apply path. It is a variable so
+// tests inject a fake without a running node module.
+var siteRows SiteRowStore = ingresssite.Default()
+
+// SetSiteRowStore replaces the site-row client and returns a restore function.
+// It exists for tests that run the ingress store without a node module, such
+// as the module API tests; production code leaves the node client in place.
+func SetSiteRowStore(store SiteRowStore) (restore func()) {
+	previous := siteRows
+	siteRows = store
+	return func() { siteRows = previous }
+}
 
 // Reasons of the ConfigApplied condition.
 const (
@@ -175,7 +198,7 @@ func runBatch(ctx context.Context, applies, removes []*model.Ingress, certStates
 	// create the file between the check and the write.
 	active := prepared[:0]
 	for _, item := range prepared {
-		if err := checkSiteOwnership(item.ing.Name, item.sitePath); err != nil {
+		if err := checkSiteOwnership(ctx, item.ing.Name, item.sitePath, item.ing.NamespaceID); err != nil {
 			item.result.fail(applyReasonRenderFailed, err)
 			continue
 		}
@@ -216,8 +239,8 @@ func runBatch(ctx context.Context, applies, removes []*model.Ingress, certStates
 	}
 
 	if !tx.changed() && !dryRun {
-		finishApplied(prepared)
-		finishRemoved(removing)
+		finishApplied(ctx, prepared)
+		finishRemoved(ctx, removing)
 		return res
 	}
 
@@ -256,8 +279,8 @@ func runBatch(ctx context.Context, applies, removes []*model.Ingress, certStates
 	}
 
 	tx.rescan()
-	finishApplied(prepared)
-	finishRemoved(removing)
+	finishApplied(ctx, prepared)
+	finishRemoved(ctx, removing)
 	for _, item := range prepared {
 		if item.changed {
 			res.changed = append(res.changed, item)
@@ -391,11 +414,13 @@ func loadNamespace(id uint64) (*model.Namespace, error) {
 }
 
 // checkSiteOwnership refuses to overwrite a site file that does not belong
-// to the ingress. A file is ours when its site row is managed by the ingress,
-// or, when the row is missing (a crash between the write and the row upsert)
-// or unmanaged (a row the site list backfilled for the file meanwhile), when
-// it starts with the ingress marker. A backfilled row is claimed right away.
-func checkSiteOwnership(name, sitePath string) error {
+// to the ingress. A file is ours when its node-owned site row is managed by
+// the ingress, or, when the row is missing (a crash between the write and the
+// row upsert) or unmanaged (a row the site list backfilled for the file
+// meanwhile), when it starts with the ingress marker. A backfilled row is
+// claimed right away through the node upsert, which also assigns the ingress
+// namespace the finished apply would set.
+func checkSiteOwnership(ctx context.Context, name, sitePath string, namespaceID uint64) error {
 	exists, err := nginx.EntryExists(sitePath)
 	if err != nil {
 		return err
@@ -407,18 +432,17 @@ func checkSiteOwnership(name, sitePath string) error {
 		content, err := nginx.ReadFile(sitePath)
 		return err == nil && strings.HasPrefix(string(content), siteHeaderPrefix+name+"\n")
 	}
-	var site model.Site
-	err = model.UseDB().Where("path = ?", sitePath).First(&site).Error
+	site, err := siteRows.GetSite(ctx, sitePath)
 	switch {
 	case err == nil:
 		if site.ManagedBy == ManagedBy(name) {
 			return nil
 		}
 		if site.ManagedBy == "" && hasMarker() {
-			return model.UseDB().Model(&model.Site{}).Where("id = ?", site.ID).
-				Update("managed_by", ManagedBy(name)).Error
+			_, err := siteRows.UpsertSite(ctx, sitePath, namespaceID, ManagedBy(name))
+			return err
 		}
-	case errors.Is(err, gorm.ErrRecordNotFound):
+	case errors.Is(err, ingresssite.ErrSiteNotFound):
 		if hasMarker() {
 			return nil
 		}
@@ -596,10 +620,11 @@ func removeItem(tx *fileTxn, item *preparedItem, claimed map[string]string, dryR
 	return nil
 }
 
-// finishApplied records the generated site rows of the applied items.
-func finishApplied(items []*preparedItem) {
+// finishApplied records the generated site rows of the applied items on the
+// node that owns them.
+func finishApplied(ctx context.Context, items []*preparedItem) {
 	for _, item := range items {
-		if err := upsertSiteRow(item); err != nil {
+		if err := upsertSiteRow(ctx, item); err != nil {
 			item.result.fail(applyReasonRenderFailed, fmt.Errorf("record site: %w", err))
 			continue
 		}
@@ -607,35 +632,23 @@ func finishApplied(items []*preparedItem) {
 	}
 }
 
-// finishRemoved deletes the generated site rows of the removed items.
-func finishRemoved(items []*preparedItem) {
+// finishRemoved deletes the generated site rows of the removed items from the
+// node that owns them.
+func finishRemoved(ctx context.Context, items []*preparedItem) {
 	for _, item := range items {
-		err := model.UseDB().Unscoped().
-			Where("path = ? AND managed_by = ?", item.sitePath, ManagedBy(item.ing.Name)).
-			Delete(&model.Site{}).Error
-		if err != nil {
+		if _, err := siteRows.DeleteSite(ctx, item.sitePath, ManagedBy(item.ing.Name)); err != nil {
 			item.result.fail(applyReasonRenderFailed, fmt.Errorf("delete site row: %w", err))
 		}
 	}
 }
 
-// upsertSiteRow creates or takes over the sites row of the generated site in
-// one statement. A lookup followed by an insert would race the site checker,
-// which creates the row (FirstOrCreate) as soon as the file watcher reports
-// the new enabled site, and the insert then fails on the unique path.
-func upsertSiteRow(item *preparedItem) error {
-	return model.UseDB().Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "path"}},
-		DoUpdates: clause.Assignments(map[string]any{
-			"deleted_at":   nil,
-			"namespace_id": item.ing.NamespaceID,
-			"managed_by":   ManagedBy(item.ing.Name),
-		}),
-	}).Create(&model.Site{
-		Path:        item.sitePath,
-		NamespaceID: item.ing.NamespaceID,
-		ManagedBy:   ManagedBy(item.ing.Name),
-	}).Error
+// upsertSiteRow creates or takes over the node-owned site row of the generated
+// site in one action. The node mirrors the controller upsert by path, so a row
+// the site checker created meanwhile is taken over instead of failing on the
+// unique path.
+func upsertSiteRow(ctx context.Context, item *preparedItem) error {
+	_, err := siteRows.UpsertSite(ctx, item.sitePath, item.ing.NamespaceID, ManagedBy(item.ing.Name))
+	return err
 }
 
 // fileTxn records how to undo every file change of a batch.

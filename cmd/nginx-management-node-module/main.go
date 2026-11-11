@@ -23,6 +23,12 @@
 //     key and the schema stay in place.
 //   - site.snapshot: return the node-owned site, stream, access-list and
 //     upstream records as stable, content-free JSON for a controller reader.
+//   - sites.upsert: create or take over the site row of a path, restoring a
+//     soft-deleted row and assigning namespace_id and managed_by.
+//   - sites.delete_by_path: unscoped-delete the site row of a path when its
+//     managed_by matches.
+//   - sites.get_by_path: return the site row of a path, or a site_not_found
+//     error code.
 //
 // Failures return {"ok":false,"error":"..."} and never panic.
 package main
@@ -32,6 +38,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -131,6 +138,12 @@ func (h *nodeHandler) handle(ctx context.Context, req request) (response any) {
 		return h.handleReset(ctx, req.Params)
 	case "site.snapshot":
 		return h.handleSiteSnapshot(ctx, req.Params)
+	case "sites.upsert":
+		return h.handleSiteUpsert(ctx, req.Params)
+	case "sites.delete_by_path":
+		return h.handleSiteDeleteByPath(ctx, req.Params)
+	case "sites.get_by_path":
+		return h.handleSiteGetByPath(ctx, req.Params)
 	default:
 		return failure("unsupported action " + req.Action)
 	}
@@ -279,6 +292,68 @@ func (h *nodeHandler) handleSiteSnapshot(ctx context.Context, params map[string]
 	return snapshot
 }
 
+// handleSiteUpsert creates or takes over the node-owned site row of a path.
+func (h *nodeHandler) handleSiteUpsert(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	var payload nodeserver.SiteUpsertParams
+	if err := decodeParams(params, &payload); err != nil {
+		return failure("decode sites.upsert payload: " + err.Error())
+	}
+	result, err := store.UpsertSite(ctx, payload)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
+}
+
+// handleSiteDeleteByPath deletes the node-owned site row of a path when its
+// managed_by matches.
+func (h *nodeHandler) handleSiteDeleteByPath(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	result, err := store.DeleteSiteByPath(ctx, stringParam(params, "path"), stringParam(params, "managed_by"))
+	if err != nil {
+		return failure(err.Error())
+	}
+	return result
+}
+
+// handleSiteGetByPath returns the node-owned site row of a path. A missing row
+// is reported with a stable code so a controller client can distinguish it
+// from a module failure.
+func (h *nodeHandler) handleSiteGetByPath(ctx context.Context, params map[string]any) any {
+	nodeKey, err := h.bind(params)
+	if err != nil {
+		return failure(err.Error())
+	}
+	store, err := h.storeFor(nodeKey)
+	if err != nil {
+		return failure(err.Error())
+	}
+	result, err := store.GetSiteByPath(ctx, stringParam(params, "path"))
+	if err != nil {
+		envelope := failure(err.Error())
+		if errors.Is(err, nodeserver.ErrSiteNotFound) {
+			envelope["code"] = nodeserver.CodeSiteNotFound
+		}
+		return envelope
+	}
+	return result
+}
+
 // handleReset removes the node-owned records. It is a test and debug action.
 func (h *nodeHandler) handleReset(ctx context.Context, params map[string]any) any {
 	nodeKey, err := h.bind(params)
@@ -335,6 +410,17 @@ func httpParams(params map[string]any) moduleapi.Params {
 		Legacy:            boolParam(params, "legacy"),
 		User:              uint64Param(params, "user"),
 	}
+}
+
+// decodeParams maps the generic action payload onto a typed struct. The
+// payload already travelled as JSON, so it is marshalled again instead of
+// switching on every field type.
+func decodeParams(params map[string]any, out any) error {
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
 }
 
 // stringParam reads a string parameter.
