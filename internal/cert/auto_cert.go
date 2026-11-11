@@ -43,6 +43,12 @@ func AutoCert() {
 	for _, certModel := range autoCertList {
 		autoCert(certModel)
 	}
+	// The controller-row loop above stays authoritative for every seeded record
+	// (ARI for short-lived certificates, otherwise the remaining-validity
+	// threshold). The node-only pass renews the certificates that exist only in
+	// a node database through the node-side threshold plan and skips every
+	// record that still has a controller row.
+	autoCertNodeOnlyPass()
 	logger.Info("AutoCert Worker End")
 }
 

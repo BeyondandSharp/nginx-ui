@@ -17,6 +17,11 @@
 //     the current HTTP surface keeps addressing records by integer id
 //     (decision D2B). The external identity uid is preserved, and node_key
 //     records the node the record was read from.
+//   - ListAutoCert scans the module-side auto_cert filter page by page and maps
+//     every auto-cert record of the node, dropping a record whose auto_cert
+//     state is not enabled should the module ignore the filter. It has the same
+//     activation and seed sequence as List and returns an empty, never nil,
+//     slice.
 //   - Get resolves one record by its transitional legacy id through certs.get,
 //     rejects a zero id and reports a missing record as ErrNotFound.
 //   - Export resolves one record by its transitional legacy id through
@@ -48,10 +53,13 @@
 //
 // # Renewal
 //
-// The certificate renewal cron still enumerates controller certificate rows.
-// A certificate created or modified through these actions therefore lives only
-// on the node and is not auto-renewed until the renewal migration lands; this
-// package does not write a controller row to bridge that gap.
+// ListAutoCert reads every auto-cert record of a node through the module-side
+// certs.list auto_cert filter, page by page. The certificate renewal cron uses
+// it for the node-only renewal pass: records without a controller certificate
+// row are planned and renewed through the node module by package noderenewal,
+// while records that a controller row covers stay with the controller ARI and
+// remaining-validity loop. The node-side decision is threshold-based and has no
+// ARI schedule. This package never writes a controller row to bridge that gap.
 //
 // # Pagination total
 //

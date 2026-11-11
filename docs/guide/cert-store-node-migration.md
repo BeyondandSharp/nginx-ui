@@ -144,9 +144,12 @@ Landed on the current branch:
   `POST /api/certs` and `POST /api/certs/:id` call `certs.create`/`certs.update`
   (record plus optional PEM pair, atomic bounded writes, per-node legacy-id
   allocation) and return the controller API shape for the local node. The
-  renewal cron still enumerates controller rows, so newly created node-only
-  records are not auto-renewed until that migration; import and self-signed
-  creation still use the controller artifact.
+  renewal cron now has a node-only pass: after the controller-row loop it scans
+  the local node and every enabled runtime node with `certs.list` (auto_cert),
+  skips records covered by a controller row, plans due state with
+  `renewal.plan` (threshold-based, no ARI for node-only records) and dispatches
+  `renewal.run` per due record. Import and self-signed creation still use the
+  controller artifact.
 - **D1B engine**: `cert-store-node` now performs ACME renewal itself with
   lego v5. `renewal.run` receives a scoped capability (account key and
   registration, CA/proxy, HTTP-01 port or DNS-01 provider and env, bundle,

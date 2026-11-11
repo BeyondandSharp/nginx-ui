@@ -16,7 +16,13 @@ import (
 // the cert-store-node module on the node that owns each certificate; the job
 // never runs an ACME client in the controller. A certificate whose module or
 // seeded record is missing fails with a clear error instead of falling back to
-// the controller ACME paths. Self-signed renewal has its own job.
+// the controller ACME paths.
+//
+// After that controller-row loop, cert.AutoCert also runs the node-only renewal
+// pass: it lists the auto-cert records of the local full core and of every
+// enabled runtime node, skips the records a controller row already covers, and
+// renews the due ones through the node-side threshold plan. Self-signed renewal
+// has its own job.
 func setupAutoCertJob(scheduler gocron.Scheduler) (gocron.Job, error) {
 	job, err := scheduler.NewJob(gocron.DurationJob(30*time.Minute),
 		gocron.NewTask(cert.AutoCert),

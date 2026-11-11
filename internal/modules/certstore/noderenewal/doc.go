@@ -58,4 +58,25 @@
 // controller only updates its transitional read-model certificate row (status,
 // last attempt, last error) after the action returns, and keeps its
 // notifications and certificate log.
+//
+// # Node-only records
+//
+// A certificate created through the node-served add route lives only in the node
+// database: the controller holds no certificate row for it. Plan runs the
+// module renewal.plan action for one node and reports which records are due.
+// The node plan is threshold-based; it has no ARI schedule, so the controller
+// keeps the ARI decision for the certificates it still owns. The automatic
+// renewal cron runs Plan after its controller-row loop and skips every node
+// record that a controller row already covers, which keeps the seeded records
+// on the ARI/threshold path and avoids a double renewal.
+//
+// RenewRecord dispatches renewal.run for one listed node record. Unlike Renew it
+// does not seed the record from a controller row and does not migrate controller
+// material: the node record must already exist and carry the material the
+// renewal resumes. It addresses the record by uid, legacy id or filename,
+// derives the capability from the record payload (falling back to the default
+// controller ACME account when the payload names none) and passes the node
+// database sealing key derived for that node. A missing module, missing record
+// or missing material is returned as a per-record error; there is no controller
+// row or controller ACME fallback.
 package noderenewal
