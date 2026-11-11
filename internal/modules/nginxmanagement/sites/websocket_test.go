@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	urlpkg "net/url"
 	"strings"
 	"testing"
 	"time"
@@ -68,10 +69,21 @@ func startSiteNavigationServerFor(t *testing.T, hideSecrets bool) (string, <-cha
 
 // dialSiteNavigation connects and reads the initial message itself, then keeps
 // reading in the background, forwarding data messages and ping notifications.
-func dialSiteNavigation(t *testing.T, url string, answerPings bool) (*websocket.Conn, <-chan ServerMessage, <-chan struct{}) {
+// The connection is dialed with the origin of its own server so handlers using
+// the shared upgrader accept it.
+func dialSiteNavigation(t *testing.T, url string, answerPings bool) (*websocket.Conn, ServerMessage, <-chan ServerMessage, <-chan struct{}) {
 	t.Helper()
 
-	ws, _, err := websocket.DefaultDialer.Dial(url, nil)
+	header := http.Header{}
+	if parsed, err := urlpkg.Parse(url); err == nil {
+		scheme := "http"
+		if parsed.Scheme == "wss" {
+			scheme = "https"
+		}
+		header.Set("Origin", scheme+"://"+parsed.Host)
+	}
+
+	ws, _, err := websocket.DefaultDialer.Dial(url, header)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +120,7 @@ func dialSiteNavigation(t *testing.T, url string, answerPings bool) (*websocket.
 		}
 	}()
 
-	return ws, messages, pings
+	return ws, initial, messages, pings
 }
 
 func waitForSessionEnd(t *testing.T, sessions <-chan *websocket.Conn, reason string) {
@@ -143,7 +155,7 @@ func TestSiteNavigationWebSocketDropsPeerThatStopsAnsweringPings(t *testing.T) {
 func TestSiteNavigationWebSocketKeepsResponsivePeer(t *testing.T) {
 	cfg := useShortKeepalive(t)
 	url, sessions := startSiteNavigationServer(t)
-	ws, messages, pings := dialSiteNavigation(t, url, true)
+	ws, _, messages, pings := dialSiteNavigation(t, url, true)
 	conn := <-sessions
 
 	idlePings := int(2*cfg.PongWait/cfg.PingPeriod) + 1

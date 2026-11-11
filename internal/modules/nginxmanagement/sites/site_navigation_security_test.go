@@ -73,8 +73,8 @@ func receiveSiteUpdate(t *testing.T, messages <-chan ServerMessage) ServerMessag
 func TestSiteNavigationFeedHidesProbeHeadersFromReadOnlyTokens(t *testing.T) {
 	readOnlyURL, _ := startSiteNavigationServerFor(t, true)
 	adminURL, _ := startSiteNavigationServerFor(t, false)
-	_, readOnlyMessages, _ := dialSiteNavigation(t, readOnlyURL, true)
-	_, adminMessages, _ := dialSiteNavigation(t, adminURL, true)
+	_, _, readOnlyMessages, _ := dialSiteNavigation(t, readOnlyURL, true)
+	_, _, adminMessages, _ := dialSiteNavigation(t, adminURL, true)
 
 	site := siteWithProbeHeader()
 	wsManager.BroadcastUpdate([]*sitecheck.SiteInfo{site})

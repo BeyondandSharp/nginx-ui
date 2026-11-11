@@ -67,8 +67,8 @@ dispatches the claimed prefixes to the node module, and a missing module answers
    the controller site index or writes the controller tables, and the local
    navigation view uses the node-owned set. A runtime navigation read calls
    `navigation.list` on the node module (inventory + URL probes) and needs no
-   controller site ids; the navigation websocket still uses the controller-side
-   feed.
+   controller site ids; the navigation websocket polls the same node action for
+   a runtime view (initial snapshot, interval updates, refresh).
 3. **Ingress writes** - done for the record: ingress apply writes node-owned
    site rows through the `nginx-management-node` `sites.upsert` / `sites.delete_by_path`
    / `sites.get_by_path` actions on the local node, and no controller

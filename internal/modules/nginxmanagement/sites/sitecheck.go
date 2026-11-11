@@ -63,9 +63,8 @@ var siteNavigationLocal = func() []*sitecheck.SiteInfo {
 // path. The runtime read needs no controller site-id filter: the node's enabled
 // site set is already the scope.
 //
-// The site navigation websocket (websocket.go) still filters its controller
-// side runtime feed by targeted site ids; moving that stream to the node module
-// is a separate step.
+// The site navigation websocket (websocket.go) follows the same split and polls
+// the node module for a runtime view.
 func GetSiteNavigation(c *gin.Context) {
 	node, client, err := siteNavigationTarget(c)
 	if err != nil {

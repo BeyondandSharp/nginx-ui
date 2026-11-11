@@ -8,10 +8,10 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
-	"github.com/0xJacky/Nginx-UI/internal/nodescope"
 	"github.com/0xJacky/Nginx-UI/internal/sitecheck"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
+	"github.com/uozi-tech/cosy"
 	"github.com/uozi-tech/cosy/logger"
 )
 
@@ -105,17 +105,23 @@ var wsManager = &WSManager{
 	connections: make(map[*websocket.Conn]*WSClient),
 }
 
+// newWSClient wraps one connection with the serialized write queue shared by
+// every site navigation session.
+func newWSClient(conn *websocket.Conn, hideSecrets bool) *WSClient {
+	return &WSClient{
+		conn:        conn,
+		send:        make(chan interface{}, 16),
+		hideSecrets: hideSecrets,
+	}
+}
+
 // AddConnection adds a WebSocket connection to the manager. Passing an allowed
 // site-id map scopes broadcasts to those sites; omitting it keeps the legacy
 // unscoped behavior used by tests.
 func (wm *WSManager) AddConnection(conn *websocket.Conn, hideSecrets bool, allowed ...map[uint64]struct{}) *WSClient {
 	wm.mutex.Lock()
 	defer wm.mutex.Unlock()
-	client := &WSClient{
-		conn:        conn,
-		send:        make(chan interface{}, 16),
-		hideSecrets: hideSecrets,
-	}
+	client := newWSClient(conn, hideSecrets)
 	if len(allowed) > 0 {
 		client.scoped = true
 		client.allowedSiteIDs = allowed[0]
@@ -178,25 +184,40 @@ func InitWebSocketNotifications() {
 	})
 }
 
+// siteNavigationService returns the local site-check service. The websocket
+// handler reads it through this seam so a test can serve the local path without
+// the process-wide service.
+var siteNavigationService = func() *sitecheck.Service {
+	return sitecheck.GetService()
+}
+
 // SiteNavigationWebSocket handles WebSocket connections for real-time site status updates
 func SiteNavigationWebSocket(c *gin.Context) {
+	// Resolve the target before the upgrade so a runtime node whose agent is
+	// unavailable still gets a regular HTTP error instead of a broken socket.
+	node, client, err := siteNavigationTarget(c)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+
 	conn, err := wsutil.Upgrade(c)
 	if err != nil {
 		logger.Error("WebSocket upgrade failed:", err)
 		return
 	}
 
-	// The local view needs no controller site-id filter; the site-check service
-	// is already local. A runtime node view keeps its targeted-site filter until
-	// the runtime navigation read moves to the node module.
-	nodeID, runtime := nodescope.RuntimeNodeID(c)
-	var allowed []map[uint64]struct{}
-	if runtime {
-		allowed = append(allowed, nodescope.AllowedSiteIDs(nodeID, true))
-	}
-
+	hideSecrets := internalmcp.IsReadOnlyServiceTokenRequest(c)
 	logger.Info("Site navigation WebSocket connection established")
-	serveSiteNavigation(conn, sitecheck.GetService(), internalmcp.IsReadOnlyServiceTokenRequest(c), allowed...)
+	if node == nil && client == nil {
+		// The local site-check service already is the local node's view, so it
+		// needs no controller site-id filter.
+		serveSiteNavigation(conn, siteNavigationService(), hideSecrets)
+	} else {
+		// A runtime node owns its nginx tree and network path, so its navigation
+		// comes from the node module instead of the controller site-check feed.
+		serveRuntimeSiteNavigation(conn, node, client, hideSecrets)
+	}
 	logger.Info("Site navigation WebSocket connection closed")
 }
 
