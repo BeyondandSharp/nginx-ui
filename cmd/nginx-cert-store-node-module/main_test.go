@@ -21,6 +21,7 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/modules/certnode"
 	"github.com/0xJacky/Nginx-UI/internal/nodedb"
+	"github.com/0xJacky/Nginx-UI/internal/nodedb/certshard"
 )
 
 // testNodeKey is the node key used by the protocol tests.
@@ -690,4 +691,227 @@ func TestModuleDeleteWithoutAllowedRootsKeepsFiles(t *testing.T) {
 	if _, err := os.Stat(certPath); err != nil {
 		t.Fatalf("recorded file was removed by a record-only delete: %v", err)
 	}
+}
+
+// createRecordParams builds one certs.create/certs.update record object.
+func createRecordParams(certificatePath, keyPath string) map[string]any {
+	return map[string]any{
+		"name":                     "create.example.com",
+		"filename":                 "create.example.com.conf",
+		"ssl_certificate_path":     certificatePath,
+		"ssl_certificate_key_path": keyPath,
+		"domains":                  []string{"create.example.com"},
+		"auto_cert":                1,
+		"challenge_method":         "http01",
+		"profile":                  "shortlived",
+		"key_type":                 "P256",
+		"issue_node_id":            7,
+		"sync_node_ids":            []uint64{7},
+	}
+}
+
+// createParams wraps a record into the certs.create parameter map.
+func createParams(record map[string]any) map[string]any {
+	return map[string]any{"node_key": testNodeKey, "record": record}
+}
+
+// writePairParams adds the PEM pair and allowed roots to a create/update map.
+func writePairParams(params map[string]any, certificatePEM, keyPEM []byte, roots ...string) map[string]any {
+	params["certificate_pem"] = string(certificatePEM)
+	params["key_pem"] = string(keyPEM)
+	params["allowed_roots"] = roots
+	return params
+}
+
+// moduleCertificate returns the certificate object of an action response.
+func moduleCertificate(t *testing.T, response map[string]any) map[string]any {
+	t.Helper()
+	requireModuleOK(t, response)
+	certificate, ok := response["certificate"].(map[string]any)
+	if !ok {
+		t.Fatalf("response has no certificate: %v", response)
+	}
+	return certificate
+}
+
+// TestModuleCreateAndUpdate proves the certs.create and certs.update protocol
+// actions: generated identity and legacy id, atomic file writes, metadata and
+// file updates, and the stable not-found code. The responses never carry the
+// certificate or key bytes.
+func TestModuleCreateAndUpdate(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "module-data")
+	setModuleEnv(t, root, testNodeKey, "")
+	t.Setenv(envWorker, "1")
+	_, _, certificatePEM, keyPEM := writeTestExportPair(t)
+
+	dir := t.TempDir()
+	firstCertificatePath := filepath.Join(dir, "first.pem")
+	firstKeyPath := filepath.Join(dir, "first.key")
+	secondCertificatePath := filepath.Join(dir, "second.pem")
+	secondKeyPath := filepath.Join(dir, "second.key")
+
+	metadataRecord := createRecordParams("/etc/nginx/ssl/metadata.pem", "/etc/nginx/ssl/metadata.key")
+	filesRecord := createRecordParams(firstCertificatePath, firstKeyPath)
+	updateRecord := createRecordParams(firstCertificatePath, firstKeyPath)
+	updateRecord["name"] = "updated.example.com"
+	updateRecord["domains"] = []string{"updated.example.com", "www.updated.example.com"}
+	updateRecord["auto_cert"] = 2
+	updateRecord["challenge_method"] = "dns01"
+	updateRecord["payload"] = map[string]any{"enable_common_name": true}
+	updateFilesRecord := createRecordParams(secondCertificatePath, secondKeyPath)
+	updateFilesRecord["name"] = "updated.example.com"
+
+	input := strings.Join([]string{
+		moduleRequest(t, "certs.create", createParams(metadataRecord)),
+		moduleRequest(t, "certs.create", writePairParams(createParams(filesRecord), certificatePEM, keyPEM, dir)),
+		moduleRequest(t, "certs.update", map[string]any{"node_key": testNodeKey, "legacy_id": 2, "record": updateRecord}),
+		moduleRequest(t, "certs.update", writePairParams(map[string]any{"node_key": testNodeKey, "legacy_id": 2, "record": updateFilesRecord}, certificatePEM, keyPEM, dir)),
+		moduleRequest(t, "certs.update", map[string]any{"node_key": testNodeKey, "uid": "33333333-3333-4333-8333-333333333333", "record": metadataRecord}),
+		moduleRequest(t, "certs.create", map[string]any{"node_key": testNodeKey, "record": createRecordParams("/etc/nginx/ssl/x.pem", "/etc/nginx/ssl/x.key"), "certificate_pem": "CERT"}),
+		moduleRequest(t, "certs.create", writePairParams(createParams(createRecordParams(filepath.Join(t.TempDir(), "x.pem"), filepath.Join(t.TempDir(), "x.key"))), certificatePEM, keyPEM, dir)),
+		moduleRequest(t, "certs.create", createParams(createRecordParams("/etc/nginx/ssl/third.pem", "/etc/nginx/ssl/third.key"))),
+		moduleRequest(t, "certs.list", map[string]any{"limit": 10}),
+	}, "\n")
+	responses := runModule(t, input)
+	if len(responses) != 9 {
+		t.Fatalf("got %d responses, want 9", len(responses))
+	}
+
+	first := moduleCertificate(t, responses[0])
+	if first["legacy_id"] != float64(1) {
+		t.Fatalf("first create legacy_id = %v, want 1", first["legacy_id"])
+	}
+	firstUID, _ := first["uid"].(string)
+	if _, err := certshard.NormalizeUID(firstUID); err != nil {
+		t.Fatalf("first create uid = %q (err %v)", firstUID, err)
+	}
+	if files, ok := first["files"].([]any); ok && len(files) != 0 {
+		t.Fatalf("metadata create files = %v, want none", first["files"])
+	}
+
+	second := moduleCertificate(t, responses[1])
+	if second["legacy_id"] != float64(2) {
+		t.Fatalf("second create legacy_id = %v, want 2", second["legacy_id"])
+	}
+	secondUID, _ := second["uid"].(string)
+	for path, perm := range map[string]os.FileMode{
+		firstCertificatePath: 0o644,
+		firstKeyPath:         0o600,
+	} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatalf("stat written file %s: %v", path, err)
+		}
+		if info.Mode().Perm() != perm {
+			t.Fatalf("%s mode = %04o, want %04o", path, info.Mode().Perm(), perm)
+		}
+	}
+	if storedKey, err := os.ReadFile(firstKeyPath); err != nil || !bytes.Equal(storedKey, keyPEM) {
+		t.Fatalf("written key does not match the request (err %v)", err)
+	}
+
+	updated := moduleCertificate(t, responses[2])
+	if updated["uid"] != secondUID {
+		t.Fatalf("metadata update uid = %v, want %v", updated["uid"], secondUID)
+	}
+	if updated["legacy_id"] != float64(2) {
+		t.Fatalf("metadata update legacy_id = %v, want 2", updated["legacy_id"])
+	}
+	if updated["name"] != "updated.example.com" || updated["auto_cert"] != float64(2) {
+		t.Fatalf("metadata update = %v", updated)
+	}
+
+	withFiles := moduleCertificate(t, responses[3])
+	if withFiles["legacy_id"] != float64(2) || withFiles["uid"] != secondUID {
+		t.Fatalf("file update identity = %v/%v", withFiles["legacy_id"], withFiles["uid"])
+	}
+	fingerprint, _ := withFiles["fingerprint"].(string)
+	if len(fingerprint) != 64 {
+		t.Fatalf("file update fingerprint = %q, want a sha256 hex", fingerprint)
+	}
+	storedCertificate, err := os.ReadFile(secondCertificatePath)
+	if err != nil || !bytes.Equal(storedCertificate, certificatePEM) {
+		t.Fatalf("updated certificate file does not match the request (err %v)", err)
+	}
+	storedKey, err := os.ReadFile(secondKeyPath)
+	if err != nil || !bytes.Equal(storedKey, keyPEM) {
+		t.Fatalf("updated key file does not match the request (err %v)", err)
+	}
+	updatedFiles, _ := withFiles["files"].([]any)
+	if len(updatedFiles) != 2 {
+		t.Fatalf("file update left stale file metadata: %v", withFiles["files"])
+	}
+
+	requireModuleError(t, responses[4], "not found")
+	if responses[4]["code"] != certnode.CodeCertificateNotFound {
+		t.Fatalf("missing update code = %v, want %s", responses[4]["code"], certnode.CodeCertificateNotFound)
+	}
+	requireModuleError(t, responses[5], "must be supplied together")
+	requireModuleError(t, responses[6], "not under an allowed root")
+	third := moduleCertificate(t, responses[7])
+	if third["legacy_id"] != float64(3) {
+		t.Fatalf("third create legacy_id = %v, want 3", third["legacy_id"])
+	}
+	requireModuleOK(t, responses[8])
+	if responses[8]["count"] != float64(3) {
+		t.Fatalf("list count = %v, want 3", responses[8]["count"])
+	}
+
+	// No response may carry the certificate or the private key bytes.
+	rawResponses, err := json.Marshal(responses)
+	if err != nil {
+		t.Fatalf("marshal responses: %v", err)
+	}
+	if bytes.Contains(rawResponses, keyPEM) || bytes.Contains(rawResponses, certificatePEM) ||
+		strings.Contains(string(rawResponses), "BEGIN PRIVATE KEY") {
+		t.Fatalf("responses leak certificate material")
+	}
+	// The database and its WAL sidecar never hold the plaintext key.
+	for _, path := range []string{
+		filepath.Join(root, testNodeKey, "node.db"),
+		filepath.Join(root, testNodeKey, "node.db-wal"),
+	} {
+		data, readErr := os.ReadFile(path)
+		if os.IsNotExist(readErr) {
+			continue
+		}
+		if readErr != nil {
+			t.Fatalf("read %s: %v", path, readErr)
+		}
+		if bytes.Contains(data, keyPEM) || strings.Contains(string(data), "BEGIN PRIVATE KEY") {
+			t.Fatalf("plaintext private key found in %s", path)
+		}
+	}
+}
+
+// TestModuleCreateAndUpdateValidation covers the protocol-level validation of
+// the two new actions.
+func TestModuleCreateAndUpdateValidation(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "module-data")
+	setModuleEnv(t, root, testNodeKey, "")
+	t.Setenv(envWorker, "1")
+
+	withUID := createRecordParams("/etc/nginx/ssl/uid.pem", "/etc/nginx/ssl/uid.key")
+	withUID["uid"] = testUIDA
+	withLegacyID := createRecordParams("/etc/nginx/ssl/legacy.pem", "/etc/nginx/ssl/legacy.key")
+	withLegacyID["legacy_id"] = 5
+	noPaths := createRecordParams("", "")
+	updateRecord := createRecordParams("/etc/nginx/ssl/update.pem", "/etc/nginx/ssl/update.key")
+
+	input := strings.Join([]string{
+		moduleRequest(t, "certs.create", createParams(withUID)),
+		moduleRequest(t, "certs.create", createParams(withLegacyID)),
+		moduleRequest(t, "certs.create", createParams(noPaths)),
+		moduleRequest(t, "certs.update", map[string]any{"node_key": testNodeKey, "record": updateRecord}),
+		moduleRequest(t, "certs.create", map[string]any{"node_key": testNodeKey, "record": updateRecord, "mirror_node_key": "x"}),
+	}, "\n")
+	responses := runModule(t, input)
+	if len(responses) != 5 {
+		t.Fatalf("got %d responses, want 5", len(responses))
+	}
+	requireModuleError(t, responses[0], "record.uid")
+	requireModuleError(t, responses[1], "record.legacy_id")
+	requireModuleError(t, responses[2], "record.ssl_certificate_path")
+	requireModuleError(t, responses[3], "params.uid or params.legacy_id")
+	requireModuleOK(t, responses[4])
 }

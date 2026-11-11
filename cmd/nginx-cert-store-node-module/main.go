@@ -24,6 +24,21 @@
 //     controller integer id; uid stays the external identity. Records are
 //     matched by uid first and by filename when the uid is empty; material is
 //     sealed before it is stored and is never logged.
+//   - certs.create: create one node certificate record. Parameters are node_key,
+//     record {name, domains, filename, ssl_certificate_path,
+//     ssl_certificate_key_path, auto_cert, challenge_method, profile, key_type,
+//     issue_node_id, sync_node_ids, payload}, optional certificate_pem/key_pem
+//     and allowed_roots. The node generates the uid and allocates the next
+//     node-local legacy id from a metadata counter initialised from the highest
+//     stored payload.legacy_id. When the PEM pair is supplied it is validated,
+//     must match, and is written atomically under an allowed root. The response
+//     is the created CertView and never carries certificate or key bytes.
+//   - certs.update: replace the metadata of one record selected by uid or
+//     legacy_id. The record fields are a full-field update mirroring the HTTP
+//     modify route, the stored uid and legacy id are kept, and an optional PEM
+//     pair replaces the recorded files atomically under allowed_roots and
+//     refreshes the fingerprint and file metadata. A missing record reports the
+//     stable certificate_not_found code. The response is the updated CertView.
 //   - certs.list: list records with the filters uid, legacy_id, filename,
 //     name_like, status, auto_cert and issue_node_id plus limit, offset,
 //     order_by and desc. Every record carries uid and legacy_id.
@@ -141,6 +156,10 @@ func handle(ctx context.Context, req request, getenv func(string) string) (respo
 	switch req.Action {
 	case "certs.seed":
 		return actionSeed(ctx, req.Params, getenv)
+	case "certs.create":
+		return actionCreate(ctx, req.Params, getenv)
+	case "certs.update":
+		return actionUpdate(ctx, req.Params, getenv)
 	case "certs.list":
 		return actionList(ctx, req.Params, getenv)
 	case "certs.get":
@@ -190,6 +209,51 @@ func actionSeed(ctx context.Context, params map[string]any, getenv func(string) 
 		return failure(err.Error())
 	}
 	return report
+}
+
+// actionCreate inserts one node certificate record and returns its CertView.
+func actionCreate(ctx context.Context, params map[string]any, getenv func(string) string) any {
+	var request certnode.CreateRequest
+	if err := certnode.DecodeParams(params, &request); err != nil {
+		return failure(err.Error())
+	}
+	node, err := openNode(ctx, params, getenv)
+	if err != nil {
+		return failure(err.Error())
+	}
+	defer node.Close()
+	certificate, err := node.Create(ctx, request)
+	if err != nil {
+		return failure(err.Error())
+	}
+	return map[string]any{"ok": true, "certificate": certificate}
+}
+
+// actionUpdate replaces one node certificate record and returns its CertView. A
+// missing record is reported with the stable certificate_not_found code so the
+// controller can answer 404 without parsing the message.
+func actionUpdate(ctx context.Context, params map[string]any, getenv func(string) string) any {
+	var request certnode.UpdateRequest
+	if err := certnode.DecodeParams(params, &request); err != nil {
+		return failure(err.Error())
+	}
+	node, err := openNode(ctx, params, getenv)
+	if err != nil {
+		return failure(err.Error())
+	}
+	defer node.Close()
+	certificate, err := node.Update(ctx, request)
+	if err != nil {
+		if certnode.IsNotFound(err) {
+			return map[string]any{
+				"ok":    false,
+				"error": err.Error(),
+				"code":  certnode.CodeCertificateNotFound,
+			}
+		}
+		return failure(err.Error())
+	}
+	return map[string]any{"ok": true, "certificate": certificate}
 }
 
 // actionList returns one page of certificate records.

@@ -2,9 +2,13 @@ package certnode
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/nodedb/certshard"
 )
@@ -103,4 +107,95 @@ func newCertView(cert certshard.Cert) (CertView, error) {
 		return CertView{}, fmt.Errorf("certificate %s: %w", cert.UID, err)
 	}
 	return CertView{Cert: cert, LegacyID: legacy}, nil
+}
+
+// legacyIDCounterKey is the nodedb_meta key that stores the next legacy id of a
+// node. The cert-store shard has no legacy id column, so the counter lives in
+// the node base metadata next to node_key and format_version.
+const legacyIDCounterKey = "cert_legacy_id_next"
+
+// allocateLegacyID reserves the next node-local legacy id for certs.create. The
+// counter is read, advanced and written inside one immediate transaction, so
+// concurrent creates receive distinct ids. An id is never returned to the pool:
+// a create that fails after the allocation consumes it, which keeps the
+// sequence monotonic and unique.
+func (n *Node) allocateLegacyID(ctx context.Context) (int64, error) {
+	var allocated int64
+	err := n.db.Tx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		next, err := nextLegacyID(ctx, tx)
+		if err != nil {
+			return err
+		}
+		allocated = next
+		if _, err := tx.ExecContext(ctx,
+			"INSERT INTO nodedb_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+			legacyIDCounterKey, strconv.FormatInt(next+1, 10)); err != nil {
+			return fmt.Errorf("store the next legacy id: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("allocate legacy id: %w", err)
+	}
+	return allocated, nil
+}
+
+// nextLegacyID returns the id the next create may use without advancing the
+// counter; allocateLegacyID stores the advanced value in the same transaction.
+// A missing counter is initialised from the highest payload.legacy_id already
+// stored on the node, so the first create after a seed continues the controller
+// sequence instead of restarting at one.
+func nextLegacyID(ctx context.Context, tx *sql.Tx) (int64, error) {
+	var raw string
+	err := tx.QueryRowContext(ctx, "SELECT value FROM nodedb_meta WHERE key = ?", legacyIDCounterKey).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		highest, scanErr := highestStoredLegacyID(ctx, tx)
+		if scanErr != nil {
+			return 0, scanErr
+		}
+		return highest + 1, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("read legacy id counter: %w", err)
+	}
+	next, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("legacy id counter must be an integer: %q", raw)
+	}
+	if next < 1 {
+		return 0, fmt.Errorf("legacy id counter must be positive: %d", next)
+	}
+	return next, nil
+}
+
+// highestStoredLegacyID scans the stored certificate payloads once and returns
+// the highest valid payload.legacy_id. Records without a legacy id are ignored.
+func highestStoredLegacyID(ctx context.Context, tx *sql.Tx) (int64, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT payload FROM certificates")
+	if err != nil {
+		return 0, fmt.Errorf("scan stored legacy ids: %w", err)
+	}
+	defer rows.Close()
+	var highest int64
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return 0, fmt.Errorf("scan stored legacy ids: %w", err)
+		}
+		var payload certshard.Payload
+		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+			return 0, fmt.Errorf("scan stored legacy ids: decode payload: %w", err)
+		}
+		id, err := legacyIDFromPayload(payload)
+		if err != nil {
+			return 0, fmt.Errorf("scan stored legacy ids: %w", err)
+		}
+		if id != nil && *id > highest {
+			highest = *id
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("scan stored legacy ids: %w", err)
+	}
+	return highest, nil
 }
