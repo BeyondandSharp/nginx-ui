@@ -889,4 +889,27 @@ cron to `cert-store-node` (with a scoped ACME/DNS capability and an audited
 material action), and moving the remaining controller readers (ingress apply,
 cluster sync, site-check/navigation) off the controller tables.
 
+## 17. Executed certificate renewal cutover checks
+
+Decisions D1B/D2B implemented on 2026-11-11: the ACME renewal engine runs in
+`cert-store-node`; the controller renders the scoped capability, seeds the
+owning node and dispatches `renewal.run`. Evidence from the deployed controller
+and the paired remote node:
+
+| Step | Result |
+| --- | --- |
+| Build | controller rebuilt from the renewal commit; cert artifact rebuilt (65.9 MB, CGO-free static) |
+| Local module | `POST /api/plugins/cert-store-node/install` → 200, `enabled: true`, `health: healthy` |
+| Local node database | `certs.status` with node key 0: `<data>/module-data/0/node.db`, `format_version=nodedb.v1`, cert-store schema 2, integrity ok, mode `-rw-------` |
+| Renewal cron | the AutoCert worker ran with 0 certificates and reported no error; the controller performed no ACME request |
+| Site surfaces | `GET /api/sites` local 200 (`default`) and with `X-Node-ID: 1` 200 (remote module) after the redeploy |
+| Controller certificate table | 0 rows (no controller-owned certificate activity) |
+| CA trust | the minimal controller container had no CA bundle, so its local-node ACME registration failed ("certificate signed by unknown authority"); `ca-certificates` was installed and the bundle updated. The remote node already had the Alpine CA bundle. |
+
+Not exercised in this environment: a real ACME renewal (no test ACME
+directory). The engine is covered by unit tests with an injected renewer seam,
+and the controller dispatch by fake runners. Remaining before the cutover:
+D3 material migration for runtime-owned certificates, the certificate HTTP
+route switch, ARI inside the node plan, issuance, and node-to-node replication.
+
 
