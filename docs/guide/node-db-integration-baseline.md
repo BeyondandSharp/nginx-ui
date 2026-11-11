@@ -1224,9 +1224,26 @@ The whole certificate HTTP surface now runs on `cert-store-node` except the
 auxiliary discover/sync/parse-archive routes. Remaining certificate work:
 remove the controller material copy and make the certificate table read-only.
 
+## 35. Executed site import and runtime inventory migration
+
+Site import and the local site inventory now run on the node module (commits
+`4ca1d0e5` and `fc01b1b3`):
+
+| Step | Result |
+| --- | --- |
+| Node actions | `sites.import` writes the site file and enabled symlink in the node tree, upserts the node site row (namespace/description/sync node) and refuses invalid names/content, a different existing file and ingress-managed rows with stable codes; `sites.inventory` lists the local site files with enabled state |
+| Controller client | `internal/modules/nginxmanagement/siteimport` (module activation, local seed, node key 0, strict errors) |
+| Handler | `ImportSite` still reads the source inventory/file from the selected runtime node, writes through the local node module and returns the old `{site, warnings}` shape; `GetSiteInventory` uses the node action locally. No controller file or site-row write remains |
+| Runtime policy | `/api/site_inventory` and `/api/site_import` were missing from the runtime route allowance (409); both were added and the middleware policy test updated |
+| Live check | local `GET /api/site_inventory` → 200 (`default`); with `X-Node-ID: 1` → 200 with the remote site files; `POST /api/site_import` of `/etc/nginx/sites-available/nginxtest.fchscastle.com` → 200, the local site list showed the imported site, then disable + delete cleaned it up. Controller `sites` rows 0; node `sites` 1 (`default`) after cleanup |
+| Tests | action/protocol, client, handler fake-seam tests and the middleware policy test; full CI suite green |
+
+Remaining in this track: snippet/access-list/stream imports, `GetNodeInventory`
+for the local node, and the remaining site-index/runtime-navigation readers.
+
 Remaining in this migration: the certificate material-copy removal and read-only
-table transition; the nginx-management import/inventory surface; the
-site-index/service read and runtime navigation; the runtime-node usage reader;
-then the controller table read-only transition.
+table transition; snippet/access-list/stream imports and local node inventory;
+the site-index/service read and runtime navigation; the runtime-node usage
+reader; then the controller table read-only transition.
 
 
