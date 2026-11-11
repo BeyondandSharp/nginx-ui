@@ -9,26 +9,40 @@ import (
 	"gorm.io/gorm"
 )
 
-// stubLocalSiteSnapshot replaces the local full core's node snapshot for one
-// test. Production reads it through the nginx-management-node module; tests
-// provide the records without a module host.
-func stubLocalSiteSnapshot(t *testing.T, sites []nodesnapshot.Site) {
+// stubLocalSnapshot replaces the local full core's node snapshot for one test.
+// Sites and streams share the seam: production asks the nginx-management-node
+// module once and both collectors read their records from the same snapshot.
+func stubLocalSnapshot(t *testing.T, snapshot nodesnapshot.Snapshot) {
 	t.Helper()
-	original := localSiteSnapshot
-	localSiteSnapshot = func(context.Context) ([]nodesnapshot.Site, error) {
-		return sites, nil
+	original := localNodeSnapshot
+	localNodeSnapshot = func(context.Context) (nodesnapshot.Snapshot, error) {
+		return snapshot, nil
 	}
-	t.Cleanup(func() { localSiteSnapshot = original })
+	t.Cleanup(func() { localNodeSnapshot = original })
 }
 
-// stubLocalSiteSnapshotError makes the local full core's snapshot fail.
+// stubLocalSnapshotError makes the local full core's snapshot fail.
+func stubLocalSnapshotError(t *testing.T, err error) {
+	t.Helper()
+	original := localNodeSnapshot
+	localNodeSnapshot = func(context.Context) (nodesnapshot.Snapshot, error) {
+		return nodesnapshot.Snapshot{}, err
+	}
+	t.Cleanup(func() { localNodeSnapshot = original })
+}
+
+// stubLocalSiteSnapshot is the site-only form of stubLocalSnapshot. It is kept
+// because the site tests only care about the site records.
+func stubLocalSiteSnapshot(t *testing.T, sites []nodesnapshot.Site) {
+	t.Helper()
+	stubLocalSnapshot(t, nodesnapshot.Snapshot{Sites: sites})
+}
+
+// stubLocalSiteSnapshotError makes the local full core's snapshot fail for the
+// site tests.
 func stubLocalSiteSnapshotError(t *testing.T, err error) {
 	t.Helper()
-	original := localSiteSnapshot
-	localSiteSnapshot = func(context.Context) ([]nodesnapshot.Site, error) {
-		return nil, err
-	}
-	t.Cleanup(func() { localSiteSnapshot = original })
+	stubLocalSnapshotError(t, err)
 }
 
 // snapshotSitesFromController projects controller site rows onto the node

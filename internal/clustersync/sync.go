@@ -10,7 +10,6 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
-	"github.com/samber/lo"
 	"github.com/uozi-tech/cosy/logger"
 )
 
@@ -143,7 +142,7 @@ func buildItems(ctx context.Context, scope Scope, namespace *model.Namespace) ([
 	}
 
 	if scope.Streams {
-		streamItems, streamFiles, err := collectStreamItems(namespace, scope.Overwrite)
+		streamItems, streamFiles, err := collectStreamItems(ctx, namespace, scope.Overwrite)
 		if err != nil {
 			return nil, err
 		}
@@ -184,27 +183,25 @@ func buildItems(ctx context.Context, scope Scope, namespace *model.Namespace) ([
 	return items, nil
 }
 
-// localSiteSnapshot reads the local full core's site records from the node
-// database. It is a variable so tests can supply a fake snapshot without a
+// localNodeSnapshot reads the local full core's node-owned records from the
+// node database. It is a variable so tests can supply a fake snapshot without a
 // module host; the production value asks the nginx-management-node module and
-// never reads the controller site table.
-var localSiteSnapshot = func(ctx context.Context) ([]nodesnapshot.Site, error) {
+// never reads the controller tables. Both collectors use this one seam, so a
+// test injects a single snapshot for sites and streams.
+var localNodeSnapshot = func(ctx context.Context) (nodesnapshot.Snapshot, error) {
 	node, client := nodesnapshot.LocalNode()
-	snapshot, err := nodesnapshot.Default().Snapshot(ctx, node, client)
-	if err != nil {
-		return nil, err
-	}
-	return snapshot.Sites, nil
+	return nodesnapshot.Default().Snapshot(ctx, node, client)
 }
 
 // collectSiteItems enumerates the local full core's sites from the node
 // snapshot and reads their files from the paths the same host owns. A site
 // belongs to the selected namespace when the numeric namespace ids match.
 func collectSiteItems(ctx context.Context, namespace *model.Namespace, overwrite bool) ([]item, []ConfigFile, error) {
-	sites, err := localSiteSnapshot(ctx)
+	snapshot, err := localNodeSnapshot(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read local node site snapshot: %w", err)
 	}
+	sites := snapshot.Sites
 
 	var namespaces map[uint64]*model.Namespace
 	items := make([]item, 0, len(sites))
@@ -264,28 +261,41 @@ func loadNamespacePolicies(ctx context.Context) (map[uint64]*model.Namespace, er
 	return byID, nil
 }
 
-func collectStreamItems(namespace *model.Namespace, overwrite bool) ([]item, []ConfigFile, error) {
-	s := query.Stream
-	stmt := s.Preload(s.Namespace)
-	if namespace != nil {
-		stmt = stmt.Where(s.NamespaceID.Eq(namespace.ID))
-	}
-
-	streams, err := stmt.Find()
+// collectStreamItems enumerates the local full core's streams from the same
+// node snapshot as the site collector and reads their files from the paths the
+// same host owns. A stream belongs to the selected namespace when the numeric
+// namespace ids match; the namespace name and post-sync action still come from
+// the controller namespace policy.
+func collectStreamItems(ctx context.Context, namespace *model.Namespace, overwrite bool) ([]item, []ConfigFile, error) {
+	snapshot, err := localNodeSnapshot(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("read local node stream snapshot: %w", err)
 	}
 
-	items := make([]item, 0, len(streams))
-	files := make([]ConfigFile, 0, len(streams))
-	for _, streamModel := range streams {
-		content, err := os.ReadFile(streamModel.Path)
+	var namespaces map[uint64]*model.Namespace
+	items := make([]item, 0, len(snapshot.Streams))
+	files := make([]ConfigFile, 0, len(snapshot.Streams))
+	for _, stream := range snapshot.Streams {
+		if namespace != nil && stream.NamespaceID != namespace.ID {
+			continue
+		}
+		streamNamespace := namespace
+		if streamNamespace == nil && stream.NamespaceID != 0 {
+			if namespaces == nil {
+				namespaces, err = loadNamespacePolicies(ctx)
+				if err != nil {
+					return nil, nil, fmt.Errorf("read namespace policy: %w", err)
+				}
+			}
+			streamNamespace = namespaces[stream.NamespaceID]
+		}
+		content, err := os.ReadFile(stream.Path)
 		if err != nil {
-			logger.Debugf("cluster sync skips unreadable stream %s: %v", streamModel.Path, err)
+			logger.Debugf("cluster sync skips unreadable stream %s: %v", stream.Path, err)
 			continue
 		}
 
-		name := filepath.Base(streamModel.Path)
+		name := filepath.Base(stream.Path)
 		files = append(files, ConfigFile{
 			BaseDir: "streams-available",
 			Name:    name,
@@ -294,9 +304,9 @@ func collectStreamItems(namespace *model.Namespace, overwrite bool) ([]item, []C
 		items = append(items, streamItem(
 			name,
 			string(content),
-			namespaceName(lo.Ternary(namespace != nil, namespace, streamModel.Namespace)),
-			postSyncAction(streamModel.Namespace),
-			streamEnabled(streamModel),
+			namespaceName(streamNamespace),
+			postSyncAction(streamNamespace),
+			streamEnabled(streamNamespace, stream.Path, stream.RemoteEnabled),
 			overwrite,
 		))
 	}
@@ -328,12 +338,15 @@ func siteEnabled(namespace *model.Namespace, path string, remoteEnabled bool) bo
 	return enabledLinkExists("sites-enabled", filepath.Base(path))
 }
 
-func streamEnabled(streamModel *model.Stream) bool {
-	if streamModel.Namespace.IsRemoteDeploy() {
-		return streamModel.RemoteEnabled
+// streamEnabled reports the deployment intent with the same rules as
+// siteEnabled: remote namespaces keep it in the node record, local ones in the
+// streams-enabled directory of the controller host, which is the local node.
+func streamEnabled(namespace *model.Namespace, path string, remoteEnabled bool) bool {
+	if namespace.IsRemoteDeploy() {
+		return remoteEnabled
 	}
 
-	return enabledLinkExists("streams-enabled", filepath.Base(streamModel.Path))
+	return enabledLinkExists("streams-enabled", filepath.Base(path))
 }
 
 func enabledLinkExists(dir, name string) bool {

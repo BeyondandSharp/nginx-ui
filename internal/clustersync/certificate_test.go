@@ -29,7 +29,7 @@ func withSiteDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
-	if err = db.AutoMigrate(&model.Namespace{}, &model.Site{}, &model.Cert{}); err != nil {
+	if err = db.AutoMigrate(&model.Namespace{}, &model.Site{}, &model.Stream{}, &model.Cert{}); err != nil {
 		t.Fatalf("migrate database: %v", err)
 	}
 	model.Use(db)
