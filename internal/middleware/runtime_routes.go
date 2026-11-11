@@ -23,6 +23,8 @@ var runtimeRoutePrefixes = []string{
 	"/api/upstream",
 	"/api/namespaces",
 	"/api/site_navigation",
+	"/api/site_import",
+	"/api/site_inventory",
 	"/api/pty",
 	"/api/domain",
 	"/api/self_check",

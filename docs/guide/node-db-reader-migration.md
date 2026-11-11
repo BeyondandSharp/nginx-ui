@@ -79,7 +79,9 @@ dispatches the claimed prefixes to the node module, and a missing module answers
 4. **Imports and inventory** - site import and the local site inventory are
    node-served (`sites.import`, `sites.inventory`): the handler reads the source
    file from a runtime node and writes it through the local node module, with no
-   controller file or site-row write. Snippet/access-list/stream imports and
+   controller file or site-row write. The runtime route allowance now includes
+   `/api/site_inventory` and `/api/site_import` so the flow reaches the core
+   handler for a selected runtime node. Snippet/access-list/stream imports and
    `GetNodeInventory` still need the same treatment.
 
 ## Track C - core readers

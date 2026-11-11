@@ -66,17 +66,20 @@ func TestRuntimeRouteAllowedDispatchedPrefixes(t *testing.T) {
 		"/api/templates/block/:name",
 		"/api/upstreams/:name",
 		"/api/sites/:name/https/check",
+		// The site import reads its source from the selected runtime node's
+		// inventory and writes through the local node module, so the runtime
+		// request must reach the core handler instead of a capability refusal.
+		"/api/site_inventory",
+		"/api/site_import",
 	} {
 		require.True(t, runtimeRouteAllowed(route), "%s must reach the dispatch wrapper on a runtime node", route)
 	}
 
-	// The controller-side inventory, import and ingress prefixes keep the
+	// The remaining resource imports and ingress prefixes keep the
 	// pre-migration runtime refusal. /api/certificate_import is allowed by the
 	// pre-existing /api/certificate prefix, but the dispatch wrapper still
 	// excludes it and keeps it controller-side.
 	for _, route := range []string{
-		"/api/site_inventory",
-		"/api/site_import",
 		"/api/snippet_import",
 		"/api/access_list_import",
 		"/api/stream_import",
