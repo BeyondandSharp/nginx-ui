@@ -230,6 +230,29 @@ func TestCertReadRoutesUseTheCertificateNodeModule(t *testing.T) {
 	}
 }
 
+// TestCertDeleteUsesTheCertificateNodeModule proves DELETE /api/certs/:id is
+// registered on the certificate node module instead of the cert-store
+// controller artifact. The local module is not installed in this fixture, so
+// the strict answer is 409 with the module name; the artifact would otherwise
+// have deleted the controller row.
+func TestCertDeleteUsesTheCertificateNodeModule(t *testing.T) {
+	env := setupCertStoreExternalization(t)
+
+	require.Contains(t, certStoreRouteHandlerString(t, http.MethodDelete, "/api/certs/:id"),
+		"nodehttp.ServeDelete")
+
+	response := certStoreRequest(t, http.MethodDelete,
+		"/api/certs/"+strconv.FormatUint(env.cert.ID, 10), nil, env.token)
+	require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+	require.Contains(t, response.Body.String(), "cert-store-node")
+
+	// The controller artifact never saw the request, so the controller row is
+	// intact even though the delete failed.
+	stored, err := query.Cert.FirstByID(env.cert.ID)
+	require.NoError(t, err, "the certificate delete reached the controller artifact and removed the row")
+	require.Equal(t, env.cert.Name, stored.Name)
+}
+
 // TestCertStoreRoutesRejectAnonymousAndInvalidTokens keeps the authentication
 // boundary of the migrated certificate prefix.
 func TestCertStoreRoutesRejectAnonymousAndInvalidTokens(t *testing.T) {

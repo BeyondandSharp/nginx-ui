@@ -119,22 +119,22 @@ func TestGetAndDelete(t *testing.T) {
 		t.Fatalf("Get invalid uid error = %v", err)
 	}
 
-	uid, err := node.Delete(ctx, DeleteQuery{UID: testUIDA})
+	result, err := node.Delete(ctx, DeleteQuery{UID: testUIDA})
 	if err != nil {
 		t.Fatalf("Delete by uid: %v", err)
 	}
-	if uid != testUIDA {
-		t.Fatalf("deleted uid = %q", uid)
+	if !result.OK || result.UID != testUIDA {
+		t.Fatalf("deleted result = %+v, want uid %q", result, testUIDA)
 	}
 	if _, err := node.Get(ctx, GetQuery{UID: testUIDA}); !errors.Is(err, certshard.ErrNotFound) {
 		t.Fatalf("Get deleted error = %v, want ErrNotFound", err)
 	}
-	uid, err = node.Delete(ctx, DeleteQuery{Filename: "b.example.com.conf"})
+	result, err = node.Delete(ctx, DeleteQuery{Filename: "b.example.com.conf"})
 	if err != nil {
 		t.Fatalf("Delete by filename: %v", err)
 	}
-	if uid != testUIDB {
-		t.Fatalf("deleted uid = %q, want %q", uid, testUIDB)
+	if result.UID != testUIDB {
+		t.Fatalf("deleted uid = %q, want %q", result.UID, testUIDB)
 	}
 	if _, err := node.Delete(ctx, DeleteQuery{UID: testUIDB}); !errors.Is(err, certshard.ErrNotFound) {
 		t.Fatalf("second delete error = %v, want ErrNotFound", err)

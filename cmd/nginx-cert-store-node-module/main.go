@@ -33,8 +33,13 @@
 //     ssl_certificate path. A missing record is reported with the stable code
 //     certificate_not_found, so the controller can fall back to the
 //     directory-name pairing instead of failing the sync.
-//   - certs.delete: delete one record by uid, or by filename, with an optional
-//     if_version guard.
+//   - certs.delete: delete one record by uid, filename or legacy_id, with an
+//     optional if_version guard. delete_files with allowed_roots also removes
+//     the recorded certificate and private-key files when they stay under one
+//     of the roots, and removes a self-signed auto-cert directory whose two
+//     files share it. The result carries uid, deleted_files, deleted_dir and
+//     the skipped paths with their reasons; a missing record reports the
+//     stable certificate_not_found code.
 //   - certs.status: report the database path, counts, migration versions and
 //     integrity.
 //   - certs.material_status: report whether one record carries sealed material
@@ -294,7 +299,9 @@ func actionExport(ctx context.Context, params map[string]any, getenv func(string
 	return result
 }
 
-// actionDelete removes one certificate record.
+// actionDelete removes one certificate record and, when asked, the files it
+// records. A missing record is reported with the stable certificate_not_found
+// code so the controller can answer 404 without parsing the message.
 func actionDelete(ctx context.Context, params map[string]any, getenv func(string) string) any {
 	var query certnode.DeleteQuery
 	if err := certnode.DecodeParams(params, &query); err != nil {
@@ -305,11 +312,18 @@ func actionDelete(ctx context.Context, params map[string]any, getenv func(string
 		return failure(err.Error())
 	}
 	defer node.Close()
-	uid, err := node.Delete(ctx, query)
+	result, err := node.Delete(ctx, query)
 	if err != nil {
+		if certnode.IsNotFound(err) {
+			return map[string]any{
+				"ok":    false,
+				"error": err.Error(),
+				"code":  certnode.CodeCertificateNotFound,
+			}
+		}
 		return failure(err.Error())
 	}
-	return map[string]any{"ok": true, "uid": uid}
+	return result
 }
 
 // actionStatus reports the node database state.

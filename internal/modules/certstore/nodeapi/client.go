@@ -28,6 +28,9 @@ const (
 	// ActionExport returns the PEM certificate and private key recorded on the
 	// node for one certificate record.
 	ActionExport = "certs.export"
+	// ActionDelete removes one certificate record and, when asked, its
+	// recorded files.
+	ActionDelete = "certs.delete"
 
 	// DefaultPageSize is the page length when Options.PageSize is unset.
 	DefaultPageSize = 20
@@ -279,6 +282,87 @@ func (c *Client) Export(ctx context.Context, node *model.Node, client *agentclie
 	return envelope.CertificatePEM, envelope.KeyPEM, nil
 }
 
+// DeleteResult is the certs.delete result. It reports the deleted node
+// identity and the file cleanup the node performed.
+type DeleteResult struct {
+	// UID is the external identity of the deleted record.
+	UID string `json:"uid"`
+	// DeletedFiles lists the recorded files the node removed.
+	DeletedFiles []string `json:"deleted_files"`
+	// DeletedDir is the self-signed certificate directory the node removed.
+	DeletedDir string `json:"deleted_dir,omitempty"`
+}
+
+// Delete removes one certificate record from the selected node by its
+// transitional legacy id. It activates the module and seeds the node database
+// exactly like Get. allowedRoots bounds the file removal on the node: a
+// recorded certificate or key file is removed only when it stays under one of
+// the roots, and an empty list keeps every file. A missing record is reported
+// as ErrNotFound.
+func Delete(ctx context.Context, node *model.Node, client *agentclient.Client, legacyID uint64, allowedRoots []string) (DeleteResult, error) {
+	return defaultClient.Delete(ctx, node, client, legacyID, allowedRoots)
+}
+
+// Delete removes one certificate record from the selected node.
+func (c *Client) Delete(ctx context.Context, node *model.Node, client *agentclient.Client, legacyID uint64, allowedRoots []string) (DeleteResult, error) {
+	if c == nil {
+		return DeleteResult{}, errors.New("certificate node api client is nil")
+	}
+	if legacyID == 0 {
+		return DeleteResult{}, ErrInvalidLegacyID
+	}
+	if legacyID > uint64(math.MaxInt64) {
+		return DeleteResult{}, fmt.Errorf("%w: %d is beyond the signed integer range", ErrInvalidLegacyID, legacyID)
+	}
+	nodeKey, err := c.prepare(ctx, node, client)
+	if err != nil {
+		return DeleteResult{}, err
+	}
+	params := map[string]any{
+		"node_key":  nodeKey,
+		"legacy_id": int64(legacyID),
+	}
+	if roots := nonEmptyRoots(allowedRoots); len(roots) > 0 {
+		// delete_files is only requested with a non-empty root set: the node
+		// never removes a path without a caller-provided boundary.
+		params["delete_files"] = true
+		params["allowed_roots"] = roots
+	}
+	raw, err := c.run.Run(ctx, node, client, ModuleName, ActionDelete, params)
+	if err != nil {
+		return DeleteResult{}, fmt.Errorf("delete certificate %d on node %s: %w", legacyID, nodeKey, err)
+	}
+	if actionErr := nodeseed.ModuleActionError(raw); actionErr != nil {
+		if moduleReportedNotFound(raw, actionErr) {
+			return DeleteResult{}, fmt.Errorf("%w: legacy id %d on node %s", ErrNotFound, legacyID, nodeKey)
+		}
+		return DeleteResult{}, fmt.Errorf("delete certificate %d on node %s: %w", legacyID, nodeKey, actionErr)
+	}
+	var envelope deleteEnvelope
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return DeleteResult{}, fmt.Errorf("decode certificate deletion %d of node %s: %w", legacyID, nodeKey, err)
+	}
+	if strings.TrimSpace(envelope.UID) == "" {
+		return DeleteResult{}, fmt.Errorf("node %s reported a delete of legacy id %d without a uid", nodeKey, legacyID)
+	}
+	return DeleteResult{
+		UID:          envelope.UID,
+		DeletedFiles: nonNilStrings(envelope.DeletedFiles),
+		DeletedDir:   envelope.DeletedDir,
+	}, nil
+}
+
+// nonEmptyRoots returns the allowed roots without blank entries.
+func nonEmptyRoots(roots []string) []string {
+	out := make([]string, 0, len(roots))
+	for _, root := range roots {
+		if root = strings.TrimSpace(root); root != "" {
+			out = append(out, root)
+		}
+	}
+	return out
+}
+
 // GetByPath reads the node-owned certificate record configured for one
 // ssl_certificate path. It prepares the module and seeds the node database
 // exactly like Get, so a first call can activate and seed the module before the
@@ -421,6 +505,14 @@ type exportEnvelope struct {
 	UID            string `json:"uid"`
 	CertificatePEM string `json:"certificate_pem"`
 	KeyPEM         string `json:"key_pem"`
+}
+
+// deleteEnvelope is the certs.delete response shape. The skip reasons stay on
+// the node: the controller only needs the deleted identity and cleanup paths.
+type deleteEnvelope struct {
+	UID          string   `json:"uid"`
+	DeletedFiles []string `json:"deleted_files"`
+	DeletedDir   string   `json:"deleted_dir"`
 }
 
 // decodeList validates and decodes one certs.list result and maps every

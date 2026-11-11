@@ -23,6 +23,13 @@
 //     files recorded on the node. It has the same activation and seed sequence
 //     as Get, rejects a zero id and reports a missing record as ErrNotFound. The
 //     PEMs are the recorded file contents; the sealed material is never read.
+//   - Delete removes one record by its transitional legacy id through
+//     certs.delete and returns the deleted uid together with the files and the
+//     self-signed directory the node removed. It has the same activation and
+//     seed sequence as Get, rejects a zero id and reports a missing record as
+//     ErrNotFound. The controller passes the allowed roots, so file removal
+//     stays bounded to the controller-computed nginx directories; an empty root
+//     list deletes the record only.
 //   - No mapped field is certificate material. certs.list and certs.get carry
 //     record metadata only, and this package never decodes a material field;
 //     the payload is read only for the known non-secret metadata keys.

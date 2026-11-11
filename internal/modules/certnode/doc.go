@@ -53,7 +53,18 @@
 // # Scope
 //
 // The package imports the standard library, internal/nodedb,
-// internal/nodedb/certshard and lego. It never imports GORM, the controller
-// model packages or Gin, so the certificate node artifact stays CGO-free.
-// Controller-side seeding lives in internal/modules/certstore/nodeseed.
+// internal/nodedb/certshard, internal/pathutil and lego. It never imports GORM,
+// the controller model packages or Gin, so the certificate node artifact stays
+// CGO-free. Controller-side seeding lives in
+// internal/modules/certstore/nodeseed.
+//
+// # Delete cleanup
+//
+// certs.delete removes the record first and, when delete_files and
+// allowed_roots are given, only the recorded certificate and private-key files
+// that stay under one of the roots. A self-signed auto-cert also loses the
+// directory its two files share when that directory is strictly below a root.
+// The containment check uses internal/pathutil, the dependency-free helper the
+// controller's helper.IsUnderDirectory wraps. An out-of-root path is reported
+// in the result as skipped with a reason, never deleted.
 package certnode

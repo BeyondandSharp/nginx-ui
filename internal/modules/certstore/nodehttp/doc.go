@@ -1,13 +1,21 @@
-// Package nodehttp serves the certificate read and file export HTTP API from
+// Package nodehttp serves the certificate read, export and delete HTTP API from
 // the records owned by the cert-store-node module.
 //
 // GET /api/certs and GET /api/certs/:id are the read routes of the certificate
-// record surface, and POST /api/certs/:id/download exports the certificate
-// files. They no longer read the controller certificate table or dispatch to
-// the cert-store controller artifact: the selected node's module answers
-// certs.list, certs.get and certs.export, and the adapter package
+// record surface, POST /api/certs/:id/download exports the certificate files
+// and DELETE /api/certs/:id removes one record. They no longer read or write
+// the controller certificate table or dispatch to the cert-store controller
+// artifact: the selected node's module answers certs.list, certs.get,
+// certs.export and certs.delete, and the adapter package
 // internal/modules/certstore/nodeapi maps the node records to the controller
 // HTTP shape. The controller remains a pure reader here.
+//
+// The delete route passes the controller's nginx configuration root and its
+// ssl directory as the allowed roots. The node deletes the record first and
+// then removes only the recorded certificate and key files that stay under
+// those roots; a self-signed auto-cert additionally loses the directory the two
+// files share when it is strictly below a root. A path outside the roots is
+// skipped with a reason, never deleted, and a missing file is fine.
 //
 // The download route binds the same format, formats and pfx_password body the
 // controller handler accepted, reads the PEM certificate and private key

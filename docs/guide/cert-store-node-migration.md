@@ -131,13 +131,16 @@ Landed on the current branch:
   certificate id in its payload; `certs.seed` accepts it, `certs.get/list`
   resolve and return it, and the `uid` remains the external id. The scan is
   in-memory in the module; a real column is a later storage optimisation.
-- **Certificate reads on the node**: `GET /api/certs`, `GET /api/certs/:id`
-  and `POST /api/certs/:id/download` are served from the node module through
+- **Certificate reads and delete on the node**: `GET /api/certs`,
+  `GET /api/certs/:id`, `POST /api/certs/:id/download` and
+  `DELETE /api/certs/:id` are served from the node module through
   `internal/modules/certstore/nodeapi` and `nodehttp`; the local node keeps the
   old response shape via `certstore.Transformer`, and a missing module answers
-  409 instead of falling back to the controller artifact. Download uses the new
-  `certs.export` action (recorded files only, PEM validation, sensitive audit
-  marking). The write/file routes (add, modify, delete, import, self-signed)
+  409 instead of falling back to the controller artifact. Download uses
+  `certs.export` (recorded files only, PEM validation, sensitive audit
+  marking); delete uses `certs.delete` with bounded file cleanup (only paths
+  under the controller nginx roots, self-signed directory only for the
+  self-signed auto-cert case). Add, modify, import and self-signed creation
   still use the controller artifact.
 - **D1B engine**: `cert-store-node` now performs ACME renewal itself with
   lego v5. `renewal.run` receives a scoped capability (account key and

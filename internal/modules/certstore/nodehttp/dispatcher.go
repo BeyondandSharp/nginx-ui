@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentapi"
@@ -12,6 +13,7 @@ import (
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore/nodeapi"
+	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodescope"
 	"github.com/0xJacky/Nginx-UI/internal/site"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -35,6 +37,9 @@ type Client interface {
 	// Export returns the PEM certificate and private key recorded on the node
 	// for one certificate record.
 	Export(ctx context.Context, node *model.Node, client *agentclient.Client, legacyID uint64) (string, string, error)
+	// Delete removes one certificate record and, when allowedRoots is not
+	// empty, the recorded files that stay under one of the roots.
+	Delete(ctx context.Context, node *model.Node, client *agentclient.Client, legacyID uint64, allowedRoots []string) (nodeapi.DeleteResult, error)
 }
 
 // Dependencies are the seams of a Dispatcher. The zero value uses the
@@ -91,6 +96,12 @@ func ServeGet(c *gin.Context) {
 	defaultDispatcher.ServeGet(c)
 }
 
+// ServeDelete serves DELETE /api/certs/:id from the selected node's
+// certificate module.
+func ServeDelete(c *gin.Context) {
+	defaultDispatcher.ServeDelete(c)
+}
+
 // ServeList serves one list request. The node and client are nil for the local
 // full core, matching the nodemodule dispatch convention.
 func (d *Dispatcher) ServeList(c *gin.Context) {
@@ -130,6 +141,31 @@ func (d *Dispatcher) ServeGet(c *gin.Context) {
 		return
 	}
 	respondGet(c, certificate, node != nil)
+}
+
+// ServeDelete serves one delete request. The id is the transitional integer id
+// of the record. The controller computes the allowed roots here, so the node
+// can only remove recorded files that stay inside the nginx configuration
+// directories; the response keeps the current remove handler shape.
+func (d *Dispatcher) ServeDelete(c *gin.Context) {
+	id := certificateID(c)
+	if id == 0 {
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{
+			"code":    http.StatusBadRequest,
+			"message": "certificate id must be a positive integer",
+		})
+		return
+	}
+	node, client, err := d.target(c)
+	if err != nil {
+		writeServerError(c, "resolve the certificate node", err)
+		return
+	}
+	if _, err := d.client.Delete(c.Request.Context(), node, client, id, certificateAllowedRoots()); err != nil {
+		writeDeleteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
 // target resolves the node and agent client of the selected target. The local
@@ -292,6 +328,51 @@ func writeGetError(c *gin.Context, err error) {
 	default:
 		writeModuleUnavailable(c, err)
 	}
+}
+
+// writeDeleteError maps one delete failure. The mapping matches the read
+// handlers: a missing record is 404, an unusable id is 400, a malformed node
+// answer is 500 and every module or action failure is 409.
+func writeDeleteError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, nodeapi.ErrNotFound):
+		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{
+			"code":    http.StatusNotFound,
+			"message": "certificate not found on the selected node",
+		})
+	case errors.Is(err, nodeapi.ErrInvalidLegacyID):
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{
+			"code":    http.StatusBadRequest,
+			"message": "certificate id is not a usable integer id",
+		})
+	case isDecodeFailure(err):
+		writeServerError(c, "decode the certificate node answer", err)
+	default:
+		writeModuleUnavailable(c, err)
+	}
+}
+
+// certificateAllowedRoots returns the nginx directories a delete may remove a
+// recorded certificate file from: the configuration root and its ssl
+// directory. Empty and duplicate entries are dropped, and the paths are
+// cleaned so the module receives canonical roots.
+func certificateAllowedRoots() []string {
+	candidates := []string{nginx.GetConfPath(), nginx.GetConfPath("ssl")}
+	roots := make([]string, 0, len(candidates))
+	seen := make(map[string]struct{}, len(candidates))
+	for _, root := range candidates {
+		root = strings.TrimSpace(root)
+		if root == "" {
+			continue
+		}
+		root = filepath.Clean(root)
+		if _, ok := seen[root]; ok {
+			continue
+		}
+		seen[root] = struct{}{}
+		roots = append(roots, root)
+	}
+	return roots
 }
 
 // writeModuleUnavailable answers a request whose certificate module is missing

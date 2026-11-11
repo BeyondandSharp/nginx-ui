@@ -573,20 +573,26 @@ func InitRouter() {
 			migrated.GET("/audit/events/export", modules.DispatchLegacy)
 			migrated.GET("/audit/module-actions", modules.DispatchLegacy)
 
-			// The certificate record reads and the file download moved to
-			// the cert-store-node module: GET /certs, GET /certs/:id and
-			// POST /certs/:id/download ask the selected node's module (the
-			// local full core or a runtime node) and answer 409 when it is
-			// unavailable. They are registered explicitly so the group
-			// middleware runs first, and the controller artifact and table are
-			// never a read or export fallback. The remaining record and file
-			// mutations still run in the cert-store controller artifact, and
-			// they keep the secure-session step-up gate they had as builtin
-			// routes. The revocation WebSocket stays core-owned on the
-			// WebSocket group below.
+			// The certificate record reads, the file download and the record
+			// delete moved to the cert-store-node module: GET /certs,
+			// GET /certs/:id, POST /certs/:id/download and DELETE /certs/:id
+			// ask the selected node's module (the local full core or a runtime
+			// node) and answer 409 when it is unavailable. They are registered
+			// explicitly so the group middleware runs first, and the controller
+			// artifact and table are never a read, export or delete fallback.
+			// The delete passes the nginx configuration directories as allowed
+			// roots, so the node only removes recorded certificate files and a
+			// self-signed auto-cert directory below them. The remaining record
+			// and file mutations still run in the cert-store controller
+			// artifact, and they keep the secure-session step-up gate they had
+			// as builtin routes. The revocation WebSocket stays core-owned on
+			// the WebSocket group below.
 			migrated.GET("/certs", certnodehttp.ServeList)
 			migrated.GET("/certs/:id", certnodehttp.ServeGet)
 			migrated.POST("/certs/:id/download", certnodehttp.ServeDownload)
+			migrated.DELETE("/certs/:id",
+				middleware.RequireSecureSession(),
+				certnodehttp.ServeDelete)
 			migrated.POST("/cert_recommendation", runtimeOrArtifact(certstore.RecommendCert, modules.DispatchLegacy))
 			migrated.POST("/certs",
 				middleware.RequireSecureSession(),
@@ -594,9 +600,6 @@ func InitRouter() {
 			migrated.POST("/certs/:id",
 				middleware.RequireSecureSession(),
 				runtimeOrArtifact(certstore.ModifyCert, modules.DispatchLegacy))
-			migrated.DELETE("/certs/:id",
-				middleware.RequireSecureSession(),
-				runtimeOrArtifact(certstore.RemoveCert, modules.DispatchLegacy))
 			migrated.POST("/cert_import",
 				middleware.RequireSecureSession(),
 				runtimeOrArtifact(certstore.ImportExistingCert, modules.DispatchLegacy))

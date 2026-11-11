@@ -603,3 +603,91 @@ CERT
 	}
 	requireModuleError(t, responses[3], "not found")
 }
+
+// TestModuleDeleteFiles proves certs.delete removes the recorded files only
+// with delete_files and allowed_roots, keeps the old record-only default, and
+// reports the stable not-found code.
+func TestModuleDeleteFiles(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "module-data")
+	setModuleEnv(t, root, testNodeKey, "")
+	t.Setenv(envWorker, "1")
+
+	dir := t.TempDir()
+	certPath := filepath.Join(dir, "delete.pem")
+	keyPath := filepath.Join(dir, "delete.key")
+	if err := os.WriteFile(certPath, []byte("CERT"), 0o644); err != nil {
+		t.Fatalf("write certificate: %v", err)
+	}
+	if err := os.WriteFile(keyPath, []byte("KEY"), 0o600); err != nil {
+		t.Fatalf("write key: %v", err)
+	}
+	record := sampleCertificate(testUIDA, "a.example.com")
+	record["ssl_certificate_path"] = certPath
+	record["ssl_certificate_key_path"] = keyPath
+	record["legacy_id"] = 71
+
+	input := strings.Join([]string{
+		moduleRequest(t, "certs.seed", seedParams(record)),
+		moduleRequest(t, "certs.delete", map[string]any{
+			"legacy_id":     71,
+			"delete_files":  true,
+			"allowed_roots": []string{dir},
+		}),
+		moduleRequest(t, "certs.delete", map[string]any{"uid": testUIDA}),
+	}, "\n")
+	responses := runModule(t, input)
+	if len(responses) != 3 {
+		t.Fatalf("got %d responses, want 3", len(responses))
+	}
+	requireModuleOK(t, responses[0])
+	requireModuleOK(t, responses[1])
+	if responses[1]["uid"] != testUIDA {
+		t.Fatalf("delete uid = %v, want %s", responses[1]["uid"], testUIDA)
+	}
+	deletedFiles, ok := responses[1]["deleted_files"].([]any)
+	if !ok || len(deletedFiles) != 2 {
+		t.Fatalf("deleted_files = %v, want the certificate and the key", responses[1]["deleted_files"])
+	}
+	for _, path := range []string{certPath, keyPath} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("recorded file %s was not removed (err = %v)", path, err)
+		}
+	}
+	// The second delete addresses the already removed record, so the module
+	// answers with the stable not-found code.
+	requireModuleError(t, responses[2], "not found")
+	if responses[2]["code"] != certnode.CodeCertificateNotFound {
+		t.Fatalf("missing record code = %v, want %s", responses[2]["code"], certnode.CodeCertificateNotFound)
+	}
+}
+
+// TestModuleDeleteWithoutAllowedRootsKeepsFiles keeps the record-only default:
+// delete_files is not sent, so the module never touches a recorded path.
+func TestModuleDeleteWithoutAllowedRootsKeepsFiles(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "module-data")
+	setModuleEnv(t, root, testNodeKey, "")
+	t.Setenv(envWorker, "1")
+
+	dir := t.TempDir()
+	certPath := filepath.Join(dir, "keep.pem")
+	if err := os.WriteFile(certPath, []byte("CERT"), 0o644); err != nil {
+		t.Fatalf("write certificate: %v", err)
+	}
+	record := sampleCertificate(testUIDA, "a.example.com")
+	record["ssl_certificate_path"] = certPath
+
+	input := moduleRequest(t, "certs.seed", seedParams(record)) + "\n" +
+		moduleRequest(t, "certs.delete", map[string]any{"uid": testUIDA})
+	responses := runModule(t, input)
+	if len(responses) != 2 {
+		t.Fatalf("got %d responses, want 2", len(responses))
+	}
+	requireModuleOK(t, responses[0])
+	requireModuleOK(t, responses[1])
+	if files, ok := responses[1]["deleted_files"].([]any); !ok || len(files) != 0 {
+		t.Fatalf("deleted_files = %v, want none", responses[1]["deleted_files"])
+	}
+	if _, err := os.Stat(certPath); err != nil {
+		t.Fatalf("recorded file was removed by a record-only delete: %v", err)
+	}
+}

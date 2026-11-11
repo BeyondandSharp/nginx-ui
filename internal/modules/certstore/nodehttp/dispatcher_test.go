@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentclient"
 	"github.com/0xJacky/Nginx-UI/internal/modules/certstore/nodeapi"
+	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodecontext"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/settings"
@@ -49,6 +51,14 @@ type fakeNodeClient struct {
 	exportNode    *model.Node
 	exportAgent   *agentclient.Client
 	exportID      uint64
+
+	deleteResult nodeapi.DeleteResult
+	deleteErr    error
+	deleteCalls  int
+	deleteNode   *model.Node
+	deleteAgent  *agentclient.Client
+	deleteID     uint64
+	deleteRoots  []string
 }
 
 func (f *fakeNodeClient) List(_ context.Context, node *model.Node, client *agentclient.Client, options nodeapi.Options) (nodeapi.ListResult, error) {
@@ -73,6 +83,15 @@ func (f *fakeNodeClient) Export(_ context.Context, node *model.Node, client *age
 	f.exportAgent = client
 	f.exportID = legacyID
 	return f.exportCertPEM, f.exportKeyPEM, f.exportErr
+}
+
+func (f *fakeNodeClient) Delete(_ context.Context, node *model.Node, client *agentclient.Client, legacyID uint64, allowedRoots []string) (nodeapi.DeleteResult, error) {
+	f.deleteCalls++
+	f.deleteNode = node
+	f.deleteAgent = client
+	f.deleteID = legacyID
+	f.deleteRoots = allowedRoots
+	return f.deleteResult, f.deleteErr
 }
 
 // testNginxConfig points the nginx helpers at an empty temporary directory so
@@ -144,6 +163,20 @@ func serveGet(t *testing.T, dispatcher *Dispatcher, id string, node *model.Node)
 		nodecontext.Set(context, node)
 	}
 	dispatcher.ServeGet(context)
+	return recorder
+}
+
+func serveDelete(t *testing.T, dispatcher *Dispatcher, id string, node *model.Node) *httptest.ResponseRecorder {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(recorder)
+	context.Request = httptest.NewRequest(http.MethodDelete, "/api/certs/"+id, nil)
+	context.Params = gin.Params{{Key: "id", Value: id}}
+	if node != nil {
+		nodecontext.Set(context, node)
+	}
+	dispatcher.ServeDelete(context)
 	return recorder
 }
 
@@ -510,4 +543,105 @@ func TestServeListPaginationFallsBackToRequestedPage(t *testing.T) {
 	require.Equal(t, 5, payload.Pagination.PerPage)
 	require.Equal(t, 3, payload.Pagination.CurrentPage)
 	require.Equal(t, int64(3), payload.Pagination.TotalPages)
+}
+
+// TestServeDeleteLocalNode pins the local delete path: the handler passes the
+// controller nginx configuration root and its ssl directory as allowed roots
+// and answers the current remove handler shape.
+func TestServeDeleteLocalNode(t *testing.T) {
+	testNginxConfig(t)
+	confDir := filepath.Clean(nginx.GetConfPath())
+	sslDir := filepath.Clean(nginx.GetConfPath("ssl"))
+	client := &fakeNodeClient{deleteResult: nodeapi.DeleteResult{
+		UID:          "uid-9",
+		DeletedFiles: []string{"/etc/nginx/ssl/example.pem"},
+	}}
+	recorder := serveDelete(t, localDispatcher(t, client), "9", nil)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.JSONEq(t, `{"ok":true}`, recorder.Body.String())
+	require.Equal(t, 1, client.deleteCalls)
+	require.Nil(t, client.deleteNode)
+	require.Nil(t, client.deleteAgent)
+	require.Equal(t, uint64(9), client.deleteID)
+	require.Equal(t, []string{confDir, sslDir}, client.deleteRoots)
+}
+
+// TestServeDeleteRuntimeNode keeps the node selection of the delete path
+// identical to the read path.
+func TestServeDeleteRuntimeNode(t *testing.T) {
+	testNginxConfig(t)
+	node := &model.Node{Model: model.Model{ID: 42}, Kind: model.NodeKindRuntime, Enabled: true}
+	client := &fakeNodeClient{deleteResult: nodeapi.DeleteResult{UID: "uid-11"}}
+	recorder := serveDelete(t, runtimeDispatcher(t, client, node), "11", node)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Equal(t, 1, client.deleteCalls)
+	require.Same(t, node, client.deleteNode)
+	require.Same(t, testAgentClient, client.deleteAgent)
+	require.Equal(t, uint64(11), client.deleteID)
+	require.NotEmpty(t, client.deleteRoots)
+}
+
+func TestServeDeleteInvalidIDAnswers400(t *testing.T) {
+	for _, id := range []string{"0", "not-a-number"} {
+		t.Run(id, func(t *testing.T) {
+			client := &fakeNodeClient{}
+			recorder := serveDelete(t, localDispatcher(t, client), id, nil)
+			require.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+			require.Equal(t, 0, client.deleteCalls)
+		})
+	}
+}
+
+func TestServeDeleteNotFoundAnswers404(t *testing.T) {
+	client := &fakeNodeClient{deleteErr: fmt.Errorf("%w: legacy id 5 on node 0", nodeapi.ErrNotFound)}
+	recorder := serveDelete(t, localDispatcher(t, client), "5", nil)
+	require.Equal(t, http.StatusNotFound, recorder.Code, recorder.Body.String())
+	require.Contains(t, recorder.Body.String(), "certificate not found")
+}
+
+func TestServeDeleteModuleUnavailableAnswers409(t *testing.T) {
+	client := &fakeNodeClient{deleteErr: errors.New(`activate cert-store-node module: module "cert-store-node" is not enabled`)}
+	recorder := serveDelete(t, localDispatcher(t, client), "5", nil)
+	require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+	require.Contains(t, recorder.Body.String(), nodeapi.ModuleName)
+}
+
+func TestServeDeleteDecodeFailureAnswers500(t *testing.T) {
+	client := &fakeNodeClient{deleteErr: errors.New("decode certificate deletion 5 of node 0: unexpected end of JSON input")}
+	recorder := serveDelete(t, localDispatcher(t, client), "5", nil)
+	require.Equal(t, http.StatusInternalServerError, recorder.Code, recorder.Body.String())
+}
+
+func TestServeDeleteUsesContextIDFallback(t *testing.T) {
+	client := &fakeNodeClient{deleteResult: nodeapi.DeleteResult{UID: "uid-15"}}
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(recorder)
+	context.Request = httptest.NewRequest(http.MethodDelete, "/api/certs/not-a-number", nil)
+	context.Params = gin.Params{{Key: "id", Value: "not-a-number"}}
+	context.Set("id", uint64(15))
+	localDispatcher(t, client).ServeDelete(context)
+
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Equal(t, uint64(15), client.deleteID)
+}
+
+func TestPackageServeDeleteUsesTheDefaultDispatcher(t *testing.T) {
+	testNginxConfig(t)
+	original := defaultDispatcher
+	t.Cleanup(func() {
+		defaultDispatcher = original
+	})
+	client := &fakeNodeClient{deleteResult: nodeapi.DeleteResult{UID: "uid-3"}}
+	defaultDispatcher = localDispatcher(t, client)
+
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(recorder)
+	context.Request = httptest.NewRequest(http.MethodDelete, "/api/certs/3", nil)
+	context.Params = gin.Params{{Key: "id", Value: "3"}}
+	ServeDelete(context)
+
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Equal(t, 1, client.deleteCalls)
 }

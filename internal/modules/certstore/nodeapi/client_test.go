@@ -62,6 +62,8 @@ type fakeRunner struct {
 	getByPathResponse []byte
 	// exportResponse is returned by certs.export. Empty means record not found.
 	exportResponse []byte
+	// deleteResponse is returned by certs.delete. Empty means record not found.
+	deleteResponse []byte
 	// runErr fails every action when set.
 	runErr error
 
@@ -112,6 +114,11 @@ func (f *fakeRunner) Run(_ context.Context, node *model.Node, client *agentclien
 			return []byte(`{"ok":false,"error":"certshard: certificate record not found"}`), nil
 		}
 		return f.exportResponse, nil
+	case ActionDelete:
+		if f.deleteResponse == nil {
+			return []byte(`{"ok":false,"error":"certshard: certificate record not found: 11111111-1111-4111-8111-111111111111","code":"certificate_not_found"}`), nil
+		}
+		return f.deleteResponse, nil
 	default:
 		return nil, fmt.Errorf("unexpected action %s", action)
 	}
@@ -750,5 +757,123 @@ func TestExportPropagatesRunnerError(t *testing.T) {
 	runner := &fakeRunner{statusCount: 1, runErr: errors.New("agent is offline")}
 	client := newTestClient(runner)
 	_, _, err := client.Export(context.Background(), nil, nil, 55)
+	require.ErrorContains(t, err, "agent is offline")
+}
+
+// TestDeleteRemovesNodeRecordWithBoundedRoots covers the adapter contract:
+// legacy_id addressing, module activation and seed, the delete_files marker and
+// the root list the node uses to bound the file cleanup.
+func TestDeleteRemovesNodeRecordWithBoundedRoots(t *testing.T) {
+	runner := &fakeRunner{
+		statusCount:    1,
+		deleteResponse: []byte(`{"ok":true,"uid":"uid-55","deleted_files":["/etc/nginx/ssl/example.pem","/etc/nginx/ssl/example.key"],"deleted_dir":"/etc/nginx/ssl/example"}`),
+	}
+	client := newTestClient(runner)
+
+	result, err := client.Delete(context.Background(), nil, nil, 55, []string{"/etc/nginx", "/etc/nginx/ssl", " "})
+	require.NoError(t, err)
+	require.Equal(t, []string{nodeseed.ActionStatus, ActionDelete}, runner.actions)
+	require.Equal(t, ModuleName, runner.names[1])
+	require.Nil(t, runner.nodes[1], "the local full core dispatches without a node row")
+	require.Equal(t, nodeseed.LocalNodeKey, runner.params[1]["node_key"])
+	require.Equal(t, int64(55), runner.params[1]["legacy_id"])
+	require.Equal(t, true, runner.params[1]["delete_files"])
+	require.Equal(t, []string{"/etc/nginx", "/etc/nginx/ssl"}, runner.params[1]["allowed_roots"])
+	require.Equal(t, "uid-55", result.UID)
+	require.Equal(t, []string{"/etc/nginx/ssl/example.pem", "/etc/nginx/ssl/example.key"}, result.DeletedFiles)
+	require.Equal(t, "/etc/nginx/ssl/example", result.DeletedDir)
+}
+
+// TestDeleteWithoutRootsKeepsFiles proves an empty root list never asks the
+// node to remove a file.
+func TestDeleteWithoutRootsKeepsFiles(t *testing.T) {
+	runner := &fakeRunner{
+		statusCount:    1,
+		deleteResponse: []byte(`{"ok":true,"uid":"uid-56","deleted_files":[]}`),
+	}
+	client := newTestClient(runner)
+
+	result, err := client.Delete(context.Background(), nil, nil, 56, []string{"  "})
+	require.NoError(t, err)
+	require.NotContains(t, runner.params[1], "delete_files")
+	require.NotContains(t, runner.params[1], "allowed_roots")
+	require.Empty(t, result.DeletedFiles)
+	require.NotNil(t, result.DeletedFiles)
+}
+
+// TestDeleteOfRuntimeNodeUsesTheNode keeps the node selection of the delete
+// path identical to the read path.
+func TestDeleteOfRuntimeNodeUsesTheNode(t *testing.T) {
+	runner := &fakeRunner{statusCount: 1, deleteResponse: []byte(`{"ok":true,"uid":"uid-57"}`)}
+	client := newTestClient(runner)
+	node := runtimeNode(7)
+
+	result, err := client.Delete(context.Background(), node, nil, 57, []string{"/etc/nginx"})
+	require.NoError(t, err)
+	require.Equal(t, []string{nodeseed.ActionStatus, ActionDelete}, runner.actions)
+	require.Same(t, node, runner.nodes[1])
+	require.Equal(t, "7", runner.params[1]["node_key"])
+	require.Equal(t, "uid-57", result.UID)
+}
+
+func TestDeleteRejectsInvalidLegacyID(t *testing.T) {
+	runner := &fakeRunner{statusCount: 1}
+	client := newTestClient(runner)
+
+	_, err := client.Delete(context.Background(), nil, nil, 0, []string{"/etc/nginx"})
+	require.ErrorIs(t, err, ErrInvalidLegacyID)
+	_, err = client.Delete(context.Background(), nil, nil, math.MaxUint64, []string{"/etc/nginx"})
+	require.ErrorIs(t, err, ErrInvalidLegacyID)
+	require.Empty(t, runner.actions)
+}
+
+func TestDeleteReportsMissingRecord(t *testing.T) {
+	t.Run("module reports the not-found code", func(t *testing.T) {
+		runner := &fakeRunner{statusCount: 1}
+		client := newTestClient(runner)
+		_, err := client.Delete(context.Background(), nil, nil, 55, []string{"/etc/nginx"})
+		require.ErrorIs(t, err, ErrNotFound)
+		require.ErrorContains(t, err, "legacy id 55")
+	})
+	t.Run("module only reports a textual not-found error", func(t *testing.T) {
+		runner := &fakeRunner{
+			statusCount:    1,
+			deleteResponse: []byte(`{"ok":false,"error":"certshard: certificate record not found"}`),
+		}
+		client := newTestClient(runner)
+		_, err := client.Delete(context.Background(), nil, nil, 55, []string{"/etc/nginx"})
+		require.ErrorIs(t, err, ErrNotFound)
+	})
+}
+
+func TestDeletePropagatesModuleFailure(t *testing.T) {
+	runner := &fakeRunner{
+		statusCount:    1,
+		deleteResponse: []byte(`{"ok":false,"error":"remove the self-signed certificate directory: permission denied"}`),
+	}
+	client := newTestClient(runner)
+	_, err := client.Delete(context.Background(), nil, nil, 55, []string{"/etc/nginx"})
+	require.ErrorContains(t, err, "permission denied")
+	require.NotErrorIs(t, err, ErrNotFound)
+}
+
+func TestDeleteRejectsMalformedResponse(t *testing.T) {
+	runner := &fakeRunner{statusCount: 1, deleteResponse: []byte(`not-json`)}
+	client := newTestClient(runner)
+	_, err := client.Delete(context.Background(), nil, nil, 55, []string{"/etc/nginx"})
+	require.ErrorContains(t, err, "decode certificate deletion 55")
+}
+
+func TestDeleteRejectsResponseWithoutUID(t *testing.T) {
+	runner := &fakeRunner{statusCount: 1, deleteResponse: []byte(`{"ok":true,"deleted_files":[]}`)}
+	client := newTestClient(runner)
+	_, err := client.Delete(context.Background(), nil, nil, 55, []string{"/etc/nginx"})
+	require.ErrorContains(t, err, "without a uid")
+}
+
+func TestDeletePropagatesRunnerError(t *testing.T) {
+	runner := &fakeRunner{statusCount: 1, runErr: errors.New("agent is offline")}
+	client := newTestClient(runner)
+	_, err := client.Delete(context.Background(), nil, nil, 55, []string{"/etc/nginx"})
 	require.ErrorContains(t, err, "agent is offline")
 }

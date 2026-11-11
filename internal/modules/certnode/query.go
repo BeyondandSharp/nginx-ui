@@ -80,16 +80,6 @@ type PathQuery struct {
 // from a module failure and fall back to the directory-name pairing.
 const CodeCertificateNotFound = "certificate_not_found"
 
-// DeleteQuery selects one certificate record for certs.delete.
-type DeleteQuery struct {
-	// UID is the external identity.
-	UID string `json:"uid,omitempty"`
-	// Filename is the fallback lookup key when UID is empty.
-	Filename string `json:"filename,omitempty"`
-	// IfVersion is the optional optimistic version guard.
-	IfVersion *uint64 `json:"if_version,omitempty"`
-}
-
 // List returns one page of certificate records together with their legacy id.
 // The returned slice is never nil. No record carries certificate material.
 func (n *Node) List(ctx context.Context, query ListQuery) ([]CertView, error) {
@@ -300,30 +290,6 @@ func normalizedPageLimit(limit int) int {
 		return maxLimit
 	}
 	return limit
-}
-
-// Delete removes one certificate record and its file metadata. It resolves the
-// uid from the query and returns the normalized uid that was deleted.
-func (n *Node) Delete(ctx context.Context, query DeleteQuery) (string, error) {
-	uid := strings.TrimSpace(query.UID)
-	if uid == "" && strings.TrimSpace(query.Filename) != "" {
-		resolved, err := n.uidByFilename(ctx, query.Filename)
-		if err != nil {
-			return "", err
-		}
-		uid = resolved
-	}
-	if uid == "" {
-		return "", errors.New("params.uid or params.filename is required")
-	}
-	normalized, err := certshard.NormalizeUID(uid)
-	if err != nil {
-		return "", err
-	}
-	if err := n.store.Delete(ctx, normalized, query.IfVersion); err != nil {
-		return "", err
-	}
-	return normalized, nil
 }
 
 // DecodeParams re-encodes the action parameter map into a typed value. Unknown
