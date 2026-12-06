@@ -107,11 +107,13 @@ for path in \
   go.mod go.sum Dockerfile \
   app/package.json app/src/version.json charts/nginx-ui/Chart.yaml \
   cmd/agent/main.go scripts/build-agent-release.sh \
+  Dockerfile.alpine Dockerfile.trixie \
   .forgejo/workflows/docker-publish.yml \
   .forgejo/workflows/docker-publish-manual.yml \
   .forgejo/workflows/release.yml \
   .forgejo/workflows/release-manual.yml \
-  .forgejo/release/preflight.sh
+  .forgejo/release/preflight.sh \
+  .forgejo/release/prepare.sh
 do
   if [ -e "$path" ]; then
     ok "present $path"

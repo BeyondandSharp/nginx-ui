@@ -1,0 +1,91 @@
+# Forgejo Actions
+
+The workflows in this directory are frozen entry points into the reusable
+workflows of `BeyondandSharp/action-template`:
+
+| Entry | Trigger | What it does |
+|---|---|---|
+| `workflows/docker-publish.yml` | tag push `v*.*.*` / `*.*.*` | builds and pushes the container images |
+| `workflows/docker-publish-manual.yml` | manual | same, for an existing tag (`dry_run` only verifies) |
+| `workflows/docker-promote.yml` | push to `main`/`master` | promotes the latest tag's staging images to the floating tags |
+| `workflows/release.yml` | tag push | preflight, builds the assets, creates the Release |
+| `workflows/release-manual.yml` | manual | same, for an existing tag (`dry_run` only verifies) |
+| `workflows/release-promote.yml` | push to `main`/`master` | turns the latest tag's pre-release into a release |
+| `workflows/release-delete.yml` | tag deleted | deletes the Release of that tag |
+
+Copy them once. Updating the Action itself (jobs, retries, tagging rules) is a
+push to the template repository; the only edit meant to happen here is the
+trigger list of the promote entries (see `RELEASE_BRANCHES`).
+
+## Repository settings
+
+- Settings → Actions: enable Actions.
+- The runner must support reusable workflows. The template repository is
+  private, so the runner needs `FORGEJO_ACTIONS_TOKEN` (fetch the workflow) and
+  a read-only `ACTION_TOKEN` (checkout of the Action programs), or the template
+  repository has to be public.
+- The docker jobs run in `docker:dind`, so the runner needs
+  `container.privileged: true`. The build stages cross-compile with x86_64
+  hosted musl toolchains, so the builder has to be x86_64.
+
+## Variables
+
+| Name | Value | Note |
+|---|---|---|
+| `DOCKER_VARIANTS` | the two lines below | **required**: the built-in default table looks for `Dockerfile.trixie-slim`, which does not exist |
+| `RELEASE_BRANCHES` | `dev` | tags on `dev` are skipped unless `dev` is allowed; the two promote entries also need `dev` in their `branches:` list |
+| `RELEASE_TO_GITHUB`, `RELEASE_ASSETS_TO_GITHUB` | `false` | publish on Forgejo only |
+| `RELEASE_JOB_PACKAGES` | `zip gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 gcc-mingw-w64-i686 g++-mingw-w64-i686` | Windows cross compilers; `prepare.sh` installs them through `ensure-tools` when they are missing |
+
+```
+DOCKER_VARIANTS: |
+  alpine|Dockerfile.alpine||-alpine|false||linux/amd64,linux/arm64,linux/arm/v7,linux/arm/v6,linux/riscv64
+  trixie|Dockerfile.trixie||-trixie|true||linux/amd64,linux/arm64,linux/arm/v7,linux/riscv64
+```
+
+The platform list mirrors the upstream image (`linux/amd64`, `linux/arm64`,
+`linux/arm/v7`, `linux/arm/v6`, `linux/riscv64`). `nginx:trixie` has no
+`arm/v6` manifest, so the Debian variant drops it.
+
+`Dockerfile.alpine` and `Dockerfile.trixie` build the image from source: the
+frontend, a statically linked `nginx-ui` cross-compiled for the target
+platform, and the bundled DNS-01 plugin. The repository `Dockerfile` stays the
+image definition for a prepared build context and is not used by these
+workflows.
+
+## Credentials
+
+| Name | Needed for |
+|---|---|
+| `GHCR_TOKEN`, or `DOCKERHUB_USERNAME` + `DOCKERHUB_TOKEN` | pushing images (at least one registry) |
+| `RELEASE_FORGEJO_TOKEN` | creating the Forgejo Release (falls back to the job token) |
+| `RELEASE_GITHUB_TOKEN` | only when the GitHub side stays enabled |
+| `ACTION_TOKEN` | read-only checkout of the private template repository |
+
+## Release hooks
+
+- `release/preflight.sh` refuses a tag whose version does not match
+  `app/package.json`, `charts/nginx-ui/Chart.yaml` and `app/src/version.json`,
+  whose HEAD is not the tagged commit, or whose tree lacks the files the
+  images and the assets are built from.
+- `release/prepare.sh` builds the assets: `app-dist.tar.gz`,
+  `nginx-ui-<NAME>.tar.gz` (plus `.digest`, Windows also `.zip`) for the
+  targets of the upstream workflow, the standalone agent for `linux/amd64` and
+  `linux/arm64`, and `SHA256SUMS`. Linux targets are static musl builds
+  cross-compiled with toolchains from musl.cc; Windows targets use Debian
+  MinGW (arm64: llvm-mingw). A target whose toolchain cannot be fetched is
+  skipped with a reason, and the hook fails only when no asset can be
+  produced. `RELEASE_TARGETS` limits the target list and `MUSL_CC_BASE_URL`
+  points at a mirror of the musl toolchains.
+
+## Known gaps
+
+- Not built: `linux-loong64` (no public musl toolchain), `termux-arm64-v8a`
+  (Android NDK), `macos-*` (macOS runner) and the OpenWrt package feed (SDK).
+- No `.minisig` signatures: the hooks never see the signing key.
+- The Alpine image has no nginx geoip module; the Debian image has it.
+- The image build has no `.git` in its context, so the binary inside reports
+  an empty commit hash.
+- Only the compilation is cross-compiled. The runtime stage of a foreign
+  platform (package install and s6-overlay download) runs under QEMU, which
+  the Action registers on the runner.
