@@ -147,10 +147,9 @@ ARG TARGETOS
 ARG TARGETARCH
 ARG TARGETVARIANT
 ARG S6_OVERLAY_VERSION=3.2.1.0
-# Accepted for the reusable workflow's build-arg contract. The template
-# forwards a mirror base when one is configured; rewriting the apt sources is
-# optional and deliberately not done so a default build is never affected.
-ARG APT_PROXY=
+# Mirror root the reusable workflow injects when APT_PROXY is classified as a
+# mirror. Unset means the image's own apt sources.
+ARG APT_PROXY
 
 EXPOSE 80 443
 
@@ -158,7 +157,23 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV NGINX_UI_OFFICIAL_DOCKER=true
 ENV NGINX_UI_WORKING_DIR=/var/run/
 
-RUN apt-get update -y \
+# When APT_PROXY names a mirror, apt is pointed at <root>/debian (or
+# <root>/ubuntu) for the image's own suite, the same expansion the Action
+# applies in the job container; a value that already names a distribution is
+# used as it is.
+RUN set -eux; \
+    if [ -n "${APT_PROXY}" ]; then \
+        root="${APT_PROXY%/}"; \
+        . /etc/os-release; \
+        case "${root}" in \
+            */debian | */ubuntu | */debian-security) base="${root}" ;; \
+            *) base="${root}/${ID:-debian}" ;; \
+        esac; \
+        printf 'deb %s %s main\n' "${base}" "${VERSION_CODENAME}" > /etc/apt/sources.list; \
+        rm -f /etc/apt/sources.list.d/debian.sources; \
+        cat /etc/apt/sources.list; \
+    fi; \
+    apt-get update -y \
     && apt-get install -y --no-install-recommends wget xz-utils logrotate nginx-module-geoip \
     && rm -rf /var/lib/apt/lists/*
 

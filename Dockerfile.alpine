@@ -147,11 +147,9 @@ ARG TARGETOS
 ARG TARGETARCH
 ARG TARGETVARIANT
 ARG S6_OVERLAY_VERSION=3.2.1.0
-# Accepted for the reusable workflow's build-arg contract. The template
-# forwards a mirror base when one is configured; rewriting
-# /etc/apk/repositories is optional and deliberately not done so a default
-# build is never affected.
-ARG APK_PROXY=
+# Mirror root the reusable workflow injects from APK_REPO (or from the apt
+# mirror when no APK_REPO is set). Unset means the image's own repositories.
+ARG APK_PROXY
 
 EXPOSE 80 443
 
@@ -163,7 +161,32 @@ ENV NGINX_UI_WORKING_DIR=/var/run/
 # nginx-module-geoip is intentionally not installed: nginx:alpine bundles
 # nginx.org's nginx, while Alpine's nginx-mod-http-geoip is built against
 # Alpine's own (different) nginx, so installing it would replace nginx.
-RUN apk add --no-cache wget xz tar logrotate bash
+# When APK_PROXY names a mirror, /etc/apk/repositories is replaced with the
+# mirror's <root>/alpine/v<major>.<minor>/{main,community} paths, the same
+# expansion the Action applies in the job container; a value that already names
+# a repository is used as it is.
+RUN set -eux; \
+    if [ -n "${APK_PROXY}" ]; then \
+        root="${APK_PROXY%/}"; \
+        . /etc/os-release; \
+        major="${VERSION_ID%%.*}"; \
+        minor="${VERSION_ID#*.}"; \
+        minor="${minor%%.*}"; \
+        case "${root}" in \
+            */alpine/*/main | */alpine/*/community) \
+                printf '%s\n' "${root}" > /etc/apk/repositories ;; \
+            *) \
+                case "${major}.${minor}" in \
+                    *[!0-9.]* | . | .. | "") \
+                        echo "cannot derive the Alpine branch from VERSION_ID=${VERSION_ID:-}" >&2; exit 1 ;; \
+                esac; \
+                printf '%s\n%s\n' \
+                    "${root}/alpine/v${major}.${minor}/main" \
+                    "${root}/alpine/v${major}.${minor}/community" > /etc/apk/repositories ;; \
+        esac; \
+        cat /etc/apk/repositories; \
+    fi; \
+    apk add --no-cache wget xz tar logrotate bash
 
 # s6-overlay names its tarballs differently from Docker: "arm" is an ARMv7
 # build, and "armhf" is the ARMv6 build that runs on a Raspberry Pi 1 or Zero.

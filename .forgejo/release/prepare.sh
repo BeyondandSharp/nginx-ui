@@ -173,6 +173,28 @@ install_packages() {
 # Toolchains
 # ---------------------------------------------------------------------------
 
+# The first http(s) entry of GOPROXY without a trailing slash; empty when
+# GOPROXY is unset or names only direct/off.
+go_module_proxy() {
+  _gmp_raw="${GOPROXY:-}"
+  [ -n "$_gmp_raw" ] || return 0
+  _gmp_ifs="$IFS"
+  IFS=','
+  for _gmp_item in $_gmp_raw; do
+    _gmp_item="${_gmp_item# }"
+    _gmp_item="${_gmp_item% }"
+    case "$_gmp_item" in
+      http://* | https://*)
+        IFS="$_gmp_ifs"
+        printf '%s' "${_gmp_item%/}"
+        return 0
+        ;;
+    esac
+  done
+  IFS="$_gmp_ifs"
+  return 0
+}
+
 setup_go() {
   # Use the Go on PATH when it satisfies go.mod, otherwise download exactly the
   # version go.mod pins (GOTOOLCHAIN=local keeps the go command from trying to
@@ -199,6 +221,41 @@ setup_go() {
       PATH="$go_dir/bin:$PATH"; export PATH
       info "using cached Go $go_have from $go_dir"
       return 0
+    fi
+  fi
+
+  # The toolchain is published as the module golang.org/toolchain, so a
+  # configured GOPROXY serves it like any other module. go.dev is only used
+  # when no module proxy is configured.
+  go_proxy="$(go_module_proxy)"
+  if [ -n "$go_proxy" ]; then
+    go_zip="$TOOLS/go-toolchain.zip"
+    go_zip_url="${go_proxy}/golang.org/toolchain/@v/v0.0.1-go${GO_VERSION_REQUIRED}.linux-amd64.zip"
+    info "downloading Go $GO_VERSION_REQUIRED from $go_zip_url"
+    if http_get "$go_zip_url" "$go_zip"; then
+      if command -v unzip >/dev/null 2>&1 && unzip -tq "$go_zip" >/dev/null 2>&1; then
+        go_extract="$TOOLS/go-extract.$$"
+        rm -rf "$go_extract"
+        mkdir -p "$go_extract"
+        if unzip -q "$go_zip" -d "$go_extract" &&
+          [ -x "$go_extract/golang.org/toolchain@v0.0.1-go${GO_VERSION_REQUIRED}.linux-amd64/bin/go" ]; then
+          rm -rf "$go_dir"
+          mv "$go_extract/golang.org/toolchain@v0.0.1-go${GO_VERSION_REQUIRED}.linux-amd64" "$go_dir"
+          rm -rf "$go_extract" "$go_zip"
+          GO_BIN="$go_dir/bin/go"
+          export GOTOOLCHAIN=local
+          PATH="$go_dir/bin:$PATH"; export PATH
+          info "using Go $("$GO_BIN" version | awk '{print $3}') from $go_proxy"
+          return 0
+        fi
+        rm -rf "$go_extract"
+        warn "the Go toolchain module from $go_proxy does not contain bin/go"
+      else
+        warn "the Go toolchain download from $go_proxy is not a usable zip (or unzip is missing)"
+      fi
+      rm -f "$go_zip"
+    else
+      warn "failed to download $go_zip_url"
     fi
   fi
 

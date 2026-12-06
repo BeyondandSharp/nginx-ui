@@ -53,6 +53,20 @@ platform, and the bundled DNS-01 plugin. The repository `Dockerfile` stays the
 image definition for a prepared build context and is not used by these
 workflows.
 
+Both variants take their endpoints from the build arguments the Action
+injects, and keep the image's own defaults when an argument is empty:
+
+| Build argument | Comes from | Used for |
+|---|---|---|
+| `NPM_REGISTRY` | `NPM_PROXY` (when it is a registry) | `npm install -g bun`, `bun install` |
+| `GOPROXY` | `GOPROXY` | `go mod download` and the Go builds |
+| `APK_PROXY` | `APK_REPO`, else the apt mirror | `apk add` in the Alpine image (`<root>/alpine/v<major>.<minor>/{main,community}`) |
+| `APT_PROXY` | `APT_PROXY` (when it is a mirror) | `apt-get` in the Debian image (`<root>/debian` for the image's suite) |
+| `MUSL_CC_BASE_URL` | `DOCKER_BUILD_ARGS` | the musl cross toolchain download (musl.cc when unset) |
+
+Downloads without a mirror variable (the musl toolchains, s6-overlay from
+GitHub) follow the `HTTP_PROXY` / `HTTPS_PROXY` build arguments.
+
 ## Credentials
 
 | Name | Needed for |
@@ -81,6 +95,13 @@ workflows.
   skipped with a reason, and the hook fails only when no asset can be
   produced. `RELEASE_TARGETS` limits the target list and `MUSL_CC_BASE_URL`
   points at a mirror of the musl toolchains.
+
+  The hook uses the endpoints `Ensure release tools` exports: `APT_PROXY` for
+  the packages it installs, `NPM_PROXY` (as `NPM_CONFIG_REGISTRY`) for npm and
+  bun, and `GOPROXY` for the Go modules and, when the container has no
+  suitable Go, for the Go toolchain itself (`golang.org/toolchain`; go.dev is
+  the fallback when no module proxy is configured). The musl toolchains and
+  llvm-mingw follow `HTTP_PROXY` / `HTTPS_PROXY`.
 
 ## Known gaps
 
