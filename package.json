@@ -93,12 +93,14 @@
     "vue": "3.5.46"
   },
   "scripts": {
+    "predev": "sh scripts/sync-version.sh",
     "dev": "bun --filter nginx-ui-app-next dev",
     "gettext:extract": "bun --filter nginx-ui-app-next gettext:extract",
     "docs:dev": "bun --filter nginx-ui-docs docs:dev",
     "typecheck": "bun --filter nginx-ui-app-next typecheck",
     "lint": "bun --filter nginx-ui-app-next lint",
     "lint:fix": "bun --filter nginx-ui-app-next lint:fix",
+    "prebuild": "sh scripts/sync-version.sh",
     "build": "bun --filter nginx-ui-app-next build",
     "docs:build": "bun --filter nginx-ui-docs docs:build",
     "preview": "bun --filter nginx-ui-app-next preview",

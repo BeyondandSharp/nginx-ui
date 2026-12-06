@@ -2,8 +2,8 @@ apiVersion: v2
 name: nginx-ui
 description: A web interface for managing Nginx configurations
 type: application
-# version and appVersion are written by scripts/sync-version.sh from
-# app/src/version.json, which is the only place the version is set.
+# version and appVersion are written by scripts/sync-version.sh from the
+# VERSION file, which is the only place the version is set.
 version: 3.0.9
 appVersion: "3.0.9"
 kubeVersion: ">=1.25.0-0"

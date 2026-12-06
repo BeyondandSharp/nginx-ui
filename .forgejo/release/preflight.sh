@@ -7,9 +7,10 @@
 # "is this tag releasable?" check. Exit 0 = publish, non-zero = refuse
 # (a repository variable RELEASE_PRECHECK_OVERRIDE=pass can bypass it).
 #
-# nginx-ui keeps the version in one place, app/src/version.json; it must agree
-# with the tag, otherwise the Release and the published images would advertise
-# different versions. scripts/sync-version.sh copies it into the Helm chart.
+# nginx-ui keeps the version in one place, the VERSION file; it must agree with
+# the tag, otherwise the Release and the published images would advertise
+# different versions. scripts/sync-version.sh copies it into
+# app/src/version.json and the Helm chart.
 set -eu
 
 cd "${GITHUB_WORKSPACE:-$(pwd)}"
@@ -53,25 +54,24 @@ else
   warn "RELEASE_SHA is not set; skipping HEAD check"
 fi
 
-# 3. The version has a single source of truth, app/src/version.json, and it
-#    must advertise the release version. The value is extracted with sed so the
-#    hook needs no node/jq at runtime.
-if [ -f app/src/version.json ]; then
-  actual=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' app/src/version.json | head -n 1)
+# 3. The version has a single source of truth, the VERSION file, and it must
+#    advertise the release version.
+if [ -f VERSION ]; then
+  actual=$(head -n 1 VERSION | tr -d '[:space:]' | sed 's/^v//')
   if [ "$actual" = "$version" ]; then
-    ok "app/src/version.json version = $actual"
+    ok "VERSION = $actual"
   else
-    err "app/src/version.json version is '${actual:-<not found>}', expected '$version'"
+    err "VERSION is '${actual:-<empty>}', expected '$version'"
   fi
 else
-  err "missing app/src/version.json"
+  err "missing VERSION"
 fi
 
 # 4. The tagged tree must still contain the inputs the release and image
 #    workflows build from; a Release pointing at a tree that cannot produce the
 #    images would be advertising something that does not exist.
 for path in \
-  go.mod go.sum Dockerfile \
+  go.mod go.sum Dockerfile VERSION \
   app/package.json app/src/version.json charts/nginx-ui/Chart.yaml \
   cmd/agent/main.go scripts/build-agent-release.sh \
   Dockerfile.alpine Dockerfile.trixie \

@@ -30,6 +30,11 @@ RUN set -eux; \
 COPY package.json bun.lock bunfig.toml ./
 COPY app/package.json ./app/package.json
 COPY docs/package.json ./docs/package.json
+# The root `prebuild` script runs scripts/sync-version.sh, which copies the
+# version from VERSION into app/package.json and the Helm chart.
+COPY VERSION ./
+COPY scripts/sync-version.sh ./scripts/
+COPY charts/nginx-ui/Chart.yaml ./charts/nginx-ui/Chart.yaml
 RUN set -eux; \
     if [ -n "${NPM_REGISTRY}" ]; then \
         bun install --frozen-lockfile --registry "${NPM_REGISTRY}"; \

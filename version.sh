@@ -44,17 +44,13 @@ else
     done
 fi
 
-# The version lives in a single file. The frontend reads it, the backend embeds
-# it through cmd/version/generate.go, and the release preflight compares it
-# with the tag.
-version_file="app/src/version.json"
-tmp_file="${version_file}.tmp.$$"
-sed "s/\"version\"[[:space:]]*:[[:space:]]*\"[^\"]*\"/\"version\": \"${VERSION#v}\"/" "$version_file" > "$tmp_file"
-mv "$tmp_file" "$version_file"
-echo "Updated $version_file to version ${VERSION#v}"
+# The version lives in a single file that holds nothing but the version number.
+# scripts/sync-version.sh copies it into the files that have to carry it (the
+# frontend's app/src/version.json and the Helm chart); the release preflight
+# compares it with the tag.
+printf '%s\n' "${VERSION#v}" > VERSION
+echo "Updated VERSION to ${VERSION#v}"
 
-# The Helm chart pulls the image tagged with its appVersion by default, so the
-# chart follows every release; it is derived, not set by hand.
 bash "$(dirname "$0")/scripts/sync-version.sh"
 
 # Build app

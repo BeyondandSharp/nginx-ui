@@ -384,16 +384,34 @@ build_frontend() {
     return 1
   fi
 
-  # vite-plugin-build-id bumps the counters in app/src/version.json while
-  # building (the build output in app/dist/version.json keeps the bumped
-  # values). The tagged checkout must stay pristine, so keep the committed file
-  # aside and put it back after the build, whether the build worked or not.
+  # `bun run build` first runs scripts/sync-version.sh, which copies VERSION
+  # into app/package.json and the Helm chart, and vite-plugin-build-id then
+  # rewrites app/src/version.json (package version plus bumped counters; the
+  # build output in app/dist/version.json carries the same values). The tagged
+  # checkout must stay pristine, so keep the committed files aside and put
+  # them back after the build, whether the build worked or not.
   version_source_backup=""
+  package_backup=""
+  chart_backup=""
   if [ -f app/src/version.json ]; then
     if cp app/src/version.json "$WORK/version.json.before-build"; then
       version_source_backup="$WORK/version.json.before-build"
     else
       warn "could not snapshot app/src/version.json"
+    fi
+  fi
+  if [ -f app/package.json ]; then
+    if cp app/package.json "$WORK/package.json.before-build"; then
+      package_backup="$WORK/package.json.before-build"
+    else
+      warn "could not snapshot app/package.json"
+    fi
+  fi
+  if [ -f charts/nginx-ui/Chart.yaml ]; then
+    if cp charts/nginx-ui/Chart.yaml "$WORK/Chart.yaml.before-build"; then
+      chart_backup="$WORK/Chart.yaml.before-build"
+    else
+      warn "could not snapshot charts/nginx-ui/Chart.yaml"
     fi
   fi
 
@@ -403,15 +421,27 @@ build_frontend() {
     if [ -n "$version_source_backup" ]; then
       cp "$version_source_backup" app/src/version.json || warn "could not restore app/src/version.json"
     fi
+    if [ -n "$package_backup" ]; then
+      cp "$package_backup" app/package.json || warn "could not restore app/package.json"
+    fi
+    if [ -n "$chart_backup" ]; then
+      cp "$chart_backup" charts/nginx-ui/Chart.yaml || warn "could not restore charts/nginx-ui/Chart.yaml"
+    fi
     warn "bun run build failed"
     return 1
   fi
   if [ -n "$version_source_backup" ]; then
     if cp "$version_source_backup" app/src/version.json; then
-      info "restored app/src/version.json (the build only bumps it in app/dist/version.json)"
+      info "restored app/src/version.json (app/dist/version.json keeps the built version and counters)"
     else
       warn "could not restore app/src/version.json"
     fi
+  fi
+  if [ -n "$package_backup" ]; then
+    cp "$package_backup" app/package.json || warn "could not restore app/package.json"
+  fi
+  if [ -n "$chart_backup" ]; then
+    cp "$chart_backup" charts/nginx-ui/Chart.yaml || warn "could not restore charts/nginx-ui/Chart.yaml"
   fi
   [ -f app/dist/index.html ] || { warn "app/dist/index.html is missing after the frontend build"; return 1; }
   [ -d app/dist/assets ] || { warn "app/dist/assets is missing after the frontend build"; return 1; }
