@@ -96,6 +96,11 @@ GitHub) follow the `HTTP_PROXY` / `HTTPS_PROXY` build arguments.
   produced. `RELEASE_TARGETS` limits the target list and `MUSL_CC_BASE_URL`
   points at a mirror of the musl toolchains.
 
+  Targets are built `RELEASE_BUILD_JOBS` at a time (default 2); each target
+  logs to its own file under the build directory and the hook prints one
+  status line per target plus the log tail of a failure. Package installs
+  (MinGW, zip, xz-utils) are serialized.
+
   The hook uses the endpoints `Ensure release tools` exports: `APT_PROXY` for
   the packages it installs, `NPM_PROXY` (as `NPM_CONFIG_REGISTRY`) for npm and
   bun, and `GOPROXY` for the Go modules and, when the container has no

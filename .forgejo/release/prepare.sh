@@ -39,6 +39,7 @@
 #   RELEASE_SHA            commit the tag points to, used for logging only
 #   RELEASE_ASSETS_FILE    file to write the absolute asset paths to
 #   RELEASE_TARGETS        comma separated NAME filter (default: all targets)
+#   RELEASE_BUILD_JOBS     targets built at the same time (default: 2)
 #   RELEASE_PREPARE_KEEP   1/true/yes keeps the build directory for debugging
 #   MUSL_CC_BASE_URL       base URL of the musl.cc tarballs
 #   RUNNER_TEMP            scratch root (default: /tmp)
@@ -89,6 +90,10 @@ MUSL_CC_BASE_URL="${MUSL_CC_BASE_URL:-https://musl.cc}"
 MUSL_CC_BASE_URL="${MUSL_CC_BASE_URL%/}"
 RELEASE_TARGETS="${RELEASE_TARGETS:-}"
 RELEASE_TARGETS_NORM=",$(printf '%s' "$RELEASE_TARGETS" | tr -d ' ' | tr ',' ','),"
+RELEASE_BUILD_JOBS="${RELEASE_BUILD_JOBS:-2}"
+case "$RELEASE_BUILD_JOBS" in
+  ''|*[!0-9]*|0) die "RELEASE_BUILD_JOBS must be a positive integer, got '$RELEASE_BUILD_JOBS'" ;;
+esac
 
 GO_VERSION_REQUIRED="$(sed -n 's/^go[[:space:]][[:space:]]*\([0-9][0-9.]*\).*/\1/p' go.mod | head -n 1)"
 [ -n "$GO_VERSION_REQUIRED" ] || die "cannot read the Go version from go.mod"
@@ -113,6 +118,7 @@ log "   commit:      ${RELEASE_SHA:-<unset>}"
 log "   workspace:   $WORKSPACE"
 log "   build root:  $BUILD_ROOT"
 log "   targets:     ${RELEASE_TARGETS:-<all>}"
+log "   parallelism: $RELEASE_BUILD_JOBS target(s) at a time"
 log "==================================================================="
 
 info "targets that cannot be built in this container are skipped with a reason:"
@@ -152,21 +158,42 @@ version_ge() {
 # taken in the real release job because scripts/run.mjs is present there.
 install_packages() {
   [ "$#" -gt 0 ] || return 1
+  # Several targets may need a package at the same time (the MinGW compilers,
+  # zip, xz-utils); the package manager takes one lock at a time, so serialize
+  # the installs here.
+  install_lock="$TOOLS/.install-lock"
+  install_waited=0
+  while ! mkdir "$install_lock" 2>/dev/null; do
+    install_waited=$((install_waited + 1))
+    if [ "$install_waited" -gt 900 ]; then
+      warn "giving up on the package install lock after 15 minutes; removing $install_lock"
+      rm -rf "$install_lock"
+      break
+    fi
+    sleep 1
+  done
+  install_rc=0
   if [ -f "$FORGEJO_DIR/scripts/run.mjs" ] && command -v node >/dev/null 2>&1; then
     info "ensure-tools: installing $*"
     if RELEASE_JOB_PACKAGES="$*" node "$FORGEJO_DIR/scripts/run.mjs" ensure-tools; then
-      return 0
+      install_rc=0
+    else
+      warn "ensure-tools failed to install: $*"
+      install_rc=1
     fi
-    warn "ensure-tools failed to install: $*"
-    return 1
-  fi
-  if [ "$(id -u)" = "0" ] && command -v apt-get >/dev/null 2>&1; then
+  elif [ "$(id -u)" = "0" ] && command -v apt-get >/dev/null 2>&1; then
     warn "action ensure-tools is unavailable; falling back to apt-get for: $*"
-    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"
-    return $?
+    if apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"; then
+      install_rc=0
+    else
+      install_rc=$?
+    fi
+  else
+    warn "cannot install packages ($*): no ensure-tools helper and apt-get is not usable"
+    install_rc=1
   fi
-  warn "cannot install packages ($*): no ensure-tools helper and apt-get is not usable"
-  return 1
+  rmdir "$install_lock" 2>/dev/null || true
+  return "$install_rc"
 }
 
 # ---------------------------------------------------------------------------
@@ -718,6 +745,50 @@ build_targets() {
   targets_skipped=0
   targets_failed=0
   targets_total=0
+  mkdir -p "$WORK/logs"
+  : > "$WORK/results.txt"
+  batch_pids=""
+  batch_names=""
+  batch_size=0
+
+  # Report one finished target: its status line, the lines that explain a skip
+  # or a warning, and the tail of its log when it failed.
+  report_target() {
+    report_name="$1"
+    report_rc="$2"
+    report_log="$WORK/logs/$report_name.log"
+    case "$report_rc" in
+      0) report_status=built ;;
+      1) report_status=skipped ;;
+      *) report_status=failed ;;
+    esac
+    log "==> $report_name: $report_status"
+    if [ -f "$report_log" ]; then
+      grep -E '^\[(SKIP|WARN|ERROR)\]' "$report_log" || true
+      if [ "$report_rc" -ne 0 ] && [ "$report_rc" -ne 1 ]; then
+        log "    --- tail of $report_log ---"
+        tail -n 20 "$report_log" | sed 's/^/    /'
+      fi
+    fi
+    printf '%s|%s|%s\n' "$report_name" "$report_rc" "$report_status" >> "$WORK/results.txt"
+  }
+
+  # Wait for the targets started since the last call.
+  collect_batch() {
+    for collect_index in $batch_pids; do
+      collect_pid="${collect_index%%:*}"
+      collect_name="${collect_index#*:}"
+      if wait "$collect_pid"; then
+        collect_rc=0
+      else
+        collect_rc=$?
+      fi
+      report_target "$collect_name" "$collect_rc"
+    done
+    batch_pids=""
+    batch_size=0
+  }
+
   while IFS='|' read -r t_name t_goos t_goarch t_goarm t_prefix t_kind; do
     [ -n "$t_name" ] || continue
     if ! target_selected "$t_name"; then
@@ -725,14 +796,32 @@ build_targets() {
       continue
     fi
     targets_total=$((targets_total + 1))
-    t_rc=0
-    build_target "$t_name" "$t_goos" "$t_goarch" "$t_goarm" "$t_prefix" "$t_kind" || t_rc=$?
-    case "$t_rc" in
-      0) targets_built=$((targets_built + 1)) ;;
-      1) targets_skipped=$((targets_skipped + 1)) ;;
+    # Each target runs in its own subshell with its own log; nothing they share
+    # (the Go module and build caches, the toolchain directories, the asset
+    # names) is written concurrently. Package installs are serialized in
+    # install_packages.
+    ( build_target "$t_name" "$t_goos" "$t_goarch" "$t_goarm" "$t_prefix" "$t_kind" ) \
+      > "$WORK/logs/$t_name.log" 2>&1 &
+    batch_pids="$batch_pids $!:$t_name"
+    batch_size=$((batch_size + 1))
+    if [ "$batch_size" -ge "$RELEASE_BUILD_JOBS" ]; then
+      collect_batch
+    fi
+  done < "$WORK/targets.txt"
+
+  if [ "$batch_size" -gt 0 ]; then
+    collect_batch
+  fi
+
+  while IFS='|' read -r r_name r_rc r_status; do
+    [ -n "$r_name" ] || continue
+    case "$r_status" in
+      built) targets_built=$((targets_built + 1)) ;;
+      skipped) targets_skipped=$((targets_skipped + 1)) ;;
       *) targets_failed=$((targets_failed + 1)) ;;
     esac
-  done < "$WORK/targets.txt"
+  done < "$WORK/results.txt"
+
   info "target summary: $targets_built built, $targets_skipped skipped, $targets_failed failed (of $targets_total selected)"
   [ "$targets_failed" -eq 0 ] || warn "some targets failed to build; the rest of the release assets are still produced"
   return 0
