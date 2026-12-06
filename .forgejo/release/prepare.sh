@@ -5,7 +5,7 @@
 # preflight.sh, on the tree of the tag being released, and builds the assets the
 # Release will publish. It reproduces the artifacts of the original GitHub
 # workflow (.github/workflows/build.yml, build / build_app jobs, with the names
-# from .github/build/build_info.json) as closely as a single node:22-bookworm
+# from internal/upgrader/build_info.json) as closely as a single node:22-bookworm
 # container allows:
 #
 #   * app-dist.tar.gz                        -- built frontend (app/dist)
@@ -590,7 +590,7 @@ target_selected() {
 }
 
 # The target table: NAME|GOOS|GOARCH|GOARM|CC prefix|toolchain kind.
-# NAMEs are the ones from .github/build/build_info.json.
+# NAMEs are the ones from internal/upgrader/build_info.json.
 write_target_table() {
   cat > "$WORK/targets.txt" <<'TARGETS'
 linux-64|linux|amd64||x86_64-linux-musl|musl

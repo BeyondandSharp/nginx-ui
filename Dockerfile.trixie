@@ -56,7 +56,7 @@ ARG MUSL_CC_BASE_URL=https://musl.cc
 WORKDIR /src
 ENV CGO_ENABLED=1
 
-# The triple mapping matches .github/build/build_info.json. musl.cc publishes
+# The triple mapping matches internal/upgrader/build_info.json. musl.cc publishes
 # one x86_64-hosted cross toolchain per triple, so only the toolchain the
 # requested platform needs is downloaded.
 RUN set -eux; \

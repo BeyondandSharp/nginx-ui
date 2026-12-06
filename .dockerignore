@@ -18,10 +18,7 @@ nginx-ui-linux-*/
 *.tar.gz
 *.zip
 
-# CI metadata that the build does not read. `.github` stays in the context:
-# internal/upgrader embeds `.github/build/build_info.json` through
-# `.github/embed.go`, and exception rules for an excluded directory are not
-# honoured by every Docker version.
+# CI metadata that the build does not read.
 .forgejo
 
 # Generated version file; the backend stage recreates it from version.json.

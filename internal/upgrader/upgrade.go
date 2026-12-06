@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"code.pfad.fr/risefront"
-	_github "github.com/0xJacky/Nginx-UI/.github"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/version"
 	"github.com/minio/selfupdate"
@@ -125,7 +124,7 @@ func downloadRelease(url string, dir string, progressChan chan float64) (tarName
 }
 
 func (u *Upgrader) DownloadLatestRelease(progressChan chan float64) (tarName string, err error) {
-	bytes, err := _github.DistFS.ReadFile("build/build_info.json")
+	bytes, err := buildInfoFS.ReadFile("build_info.json")
 	if err != nil {
 		err = errors.Wrap(err, "service.DownloadLatestRelease Read build_info.json error")
 		return
