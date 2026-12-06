@@ -3,8 +3,10 @@ import type { NgxConfig } from '@/api/ngx'
 import template from '@/api/template'
 import { useNgxConfigStore } from '@/components/NgxConfigEditor'
 import { ConfigStatus } from '@/constants'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import QuickSetupForm from '@/views/site/components/QuickSetup/QuickSetupForm.vue'
 import { useQuickConfig } from '@/views/site/components/QuickSetup/useQuickConfig'
+import { supportsHTTPSOnboarding } from '@/views/site/siteCapabilities'
 import { isCompleteTLSServer } from '../composables/useHTTPSRedirect'
 import { carryOverCertificate, hasPendingTLSServer } from './HTTPS/siteHTTPSState'
 import { useSiteEditorStore } from './SiteEditor/store'
@@ -24,6 +26,11 @@ const siteName = computed(() => decodeURIComponent(route.params?.name?.toString(
 
 const editorStore = useSiteEditorStore()
 const { advanceMode, configText, data } = storeToRefs(editorStore)
+
+const capabilitiesStore = useNodeCapabilitiesStore()
+// Quick setup regenerates the configuration; HTTPS can only be enabled from
+// the HTTPS card, which a standalone agent does not have.
+const canUseHTTPS = computed(() => supportsHTTPSOnboarding(capabilitiesStore.currentInfo))
 
 const ngxConfigStore = useNgxConfigStore()
 const { ngxConfig } = storeToRefs(ngxConfigStore)
@@ -154,6 +161,7 @@ async function generateConfig() {
     <QuickSetupForm
       :quick="quick"
       :show-name="false"
+      :tls-available="canUseHTTPS"
     />
 
     <div class="modal-footer mt-4 text-right">

@@ -8,7 +8,9 @@ import ngx from '@/api/ngx'
 import site from '@/api/site'
 import NgxConfigEditor, { DirectiveEditor, LocationEditor, useNgxConfigStore } from '@/components/NgxConfigEditor'
 import { ConfigStatus } from '@/constants'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import namespaceColumns from '@/views/namespace/columns'
+import { supportsDNSRecords, supportsHTTPSOnboarding, supportsNamespaces } from '@/views/site/siteCapabilities'
 import QuickSetupForm from '../components/QuickSetup/QuickSetupForm.vue'
 import { useQuickConfig } from '../components/QuickSetup/useQuickConfig'
 import ConfigTemplate from '../site_edit/components/ConfigTemplate'
@@ -16,10 +18,62 @@ import { extractSiteDomains, HTTPSCard, sameStringList, serializeNgxConfig } fro
 import { useSiteEditorStore } from '../site_edit/components/SiteEditor/store'
 import DNSRecordIntegration from './components/DNSRecordIntegration.vue'
 import { staleDraftAction, staleDraftName } from './draftCleanup'
-import { defaultEditorPanelKeys, EDITOR_PANEL_KEY, isModeLocked, SSL_STEP, sslStepFinishLabel, sslStepTLSState } from './wizardSteps'
+import {
+  defaultEditorPanelKeys,
+  EDITOR_PANEL_KEY,
+  isLastConfigStep,
+  isModeLocked,
+  nextStepId,
+  previousStepId,
+  siteAddStepOrder,
+  SSL_STEP,
+  sslStepFinishLabel,
+  sslStepTLSState,
+} from './wizardSteps'
 
 const currentStep = ref(0)
 const { message } = useGlobalApp()
+
+const capabilitiesStore = useNodeCapabilitiesStore()
+// The wizard only offers the steps the selected node can serve. A standalone
+// agent has no namespace store and no DNS provider, and the controller does
+// not serve its HTTPS onboarding endpoints, so the base information step is
+// followed directly by the result.
+const canUseNamespaces = computed(() => supportsNamespaces(capabilitiesStore.currentInfo))
+const canUseDNS = computed(() => supportsDNSRecords(capabilitiesStore.currentInfo))
+const canUseHTTPS = computed(() => supportsHTTPSOnboarding(capabilitiesStore.currentInfo))
+
+const stepAvailability = computed(() => ({
+  dns: canUseDNS.value,
+  https: canUseHTTPS.value,
+}))
+// Visible steps in order. Their values are the step ids the template uses;
+// steps the node cannot serve are left out of both the header and the flow.
+const stepOrder = computed(() => siteAddStepOrder(stepAvailability.value))
+const displayedStep = computed(() => stepOrder.value.indexOf(currentStep.value))
+const isOnLastConfigStep = computed(() => isLastConfigStep(currentStep.value, stepAvailability.value))
+const stepItems = computed(() => [
+  {
+    title: $gettext('Base information'),
+  },
+  ...(canUseDNS.value
+    ? [
+        {
+          title: $gettext('DNS Record'),
+        },
+      ]
+    : []),
+  ...(canUseHTTPS.value
+    ? [
+        {
+          title: $gettext('Configure SSL'),
+        },
+      ]
+    : []),
+  {
+    title: $gettext('Finished'),
+  },
+])
 
 // Quick setup mode
 const currentMode = ref<WizardMode>('quick')
@@ -300,17 +354,48 @@ async function onHTTPSSuccess() {
   await editorStore.init(name)
 }
 
+// Builds the configuration from the quick setup form and keeps its name.
+async function buildQuickSiteConfig() {
+  const r = await quick.generate()
+  ngxConfigStore.setNgxConfig(r.tokenized)
+  ngxConfig.value.name = quick.state.name.trim()
+  // Open the TLS server tab for anyone expanding the editor.
+  if (r.tokenized.servers.length > 1)
+    ngxConfigStore.curServerIdx = 1
+}
+
 async function next() {
-  if (quickMode.value && currentStep.value === 0) {
-    const r = await quick.generate()
-    ngxConfigStore.setNgxConfig(r.tokenized)
-    ngxConfig.value.name = quick.state.name.trim()
-    // Open the TLS server tab for anyone expanding the editor.
-    if (r.tokenized.servers.length > 1)
-      ngxConfigStore.curServerIdx = 1
+  if (quickMode.value && currentStep.value === 0)
+    await buildQuickSiteConfig()
+
+  currentStep.value = nextStepId(currentStep.value, stepAvailability.value)
+}
+
+function goBack() {
+  currentStep.value = previousStepId(currentStep.value, stepAvailability.value)
+}
+
+// The primary action of the last configuration step: finish the HTTPS setup
+// where the node serves it, otherwise save and enable the site over HTTP.
+async function finishPrimary() {
+  if (canUseHTTPS.value) {
+    confirmSSLStep()
+    return
   }
 
-  currentStep.value++
+  // A standalone agent skips every later step, so the quick setup form has
+  // not built the configuration yet.
+  if (quickMode.value && currentStep.value === 0) {
+    try {
+      await buildQuickSiteConfig()
+    }
+    catch {
+      // The request layer reports the error; the form stays for another try.
+      return
+    }
+  }
+
+  await saveAndEnable()
 }
 
 function onModeChange(mode: string | number) {
@@ -345,6 +430,16 @@ const hasServerName = computed(() => {
 
   return false
 })
+
+const baseStepInvalid = computed(() => quickMode.value
+  ? !quickFormValid.value
+  : !ngxConfig.value.name || !hasServerName.value)
+
+// The Finish button runs the HTTPS card where the node serves it; otherwise
+// it saves the base information step, which must be valid.
+const finishDisabled = computed(() => canUseHTTPS.value
+  ? !canFinish.value
+  : currentStep.value === 0 && baseStepInvalid.value)
 
 // Get server_name value for DNS integration
 const serverNameValue = computed(() => {
@@ -436,23 +531,19 @@ function onDNSRecordCleared() {
       />
 
       <ASteps
-        :current="currentStep"
+        :current="displayedStep"
         size="small"
-        :items="[
-          { title: $gettext('Base information') },
-          { title: $gettext('DNS Record') },
-          { title: $gettext('Configure SSL') },
-          { title: $gettext('Finished') },
-        ]"
+        :items="stepItems"
       />
 
       <div v-if="currentStep === 0" class="mb-6">
         <QuickSetupForm
           v-if="quickMode"
           :quick="quick"
+          :tls-available="canUseHTTPS"
         >
           <template #afterName>
-            <AFormItem :label="$gettext('Namespace')">
+            <AFormItem v-if="canUseNamespaces" :label="$gettext('Namespace')">
               <StdSelector
                 v-model:value="namespaceId"
                 :get-list-api="namespace.getList"
@@ -471,7 +562,7 @@ function onDNSRecordCleared() {
                 <AFormItem :label="$gettext('Configuration Name')">
                   <AInput v-model:value="ngxConfig.name" />
                 </AFormItem>
-                <AFormItem :label="$gettext('Namespace')">
+                <AFormItem v-if="canUseNamespaces" :label="$gettext('Namespace')">
                   <StdSelector
                     v-model:value="namespaceId"
                     :get-list-api="namespace.getList"
@@ -576,30 +667,32 @@ function onDNSRecordCleared() {
         <AButton
           v-if="currentStep > 0"
           :disabled="finishing || httpsRunning"
-          @click="currentStep--"
+          @click="goBack"
         >
           {{ $gettext('Back') }}
         </AButton>
         <span v-else />
         <AButton
-          v-if="currentStep === 0"
+          v-if="currentStep === 0 && !isOnLastConfigStep"
           type="primary"
-          :disabled="quickMode ? !quickFormValid : !ngxConfig.name || !hasServerName"
+          :disabled="baseStepInvalid"
           :loading="quickMode && quickGenerating"
           @click="next"
         >
           {{ $gettext('Next') }}
         </AButton>
-        <!-- Runs what the HTTPS card is set to and finishes the wizard. -->
+        <!-- Runs what the HTTPS card is set to and finishes the wizard, or
+             saves and enables the site over HTTP where HTTPS onboarding is
+             not served by the selected node. -->
         <AButton
-          v-else-if="currentStep === SSL_STEP"
+          v-else-if="isOnLastConfigStep"
           type="primary"
           :loading="httpsRunning || finishing"
-          :disabled="!canFinish"
+          :disabled="finishDisabled"
           data-testid="site-add-finish"
-          @click="confirmSSLStep"
+          @click="finishPrimary"
         >
-          {{ finishLabel }}
+          {{ canUseHTTPS ? finishLabel : $gettext('Finish') }}
         </AButton>
         <AButton
           v-else

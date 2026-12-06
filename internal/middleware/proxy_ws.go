@@ -3,6 +3,7 @@ package middleware
 import (
 	"net/http"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentnode"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/query"
@@ -44,6 +45,14 @@ func ProxyWs() gin.HandlerFunc {
 			return
 		}
 		if refuseDisabledProxyNode(c, node) {
+			return
+		}
+
+		// Same insertion point as the REST proxy: after authorization, node
+		// loading and the disabled check, so the dispatch decision reuses the
+		// same registry and the same standalone-agent classification.
+		c.Set(agentnode.NodeContextKey, node)
+		if agentnode.Dispatch(c) {
 			return
 		}
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AnalyticNode } from '@/api/node'
 import Icon, { ArrowDownOutlined, ArrowUpOutlined, DatabaseOutlined, LineChartOutlined, SendOutlined } from '@antdv-next/icons'
+import { SUPPORTED_AGENT_PROTOCOLS } from '@/api/agent'
 import cpu from '@/assets/svg/cpu.svg?component'
 import memory from '@/assets/svg/memory.svg?component'
 import UsageProgressLine from '@/components/Chart/UsageProgressLine.vue'
@@ -14,7 +15,7 @@ const props = defineProps<{
   onLinkStart?: (item: AnalyticNode) => void
 }>()
 
-const versionState = computed(() => getNodeVersionState(props.item, props.localVersion ?? ''))
+const versionState = computed(() => getNodeVersionState(props.item, props.localVersion ?? '', SUPPORTED_AGENT_PROTOCOLS))
 const isVersionCompatible = computed(() => versionState.value === 'compatible')
 const isVersionIncompatible = computed(() => versionState.value === 'mismatch')
 </script>
@@ -88,8 +89,7 @@ const isVersionIncompatible = computed(() => versionState.value === 'mismatch')
             placement="topLeft"
           >
             <template #title>
-              {{ $gettext('The remote Nginx UI version is not compatible with the local Nginx UI version. '
-                + 'To avoid potential errors, please upgrade the remote Nginx UI to match the local version.') }}
+              {{ $gettext('The remote Nginx UI version is not compatible with the local Nginx UI version. To avoid potential errors, please upgrade the remote Nginx UI to match the local version.') }}
             </template>
             <AButton
               ghost

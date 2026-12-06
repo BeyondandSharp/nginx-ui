@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import { useElementSize } from '@vueuse/core'
 import { PortScannerCompact } from '@/components/PortScanner'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import Basic from './Basic.vue'
 import Chat from './Chat.vue'
 
 const activeKey = ref('basic')
+
+const capabilitiesStore = useNodeCapabilitiesStore()
+// The assistant keeps its sessions on the selected node; an agent does not
+// mount them, so the tab is only offered where it can work.
+const canUseAssistant = computed(() => capabilitiesStore.supports('openai'))
 
 // Get container height for Chat component
 const containerRef = ref<HTMLElement>()
@@ -32,10 +38,12 @@ const chatHeight = computed(() => {
             key: 'basic',
             label: $gettext('Basic'),
           },
-          {
-            key: 'chat',
-            label: $gettext('Chat'),
-          },
+          ...(canUseAssistant
+            ? [{
+              key: 'chat',
+              label: $gettext('Chat'),
+            }]
+            : []),
           {
             key: 'port-scanner',
             label: $gettext('Port Scanner'),

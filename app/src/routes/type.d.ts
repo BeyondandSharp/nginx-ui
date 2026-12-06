@@ -18,6 +18,11 @@ declare module 'vue-router' {
     error?: () => string
     lastRouteName?: string
     modules?: string[]
+    /**
+     * Agent capabilities required to open this route. Unknown capabilities
+     * (info not loaded, full Nginx UI) let the route through.
+     */
+    capabilities?: string[]
     /** Id of the plugin that contributed this route. */
     pluginId?: string
     /** Name of the top level sidebar entry this plugin route is nested under. */

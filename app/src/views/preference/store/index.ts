@@ -6,6 +6,7 @@ import { useMFAManagement } from '@/components/TwoFA/useMFAManagement'
 import { useGlobalApp } from '@/composables/useGlobalApp'
 import { isTwoFactorCancelled, translateError } from '@/lib/http/error'
 import { normalizeHttpError } from '@/lib/http/normalizeError'
+import { onNodeScopeReset } from '@/lib/node/nodeScope'
 import { useSettingsStore } from '@/pinia'
 import { collectChangedPaths, copyPaths } from '@/utils/changedPaths'
 import { tabSettingsSections } from '../sections'
@@ -52,126 +53,131 @@ const useSystemSettingsStore = defineStore('systemSettings', () => {
   const { message } = useGlobalApp()
   const authorizeMFA = useMFAManagement()
 
-  const data = ref<Settings>({
-    app: {
-      page_size: 10,
-      jwt_secret: '',
-    },
-    server: {
-      host: '0.0.0.0',
-      port: 9000,
-      run_mode: 'debug',
-      enable_https: false,
-      ssl_cert: '',
-      ssl_key: '',
-      enable_h2: false,
-      enable_h3: false,
-    },
-    listener: {
-      unix_socket: '',
-      socket_mode: '',
-    },
-    database: {
-      name: '',
-    },
-    auth: {
-      mfa_required: false,
-      mfa_required_for_sso: false,
-      ip_white_list: [],
-      ban_threshold_minutes: 10,
-      max_attempts: 10,
-    },
-    casdoor: {
-      endpoint: '',
-      client_id: '',
-      client_secret: '',
-      certificate_path: '',
-      organization: '',
-      application: '',
-      redirect_uri: '',
-    },
-    oidc: {
-      client_id: '',
-      client_secret: '',
-      endpoint: '',
-      redirect_uri: '',
-      scopes: '',
-      identifier: '',
-      trust_unverified_email: false,
-    },
-    cert: {
-      email: '',
-      ca_dir: '',
-      renewal_interval: 30,
-      http_challenge_port: '9180',
-    },
-    http: {
-      github_proxy: '',
-      http_proxy: '',
-      insecure_skip_verify: false,
-    },
-    logrotate: {
-      enabled: false,
-      cmd: '',
-      interval: 1440,
-    },
-    nginx: {
-      access_log_path: '',
-      error_log_path: '',
-      config_dir: '',
-      config_path: '',
-      sbin_path: '',
-      log_dir_white_list: [],
-      pid_path: '',
-      test_config_cmd: '',
-      reload_cmd: '',
-      restart_cmd: '',
-      stub_status_port: 51820,
-      container_name: '',
-    },
-    nginx_log: {
-      indexing_enabled: false,
-      index_path: '',
-      index_custom_mmdb: '',
-      geo_map_path: '',
-    },
-    node: {
-      name: '',
-      secret: '',
-      instance_id: '',
-      skip_installation: false,
-      demo: false,
-      icp_number: '',
-      public_security_number: '',
-    },
-    openai: {
-      provider: 'openai',
-      model: '',
-      base_url: '',
-      proxy: '',
-      token: '',
-      api_type: 'OPEN_AI',
-      enable_code_completion: false,
-      code_completion_model: '',
-    },
-    terminal: {
-      start_cmd: '',
-    },
-    webauthn: {
-      rp_display_name: '',
-      rpid: '',
-      rp_origins: [],
-    },
-    site_check: {
-      enabled: true,
-      concurrency: 5,
-      interval_seconds: 300,
-    },
-    upstream_check: {
-      enabled: true,
-      interval_seconds: 30,
-    },
-  })
+  // Rebuilt on a node switch, so the defaults must be a fresh object every time.
+  function createDefaultSettings(): Settings {
+    return {
+      app: {
+        page_size: 10,
+        jwt_secret: '',
+      },
+      server: {
+        host: '0.0.0.0',
+        port: 9000,
+        run_mode: 'debug',
+        enable_https: false,
+        ssl_cert: '',
+        ssl_key: '',
+        enable_h2: false,
+        enable_h3: false,
+      },
+      listener: {
+        unix_socket: '',
+        socket_mode: '',
+      },
+      database: {
+        name: '',
+      },
+      auth: {
+        mfa_required: false,
+        mfa_required_for_sso: false,
+        ip_white_list: [],
+        ban_threshold_minutes: 10,
+        max_attempts: 10,
+      },
+      casdoor: {
+        endpoint: '',
+        client_id: '',
+        client_secret: '',
+        certificate_path: '',
+        organization: '',
+        application: '',
+        redirect_uri: '',
+      },
+      oidc: {
+        client_id: '',
+        client_secret: '',
+        endpoint: '',
+        redirect_uri: '',
+        scopes: '',
+        identifier: '',
+        trust_unverified_email: false,
+      },
+      cert: {
+        email: '',
+        ca_dir: '',
+        renewal_interval: 30,
+        http_challenge_port: '9180',
+      },
+      http: {
+        github_proxy: '',
+        http_proxy: '',
+        insecure_skip_verify: false,
+      },
+      logrotate: {
+        enabled: false,
+        cmd: '',
+        interval: 1440,
+      },
+      nginx: {
+        access_log_path: '',
+        error_log_path: '',
+        config_dir: '',
+        config_path: '',
+        sbin_path: '',
+        log_dir_white_list: [],
+        pid_path: '',
+        test_config_cmd: '',
+        reload_cmd: '',
+        restart_cmd: '',
+        stub_status_port: 51820,
+        container_name: '',
+      },
+      nginx_log: {
+        indexing_enabled: false,
+        index_path: '',
+        index_custom_mmdb: '',
+        geo_map_path: '',
+      },
+      node: {
+        name: '',
+        secret: '',
+        instance_id: '',
+        skip_installation: false,
+        demo: false,
+        icp_number: '',
+        public_security_number: '',
+      },
+      openai: {
+        provider: 'openai',
+        model: '',
+        base_url: '',
+        proxy: '',
+        token: '',
+        api_type: 'OPEN_AI',
+        enable_code_completion: false,
+        code_completion_model: '',
+      },
+      terminal: {
+        start_cmd: '',
+      },
+      webauthn: {
+        rp_display_name: '',
+        rpid: '',
+        rp_origins: [],
+      },
+      site_check: {
+        enabled: true,
+        concurrency: 5,
+        interval_seconds: 300,
+      },
+      upstream_check: {
+        enabled: true,
+        interval_seconds: 30,
+      },
+    }
+  }
+
+  const data = ref<Settings>(createDefaultSettings())
   const errors = ref<Record<string, Record<string, string>>>({})
   const savedEnableHTTPS = ref(false)
   const isSaving = ref(false)
@@ -362,6 +368,18 @@ const useSystemSettingsStore = defineStore('systemSettings', () => {
     errors.value = {}
   }
 
+  // Everything here describes one node's settings file. A switch drops it so
+  // the next mount loads the new node instead of flashing the old values.
+  function reset() {
+    data.value = createDefaultSettings()
+    snapshot.value = undefined
+    errors.value = {}
+    isLoaded.value = false
+    savedEnableHTTPS.value = false
+  }
+
+  onNodeScopeReset(reset)
+
   // Marks the given paths as saved after a flow that stores them on its own,
   // such as the nginx control editor, without hiding other pending changes.
   function markSaved(paths: string[]) {
@@ -382,6 +400,7 @@ const useSystemSettingsStore = defineStore('systemSettings', () => {
     getSettings,
     save,
     discard,
+    reset,
     markSaved,
   }
 })

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentnode"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/gin-gonic/gin"
@@ -55,10 +56,14 @@ type requestSnapshot struct {
 	sensitiveRequest  bool
 	sensitiveResponse bool
 	proxied           bool
-	userID            uint64
-	serviceTokenID    string
-	serviceTokenName  string
-	hasServiceToken   bool
+	// agentNodeID is the node a request handled by a local agentnode handler
+	// acted on. Proxy sets the context key right before dispatch, so it is
+	// readable here after the handlers returned.
+	agentNodeID      uint64
+	userID           uint64
+	serviceTokenID   string
+	serviceTokenName string
+	hasServiceToken  bool
 }
 
 func newRequestSnapshot(c *gin.Context) *requestSnapshot {
@@ -73,6 +78,9 @@ func newRequestSnapshot(c *gin.Context) *requestSnapshot {
 	}
 	if nodeID, ok := c.Get("ProxyNodeID"); ok && cast.ToUint64(nodeID) != 0 {
 		snapshot.proxied = true
+	}
+	if nodeID, ok := c.Get(agentnode.NodeIDContextKey); ok {
+		snapshot.agentNodeID = cast.ToUint64(nodeID)
 	}
 	if token, ok := c.Get(internalmcp.ServiceTokenPrincipalKey); ok {
 		if principal, valid := token.(*internalmcp.ServiceTokenPrincipal); valid {
@@ -214,6 +222,9 @@ func handleAuditLog(logMap map[string]string) {
 	}
 
 	logMap["user_id"] = cast.ToString(snapshot.userID)
+	if snapshot.agentNodeID != 0 {
+		logMap["node_id"] = cast.ToString(snapshot.agentNodeID)
+	}
 	if snapshot.hasServiceToken {
 		logMap["service_token_id"] = snapshot.serviceTokenID
 		logMap["service_token_name"] = snapshot.serviceTokenName

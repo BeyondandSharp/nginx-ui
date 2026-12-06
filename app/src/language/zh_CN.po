@@ -2965,6 +2965,9 @@ msgstr "Nginx 配置目录未与位于 {0} 的外部容器共享"
 msgid "Failed to verify external Nginx configuration directory {0}: {1}"
 msgstr "验证外部 Nginx 配置目录 {0} 失败：{1}"
 
+msgid "Nginx is not installed on this host, the check is skipped"
+msgstr "本机未安装 Nginx，已跳过该项检查"
+
 msgid "HTTP/2 requires HTTPS to be enabled"
 msgstr "HTTP/2 需要启用 HTTPS"
 
@@ -13987,3 +13990,191 @@ msgstr "文件内容必须是有效的 PEM 或 htpasswd 数据"
 
 #~ msgid "2FA"
 #~ msgstr "2FA"
+
+msgid "Connect an Agent"
+msgstr "接入 Agent"
+
+msgid "Identity and display details of this node, plus the nodes and agents this instance manages."
+msgstr "该节点的身份与展示信息，以及本实例管理的节点和 Agent。"
+
+msgid "Manage cluster nodes, agent connections, and synchronization targets."
+msgstr "管理集群节点、Agent 连接与同步目标。"
+
+msgid "Read the Node Secret"
+msgstr "读取节点密钥"
+
+msgid "Read the Node Secret generated on the agent host:"
+msgstr "在 Agent 主机上读取自动生成的节点密钥："
+
+msgid "Run the lightweight Nginx UI agent on a remote host, then add that host as a node above."
+msgstr "在远端主机上运行轻量 Nginx UI Agent，然后在上面把它添加为节点。"
+
+msgid "Start the agent"
+msgstr "启动 Agent"
+
+msgid "Start the agent on the remote host:"
+msgstr "在远端主机上启动 Agent："
+
+msgid "Switch anyway"
+msgstr "仍然切换"
+
+msgid "Switch node?"
+msgstr "切换节点？"
+
+msgid "The node URL is the HTTP or HTTPS address the agent listens on. The Node Secret is generated on the agent host, so copy it from the command output above."
+msgstr "节点 URL 是 Agent 监听的 HTTP/HTTPS 地址；节点密钥由 Agent 主机生成，请从上面的命令输出中复制。"
+
+msgid "The remote Nginx UI did not report its version."
+msgstr "远端 Nginx UI 未上报版本。"
+
+msgid "The remote Nginx UI version is not compatible with the local Nginx UI version. To avoid potential errors, please upgrade the remote Nginx UI to match the local version."
+msgstr "远端 Nginx UI 版本与本地版本不兼容。为避免潜在错误，请将远端 Nginx UI 升级到与本地一致。"
+
+msgid "The remote agent speaks a protocol this Nginx UI does not support. Upgrade the agent or this Nginx UI so both sides match."
+msgstr "远端 Agent 使用了当前 Nginx UI 不支持的协议版本，请升级 Agent 或本控制端使两端一致。"
+
+msgid "This settings page has unsaved changes. Switching nodes discards them."
+msgstr "当前设置页有未保存的更改，切换节点将丢弃这些更改。"
+
+msgid ""
+"This instance validates the domain with DNS-01 and sends the certificate to "
+"the node."
+msgstr "本实例通过 DNS-01 验证域名，并将证书发送到节点。"
+
+msgid ""
+"A standalone agent cannot validate HTTP-01. Use DNS-01: this instance issues "
+"the certificate and sends it to the node."
+msgstr ""
+"独立 Agent 无法进行 HTTP-01 验证。请使用 DNS-01：由本实例签发证书并发送到节"
+"点。"
+
+msgid "The remote agent speaks a protocol this Nginx UI does not support. "
+msgstr "远端 Agent 使用了当前 Nginx UI 不支持的协议版本。 "
+
+msgid ""
+"A standalone agent runs no ACME client. This instance validates the domain "
+"and sends the certificate to the node."
+msgstr "独立 Agent 不运行 ACME 客户端。由本实例验证域名并将证书发送到节点。"
+
+msgid ""
+"Configuration files on this remote node are hidden from read-only service "
+"tokens until the node is upgraded"
+msgstr "节点升级前，只读服务令牌看不到该远端节点的配置文件"
+
+msgid "Certificates of this node are issued and renewed by this instance."
+msgstr "该节点的证书由本实例签发并续期。"
+
+msgid ""
+"Issue or import a certificate here and it is delivered to the node. "
+"Certificates placed on the node outside this instance are not listed."
+msgstr ""
+"在此签发或导入证书后，证书会发送到该节点。不经过本实例而直接放置在节点上的证"
+"书不会列出。"
+
+msgid "Show all certificates"
+msgstr "显示所有证书"
+
+msgid "Node sync status"
+msgstr "节点同步状态"
+
+msgid "Certificate synchronization requested"
+msgstr "已请求同步证书"
+
+msgid "Failed to synchronize the certificate"
+msgstr "同步证书失败"
+
+msgid "The files on the node match the copy kept here."
+msgstr "节点上的文件与本地保留的副本一致。"
+
+msgid ""
+"The files on the node differ from the copy kept here. Sync now pushes the "
+"copy kept here again."
+msgstr "节点上的文件与本地保留的副本不一致。立即同步会再次推送本地保留的副本。"
+
+msgid "The node has no file for this certificate. Sync now delivers it."
+msgstr "该节点上没有此证书的文件。立即同步会将其发送到节点。"
+
+msgid "The node holds certificates this instance does not manage."
+msgstr "该节点上存在本实例未管理的证书。"
+
+msgid ""
+"The node is unreachable. The certificate is still kept here and can be "
+"synced once the node is back."
+msgstr "节点不可达。证书仍保留在本地，节点恢复后可再次同步。"
+
+msgid "Node files"
+msgstr "节点文件"
+
+msgid "Node: %{node}"
+msgstr "节点：%{node}"
+
+msgid ""
+"This instance stops managing the certificate for %{node}. The files on the "
+"node stay unless you remove them below."
+msgstr ""
+"本实例将停止为 %{node} 管理该证书。除非在下方选择移除，否则节点上的文件会保"
+"留。"
+
+msgid ""
+"The controller did not report the certificate record. Update Nginx UI on the "
+"controller and try again."
+msgstr "控制端未上报该证书记录。请升级控制端的 Nginx UI 后重试。"
+
+msgid "HTTPS setup is not available on an agent node."
+msgstr "Agent 节点上无法进行 HTTPS 设置。"
+
+msgid ""
+"Prepare the certificate in the certificate manager, then add a HTTPS server "
+"with its certificate to this configuration."
+msgstr ""
+"请先在证书管理中准备好证书，然后在此配置中添加使用该证书的 HTTPS 服务器。"
+
+msgid ""
+"The node also holds %{count} certificate(s) this instance does not manage."
+msgstr "该节点上还有 %{count} 个本实例未管理的证书。"
+
+msgid "This instance"
+msgstr "本实例"
+
+msgid "Out of sync"
+msgstr "不同步"
+
+msgid "Missing on the node"
+msgstr "节点上缺失"
+
+msgid "Not managed here"
+msgstr "本实例未管理"
+
+msgid "Node offline"
+msgstr "节点离线"
+
+msgid ""
+"test_commit_and_restart is not supported by agent nodes and has been ignored."
+msgstr "test_commit_and_restart 不被 Agent 节点支持，已忽略。"
+
+msgid ""
+"The controller release directory is not configured, or it has no agent build "
+"for this node."
+msgstr "控制端未配置发布目录，或其上没有适用于该节点的 Agent 构建。"
+
+msgid "Failed to fetch the latest release."
+msgstr "获取最新版本失败。"
+
+msgid "Complete the pairing before upgrading this agent."
+msgstr "请先完成配对，再升级该 Agent。"
+
+msgid ""
+"The upgrade failed. The agent may have rolled back to the previous version, "
+"or the node may be offline; please check manually."
+msgstr "升级失败。Agent 可能已回滚到上一版本，或节点已离线；请手动检查。"
+
+msgid "Version source: the controller local release directory (offline)."
+msgstr "版本来源：控制端本地发布目录（离线）。"
+
+msgid "Synced from this instance"
+msgstr "从控制端同步"
+
+msgid ""
+"This certificate is issued and renewed by this instance and synced to this "
+"node. Manage its renewal on this instance."
+msgstr "此证书由控制端签发并续期，并已同步到该节点。续期设置请在控制端管理。"

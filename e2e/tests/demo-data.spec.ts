@@ -270,8 +270,10 @@ test('config and node screens render their real bundled fixtures', async ({ page
   const configRows = await expectTableRows(page, 1)
   await expect(configRows.filter({ hasText: 'conf.d' }).first()).toBeVisible()
 
-  await gotoRoute(page, '/nodes')
-  const nodeRows = await expectTableRows(page, 2)
+  await gotoRoute(page, '/preference?tab=node')
+  const nodePanel = page.locator('.nodes-panel')
+  await expect(nodePanel).toBeVisible()
+  const nodeRows = await expectTableRows(nodePanel, 2)
   await expect(nodeRows.filter({ hasText: 'demo-node-2' }).first()).toBeVisible()
   await expect(nodeRows.filter({ hasText: 'demo-node-3' }).first()).toBeVisible()
 })

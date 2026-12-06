@@ -1,6 +1,5 @@
 import type { RouteRecordRaw } from 'vue-router'
 import { AppstoreOutlined, InfoCircleOutlined } from '@antdv-next/icons'
-import { useSettingsStore } from '@/pinia'
 
 export const systemRoutes: RouteRecordRaw[] = [
   {
@@ -27,6 +26,7 @@ export const systemRoutes: RouteRecordRaw[] = [
         component: () => import('@/views/system/SelfCheck.vue'),
         meta: {
           name: () => $gettext('Self Check'),
+          capabilities: ['self_check'],
         },
       },
       {
@@ -35,11 +35,7 @@ export const systemRoutes: RouteRecordRaw[] = [
         component: () => import('@/views/system/Upgrade.vue'),
         meta: {
           name: () => $gettext('Upgrade'),
-          hiddenInSidebar: (): boolean => {
-            const settings = useSettingsStore()
-
-            return settings.is_remote
-          },
+          capabilities: ['upgrade'],
         },
       },
       {
@@ -49,6 +45,7 @@ export const systemRoutes: RouteRecordRaw[] = [
         meta: {
           name: () => $gettext('Plugins'),
           icon: AppstoreOutlined,
+          capabilities: ['plugins'],
         },
       },
       {
@@ -66,6 +63,8 @@ export const systemRoutes: RouteRecordRaw[] = [
         meta: {
           name: () => $gettext('Third-party Components'),
           hiddenInSidebar: true,
+          // Licenses describe the controller build; an agent serves no route.
+          capabilities: ['license'],
         },
       },
     ],

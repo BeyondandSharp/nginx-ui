@@ -1,6 +1,6 @@
 import type { Ref } from 'vue'
-import { Buffer } from 'node:buffer'
-import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { compileScript, parse } from '@vue/compiler-sfc'
 import { Transpiler } from 'bun'
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
@@ -10,6 +10,11 @@ interface UpgradeRequest {
   nodeId: number
   secureSessionId: string
   target: string
+  control: {
+    channel: string
+    dry_run: boolean
+    test_commit_and_restart?: boolean
+  }
   onProgress: (progress: number) => void
 }
 
@@ -17,6 +22,13 @@ class TwoFACancelledError extends Error {}
 const authorize = mock(async () => 'session-1')
 const perform = mock(async (_options: UpgradeRequest) => {})
 const saveChannel = mock(async (_channel: string) => ({}))
+const getLatestRelease = mock(async (_channel: string) => ({
+  name: 'v2.9.1',
+  tag_name: 'v2.9.1',
+  html_url: '',
+  body: '',
+}))
+const getChannel = mock(async () => ({ channel: 'stable' }))
 const reload = mock(() => {})
 mock.module('../src/composables/useUpgrade', () => ({
   useUpgrade: () => ({ authorize, perform }),
@@ -24,10 +36,37 @@ mock.module('../src/composables/useUpgrade', () => ({
 mock.module('../src/components/TwoFA/use2FAModal', () => ({ TwoFACancelledError }))
 mock.module('../src/api/upgrade', () => ({
   default: {
-    get_latest_release: async () => ({ name: 'v2.9.1', tag_name: 'v2.9.1', body: '' }),
-    get_channel: async () => ({ channel: 'stable' }),
+    get_latest_release: getLatestRelease,
+    get_channel: getChannel,
     save_channel: saveChannel,
   },
+}))
+
+// The component reads these controller responses to tell whether the selected
+// node is a standalone agent and whether it is paired. Both are mutable so a
+// test can describe a full instance or an unpaired agent before mounting.
+const agentMode = ref(false)
+mock.module('../src/pinia', () => ({
+  useSettingsStore: () => ({
+    node: { id: 7 },
+  }),
+}))
+mock.module('../src/pinia/moudule/nodeCapabilities', () => ({
+  // Mimic a Pinia setup store: the ref is unwrapped on property access.
+  useNodeCapabilitiesStore: () => ({
+    get isAgent() {
+      return agentMode.value
+    },
+  }),
+}))
+const nodeRecord = ref<{ auth_method?: string, credential_status?: string }>({
+  auth_method: 'paired_ed25519',
+  credential_status: 'active',
+})
+mock.module('../src/pinia/moudule/nodeAvailability', () => ({
+  useNodeAvailabilityStore: () => ({
+    getNodeStatus: () => nodeRecord.value,
+  }),
 }))
 
 let logs: string[] = []
@@ -61,26 +100,44 @@ async function loadComponent(path: string) {
   const { descriptor } = parse(source)
   const compiled = compileScript(descriptor, { id: path })
   const code = new Transpiler({ loader: 'ts' }).transformSync(compiled.content)
-  const module = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
-  return module.default
+  // A data: URL has no directory, so its bare imports ("vue", "@/api/...")
+  // cannot be resolved reliably: depending on how the test runner is invoked
+  // this failed with "Cannot find package 'vue' from data:text/javascript".
+  // Importing a transient sibling file instead resolves exactly like the rest
+  // of the suite and still executes the real compiled setup function.
+  const file = new URL(`./.upgrade-component-${randomUUID()}.mjs`, import.meta.url)
+  writeFileSync(file, code)
+  try {
+    const module = await import(file.href)
+    return module.default
+  }
+  finally {
+    unlinkSync(file)
+  }
 }
 
-const component = await loadComponent('../src/views/node/BatchUpgrader.vue')
 const systemComponent = await loadComponent('../src/views/system/Upgrade.vue')
 
-interface BatchState {
+interface UpgradeState {
   performUpgrade: () => Promise<void>
   progressStatus: Ref<string>
   upgrading: Ref<boolean>
-}
-
-interface BatchExposed {
-  open: (ids: Ref<number[]>, rows: Ref<{ id: number, name: string }[]>) => void
+  data: Ref<Record<string, unknown>>
+  channel: Ref<string>
+  channelOptions: Ref<{ label: string, value: string }[]>
+  currentVersionLabel: Ref<string>
+  isLatestVer: Ref<boolean>
+  isAgent: Ref<boolean>
+  isUpgradeBlocked: Ref<boolean>
+  getReleaseError: Ref<string | false>
+  performUpgradeBtnText: Ref<string>
 }
 
 beforeEach(() => {
   logs = []
   query = {}
+  agentMode.value = false
+  nodeRecord.value = { auth_method: 'paired_ed25519', credential_status: 'active' }
   reload.mockClear()
   saveChannel.mockClear()
   authorize.mockClear()
@@ -89,152 +146,59 @@ beforeEach(() => {
   perform.mockImplementation(async options => {
     options.onProgress(100)
   })
-})
-
-async function setup(ids = [11, 22], rows = [
-  { id: 11, name: 'Node A' },
-  { id: 22, name: 'Node B' },
-]) {
-  const emit = mock((_event: string) => {})
-  let exposed!: BatchExposed
-  const scope = effectScope()
-  const state = scope.run(() => component.setup({}, {
-    expose: (value: BatchExposed) => {
-      exposed = value
-    },
-    emit,
-  })) as BatchState
-  exposed.open(ref(ids), ref(rows))
-  await nextTick()
-  return { state, emit, scope, exposed }
-}
-
-describe('batch upgrade component', () => {
-  test('a failed node leaves the batch failed even when the following node succeeds', async () => {
-    const h = await setup()
-    perform.mockImplementationOnce(async () => {
-      throw new Error('handshake rejected')
-    })
-    await h.state.performUpgrade()
-    expect(perform.mock.calls.map(([request]) => request.nodeId)).toEqual([11, 22])
-    expect(h.state.progressStatus.value).toBe('exception')
-    expect(h.emit).not.toHaveBeenCalled()
-    expect(logs.some(message => message.includes('Node A') && message.includes('handshake rejected'))).toBe(true)
-    expect(logs.some(message => message.includes('Node A successfully'))).toBe(false)
-    expect(logs.some(message => message.includes('Node B successfully'))).toBe(true)
-    expect(h.state.upgrading.value).toBe(false)
-    h.scope.stop()
-  })
-
-  test('all failed nodes never emit success or print a successful node', async () => {
-    const h = await setup()
-    perform.mockImplementation(async () => {
-      throw new Error('node offline')
-    })
-    await h.state.performUpgrade()
-    expect(h.state.progressStatus.value).toBe('exception')
-    expect(h.emit).not.toHaveBeenCalled()
-    expect(logs.some(message => message.includes('successfully'))).toBe(false)
-    h.scope.stop()
-  })
-
-  test('all verified nodes emit success once', async () => {
-    const h = await setup()
-    await h.state.performUpgrade()
-    expect(h.state.progressStatus.value).toBe('success')
-    expect(h.emit).toHaveBeenCalledTimes(1)
-    expect(h.emit).toHaveBeenCalledWith('success')
-    h.scope.stop()
-  })
-
-  test('cancelled authorization sends no commands and unlocks the dialog', async () => {
-    const h = await setup()
-    authorize.mockImplementation(async () => {
-      throw new TwoFACancelledError('cancelled')
-    })
-    await h.state.performUpgrade()
-    expect(perform).not.toHaveBeenCalled()
-    expect(h.emit).not.toHaveBeenCalled()
-    expect(h.state.upgrading.value).toBe(false)
-    h.scope.stop()
-  })
-
-  test('the logged node and requested node stay paired when selection arrays have different orders', async () => {
-    const h = await setup([22, 11])
-    perform.mockImplementation(async options => {
-      if (options.nodeId === 11)
-        throw new Error('Node A offline')
-      options.onProgress(100)
-    })
-    await h.state.performUpgrade()
-    expect(logs.some(message => message.includes('Node A') && message.includes('Node A offline'))).toBe(true)
-    expect(logs.some(message => message.includes('Node B successfully'))).toBe(true)
-    expect(logs.some(message => message.includes('Node A successfully'))).toBe(false)
-    h.scope.stop()
-  })
-
-  test('each subsequent node revalidates the secure session after a potentially long upgrade', async () => {
-    const h = await setup()
-    authorize.mockImplementationOnce(async () => 'session-1').mockImplementation(async () => 'session-2')
-    await h.state.performUpgrade()
-    expect(perform.mock.calls.map(([request]) => request.secureSessionId)).toEqual(['session-1', 'session-2'])
-    h.scope.stop()
-  })
-
-  test('empty selections never start an upgrade or report success', async () => {
-    const h = await setup([], [])
-    await h.state.performUpgrade()
-    expect(authorize).not.toHaveBeenCalled()
-    expect(perform).not.toHaveBeenCalled()
-    expect(h.emit).not.toHaveBeenCalled()
-    expect(h.state.progressStatus.value).not.toBe('success')
-    h.scope.stop()
-  })
-
-  test('reopening the dialog during an upgrade cannot replace the active node list', async () => {
-    const h = await setup()
-    perform.mockImplementationOnce(async () => {
-      h.exposed.open(ref([33]), ref([
-        { id: 33, name: 'Other node' },
-      ]))
-    })
-    await h.state.performUpgrade()
-    expect(perform.mock.calls.map(([request]) => request.nodeId)).toEqual([11, 22])
-    h.scope.stop()
-  })
-
-  test('cancelling reauthorization stops the remaining nodes and leaves no success event', async () => {
-    const h = await setup()
-    authorize.mockImplementationOnce(async () => 'session-1').mockImplementation(async () => {
-      throw new TwoFACancelledError('cancelled')
-    })
-    await h.state.performUpgrade()
-    expect(perform).toHaveBeenCalledTimes(1)
-    expect(h.state.progressStatus.value).toBe('exception')
-    expect(h.emit).not.toHaveBeenCalled()
-    expect(h.state.upgrading.value).toBe(false)
-    h.scope.stop()
-  })
-
-  test('duplicate clicks cannot start a second batch', async () => {
-    const h = await setup()
-    const first = h.state.performUpgrade()
-    await h.state.performUpgrade()
-    await first
-    expect(perform).toHaveBeenCalledTimes(2)
-    expect(h.emit).toHaveBeenCalledTimes(1)
-    h.scope.stop()
-  })
+  getLatestRelease.mockClear()
+  getLatestRelease.mockImplementation(async () => ({
+    name: 'v2.9.1',
+    tag_name: 'v2.9.1',
+    html_url: '',
+    body: '',
+  }))
+  getChannel.mockClear()
+  getChannel.mockImplementation(async () => ({ channel: 'stable' }))
 })
 
 async function setupSystem() {
   const scope = effectScope()
   const state = scope.run(() => systemComponent.setup({}, {
     expose() {},
-  })) as BatchState
+  })) as UpgradeState
   await nextTick()
   await nextTick()
+  // initUpgradeChannel() awaits the channel and the release request; give the
+  // queued microtasks a chance to fill the page state before assertions.
+  await flushAsync()
   return { scope, state }
+}
+
+function flushAsync() {
+  return new Promise(resolve => setTimeout(resolve, 0))
+}
+
+const RUNNING_AGENT_VERSION = '3.0.6+agent.202611010900'
+const TARGET_AGENT_VERSION = 'v3.0.6+agent.202612051200'
+
+function agentRelease(overrides: Record<string, unknown> = {}) {
+  return {
+    name: TARGET_AGENT_VERSION,
+    tag_name: TARGET_AGENT_VERSION,
+    html_url: '',
+    body: '',
+    os: 'linux',
+    arch: 'arm64',
+    ex_path: '/usr/bin/nginx-ui-agent',
+    in_docker: false,
+    cur_version: {
+      version: RUNNING_AGENT_VERSION,
+      short_hash: 'acc78497',
+      build_id: 0,
+      total_build: 0,
+    },
+    ...overrides,
+  }
+}
+
+function enableAgent() {
+  agentMode.value = true
 }
 
 describe('single-node upgrade component', () => {
@@ -290,6 +254,229 @@ describe('single-node upgrade component', () => {
     await first
     expect(perform).toHaveBeenCalledTimes(1)
     expect(reload).toHaveBeenCalledTimes(1)
+    h.scope.stop()
+  })
+})
+
+describe('full instance regression', () => {
+  test('keeps showing the frontend build version and comparing it with the release', async () => {
+    const h = await setupSystem()
+    expect(h.state.isAgent.value).toBe(false)
+    expect(h.state.currentVersionLabel.value).toBe('v3.0.6')
+    expect(h.state.isLatestVer.value).toBe(false)
+    h.scope.stop()
+  })
+
+  test('a failed upgrade keeps the original message without rollback wording', async () => {
+    const h = await setupSystem()
+    perform.mockImplementation(async () => {
+      throw new Error('permission denied')
+    })
+    await h.state.performUpgrade()
+    expect(logs).toContain('permission denied')
+    expect(logs.some(message => message.includes('rolled back'))).toBe(false)
+    h.scope.stop()
+  })
+
+  test('does not show the agent release directory hint or the pairing warning', () => {
+    const source = readFileSync(new URL('../src/views/system/Upgrade.vue', import.meta.url), 'utf8')
+    // Both blocks are gated on `isAgent`; a full instance must never see them.
+    expect(source).toContain('v-if="isAgent"')
+    expect(source).toContain('Version source: the controller local release directory (offline).')
+  })
+})
+
+describe('standalone agent upgrade page', () => {
+  test('U1 renders the offline release source and only links to GitHub when html_url is set', () => {
+    const source = readFileSync(new URL('../src/views/system/Upgrade.vue', import.meta.url), 'utf8')
+    expect(source).toContain('Version source: the controller local release directory (offline).')
+    expect(source).toContain('v-if="data.html_url"')
+  })
+
+  test('U2 shows the agent running version and treats the same release as latest', async () => {
+    enableAgent()
+    getLatestRelease.mockImplementation(async () => agentRelease({
+      name: RUNNING_AGENT_VERSION,
+      tag_name: RUNNING_AGENT_VERSION,
+    }))
+    const h = await setupSystem()
+    expect(h.state.isAgent.value).toBe(true)
+    expect(h.state.currentVersionLabel.value).toBe(`v${RUNNING_AGENT_VERSION}`)
+    expect(h.state.isLatestVer.value).toBe(true)
+    expect(h.state.performUpgradeBtnText.value).toBe('Reinstall')
+    h.scope.stop()
+  })
+
+  test('U2 keeps a leading v on the agent version and compares it with a v-less release', async () => {
+    enableAgent()
+    getLatestRelease.mockImplementation(async () => agentRelease({
+      name: RUNNING_AGENT_VERSION,
+    }))
+    const h = await setupSystem()
+    expect(h.state.currentVersionLabel.value).toBe(`v${RUNNING_AGENT_VERSION}`)
+    expect(h.state.isLatestVer.value).toBe(true)
+    h.scope.stop()
+  })
+
+  test('U3 keeps the agent runtime from the controller response', async () => {
+    enableAgent()
+    getLatestRelease.mockImplementation(async () => agentRelease())
+    const h = await setupSystem()
+    expect(h.state.data.value).toMatchObject({
+      os: 'linux',
+      arch: 'arm64',
+      ex_path: '/usr/bin/nginx-ui-agent',
+    })
+    h.scope.stop()
+  })
+
+  test('U4 offers the same channel list and requests the selected channel', async () => {
+    enableAgent()
+    const h = await setupSystem()
+    expect(h.state.channelOptions.value.map(option => option.value)).toEqual(['stable', 'prerelease', 'dev'])
+    h.state.channel.value = 'dev'
+    await flushAsync()
+    expect(getLatestRelease).toHaveBeenLastCalledWith('dev')
+    h.scope.stop()
+  })
+
+  test('U5 can still re-push and restart the version the agent already runs', async () => {
+    enableAgent()
+    getLatestRelease.mockImplementation(async () => agentRelease({
+      name: RUNNING_AGENT_VERSION,
+      tag_name: RUNNING_AGENT_VERSION,
+    }))
+    const h = await setupSystem()
+    expect(h.state.isLatestVer.value).toBe(true)
+    await h.state.performUpgrade()
+    expect(perform.mock.calls[0][0].target).toBe(RUNNING_AGENT_VERSION)
+    expect(h.state.progressStatus.value).toBe('success')
+    h.scope.stop()
+  })
+
+  test('U5 keeps the reinstall wording on the dev channel for an agent', async () => {
+    enableAgent()
+    getChannel.mockImplementation(async () => ({ channel: 'dev' }))
+    getLatestRelease.mockImplementation(async () => agentRelease({
+      name: RUNNING_AGENT_VERSION,
+      tag_name: RUNNING_AGENT_VERSION,
+    }))
+    const h = await setupSystem()
+    expect(h.state.isLatestVer.value).toBe(true)
+    expect(h.state.performUpgradeBtnText.value).toBe('Reinstall')
+    h.scope.stop()
+  })
+
+  test('U6 surfaces the controller error when the release entry is missing', async () => {
+    enableAgent()
+    getLatestRelease.mockImplementation(async () => {
+      throw new Error('no agent release for linux/arm64')
+    })
+    const h = await setupSystem()
+    expect(h.state.getReleaseError.value).toBe('no agent release for linux/arm64')
+    h.scope.stop()
+  })
+
+  test('U6 falls back to an explicit message when the controller error has no text', async () => {
+    enableAgent()
+    getLatestRelease.mockImplementation(async () => {
+      const error = new Error('release lookup failed')
+      error.message = ''
+      throw error
+    })
+    const h = await setupSystem()
+    expect(h.state.getReleaseError.value).toBe('The controller release directory is not configured, or it has no agent build for this node.')
+    h.scope.stop()
+  })
+
+  test('U7 ignores test_commit_and_restart and explains it in the log', async () => {
+    enableAgent()
+    query.test_commit_and_restart = '1'
+    const h = await setupSystem()
+    await h.state.performUpgrade()
+    expect(perform.mock.calls[0][0].control.test_commit_and_restart).toBe(false)
+    expect(logs).toContain('test_commit_and_restart is not supported by agent nodes and has been ignored.')
+    h.scope.stop()
+  })
+
+  test('U8 mentions the rollback or offline node after a failed agent upgrade', async () => {
+    enableAgent()
+    const h = await setupSystem()
+    perform.mockImplementation(async () => {
+      throw new Error('health check timed out after 180s')
+    })
+    await h.state.performUpgrade()
+    expect(logs).toContain('health check timed out after 180s')
+    expect(logs.some(message =>
+      message.includes('rolled back to the previous version') && message.includes('offline'),
+    )).toBe(true)
+    h.scope.stop()
+  })
+
+  test('U8 does not repeat a rollback explanation the controller already sent', async () => {
+    enableAgent()
+    const h = await setupSystem()
+    perform.mockImplementation(async () => {
+      throw new Error('upgrade failed: the node was rolled back to the previous version (v1.2.3)')
+    })
+    await h.state.performUpgrade()
+    const hints = logs.filter(message => message.includes('may be offline'))
+    expect(hints).toHaveLength(0)
+    h.scope.stop()
+  })
+
+  test('a dry run failure does not claim a rollback', async () => {
+    enableAgent()
+    query.dry_run = '1'
+    const h = await setupSystem()
+    perform.mockImplementation(async () => {
+      throw new Error('manifest mismatch')
+    })
+    await h.state.performUpgrade()
+    expect(logs).toContain('manifest mismatch')
+    expect(logs.some(message => message.includes('rolled back'))).toBe(false)
+    h.scope.stop()
+  })
+
+  test('blocks an unpaired agent before any upgrade request is sent', async () => {
+    enableAgent()
+    nodeRecord.value = { auth_method: 'legacy_secret', credential_status: 'unpaired' }
+    const h = await setupSystem()
+    expect(h.state.isUpgradeBlocked.value).toBe(true)
+    await h.state.performUpgrade()
+    expect(perform).not.toHaveBeenCalled()
+    expect(logs).toContain('Complete the pairing before upgrading this agent.')
+    h.scope.stop()
+  })
+
+  test('allows a paired agent through the pairing gate', async () => {
+    enableAgent()
+    nodeRecord.value = { auth_method: 'paired_ed25519', credential_status: 'active' }
+    const h = await setupSystem()
+    expect(h.state.isUpgradeBlocked.value).toBe(false)
+    await h.state.performUpgrade()
+    expect(perform).toHaveBeenCalledTimes(1)
+    h.scope.stop()
+  })
+
+  test('the controller upgrade_allowed=false blocks even a paired node record', async () => {
+    enableAgent()
+    getLatestRelease.mockImplementation(async () => agentRelease({ upgrade_allowed: false }))
+    const h = await setupSystem()
+    expect(h.state.isUpgradeBlocked.value).toBe(true)
+    await h.state.performUpgrade()
+    expect(perform).not.toHaveBeenCalled()
+    h.scope.stop()
+  })
+
+  test('the controller upgrade_allowed=true allows a legacy node when the dev switch allows it', async () => {
+    enableAgent()
+    nodeRecord.value = { auth_method: 'legacy_secret', credential_status: 'unpaired' }
+    getLatestRelease.mockImplementation(async () => agentRelease({ upgrade_allowed: true }))
+    const h = await setupSystem()
+    expect(h.state.isUpgradeBlocked.value).toBe(false)
+    await h.state.performUpgrade()
+    expect(perform).toHaveBeenCalledTimes(1)
     h.scope.stop()
   })
 })

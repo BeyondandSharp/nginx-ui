@@ -406,6 +406,10 @@ var sectionHandlerMap = sectionHandlers()
 // path parameter.
 func SaveSettingsSection(c *gin.Context) {
 	name := c.Param("section")
+	if rejectForbiddenAgentSection(c, name) {
+		return
+	}
+
 	handler, ok := sectionHandlerMap[name]
 	if !ok {
 		c.AbortWithStatusJSON(http.StatusNotFound, cosy.WrapErrorWithParams(ErrUnknownSettingsSection, name))

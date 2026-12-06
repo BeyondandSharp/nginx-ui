@@ -1,6 +1,7 @@
 package site
 
 import (
+	"errors"
 	"net"
 	"path/filepath"
 	"regexp"
@@ -29,6 +30,10 @@ var (
 	IndexedSites   = make(map[string]*Index)
 	siteIndexMutex sync.RWMutex
 )
+
+// errIncludeOutsideRoot is returned when an include directive resolves outside
+// the nginx configuration root.
+var errIncludeOutsideRoot = errors.New("include file is outside the nginx configuration root")
 
 func GetIndexedSite(path string) *Index {
 	siteIndexMutex.RLock()
@@ -66,12 +71,6 @@ func scanForSite(configPath string, content []byte) error {
 		return nil
 	}
 
-	// Regular expressions for server_name and listen directives
-	serverNameRegex := regexp.MustCompile(`(?m)^[ \t]*server_name\s+([^;#]+);`)
-	listenRegex := regexp.MustCompile(`(?m)^[ \t]*listen\s+([^;#]+);`)
-	includeRegex := regexp.MustCompile(`(?m)^[ \t]*include\s+([^;#]+);`)
-	returnRegex := regexp.MustCompile(`(?m)^[ \t]*return\s+30[1-8]\s+https://[^\s;#]+`)
-
 	baseDir := filepath.Dir(configPath)
 	baseAbs, err := filepath.Abs(baseDir)
 	if err != nil {
@@ -79,15 +78,37 @@ func scanForSite(configPath string, content []byte) error {
 		return err
 	}
 
-	allowedRoot := baseAbs
-	if confRoot := nginx.GetConfPath(); confRoot != "" {
-		confRootAbs, err := filepath.Abs(confRoot)
-		if err != nil {
-			logger.Debugf("Failed to resolve nginx conf root %s: %v", confRoot, err)
-		} else {
-			allowedRoot = confRootAbs
-		}
+	siteIndex := buildIndex(configPath, content, newIncludeReader(baseDir, baseAbs))
+
+	// Only store if we found valid URLs, proxy targets or log directives
+	if len(siteIndex.Urls) > 0 || len(siteIndex.ProxyTargets) > 0 || len(siteIndex.LogDirectives) > 0 {
+		siteIndexMutex.Lock()
+		IndexedSites[filepath.Base(configPath)] = siteIndex
+		siteIndexMutex.Unlock()
 	}
+
+	return nil
+}
+
+// BuildIndex parses a site configuration into the facts the site list shows:
+// URLs, proxy targets and log directives. It never reads the filesystem, so the
+// controller can index a site whose file lives on a standalone agent node.
+// Includes are not expanded here; scanForSite uses buildIndex with a reader for
+// the files the include directives point at.
+func BuildIndex(path string, content []byte) *Index {
+	return buildIndex(path, content, nil)
+}
+
+// includeReader returns the content of an include directive and the path it
+// resolved to. The reader owns path resolution and its error logging.
+type includeReader func(includePath string) (content []byte, resolvedPath string, err error)
+
+func buildIndex(configPath string, content []byte, readInclude includeReader) *Index {
+	// Regular expressions for server_name and listen directives
+	serverNameRegex := regexp.MustCompile(`(?m)^[ \t]*server_name\s+([^;#]+);`)
+	listenRegex := regexp.MustCompile(`(?m)^[ \t]*listen\s+([^;#]+);`)
+	includeRegex := regexp.MustCompile(`(?m)^[ \t]*include\s+([^;#]+);`)
+	returnRegex := regexp.MustCompile(`(?m)^[ \t]*return\s+30[1-8]\s+https://[^\s;#]+`)
 
 	// Find server blocks
 	serverBlockRegex := regexp.MustCompile(`(?ms)server\s*\{[^\{]*((.*?\{.*?\})*?[^\}]*)\}`)
@@ -165,41 +186,21 @@ func scanForSite(configPath string, content []byte) error {
 				logger.Debugf("Skipping wildcard include in site scan: %s", includePath)
 				continue
 			}
-
-			// Resolve relative paths: prefer same directory; fallback to nginx root (allowedRoot)
-			if !filepath.IsAbs(includePath) {
-				candidate := filepath.Join(baseDir, includePath)
-				if _, err := nginx.Stat(candidate); err != nil {
-					altCandidate := filepath.Join(allowedRoot, includePath)
-					if _, altErr := nginx.Stat(altCandidate); altErr == nil {
-						candidate = altCandidate
-					}
-				}
-				includePath = candidate
-			}
-
-			includePath = filepath.Clean(includePath)
-			includeAbs, err := filepath.Abs(includePath)
-			if err != nil {
-				logger.Debugf("Failed to resolve absolute path for include during site scan: %s, error: %v", includePath, err)
+			// A pure BuildIndex cannot expand an include: the file lives on a
+			// node, not on this machine.
+			if readInclude == nil {
 				continue
 			}
 
-			rel, err := filepath.Rel(allowedRoot, includeAbs)
-			if err != nil || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || rel == ".." {
-				logger.Debugf("Blocked include outside base config directory during site scan: %s", includeAbs)
-				continue
-			}
-
-			includeContent, err := nginx.ReadFile(includeAbs)
+			includeContent, resolvedPath, err := readInclude(includePath)
 			if err != nil {
-				logger.Debugf("Failed to read include file during site scan: %s, error: %v", includeAbs, err)
+				// The reader already logged why the file could not be read.
 				continue
 			}
 
 			includeListens := listenRegex.FindAllSubmatch(includeContent, -1)
 			if len(includeListens) == 0 {
-				logger.Debugf("No listen directives found in include file during site scan: %s", includePath)
+				logger.Debugf("No listen directives found in include file during site scan: %s", resolvedPath)
 				continue
 			}
 			listenMatches = append(listenMatches, includeListens...)
@@ -318,14 +319,56 @@ func scanForSite(configPath string, content []byte) error {
 	// Parse proxy targets from the configuration content
 	siteIndex.ProxyTargets = upstream.ParseProxyTargetsFromRawContent(string(content))
 
-	// Only store if we found valid URLs, proxy targets or log directives
-	if len(siteIndex.Urls) > 0 || len(siteIndex.ProxyTargets) > 0 || len(siteIndex.LogDirectives) > 0 {
-		siteIndexMutex.Lock()
-		IndexedSites[filepath.Base(configPath)] = &siteIndex
-		siteIndexMutex.Unlock()
+	return &siteIndex
+}
+
+// newIncludeReader returns a reader that resolves include directives next to
+// the site file, falling back to the nginx configuration root, and refuses
+// files outside that root.
+func newIncludeReader(baseDir, baseAbs string) includeReader {
+	allowedRoot := baseAbs
+	if confRoot := nginx.GetConfPath(); confRoot != "" {
+		confRootAbs, err := filepath.Abs(confRoot)
+		if err != nil {
+			logger.Debugf("Failed to resolve nginx conf root %s: %v", confRoot, err)
+		} else {
+			allowedRoot = confRootAbs
+		}
 	}
 
-	return nil
+	return func(includePath string) ([]byte, string, error) {
+		// Resolve relative paths: prefer same directory; fallback to nginx root (allowedRoot)
+		if !filepath.IsAbs(includePath) {
+			candidate := filepath.Join(baseDir, includePath)
+			if _, err := nginx.Stat(candidate); err != nil {
+				altCandidate := filepath.Join(allowedRoot, includePath)
+				if _, altErr := nginx.Stat(altCandidate); altErr == nil {
+					candidate = altCandidate
+				}
+			}
+			includePath = candidate
+		}
+
+		includePath = filepath.Clean(includePath)
+		includeAbs, err := filepath.Abs(includePath)
+		if err != nil {
+			logger.Debugf("Failed to resolve absolute path for include during site scan: %s, error: %v", includePath, err)
+			return nil, includePath, err
+		}
+
+		rel, err := filepath.Rel(allowedRoot, includeAbs)
+		if err != nil || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || rel == ".." {
+			logger.Debugf("Blocked include outside base config directory during site scan: %s", includeAbs)
+			return nil, includeAbs, errIncludeOutsideRoot
+		}
+
+		includeContent, err := nginx.ReadFile(includeAbs)
+		if err != nil {
+			logger.Debugf("Failed to read include file during site scan: %s, error: %v", includeAbs, err)
+			return nil, includeAbs, err
+		}
+		return includeContent, includeAbs, nil
+	}
 }
 
 // isValidDomain performs a basic validation of domain names

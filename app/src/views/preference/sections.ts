@@ -26,6 +26,19 @@ export interface PreferenceSectionLink {
   to: RouteLocationRaw
 }
 
+/**
+ * Which side a section configures: the Nginx UI controller itself or the
+ * Nginx/node it manages.
+ */
+export type PreferenceSectionScope = 'controller' | 'node'
+
+/**
+ * Capability that must exist for a section to be useful. Controller-only
+ * sections require a full Nginx UI; the rest are served by the selected
+ * node's `settings` capability.
+ */
+export type PreferenceSectionCapability = 'controller' | 'settings'
+
 export interface PreferenceSection {
   key: PreferenceSectionKey
   group: PreferenceGroupKey
@@ -35,11 +48,20 @@ export interface PreferenceSection {
   // Top-level keys of the settings object this section edits.
   // Used to place unsaved changes on the navigation.
   pathPrefixes: string[]
+  scope: PreferenceSectionScope
+  capability: PreferenceSectionCapability
 }
 
 export interface PreferenceGroup {
   key: PreferenceGroupKey
   label: string
+}
+
+export interface VisibleSectionOptions {
+  /** Settings are served by a remote full Nginx UI instance. */
+  isRemote?: boolean
+  /** The selected node is a lightweight agent with limited capabilities. */
+  isAgent?: boolean
 }
 
 export const DEFAULT_SECTION_KEY: PreferenceSectionKey = 'server'
@@ -70,6 +92,8 @@ export function buildPreferenceSections(): PreferenceSection[] {
       label: $gettext('Server'),
       description: $gettext('Address, protocol and certificate used to reach this Nginx UI instance.'),
       pathPrefixes: ['server', 'listener'],
+      scope: 'controller',
+      capability: 'controller',
     },
     {
       key: 'app',
@@ -77,17 +101,19 @@ export function buildPreferenceSections(): PreferenceSection[] {
       label: $gettext('App'),
       description: $gettext('Sign-in session and list display of the web interface.'),
       pathPrefixes: ['app'],
+      scope: 'controller',
+      capability: 'controller',
     },
     {
       key: 'node',
       group: 'basics',
       label: $gettext('Node'),
-      description: $gettext('Identity and display details of this node.'),
-      link: {
-        label: $gettext('Go to nodes'),
-        to: '/nodes',
-      },
+      description: $gettext('Identity and display details of this node, plus the nodes and agents this instance manages.'),
       pathPrefixes: ['node'],
+      // Managing nodes only exists on the controller; the node tabs link
+      // here and are hidden on this section.
+      scope: 'controller',
+      capability: 'controller',
     },
     {
       key: 'http',
@@ -95,6 +121,8 @@ export function buildPreferenceSections(): PreferenceSection[] {
       label: $gettext('HTTP'),
       description: $gettext('Proxies used when Nginx UI connects to the internet.'),
       pathPrefixes: ['http'],
+      scope: 'node',
+      capability: 'settings',
     },
     {
       key: 'auth',
@@ -102,6 +130,8 @@ export function buildPreferenceSections(): PreferenceSection[] {
       label: $gettext('Auth'),
       description: $gettext('Sign-in throttling, banned addresses and passkey origin.'),
       pathPrefixes: ['auth', 'webauthn', 'casdoor', 'oidc'],
+      scope: 'controller',
+      capability: 'controller',
     },
     {
       key: 'access_tokens',
@@ -109,6 +139,8 @@ export function buildPreferenceSections(): PreferenceSection[] {
       label: $gettext('Access Tokens'),
       description: $gettext('Credentials for the command line, automation and MCP clients.'),
       pathPrefixes: [],
+      scope: 'controller',
+      capability: 'controller',
     },
     {
       key: 'cert',
@@ -120,6 +152,8 @@ export function buildPreferenceSections(): PreferenceSection[] {
         to: '/certificates',
       },
       pathPrefixes: ['cert'],
+      scope: 'node',
+      capability: 'settings',
     },
     {
       key: 'nginx',
@@ -127,6 +161,8 @@ export function buildPreferenceSections(): PreferenceSection[] {
       label: $gettext('Nginx'),
       description: $gettext('Paths, commands, maintenance page and control mode of the managed Nginx.'),
       pathPrefixes: ['nginx'],
+      scope: 'node',
+      capability: 'settings',
     },
     {
       key: 'plugin',
@@ -138,6 +174,8 @@ export function buildPreferenceSections(): PreferenceSection[] {
         to: '/system/plugins',
       },
       pathPrefixes: ['plugin'],
+      scope: 'node',
+      capability: 'settings',
     },
     {
       key: 'openai',
@@ -145,6 +183,8 @@ export function buildPreferenceSections(): PreferenceSection[] {
       label: $gettext('LLM'),
       description: $gettext('Model and endpoint used by the assistant and code completion.'),
       pathPrefixes: ['openai'],
+      scope: 'controller',
+      capability: 'controller',
     },
     {
       key: 'health_check',
@@ -156,6 +196,8 @@ export function buildPreferenceSections(): PreferenceSection[] {
         to: '/sites',
       },
       pathPrefixes: ['site_check', 'upstream_check'],
+      scope: 'node',
+      capability: 'settings',
     },
     {
       key: 'external_notify',
@@ -167,6 +209,8 @@ export function buildPreferenceSections(): PreferenceSection[] {
         to: '/notifications',
       },
       pathPrefixes: [],
+      scope: 'controller',
+      capability: 'controller',
     },
     {
       key: 'terminal',
@@ -178,6 +222,8 @@ export function buildPreferenceSections(): PreferenceSection[] {
         to: '/terminal',
       },
       pathPrefixes: ['terminal'],
+      scope: 'node',
+      capability: 'settings',
     },
     {
       key: 'logrotate',
@@ -185,6 +231,8 @@ export function buildPreferenceSections(): PreferenceSection[] {
       label: $gettext('Logrotate'),
       description: $gettext('Scheduled rotation of Nginx log files.'),
       pathPrefixes: ['logrotate'],
+      scope: 'node',
+      capability: 'settings',
     },
     {
       key: 'geolite',
@@ -196,8 +244,35 @@ export function buildPreferenceSections(): PreferenceSection[] {
         to: '/nginx_log',
       },
       pathPrefixes: ['nginx_log'],
+      scope: 'node',
+      capability: 'settings',
     },
   ]
+}
+
+/**
+ * Sections the selected node can serve. A full Nginx UI keeps every section
+ * except node management, which moved to the controller. An agent serves
+ * every node-side section; controller settings stay on the controller.
+ */
+export function visibleSections(
+  sections: PreferenceSection[],
+  options: VisibleSectionOptions = {},
+): PreferenceSection[] {
+  if (options.isAgent)
+    return sections.filter(section => section.scope === 'node')
+
+  if (options.isRemote)
+    return sections.filter(section => section.key !== 'node')
+
+  return sections
+}
+
+/** The section to open when none (or none of the visible ones) is selected. */
+export function defaultSectionKey(options: { isAgent?: boolean } = {}): PreferenceSectionKey {
+  return options.isAgent
+    ? 'nginx'
+    : DEFAULT_SECTION_KEY
 }
 
 export function findSectionForPath(sections: PreferenceSection[], path: string) {

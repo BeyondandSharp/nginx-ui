@@ -25,6 +25,10 @@ type NodeInfo struct {
 	CPUNum          int                 `json:"cpu_num"`
 	MemoryTotal     string              `json:"memory_total"`
 	DiskTotal       string              `json:"disk_total"`
+	// AgentMode reports whether the node runs the lightweight agent runtime and
+	// AgentProtocol is the agent API version it speaks.
+	AgentMode     bool `json:"agent_mode"`
+	AgentProtocol int  `json:"agent_protocol"`
 }
 
 type NodeStat struct {

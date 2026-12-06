@@ -10,6 +10,7 @@ export const configRoutes: RouteRecordRaw[] = [
       name: () => $gettext('Manage Configs'),
       icon: FileOutlined,
       hideChildren: true,
+      capabilities: ['config'],
     },
   },
   {
@@ -20,6 +21,7 @@ export const configRoutes: RouteRecordRaw[] = [
       name: () => $gettext('Add Configuration'),
       hiddenInSidebar: true,
       lastRouteName: 'Manage Configs',
+      capabilities: ['config'],
     },
   },
   {
@@ -30,6 +32,7 @@ export const configRoutes: RouteRecordRaw[] = [
       name: () => $gettext('Edit Configuration'),
       hiddenInSidebar: true,
       lastRouteName: 'Manage Configs',
+      capabilities: ['config'],
     },
   },
 ]

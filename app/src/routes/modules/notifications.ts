@@ -9,6 +9,8 @@ export const notificationsRoutes: RouteRecordRaw[] = [
     meta: {
       name: () => $gettext('Notifications'),
       icon: BellOutlined,
+      // The controller owns the inbox, so the page stays reachable for an
+      // agent too: its requests are localized instead of proxied.
     },
   },
 ]

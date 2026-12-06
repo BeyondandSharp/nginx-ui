@@ -9,6 +9,7 @@ export const dashboardRoutes: RouteRecordRaw[] = [
     meta: {
       name: () => $gettext('Dashboard'),
       icon: HomeOutlined,
+      capabilities: ['analytic'],
     },
     children: [
       {
@@ -34,6 +35,9 @@ export const dashboardRoutes: RouteRecordRaw[] = [
         name: 'NginxPerformance',
         meta: {
           name: () => $gettext('Nginx'),
+          // Performance data comes from stub_status and the nginx module
+          // list, which a standalone agent does not serve.
+          capabilities: ['nginx_performance'],
         },
       },
       {
@@ -42,6 +46,9 @@ export const dashboardRoutes: RouteRecordRaw[] = [
         name: 'SiteNavigation',
         meta: {
           name: () => $gettext('Sites'),
+          // Navigation and health checks need the controller-side site
+          // monitor and its WebSocket, which only a full instance serves.
+          capabilities: ['site_navigation'],
         },
       },
     ],

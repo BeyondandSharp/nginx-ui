@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/api/audit"
+	"github.com/0xJacky/Nginx-UI/internal/agentnode"
 	"github.com/0xJacky/Nginx-UI/internal/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
 	internalCluster "github.com/0xJacky/Nginx-UI/internal/cluster"
@@ -115,6 +116,17 @@ func newNodeResponse(node *model.Node) nodeResponse {
 		response.ConnectionError = analyticNode.ConnectionError
 		response.ConnectionErrorCode = analyticNode.ConnectionErrorCode
 		response.ConnectionErrorAt = analyticNode.ConnectionErrorAt
+	}
+	// The analytic poller may not have reached a node yet (for example right
+	// after the controller started). Without the agent fields the UI compares
+	// the node as a full instance by version and refuses to switch to it. The
+	// dispatch cache already holds the classification, so answer from it when
+	// the analytic copy is missing or has no protocol yet.
+	if response.AgentProtocol == 0 {
+		if cached, ok := agentnode.CachedInfo(node.ID); ok && cached.AgentMode {
+			response.AgentMode = cached.AgentMode
+			response.AgentProtocol = cached.AgentProtocol
+		}
 	}
 	return response
 }

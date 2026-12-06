@@ -3,6 +3,8 @@ import type { Cert, CertificateInfo } from '@/api/cert'
 import type { SiteStatus } from '@/api/site'
 import CertInfo from '@/components/CertInfo/CertInfo.vue'
 import { ConfigStatus } from '@/constants'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
+import { supportsHTTPSOnboarding } from '@/views/site/siteCapabilities'
 import EditorHTTPSCard from '../HTTPS/EditorHTTPSCard.vue'
 import { extractServerDomains, isPendingTLSServer, sameStringList } from '../HTTPS/siteHTTPSState'
 import { useSiteEditorStore } from '../SiteEditor/store'
@@ -18,6 +20,12 @@ const props = defineProps<{
 
 const editorStore = useSiteEditorStore()
 const { curServer, curServerDirectives } = storeToRefs(editorStore)
+
+const capabilitiesStore = useNodeCapabilitiesStore()
+// One-click issuance (ACME and auto-renewal) runs on the node. A standalone
+// agent does not serve it, so only the certificate picker is offered there;
+// the certificate itself is prepared in the certificate manager.
+const canUseHTTPSOnboarding = computed(() => supportsHTTPSOnboarding(capabilitiesStore.currentInfo))
 
 const isSiteActive = computed(() => props.siteStatus === ConfigStatus.Enabled || props.siteStatus === ConfigStatus.Maintenance)
 
@@ -115,7 +123,7 @@ function handleCertChange(certs: Cert[]) {
     </template>
 
     <EditorHTTPSCard
-      v-if="isSiteActive && isPendingTLS"
+      v-if="isSiteActive && isPendingTLS && canUseHTTPSOnboarding"
       class="mb-4"
       compact
       collapsible
@@ -126,15 +134,15 @@ function handleCertChange(certs: Cert[]) {
     <!-- The HTTPS card's "Existing certificate" method already picks one for
          a pending TLS server of an active site. -->
     <ChangeCert
-      v-if="!(isSiteActive && isPendingTLS)"
+      v-if="!canUseHTTPSOnboarding || !(isSiteActive && isPendingTLS)"
       @change="handleCertChange"
     />
 
     <IssueCert
-      v-if="isSiteActive && !isPendingTLS"
+      v-if="isSiteActive && !isPendingTLS && canUseHTTPSOnboarding"
       :config-name
     />
-    <SelfSignedCert v-if="isSiteActive" />
+    <SelfSignedCert v-if="isSiteActive && canUseHTTPSOnboarding" />
   </div>
 </template>
 

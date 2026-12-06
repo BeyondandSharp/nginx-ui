@@ -290,7 +290,7 @@ onMounted(() => load())
       <p class="matrix-empty-text">
         {{ $gettext('Add a node first, then plugins can be installed on it from here.') }}
       </p>
-      <RouterLink to="/nodes">
+      <RouterLink to="/preference?tab=node">
         <AButton type="primary">
           {{ $gettext('Manage nodes') }}
         </AButton>

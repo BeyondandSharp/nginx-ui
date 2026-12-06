@@ -26,8 +26,10 @@ test('node list exposes the latest connection error', async ({ page }, testInfo)
     await route.fulfill({ response, json: payload })
   })
 
-  await gotoRoute(page, '/nodes')
-  const rows = await expectTableRows(page, 2)
+  await gotoRoute(page, '/preference?tab=node')
+  const nodePanel = page.locator('.nodes-panel')
+  await expect(nodePanel).toBeVisible()
+  const rows = await expectTableRows(nodePanel, 2)
   const nodeRow = rows.filter({ hasText: 'demo-node-2' }).first()
   await expect(nodeRow).toContainText('Offline')
 

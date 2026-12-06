@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useElementSize } from '@vueuse/core'
 import { PortScannerCompact } from '@/components/PortScanner'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
+import { isStandaloneAgent, supportsDNSRecords } from '@/views/site/siteCapabilities'
 import { useSiteEditorStore } from '../SiteEditor/store'
 import Basic from './Basic.vue'
 import Chat from './Chat.vue'
@@ -11,6 +13,17 @@ const activeKey = ref('basic')
 
 const editorStore = useSiteEditorStore()
 const { advanceMode, loading } = storeToRefs(editorStore)
+
+const capabilitiesStore = useNodeCapabilitiesStore()
+// The assistant keeps its sessions on the selected node; an agent does not
+// mount them, so the tab is only offered where it can work.
+const canUseAssistant = computed(() => capabilitiesStore.supports('openai'))
+// DNS record linking needs the node database and a DNS provider, which a
+// standalone agent does not have.
+const canUseDNS = computed(() => supportsDNSRecords(capabilitiesStore.currentInfo))
+// Port scanning runs on the node's operating system; a standalone agent has
+// no system endpoints.
+const canUsePortScanner = computed(() => !isStandaloneAgent(capabilitiesStore.currentInfo))
 
 // Get container height for Chat component
 const containerRef = ref<HTMLElement>()
@@ -46,24 +59,30 @@ watch(advanceMode, val => {
             key: 'basic',
             label: $gettext('Basic'),
           },
-          {
-            key: 'dns',
-            label: $gettext('DNS'),
-          },
+          ...(canUseDNS
+            ? [{
+              key: 'dns',
+              label: $gettext('DNS'),
+            }]
+            : []),
           ...(!advanceMode
             ? [{
               key: 'config-template',
               label: $gettext('Config Template'),
             }]
             : []),
-          {
-            key: 'chat',
-            label: $gettext('Chat'),
-          },
-          {
-            key: 'port-scanner',
-            label: $gettext('Port Scanner'),
-          },
+          ...(canUseAssistant
+            ? [{
+              key: 'chat',
+              label: $gettext('Chat'),
+            }]
+            : []),
+          ...(canUsePortScanner
+            ? [{
+              key: 'port-scanner',
+              label: $gettext('Port Scanner'),
+            }]
+            : []),
         ]"
         :styles="{
           header: {

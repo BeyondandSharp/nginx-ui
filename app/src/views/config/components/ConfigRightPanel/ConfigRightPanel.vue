@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Config } from '@/api/config'
 import { useElementSize } from '@vueuse/core'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import Basic from './Basic.vue'
 import Chat from './Chat.vue'
 
@@ -15,6 +16,11 @@ defineProps<ConfigRightPanelProps>()
 const data = defineModel<Config>('data', { required: true })
 
 const activeKey = ref('basic')
+
+const capabilitiesStore = useNodeCapabilitiesStore()
+// The assistant keeps its sessions on the selected node; an agent does not
+// mount them, so the tab is only offered where it can work.
+const canUseAssistant = computed(() => capabilitiesStore.supports('openai'))
 
 // Get container height for Chat component
 const containerRef = ref<HTMLElement>()
@@ -43,10 +49,12 @@ const chatHeight = computed(() => {
             key: 'basic',
             label: $gettext('Basic'),
           },
-          {
-            key: 'chat',
-            label: $gettext('Chat'),
-          },
+          ...(canUseAssistant
+            ? [{
+              key: 'chat',
+              label: $gettext('Chat'),
+            }]
+            : []),
         ]"
         :styles="{
           header: {

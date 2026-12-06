@@ -9,6 +9,7 @@ export const namespacesRoutes: RouteRecordRaw[] = [
     meta: {
       name: () => $gettext('Namespaces'),
       icon: StarOutlined,
+      capabilities: ['namespaces'],
     },
   },
 ]

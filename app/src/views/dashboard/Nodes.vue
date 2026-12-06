@@ -12,10 +12,12 @@ import { useNodeSwitch } from '@/composables/useNodeSwitch'
 import { formatDateTime } from '@/lib/helper'
 import { useSettingsStore } from '@/pinia'
 import { useNodeAvailabilityStore } from '@/pinia/moudule/nodeAvailability'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import { version } from '@/version.json'
 import NodeAnalyticItem from './components/NodeAnalyticItem.vue'
 
 const nodeStore = useNodeAvailabilityStore()
+const capabilitiesStore = useNodeCapabilitiesStore()
 const { nodeList } = storeToRefs(nodeStore)
 const activeNamespaceKey = ref<string | number>(0)
 
@@ -65,7 +67,10 @@ async function loadAllNamespaces() {
 }
 
 onMounted(() => {
-  loadAllNamespaces()
+  // Namespaces only exist in the node database. An agent has none and does
+  // not serve the endpoint, so the filter would only 404 there.
+  if (capabilitiesStore.supports('namespaces'))
+    loadAllNamespaces()
 })
 
 const settingsStore = useSettingsStore()

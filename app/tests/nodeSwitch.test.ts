@@ -1,5 +1,6 @@
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import { describe, expect, test } from 'bun:test'
+import { SUPPORTED_AGENT_PROTOCOLS } from '@/api/agent'
 import {
   filterSwitchNodes,
   getNodeSwitchBlocker,
@@ -47,6 +48,65 @@ describe('node switch blocker', () => {
   test('blocks mismatched and unknown versions', () => {
     expect(getNodeSwitchBlocker({ status: true, version: '2.6.3' }, '2.7.0')).toBe('version_mismatch')
     expect(getNodeSwitchBlocker({ status: true }, '2.7.0')).toBe('version_unknown')
+  })
+})
+
+describe('agent protocol compatibility', () => {
+  test('checks an agent by protocol instead of the UI version', () => {
+    const agent = {
+      status: true,
+      version: '0.1.0',
+      agent_mode: true,
+      agent_protocol: 2,
+    }
+    expect(getNodeVersionState(agent, '2.7.0', SUPPORTED_AGENT_PROTOCOLS)).toBe('compatible')
+    expect(getNodeSwitchBlocker(agent, '2.7.0', SUPPORTED_AGENT_PROTOCOLS)).toBeNull()
+  })
+
+  test('accepts every protocol in the supported list', () => {
+    for (const protocol of SUPPORTED_AGENT_PROTOCOLS) {
+      const agent = { status: true, agent_mode: true, agent_protocol: protocol }
+      expect(getNodeVersionState(agent, '2.7.0', SUPPORTED_AGENT_PROTOCOLS)).toBe('compatible')
+      expect(getNodeSwitchBlocker(agent, '2.7.0', SUPPORTED_AGENT_PROTOCOLS)).toBeNull()
+    }
+  })
+
+  test('still accepts a single number for one-off checks', () => {
+    const agent = { status: true, agent_mode: true, agent_protocol: 2 }
+    expect(getNodeVersionState(agent, '2.7.0', 2)).toBe('compatible')
+    expect(getNodeVersionState(agent, '2.7.0', 1)).toBe('mismatch')
+  })
+
+  test('blocks an agent speaking another protocol', () => {
+    const agent = {
+      status: true,
+      agent_mode: true,
+      agent_protocol: 3,
+    }
+    expect(getNodeVersionState(agent, '2.7.0', SUPPORTED_AGENT_PROTOCOLS)).toBe('mismatch')
+    expect(getNodeSwitchBlocker(agent, '2.7.0', SUPPORTED_AGENT_PROTOCOLS)).toBe('agent_protocol_mismatch')
+  })
+
+  test('blocks an agent when the controller supports no protocol', () => {
+    const agent = { status: true, agent_mode: true, agent_protocol: 2 }
+    expect(getNodeVersionState(agent, '2.7.0', [])).toBe('unknown')
+    expect(getNodeSwitchBlocker(agent, '2.7.0', [])).toBe('agent_protocol_mismatch')
+  })
+
+  test('blocks an agent that does not report its protocol', () => {
+    const agent = { status: true, agent_mode: true }
+    expect(getNodeVersionState(agent, '2.7.0', SUPPORTED_AGENT_PROTOCOLS)).toBe('unknown')
+    expect(getNodeSwitchBlocker(agent, '2.7.0', SUPPORTED_AGENT_PROTOCOLS)).toBe('agent_protocol_mismatch')
+  })
+
+  test('reports offline before any protocol problem', () => {
+    const agent = { status: false, agent_mode: true, agent_protocol: 0 }
+    expect(getNodeSwitchBlocker(agent, '2.7.0', SUPPORTED_AGENT_PROTOCOLS)).toBe('offline')
+  })
+
+  test('keeps full instances on the version check', () => {
+    expect(getNodeSwitchBlocker({ status: true, version: '2.7.0' }, '2.7.0', SUPPORTED_AGENT_PROTOCOLS)).toBeNull()
+    expect(getNodeSwitchBlocker({ status: true, version: '2.6.3' }, '2.7.0', SUPPORTED_AGENT_PROTOCOLS)).toBe('version_mismatch')
   })
 })
 

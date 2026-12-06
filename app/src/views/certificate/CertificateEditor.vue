@@ -6,9 +6,11 @@ import { EditOutlined, EllipsisOutlined } from '@antdv-next/icons'
 import cert, { toSelfSignedPayload } from '@/api/cert'
 import { AutoCertState, normalizePrivateKeyType } from '@/constants'
 import { getErrorMessage } from '@/lib/http'
-import { useGlobalStore } from '@/pinia'
+import { useGlobalStore, useSettingsStore } from '@/pinia'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import { collectChangedPaths } from '@/utils/changedPaths'
 import { PreferenceSaveBar } from '@/views/preference/components/Shell'
+import { certEditorManagement, isCertSyncedToNode, isStandaloneAgentInfo } from './agentNode'
 import { isAcmeCert } from './certState'
 import AutoCertManagement from './components/AutoCertManagement.vue'
 import CertificateActions from './components/CertificateActions.vue'
@@ -29,6 +31,8 @@ const route = useRoute()
 const certStore = useCertStore()
 const router = useRouter()
 const globalStore = useGlobalStore()
+const settingsStore = useSettingsStore()
+const capabilitiesStore = useNodeCapabilitiesStore()
 const { processingStatus } = storeToRefs(globalStore)
 const errors = ref({}) as Ref<Record<string, string>>
 
@@ -36,6 +40,14 @@ const id = computed(() => Number.parseInt(route.params.id as string))
 const isNew = computed(() => !(id.value > 0))
 
 const { data } = storeToRefs(certStore)
+
+// A standalone agent keeps no certificate of its own: this instance issues
+// and stores it, then pushes the files to the node.
+const isStandaloneAgent = computed(() => isStandaloneAgentInfo(capabilitiesStore.currentInfo))
+// A certificate delivered to the selected node is managed here, not on the
+// node, so the editor presents it as a synced certificate.
+const showsSyncedCert = computed(() => isStandaloneAgent.value
+  && isCertSyncedToNode(data.value, settingsStore.node.id))
 
 // Renewal and file contents are handled by Nginx UI for these.
 const isManaged = computed(() => data.value.auto_cert === AutoCertState.Enable
@@ -45,13 +57,22 @@ const isManaged = computed(() => data.value.auto_cert === AutoCertState.Enable
 const isSelfSigned = computed(() => data.value.auto_cert === AutoCertState.SelfSigned)
 const isAcme = computed(() => !isNew.value && isAcmeCert(data.value))
 
-const canRenew = computed(() => isAcme.value && (data.value.auto_cert === AutoCertState.Enable
+const canRenew = computed(() => !showsSyncedCert.value && isAcme.value && (data.value.auto_cert === AutoCertState.Enable
   || data.value.auto_cert === AutoCertState.Paused))
 
-const canSwitchAutoRenewal = computed(() => isAcme.value && !!data.value.domains?.length
+const canSwitchAutoRenewal = computed(() => !showsSyncedCert.value && isAcme.value && !!data.value.domains?.length
   && [AutoCertState.Enable, AutoCertState.Disable, AutoCertState.Paused].includes(data.value.auto_cert))
 
 const selfSignedPayload = ref<SelfSignedCertPayload>()
+
+// A certificate delivered to the selected node shows no issuance form here:
+// this instance owns both the ACME settings and the self-signed parameters.
+const managementForm = computed(() => certEditorManagement(
+  isAcme.value,
+  isSelfSigned.value,
+  !!selfSignedPayload.value,
+  showsSyncedCert.value,
+))
 
 // ---- Change tracking ------------------------------------------------------
 
@@ -238,6 +259,16 @@ function cancelRename() {
 
 const isDelegated = computed(() => !!data.value.delegated_node_id)
 const delegatedNode = computed(() => data.value.delegated_node_name || `#${data.value.delegated_node_id}`)
+
+// A certificate created while a standalone agent is selected is meant for
+// that node, so pre-select it as a sync target. The controller injects the
+// same id server-side; this keeps the form's checkbox state consistent.
+watch([isNew, isStandaloneAgent], ([newRecord, agent]) => {
+  if (!newRecord || !agent || !settingsStore.node.id)
+    return
+  if (!(data.value.sync_node_ids?.length ?? 0))
+    data.value.sync_node_ids = [settingsStore.node.id]
+}, { immediate: true })
 
 const renewOptions = computed<AutoCertOptions>(() => ({
   // A certificate issued for a node is renewed for its configuration there.
@@ -467,7 +498,21 @@ function handleBack() {
       <ACol :xs="24" :lg="isNew ? 24 : 15">
         <AFlex vertical :gap="16">
           <AAlert
-            v-if="isDelegated"
+            v-if="showsSyncedCert"
+            type="info"
+            show-icon
+            :title="$gettext('This certificate is issued and renewed by this instance and synced to this node. Manage its renewal on this instance.')"
+          >
+            <template v-if="isDelegated && data.remote_ssl_certificate_path" #description>
+              <p class="mb-0">
+                {{ $gettext('Files on the node:') }}
+                <code>{{ data.remote_ssl_certificate_path }}</code>,
+                <code>{{ data.remote_ssl_certificate_key_path }}</code>
+              </p>
+            </template>
+          </AAlert>
+          <AAlert
+            v-else-if="isDelegated"
             type="info"
             show-icon
             :title="$gettext('Issued for %{node}', { node: delegatedNode })"
@@ -484,18 +529,24 @@ function handleBack() {
             </template>
           </AAlert>
           <SelfSignedCertManagement
-            v-if="isSelfSigned && selfSignedPayload"
+            v-if="isSelfSigned && selfSignedPayload && managementForm === 'self_signed'"
             v-model:value="selfSignedPayload"
           />
           <AutoCertManagement
-            v-else-if="isAcme"
+            v-else-if="managementForm === 'acme'"
             v-model:data="data"
             :is-managed="isManaged"
           />
 
           <CertificateSyncCard
-            v-if="!isSelfSigned && !isDelegated"
+            v-if="showsSyncedCert"
+            :cert="data"
+            hide-node-selector
+          />
+          <CertificateSyncCard
+            v-else-if="!isSelfSigned && !isDelegated"
             v-model:sync-node-ids="data.sync_node_ids"
+            :cert="data"
           />
 
           <CertificateFilesCard
@@ -509,7 +560,7 @@ function handleBack() {
       <ACol v-if="!isNew" :xs="24" :lg="9">
         <AFlex vertical :gap="16">
           <CertificateDeployTargets :cert-id="id" />
-          <CertificateLastRenewal v-if="isAcme" :cert="data" />
+          <CertificateLastRenewal v-if="isAcme && !showsSyncedCert" :cert="data" />
         </AFlex>
       </ACol>
     </ARow>

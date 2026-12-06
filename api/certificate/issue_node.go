@@ -11,6 +11,10 @@ import (
 	"github.com/uozi-tech/cosy/logger"
 )
 
+// issueForNode is the delegated issuance entry point. It is a seam for tests,
+// which cannot reach a real ACME CA.
+var issueForNode = cert.IssueForNode
+
 // IssueCertForNode issues a DNS-01 certificate for a configuration of a node
 // with the DNS providers of this instance and sends it to the node. It speaks
 // the protocol of IssueCert, and the paths it answers are the ones on the node.
@@ -49,7 +53,7 @@ func IssueCertForNode(c *gin.Context) {
 	log.SetWebSocket(wsWriter)
 	defer log.Close()
 
-	issued, err := cert.IssueForNode(c.Request.Context(), nodeID, name, payload, log)
+	issued, err := issueForNode(c.Request.Context(), nodeID, name, payload, log)
 	if err != nil {
 		var hint = issueFailureHint(c.Request.Context(), payload, err)
 		if issued == nil {
@@ -66,6 +70,7 @@ func IssueCertForNode(c *gin.Context) {
 		SSLCertificateKey:   issued.Cert.RemoteSSLCertificateKeyPath,
 		KeyType:             payload.GetKeyType(),
 		Profile:             payload.Profile,
+		CertificateID:       issued.Cert.ID,
 		RemoteCertificateID: issued.RemoteCertificateID,
 	}); err != nil {
 		if helper.IsUnexpectedWebsocketError(err) {

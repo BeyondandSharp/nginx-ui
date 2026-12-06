@@ -9,6 +9,7 @@ export const accessListsRoutes: RouteRecordRaw[] = [
     meta: {
       name: () => $gettext('Access Lists'),
       icon: SafetyOutlined,
+      capabilities: ['access_lists'],
     },
   },
 ]

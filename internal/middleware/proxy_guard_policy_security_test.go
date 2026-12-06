@@ -31,21 +31,27 @@ func TestProxyGuardPolicyFromHandlerNames(t *testing.T) {
 		name     string
 		handlers []gin.HandlerFunc
 		want     proxyAuthorization
+		demo     proxyDemoPolicy
 		known    bool
 	}{
-		{"unguarded", []gin.HandlerFunc{RejectInDemo(), sentinel}, 0, true},
-		{"secure session", []gin.HandlerFunc{RequireSecureSession(), RejectInDemo(), sentinel}, proxySecureSession, true},
-		{"interactive", []gin.HandlerFunc{RequireInteractiveUser(), RequireSecureSession(), sentinel}, proxyInteractiveUser | proxySecureSession, true},
-		{"verified", []gin.HandlerFunc{RequireSecureSession(), RequireVerifiedTwoFactorOrProxy("verified"), sentinel}, proxySecureSession | proxyVerifiedTwoFactor, true},
-		{"interactive or node", []gin.HandlerFunc{RequireInteractiveUserOrProxy(), sentinel}, proxyInteractiveUserOrNode, true},
-		{"origin check", []gin.HandlerFunc{RequireWebSocketOrigin(), sentinel}, 0, true},
-		{"unknown guard", []gin.HandlerFunc{RequireSecureSession(), RequireSyntheticGuardForProxyTest(), sentinel}, 0, false},
-		{"node principal only", []gin.HandlerFunc{RequireNodePrincipal(), sentinel}, 0, false},
+		{"no guard", []gin.HandlerFunc{sentinel}, 0, proxyDemoAllowed, true},
+		{"demo reject", []gin.HandlerFunc{RejectInDemo(), sentinel}, 0, proxyDemoDenied, true},
+		{"demo read only", []gin.HandlerFunc{DemoReadOnly(), sentinel}, 0, proxyDemoReadOnly, true},
+		// A route carrying both guards is denied: refusal is the stronger rule.
+		{"demo reject wins", []gin.HandlerFunc{DemoReadOnly(), RejectInDemo(), sentinel}, 0, proxyDemoDenied, true},
+		{"secure session", []gin.HandlerFunc{RequireSecureSession(), RejectInDemo(), sentinel}, proxySecureSession, proxyDemoDenied, true},
+		{"interactive", []gin.HandlerFunc{RequireInteractiveUser(), RequireSecureSession(), sentinel}, proxyInteractiveUser | proxySecureSession, proxyDemoAllowed, true},
+		{"verified", []gin.HandlerFunc{RequireSecureSession(), RequireVerifiedTwoFactorOrProxy("verified"), sentinel}, proxySecureSession | proxyVerifiedTwoFactor, proxyDemoAllowed, true},
+		{"interactive or node", []gin.HandlerFunc{RequireInteractiveUserOrProxy(), sentinel}, proxyInteractiveUserOrNode, proxyDemoAllowed, true},
+		{"origin check", []gin.HandlerFunc{RequireWebSocketOrigin(), sentinel}, 0, proxyDemoAllowed, true},
+		{"unknown guard", []gin.HandlerFunc{RequireSecureSession(), RequireSyntheticGuardForProxyTest(), sentinel}, 0, proxyDemoAllowed, false},
+		{"node principal only", []gin.HandlerFunc{RequireNodePrincipal(), sentinel}, 0, proxyDemoAllowed, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			policy, known := proxyGuardPolicy(names(tc.handlers...))
+			policy, demo, known := proxyGuardPolicy(names(tc.handlers...))
 			require.Equal(t, tc.known, known)
 			require.Equal(t, tc.want, policy)
+			require.Equal(t, tc.demo, demo)
 		})
 	}
 }

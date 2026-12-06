@@ -9,8 +9,12 @@ defineOptions({ name: 'QuickSetupForm' })
 const props = withDefaults(defineProps<{
   quick: QuickConfig
   showName?: boolean
+  // Offers the "Enable TLS" switch. A standalone agent cannot finish the
+  // certificate setup, so the wizard hides the switch there.
+  tlsAvailable?: boolean
 }>(), {
   showName: true,
+  tlsAvailable: true,
 })
 
 defineSlots<{
@@ -207,7 +211,7 @@ const statusCodeOptions: SelectProps['options'] = [
       </AFormItem>
     </template>
 
-    <template v-if="state.type !== 'redirect'">
+    <template v-if="tlsAvailable && state.type !== 'redirect'">
       <AFormItem :label="$gettext('Enable TLS')">
         <ASwitch v-model:checked="state.enableTLS" />
       </AFormItem>

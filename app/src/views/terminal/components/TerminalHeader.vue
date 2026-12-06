@@ -7,6 +7,8 @@ interface Props {
   tabs: TerminalTab[]
   activeTabId: string | null
   llmPanelVisible: boolean
+  /** False when the selected node cannot serve the assistant's sessions. */
+  assistantAvailable: boolean
 }
 
 defineProps<Props>()
@@ -76,7 +78,7 @@ function handleToggleRightPanel() {
         </AButton>
       </div>
     </div>
-    <div class="header-actions">
+    <div v-if="assistantAvailable" class="header-actions">
       <AButton
         type="text"
         size="small"

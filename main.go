@@ -3,12 +3,16 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"sync"
 	"syscall"
+	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentmode"
 	"github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/internal/cmd"
 	"github.com/0xJacky/Nginx-UI/internal/process"
@@ -28,6 +32,27 @@ import (
 	cSettings "github.com/uozi-tech/cosy/settings"
 )
 
+const (
+	// shutdownDrainCap bounds how long the HTTP servers may take to drain
+	// in-flight requests. The configured budget defaults to 15s
+	// (settings.ServerSettings.ShutdownTimeout); using all of it would leave
+	// no room before the OpenRC unit's retry="TERM/15/KILL/5" sends SIGKILL.
+	// Capping the drain keeps the whole stop sequence (drain plus
+	// shutdownExitGuard) under 10s.
+	shutdownDrainCap = 6 * time.Second
+	// shutdownExitGuard is the last-resort delay after the drain and the
+	// hijacked-connection close before the process exits on its own.
+	shutdownExitGuard = 2 * time.Second
+)
+
+// hijackedConns tracks connections (WebSockets in practice) that handlers took
+// over from the HTTP server. The risefront Run callback closes them when the
+// process is terminating: net/http's Shutdown never closes hijacked
+// connections, and risefront's parent waits for every forwarded connection
+// before it returns, so an open WebSocket would keep the process alive until
+// the supervisor escalated to SIGKILL.
+var hijackedConns = kernel.NewHijackedConnTracker()
+
 func Program(ctx context.Context, confPath string) func(l []net.Listener) error {
 	return func(l []net.Listener) error {
 		listener := process.NewLifecycleListener(l[0])
@@ -44,11 +69,21 @@ func Program(ctx context.Context, confPath string) func(l []net.Listener) error 
 			defer kernel.RecoverWithLocalPanicLog()
 
 			kernel.Boot(programCtx)
+			if agentmode.Enabled() {
+				router.InitAgentRouter()
+				return
+			}
 			router.InitRouter()
 		})
 
 		// Initialize settings package
 		settings.Init(confPath)
+
+		// An agent authenticates controllers with the node secret and never
+		// serves the install wizard; kernel.skipInstall generates that secret.
+		if agentmode.Enabled() {
+			settings.NodeSettings.SkipInstallation = true
+		}
 
 		// Set gin mode
 		gin.SetMode(cSettings.ServerSettings.RunMode)
@@ -99,11 +134,41 @@ func Program(ctx context.Context, confPath string) func(l []net.Listener) error 
 			}
 		}
 
-		// Create and initialize the server factory
-		serverFactory := cKernel.NewServerFactory(handler, tlsConfig)
+		// Create and initialize the server factory. The handler wrapper
+		// remembers hijacked connections so a terminating process can close
+		// them; see closeHijackedOnTermination.
+		serverFactory := cKernel.NewServerFactory(hijackedConns.Handler(handler), tlsConfig)
 		if err := serverFactory.Initialize(); err != nil {
 			logger.Fatalf("Failed to initialize server factory: %v", err)
 			return err
+		}
+
+		// Shutdown runs at most once. The shutdown handler goroutine below and
+		// the main path both react to the same cancellation, and a second
+		// Shutdown would see the factory already stopped and silently skip the
+		// drain. The context is fresh on purpose: programCtx is already
+		// cancelled here, and passing it would make http.Server.Shutdown return
+		// immediately without draining anything.
+		var shutdownOnce sync.Once
+		shutdown := func() {
+			shutdownOnce.Do(func() {
+				logger.Info("Shutting down servers...")
+				drain := cSettings.ServerSettings.ShutdownTimeout()
+				if drain > shutdownDrainCap {
+					logger.Infof("Capping the %s graceful-shutdown drain at %s", drain, shutdownDrainCap)
+					drain = shutdownDrainCap
+				}
+				shutdownCtx, cancel := context.WithTimeout(context.Background(), drain)
+				defer cancel()
+				if err := serverFactory.Shutdown(shutdownCtx); err != nil {
+					switch {
+					case errors.Is(err, context.DeadlineExceeded):
+						logger.Warnf("Graceful shutdown drain timed out after %s", drain)
+					case kernel.IsUnknownServerListenError(err):
+						logger.Errorf("Error during server shutdown: %v", err)
+					}
+				}
+			})
 		}
 
 		go func() {
@@ -112,12 +177,7 @@ func Program(ctx context.Context, confPath string) func(l []net.Listener) error 
 			<-programCtx.Done()
 
 			// Graceful shutdown
-			logger.Info("Shutting down servers...")
-			if err := serverFactory.Shutdown(programCtx); err != nil {
-				if kernel.IsUnknownServerListenError(err) {
-					logger.Errorf("Error during server shutdown: %v", err)
-				}
-			}
+			shutdown()
 			logger.Info("Graceful shutdown handler goroutine completed")
 		}()
 
@@ -135,15 +195,36 @@ func Program(ctx context.Context, confPath string) func(l []net.Listener) error 
 		}
 
 		// Graceful shutdown
-		logger.Info("Shutting down servers...")
-		if err := serverFactory.Shutdown(programCtx); err != nil {
-			if kernel.IsUnknownServerListenError(err) {
-				logger.Errorf("Error during server shutdown: %v", err)
-			}
-		}
+		shutdown()
 
 		return nil
 	}
+}
+
+// closeHijackedOnTermination releases the connections a handler took over once
+// the process is terminating. It keys on the signal context (mainCtx), not on
+// the program context: risefront.Restart() cancels the program context while
+// this process stays alive as the connection proxy for its successor, so the
+// existing WebSocket connections must keep being served during a handover.
+func closeHijackedOnTermination(signalCtx context.Context, tracker *kernel.HijackedConnTracker) bool {
+	if tracker == nil || signalCtx.Err() == nil {
+		return false
+	}
+	tracker.CloseAll()
+	return true
+}
+
+// armShutdownExitGuard force-exits the process when the risefront parent is
+// still waiting for a non-hijacked connection after the drain budget was spent
+// (an in-flight request that outlives it, for example). The supervisor would
+// escalate to SIGKILL at its own deadline; exiting first keeps the stop
+// bounded and logs why the graceful path did not finish.
+func armShutdownExitGuard() {
+	time.AfterFunc(shutdownExitGuard, func() {
+		logger.Warn("Graceful shutdown exceeded its budget, forcing process exit")
+		logger.Sync()
+		os.Exit(0)
+	})
 }
 
 //go:generate go generate ./cmd/...
@@ -189,6 +270,15 @@ func main() {
 
 	var programCancel context.CancelFunc
 
+	// Risefront names its parent and child sockets after this value. The
+	// controller and a co-located agent share the same working directory in
+	// the official image, so a distinct name keeps the agent from attaching
+	// to the controller's listener and silently ignoring its own port.
+	risefrontName := "nginx-ui"
+	if agentmode.Enabled() {
+		risefrontName = "nginx-ui-agent"
+	}
+
 	err = risefront.New(mainCtx, risefront.Config{
 		Run: func(l []net.Listener) error {
 			// The socket inherits the process umask when risefront binds it;
@@ -212,6 +302,14 @@ func main() {
 			// instead of waiting for the background scavenger.
 			debug.FreeOSMemory()
 
+			// A signal-initiated stop is a real termination, so hand back the
+			// connections the HTTP server no longer owns. Otherwise an open
+			// WebSocket keeps the risefront parent waiting for it and the unit
+			// can only stop the process with SIGKILL.
+			if closeHijackedOnTermination(mainCtx, hijackedConns) {
+				armShutdownExitGuard()
+			}
+
 			return err
 		},
 		Shutdown: func() {
@@ -220,7 +318,7 @@ func main() {
 				programCancel()
 			}
 		},
-		Name:      "nginx-ui",
+		Name:      risefrontName,
 		Network:   network,
 		Addresses: []string{address},
 		LogHandler: func(loglevel risefront.LogLevel, kind string, args ...any) {

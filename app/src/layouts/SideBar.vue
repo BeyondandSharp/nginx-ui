@@ -8,7 +8,9 @@ import ngx from '@/api/ngx'
 import Logo from '@/components/Logo'
 import NodeIndicator from '@/components/NodeIndicator'
 import PluginSlot from '@/components/PluginSlot'
+import { useSettingsStore } from '@/pinia'
 import { useGlobalStore } from '@/pinia/moudule/global'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import { usePluginStore } from '@/plugin'
 import { routes } from '@/routes'
 
@@ -55,17 +57,31 @@ interface Sidebar {
 
 const globalStore = useGlobalStore()
 const { modules, modulesMap } = storeToRefs(globalStore)
+const nodeCapabilitiesStore = useNodeCapabilitiesStore()
+const settingsStore = useSettingsStore()
 
 const pluginStore = usePluginStore()
 
-onMounted(() => {
-  ngx.get_modules().then(r => {
+onMounted(async () => {
+  // The module list only gates routes that need an nginx module, i.e. streams.
+  // An independent agent serves no such route and no /api/nginx/modules, so
+  // the request would only 404 there.
+  await nodeCapabilitiesStore.load(settingsStore.node.id)
+  if (!nodeCapabilitiesStore.supports('streams'))
+    return
+
+  try {
+    const r = await ngx.get_modules()
     modules.value = r
     modulesMap.value = r.reduce((acc, m) => {
       acc[m.name] = m
       return acc
     }, {} as Record<string, NgxModule>)
-  })
+  }
+  catch (error) {
+    // The sidebar still works: module-gated routes stay hidden.
+    console.warn('Failed to load nginx modules:', error)
+  }
 })
 
 function isHidden(record?: RouteRecordRaw): boolean {
@@ -90,6 +106,16 @@ function isModuleMissing(record?: RouteRecordRaw): boolean {
   return !required.every(m => modulesMap.value[m]?.loaded)
 }
 
+// An agent serves a subset of the controller pages; unknown capabilities
+// (info not loaded yet, full Nginx UI) keep everything visible.
+function isCapabilityMissing(record?: RouteRecordRaw): boolean {
+  const required = record?.meta?.capabilities
+  if (!required?.length)
+    return false
+
+  return !required.every(capability => nodeCapabilitiesStore.supports(capability))
+}
+
 function toSidebar(record: RouteRecordRaw): Sidebar {
   return {
     path: record.path,
@@ -109,13 +135,13 @@ const staticSidebars = computed<Sidebar[]>(() => {
   const res: Sidebar[] = []
 
   for (const s of routes[0].children ?? []) {
-    if (isHidden(s) || isModuleMissing(s))
+    if (isHidden(s) || isModuleMissing(s) || isCapabilityMissing(s))
       continue
 
     const entry = toSidebar(s)
 
     for (const c of s.children ?? []) {
-      if (isHidden(c) || isModuleMissing(c))
+      if (isHidden(c) || isModuleMissing(c) || isCapabilityMissing(c))
         continue
 
       entry.children.push(toSidebar(c))

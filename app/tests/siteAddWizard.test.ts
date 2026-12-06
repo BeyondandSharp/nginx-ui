@@ -3,7 +3,13 @@ import { describe, expect, test } from 'bun:test'
 import {
   defaultEditorPanelKeys,
   EDITOR_PANEL_KEY,
+  isLastConfigStep,
   isModeLocked,
+  nextStepId,
+  previousStepId,
+  RESULT_STEP,
+  siteAddStepOrder,
+  SSL_STEP,
   sslStepFinishLabel,
   sslStepTLSState,
 } from '@/views/site/site_add/wizardSteps'
@@ -121,5 +127,46 @@ describe('sslStepFinishLabel', () => {
   test('a failed run is retried', () => {
     expect(sslStepFinishLabel('http01', 'error')).toBe('Retry')
     expect(sslStepFinishLabel('existing', 'error')).toBe('Retry')
+  })
+})
+
+// The selected node decides which steps exist: a standalone agent has no DNS
+// provider and no HTTPS onboarding, so the wizard goes from the base
+// information straight to the result.
+describe('step flow', () => {
+  test('a full instance shows every step', () => {
+    expect(siteAddStepOrder({ dns: true, https: true })).toEqual([0, 1, SSL_STEP, RESULT_STEP])
+    expect(isLastConfigStep(0, { dns: true, https: true })).toBe(false)
+    expect(isLastConfigStep(1, { dns: true, https: true })).toBe(false)
+    expect(isLastConfigStep(SSL_STEP, { dns: true, https: true })).toBe(true)
+  })
+
+  test('a standalone agent skips DNS and HTTPS and finishes after the base information', () => {
+    const availability = { dns: false, https: false }
+
+    expect(siteAddStepOrder(availability)).toEqual([0, RESULT_STEP])
+    expect(isLastConfigStep(0, availability)).toBe(true)
+    expect(nextStepId(0, availability)).toBe(RESULT_STEP)
+    expect(previousStepId(RESULT_STEP, availability)).toBe(0)
+  })
+
+  test('DNS without HTTPS finishes after the DNS step', () => {
+    const availability = { dns: true, https: false }
+
+    expect(siteAddStepOrder(availability)).toEqual([0, 1, RESULT_STEP])
+    expect(isLastConfigStep(0, availability)).toBe(false)
+    expect(isLastConfigStep(1, availability)).toBe(true)
+    expect(nextStepId(0, availability)).toBe(1)
+    expect(nextStepId(1, availability)).toBe(RESULT_STEP)
+    expect(previousStepId(1, availability)).toBe(0)
+  })
+
+  test('HTTPS without DNS goes straight to the SSL step', () => {
+    const availability = { dns: false, https: true }
+
+    expect(siteAddStepOrder(availability)).toEqual([0, SSL_STEP, RESULT_STEP])
+    expect(nextStepId(0, availability)).toBe(SSL_STEP)
+    expect(previousStepId(SSL_STEP, availability)).toBe(0)
+    expect(isLastConfigStep(SSL_STEP, availability)).toBe(true)
   })
 })

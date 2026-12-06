@@ -6,6 +6,7 @@ import Breadcrumb from '@/components/Breadcrumb'
 import { useRouteHashScroll } from '@/composables/useRouteHashScroll'
 import { useSettingsStore, useUserStore, useWebSocketEventBusStore } from '@/pinia'
 import { useNodeAvailabilityStore } from '@/pinia/moudule/nodeAvailability'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import { useProxyAvailabilityStore } from '@/pinia/moudule/proxyAvailability'
 import { usePluginLoader } from '@/plugin'
 import FooterLayout from './FooterLayout.vue'
@@ -35,7 +36,8 @@ function collapse() {
   return getClientWidth() < 1080
 }
 
-const { server_name } = storeToRefs(useSettingsStore())
+const settingsStore = useSettingsStore()
+const { server_name } = storeToRefs(settingsStore)
 
 settings.get_server_name().then(r => {
   server_name.value = r.name
@@ -46,6 +48,7 @@ settings.get_server_name().then(r => {
 // through useProxyAvailability(), so the socket only exists while it is needed.
 const proxyAvailabilityStore = useProxyAvailabilityStore()
 const nodeAvailabilityStore = useNodeAvailabilityStore()
+const nodeCapabilitiesStore = useNodeCapabilitiesStore()
 const websocketEventBus = useWebSocketEventBusStore()
 const userStore = useUserStore()
 const pluginLoader = usePluginLoader()
@@ -58,6 +61,10 @@ onMounted(() => {
 
   // Start monitoring for node availability
   nodeAvailabilityStore.startMonitoring()
+
+  // The persisted node may be an agent. Load its capabilities once the
+  // layout is up so the navigation can drop the pages it cannot serve.
+  void nodeCapabilitiesStore.load(settingsStore.node.id)
 
   // Load plugin bundles once the authenticated layout is up. It never
   // rejects: a broken plugin is reported through the plugin store.

@@ -6,7 +6,14 @@ import { message, Tag } from 'antdv-next'
 import upstream from '@/api/upstream'
 import { useProxyAvailability } from '@/composables/useProxyAvailability'
 import { formatDateTime } from '@/lib/helper'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
+import { supportsUpstreamDiscovery } from '@/views/upstream/upstreamCapabilities'
 import UpstreamDiscoveries from './components/UpstreamDiscoveries.vue'
+
+const capabilitiesStore = useNodeCapabilitiesStore()
+// Service discovery is provided by upstream.discovery plugins, which a
+// standalone agent does not run.
+const canUseDiscovery = computed(() => supportsUpstreamDiscovery(capabilitiesStore.currentInfo))
 
 const dataSource = ref<SocketInfo[]>([])
 const loading = ref(false)
@@ -191,7 +198,7 @@ onMounted(async () => {
     </ACard>
 
     <!-- Upstreams whose servers a discovery plugin keeps in step. -->
-    <div class="mt-4">
+    <div v-if="canUseDiscovery" class="mt-4">
       <UpstreamDiscoveries />
     </div>
   </div>

@@ -9,6 +9,7 @@ export const securityRoutes: RouteRecordRaw[] = [
     meta: {
       name: () => $gettext('Blocklists'),
       icon: StopOutlined,
+      capabilities: ['security'],
     },
   },
 ]

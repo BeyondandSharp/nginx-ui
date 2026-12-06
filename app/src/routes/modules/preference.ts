@@ -9,6 +9,9 @@ export const preferenceRoutes: RouteRecordRaw[] = [
     meta: {
       name: () => $gettext('Preference'),
       icon: SettingOutlined,
+      // Settings are served by the selected node's database. An independent
+      // agent has none, so the page stays hidden there.
+      capabilities: ['settings'],
     },
   },
   {
@@ -18,6 +21,7 @@ export const preferenceRoutes: RouteRecordRaw[] = [
     meta: {
       name: () => $gettext('Host SSH Setup'),
       hiddenInSidebar: true,
+      capabilities: ['host_setup'],
       lastRouteName: 'Preference',
     },
   },

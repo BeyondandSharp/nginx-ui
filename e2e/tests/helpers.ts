@@ -14,13 +14,18 @@ export function routeUrl(route: string) {
 
 export async function gotoRoute(page: Page, route: string) {
   const url = routeUrl(route)
+  const [routePath, routeQuery] = route.split('?')
+  const expectedHashPath = `#${routePath.startsWith('/') ? routePath : `/${routePath}`}`
   const response = await page.goto(url, { waitUntil: 'domcontentloaded' })
 
   if (response) {
     expect(response.ok(), `Navigation to ${url} returned ${response.status()}`).toBe(true)
   }
   await expect.poll(() => new URL(page.url()).pathname).toBe('/')
-  await expect.poll(() => new URL(page.url()).hash.split('?')[0]).toBe(url.slice(1))
+  await expect.poll(() => new URL(page.url()).hash.split('?')[0]).toBe(expectedHashPath)
+  // Query parameters are part of the expected route, so a plain path must not pass.
+  if (routeQuery)
+    await expect.poll(() => new URL(page.url()).hash.split('?')[1]).toBe(routeQuery)
   await expect(page).not.toHaveURL(/\/login(?:\?|$)/)
 }
 

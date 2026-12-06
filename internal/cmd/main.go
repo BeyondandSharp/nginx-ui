@@ -10,9 +10,13 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-func NewAppCmd() *cli.Command {
-	serve := false
+// serveRequested records whether the parsed command starts the server. The
+// agent command shares it so `nginx-ui agent serve` continues into the normal
+// server startup path.
+var serveRequested bool
 
+func NewAppCmd() *cli.Command {
+	serveRequested = false
 	cmd := &cli.Command{
 		Name:  "nginx-ui",
 		Usage: "Yet another Nginx Web UI",
@@ -21,7 +25,7 @@ func NewAppCmd() *cli.Command {
 				Name:  "serve",
 				Usage: "Start the Nginx-UI server",
 				Action: func(ctx context.Context, command *cli.Command) error {
-					serve = true
+					serveRequested = true
 					return nil
 				},
 				Flags: []cli.Flag{
@@ -53,6 +57,7 @@ func NewAppCmd() *cli.Command {
 			UpgradeDockerStep2Command,
 			HostSetupCommand,
 			DemoCommand,
+			AgentCommand,
 		},
 		Flags: []cli.Flag{
 			&cli.StringFlag{
@@ -70,7 +75,7 @@ func NewAppCmd() *cli.Command {
 
 	if err := cmd.Run(context.Background(), os.Args); err != nil {
 		log.Fatal(err)
-	} else if !serve {
+	} else if !serveRequested {
 		os.Exit(0)
 	}
 	return cmd

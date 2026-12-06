@@ -21,9 +21,9 @@ import (
 func InitRouter(r *gin.RouterGroup) {
 	// A binding decides where nginx proxies to, so changing one needs an
 	// interactive administrator with a secure session and stays closed in
-	// demo mode.
+	// demo mode. Accept the controller's node principal after its own check.
 	mutationMiddleware := []gin.HandlerFunc{
-		middleware.RequireInteractiveUser(),
+		middleware.RequireInteractiveUserOrProxy(),
 		middleware.RequireSecureSession(),
 		middleware.RejectInDemo(),
 	}

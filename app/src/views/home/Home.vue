@@ -4,6 +4,7 @@ import type { EntryItem } from '@/components/EntryGrid/types'
 import { FileOutlined } from '@antdv-next/icons'
 import EntryGrid from '@/components/EntryGrid/EntryGrid.vue'
 import { configFavoriteDir, configFavoriteRoute, useConfigFavorites } from '@/composables/useConfigFavorites'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 
 interface HomeSection {
   key: string
@@ -11,8 +12,26 @@ interface HomeSection {
   entries: EntryItem[]
 }
 
+interface HomeEntry extends EntryItem {
+  /** Capability the selected node must advertise to offer the card. */
+  capability?: string
+}
+
+interface HomeEntrySection {
+  key: string
+  label: string
+  entries: HomeEntry[]
+}
+
 const router = useRouter()
 const { favorites } = useConfigFavorites()
+const capabilitiesStore = useNodeCapabilitiesStore()
+
+/** Drops the cards whose page the selected node cannot serve. */
+function visibleEntries(entries: HomeEntry[]): EntryItem[] {
+  return entries.filter(entry => !entry.capability
+    || capabilitiesStore.supports(entry.capability))
+}
 
 /**
  * Reuse the sidebar icon of the destination so a card and its menu item are
@@ -41,13 +60,15 @@ const favoriteSection = computed<HomeSection | undefined>(() => {
   return {
     key: 'favorites',
     label: $gettext('Favorites'),
-    entries: favorites.value.map(item => ({
+    entries: visibleEntries(favorites.value.map(item => ({
       key: `${item.dir}${item.name}`,
       title: item.name,
       description: configFavoriteDir(item) || undefined,
       path: configFavoriteRoute(item),
       icon: markRaw(FileOutlined),
-    })),
+      // Favorites point at nginx configuration files.
+      capability: 'config',
+    }))),
   }
 })
 
@@ -60,31 +81,37 @@ const staticSections = computed<HomeSection[]>(() => ([
         title: $gettext('Manage Sites'),
         description: $gettext('Create, edit, and operate websites with guided workflows.'),
         path: '/sites',
+        capability: 'sites',
       },
       {
         title: $gettext('Manage Configs'),
         description: $gettext('Browse and edit Nginx configuration files and directories.'),
         path: '/config',
+        capability: 'config',
       },
       {
         title: $gettext('Certificates'),
         description: $gettext('Issue, import, and maintain certificates and ACME accounts.'),
         path: '/certificates',
+        capability: 'acme',
       },
       {
         title: $gettext('DNS'),
         description: $gettext('Manage DNS credentials, zones, groups, and dynamic updates.'),
         path: '/dns',
+        capability: 'dns',
       },
       {
         title: $gettext('Upstream'),
         description: $gettext('Configure upstream backends and proxy target behaviors.'),
         path: '/upstream',
+        capability: 'upstream',
       },
       {
         title: $gettext('Manage Streams'),
         description: $gettext('Operate TCP/UDP stream proxy configurations and status.'),
         path: '/streams',
+        capability: 'streams',
       },
     ],
   },
@@ -96,11 +123,13 @@ const staticSections = computed<HomeSection[]>(() => ([
         title: $gettext('Dashboard'),
         description: $gettext('View server, Nginx, and site-level performance metrics.'),
         path: '/dashboard',
+        capability: 'analytic',
       },
       {
         title: $gettext('Nginx Log'),
         description: $gettext('Inspect access and error logs with structured analysis tools.'),
         path: '/nginx_log',
+        capability: 'logs',
       },
       {
         title: $gettext('Notifications'),
@@ -115,18 +144,21 @@ const staticSections = computed<HomeSection[]>(() => ([
     entries: [
       {
         title: $gettext('Nodes'),
-        description: $gettext('Manage cluster nodes and synchronization targets.'),
-        path: '/nodes',
+        description: $gettext('Manage cluster nodes, agent connections, and synchronization targets.'),
+        path: '/preference?tab=node',
+        capability: 'settings',
       },
       {
         title: $gettext('Preference'),
         description: $gettext('Adjust application behavior, integrations, and auth settings.'),
         path: '/preference',
+        capability: 'settings',
       },
       {
         title: $gettext('Backup'),
         description: $gettext('Create backups, schedule auto backup, and restore data.'),
         path: '/backup',
+        capability: 'backup',
       },
       {
         title: $gettext('System'),
@@ -137,15 +169,16 @@ const staticSections = computed<HomeSection[]>(() => ([
         title: $gettext('Terminal'),
         description: $gettext('Access integrated terminal sessions for maintenance tasks.'),
         path: '/terminal',
+        capability: 'terminal',
       },
     ],
   },
-] satisfies HomeSection[]).map(section => ({
+] satisfies HomeEntrySection[]).map(section => ({
   ...section,
-  entries: section.entries.map(item => ({
+  entries: visibleEntries(section.entries.map(item => ({
     ...item,
     icon: resolveRouteIcon(item.path),
-  })),
+  }))),
 })))
 
 const sections = computed<HomeSection[]>(() => (

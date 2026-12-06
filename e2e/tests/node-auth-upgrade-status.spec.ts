@@ -100,8 +100,10 @@ test('node list explains authentication upgrade progress and failure', async ({ 
     })
   })
 
-  await gotoRoute(page, '/nodes')
-  const rows = await expectTableRows(page, 4)
+  await gotoRoute(page, '/preference?tab=node')
+  const nodePanel = page.locator('.nodes-panel')
+  await expect(nodePanel).toBeVisible()
+  const rows = await expectTableRows(nodePanel, 4)
   await expect(rows.filter({ hasText: 'edge-pending' })).toContainText('Upgrade pending')
   await expect(rows.filter({ hasText: 'edge-upgrading' })).toContainText('Upgrading')
   await expect(rows.filter({ hasText: 'edge-waiting-target' })).toContainText('Waiting for target')

@@ -13,8 +13,13 @@ type Task struct {
 	Key         string
 	Name        *translation.Container
 	Description *translation.Container
-	CheckFunc   func() error
-	FixFunc     func() error
+	// RequiresNginx marks a task that inspects the local nginx installation.
+	// When no nginx binary can be resolved the task is reported as a warning
+	// instead of an error, so a controller or node that manages nginx on
+	// another host is not blocked by checks it cannot satisfy.
+	RequiresNginx bool
+	CheckFunc     func() error
+	FixFunc       func() error
 }
 
 type ReportStatus string
@@ -43,43 +48,49 @@ var selfCheckTasks = []*Task{
 		Description: translation.C("Check if the " +
 			"sites-available and sites-enabled directories are " +
 			"under the nginx configuration directory"),
-		CheckFunc: CheckSitesDirectory,
-		FixFunc:   FixSitesDirectory,
+		RequiresNginx: true,
+		CheckFunc:     CheckSitesDirectory,
+		FixFunc:       FixSitesDirectory,
 	},
 	{
 		Key:  "NginxConf-Sites-Enabled",
 		Name: translation.C("Nginx.conf includes sites-enabled directory"),
 		Description: translation.C("Check if the nginx.conf includes the " +
 			"sites-enabled directory"),
-		CheckFunc: CheckNginxConfIncludeSites,
-		FixFunc:   FixNginxConfIncludeSites,
+		RequiresNginx: true,
+		CheckFunc:     CheckNginxConfIncludeSites,
+		FixFunc:       FixNginxConfIncludeSites,
 	},
 	{
-		Key:         "Directory-ConfD",
-		Name:        translation.C("Conf.d directory exists"),
-		Description: translation.C("Check if the conf.d directory is under the nginx configuration directory"),
-		CheckFunc:   CheckConfDirectory,
-		FixFunc:     FixConfDirectory,
+		Key:           "Directory-ConfD",
+		Name:          translation.C("Conf.d directory exists"),
+		Description:   translation.C("Check if the conf.d directory is under the nginx configuration directory"),
+		RequiresNginx: true,
+		CheckFunc:     CheckConfDirectory,
+		FixFunc:       FixConfDirectory,
 	},
 	{
 		Key:  "NginxConf-ConfD-Include",
 		Name: translation.C("Nginx.conf includes conf.d directory"),
 		Description: translation.C("Check if the nginx.conf includes the " +
 			"conf.d directory"),
-		CheckFunc: CheckNginxConfIncludeConfD,
-		FixFunc:   FixNginxConfIncludeConfD,
+		RequiresNginx: true,
+		CheckFunc:     CheckNginxConfIncludeConfD,
+		FixFunc:       FixNginxConfIncludeConfD,
 	},
 	{
-		Key:         "NginxConf-Directory",
-		Name:        translation.C("Nginx configuration directory exists"),
-		Description: translation.C("Check if the nginx configuration directory exists"),
-		CheckFunc:   CheckConfigDir,
+		Key:           "NginxConf-Directory",
+		Name:          translation.C("Nginx configuration directory exists"),
+		Description:   translation.C("Check if the nginx configuration directory exists"),
+		RequiresNginx: true,
+		CheckFunc:     CheckConfigDir,
 	},
 	{
-		Key:         "NginxConf-Entry-File",
-		Name:        translation.C("Nginx configuration entry file exists"),
-		Description: translation.C("Check if the nginx configuration entry file exists"),
-		CheckFunc:   CheckConfigEntryFile,
+		Key:           "NginxConf-Entry-File",
+		Name:          translation.C("Nginx configuration entry file exists"),
+		Description:   translation.C("Check if the nginx configuration entry file exists"),
+		RequiresNginx: true,
+		CheckFunc:     CheckConfigEntryFile,
 	},
 	{
 		Key:  "NginxPID-Path",
@@ -88,13 +99,15 @@ var selfCheckTasks = []*Task{
 			"By default, this path is obtained from 'nginx -V'. If it cannot be obtained, an error will be reported. " +
 			"In this case, you need to modify the configuration file to specify the Nginx PID path." +
 			"Refer to the docs for more details: https://nginxui.com/zh_CN/guide/config-nginx.html#pidpath"),
-		CheckFunc: CheckPIDPath,
+		RequiresNginx: true,
+		CheckFunc:     CheckPIDPath,
 	},
 	{
-		Key:         "NginxSbin-Path",
-		Name:        translation.C("Nginx sbin path exists"),
-		Description: translation.C("Check if the nginx sbin path exists"),
-		CheckFunc:   CheckSbinPath,
+		Key:           "NginxSbin-Path",
+		Name:          translation.C("Nginx sbin path exists"),
+		Description:   translation.C("Check if the nginx sbin path exists"),
+		RequiresNginx: true,
+		CheckFunc:     CheckSbinPath,
 	},
 	{
 		Key:  "NginxAccessLog-Path",
@@ -103,7 +116,8 @@ var selfCheckTasks = []*Task{
 			"By default, this path is obtained from 'nginx -V'. If it cannot be obtained or the obtained path does not point to a valid, " +
 			"existing file, an error will be reported. In this case, you need to modify the configuration file to specify the access log path." +
 			"Refer to the docs for more details: https://nginxui.com/zh_CN/guide/config-nginx.html#accesslogpath"),
-		CheckFunc: CheckAccessLogPath,
+		RequiresNginx: true,
+		CheckFunc:     CheckAccessLogPath,
 	},
 	{
 		Key:  "NginxErrorLog-Path",
@@ -112,7 +126,8 @@ var selfCheckTasks = []*Task{
 			"By default, this path is obtained from 'nginx -V'. If it cannot be obtained or the obtained path does not point to a valid, " +
 			"existing file, an error will be reported. In this case, you need to modify the configuration file to specify the error log path. " +
 			"Refer to the docs for more details: https://nginxui.com/zh_CN/guide/config-nginx.html#errorlogpath"),
-		CheckFunc: CheckErrorLogPath,
+		RequiresNginx: true,
+		CheckFunc:     CheckErrorLogPath,
 	},
 }
 
@@ -140,15 +155,17 @@ func Init() {
 			Description: translation.C("Check if the " +
 				"streams-available and streams-enabled directories are " +
 				"under the nginx configuration directory"),
-			CheckFunc: CheckStreamDirectory,
-			FixFunc:   FixStreamDirectory,
+			RequiresNginx: true,
+			CheckFunc:     CheckStreamDirectory,
+			FixFunc:       FixStreamDirectory,
 		}, &Task{
 			Key:  "NginxConf-Streams-Enabled",
 			Name: translation.C("Nginx.conf includes streams-enabled directory"),
 			Description: translation.C("Check if the nginx.conf includes the " +
 				"streams-enabled directory"),
-			CheckFunc: CheckNginxConfIncludeStreams,
-			FixFunc:   FixNginxConfIncludeStreams,
+			RequiresNginx: true,
+			CheckFunc:     CheckNginxConfIncludeStreams,
+			FixFunc:       FixNginxConfIncludeStreams,
 		})
 	}
 
@@ -176,8 +193,9 @@ func Init() {
 					"(e.g. host nginx, Cloudflare), the bundled conf.d/nginx-ui.conf must trust " +
 					"the inbound X-Forwarded-Proto/Host headers; otherwise WebSocket origin checks fail. " +
 					"Older deployments that persisted /etc/nginx may still have the unfixed version."),
-			CheckFunc: CheckBundledNginxUIConf,
-			FixFunc:   FixBundledNginxUIConf,
+			RequiresNginx: true,
+			CheckFunc:     CheckBundledNginxUIConf,
+			FixFunc:       FixBundledNginxUIConf,
 		})
 	}
 

@@ -38,6 +38,78 @@ function isUpgradeTarget(target: string): boolean {
     || /^v?\d+\.\d+\.\d+(?:-[\da-z.-]+)?(?:\+[\da-z.-]+)?$/i.test(target)
 }
 
+/**
+ * Whether `current` and `release` name the same version.
+ *
+ * A standalone agent reports the version it actually runs (for example
+ * `v3.0.6+agent.202612051200`) instead of the controller build version, and
+ * either side may or may not carry the leading `v`. Both spellings still have
+ * to count as "already on this release" so the page offers a reinstall.
+ */
+export function isSameReleaseVersion(current: string | undefined | null, release: string | undefined | null): boolean {
+  const left = (current ?? '').replace(/^v/, '')
+  const right = (release ?? '').replace(/^v/, '')
+  return left !== '' && left === right
+}
+
+/** The node fields the controller exposes that decide whether it is paired. */
+export interface UpgradeNodeIdentity {
+  auth_method?: string
+  credential_status?: string
+}
+
+/**
+ * Whether a node may receive an agent upgrade.
+ *
+ * Upgrades require an Ed25519-paired node. A legacy shared secret and a
+ * revoked/unpaired credential are rejected here so the page shows why instead
+ * of letting the operator start an upgrade the agent will refuse. Missing
+ * fields (an older controller) are treated as paired: the agent is still the
+ * authority and keeps enforcing the pairing check itself.
+ */
+export function isUpgradePaired(node: UpgradeNodeIdentity | undefined | null): boolean {
+  if (!node)
+    return true
+  if (node.auth_method && node.auth_method !== 'paired_ed25519')
+    return false
+  if (node.credential_status === 'unpaired' || node.credential_status === 'revoked')
+    return false
+  return true
+}
+
+/**
+ * Whether the page must refuse to start an agent upgrade.
+ *
+ * The controller release answer carries `upgrade_allowed`, which is
+ * authoritative because it also accounts for the legacy-secret development
+ * switch. Older controllers omit it, so fall back to the pairing fields of
+ * the node list. Full instances cannot be blocked: their upgrade path is
+ * unchanged.
+ */
+export function isAgentUpgradeBlocked(
+  isAgent: boolean,
+  upgradeAllowed: boolean | undefined,
+  node: UpgradeNodeIdentity | undefined | null,
+): boolean {
+  if (!isAgent)
+    return false
+  if (upgradeAllowed !== undefined)
+    return !upgradeAllowed
+  return !isUpgradePaired(node)
+}
+
+/**
+ * Whether an upgrade error already tells the operator that the node rolled
+ * back or may be offline.
+ *
+ * The controller phrases watchdog and health check failures itself, so the
+ * page must not repeat the guidance; it only adds it when the failure came
+ * from a transport or local verification step that has no such wording.
+ */
+export function mentionsUpgradeRollback(message: string): boolean {
+  return /rolled back|rollback|offline/i.test(message)
+}
+
 export function matchesUpgradeTarget(info: Info, target: string): boolean {
   if (!isVersionInfo(info) || !isUpgradeTarget(target))
     return false
@@ -174,6 +246,14 @@ export async function runUpgrade(options: UpgradeOptions): Promise<void> {
               || response.message === 'Docker image pull completed, upgrading...')) {
               readyToRestart = true
               progress = 90
+            }
+            else if (response.status === 'info' && response.message === 'Upgrade completed') {
+              // The controller closes the socket right after this literal
+              // message. Do not report success yet: the next process still has
+              // to be observed through the version endpoint before the upgrade
+              // counts, so keep waiting for onDisconnected to start verifying.
+              readyToRestart = true
+              progress = 95
             }
             else if (response.status === 'progress' && Number.isFinite(response.progress)) {
               progress = Math.max(progress, 10 + Math.min(100, Math.max(0, response.progress)) * 0.7)

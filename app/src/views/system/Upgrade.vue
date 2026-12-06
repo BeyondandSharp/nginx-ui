@@ -8,15 +8,32 @@ import { marked } from 'marked'
 import upgrade from '@/api/upgrade'
 import { TwoFACancelledError } from '@/components/TwoFA/use2FAModal'
 import { useUpgrade } from '@/composables/useUpgrade'
+import { isAgentUpgradeBlocked, isSameReleaseVersion, mentionsUpgradeRollback } from '@/lib/upgrade'
+import { useSettingsStore } from '@/pinia'
+import { useNodeAvailabilityStore } from '@/pinia/moudule/nodeAvailability'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import version from '@/version.json'
 
 const route = useRoute()
 const upgrader = useUpgrade()
+const settingsStore = useSettingsStore()
+const capabilitiesStore = useNodeCapabilitiesStore()
+const availabilityStore = useNodeAvailabilityStore()
 const upgrading = ref(false)
 const data = ref<ReleaseInfo>({} as ReleaseInfo)
 const lastCheck = ref('')
 const loading = ref(false)
 const availableChannels = ['stable', 'prerelease', 'dev'] as const
+
+// A standalone agent runs its own build. Its current version and pairing state
+// therefore come from the controller responses instead of the local build.
+const isAgent = computed(() => capabilitiesStore.isAgent)
+const selectedNode = computed(() => availabilityStore.getNodeStatus(settingsStore.node.id))
+const isUpgradeBlocked = computed(() => isAgentUpgradeBlocked(
+  isAgent.value,
+  data.value.upgrade_allowed,
+  selectedNode.value,
+))
 
 type UpgradeChannel = typeof availableChannels[number]
 
@@ -53,7 +70,7 @@ const modalVisible = ref(false)
 const progressPercent = ref(0)
 const progressStatus = ref('active') as Ref<'normal' | 'active' | 'success' | 'exception'>
 const modalClosable = ref(false)
-const getReleaseError = ref(false)
+const getReleaseError = ref<string | false>(false)
 
 const progressPercentComputed = computed(() => {
   return Number.parseFloat(progressPercent.value.toFixed(1))
@@ -61,12 +78,15 @@ const progressPercentComputed = computed(() => {
 
 function getLatestRelease() {
   loading.value = true
+  getReleaseError.value = false
   data.value.body = ''
   upgrade.get_latest_release(channel.value).then(r => {
     data.value = r
     lastCheck.value = dayjs().format('YYYY-MM-DD HH:mm:ss')
   }).catch(e => {
-    getReleaseError.value = e?.message
+    getReleaseError.value = e?.message || (isAgent.value
+      ? $gettext('The controller release directory is not configured, or it has no agent build for this node.')
+      : $gettext('Failed to fetch the latest release.'))
   }).finally(() => {
     loading.value = false
   })
@@ -94,9 +114,20 @@ async function initUpgradeChannel() {
 
 initUpgradeChannel()
 
-const isLatestVer = computed(() => {
-  return data.value.name === `v${version.version}`
+const currentVersion = computed(() => isAgent.value
+  ? data.value.cur_version?.version
+  : version.version)
+
+const currentVersionLabel = computed(() => {
+  const value = currentVersion.value
+  if (!value)
+    return ''
+  return value.startsWith('v')
+    ? value
+    : `v${value}`
 })
+
+const isLatestVer = computed(() => isSameReleaseVersion(currentVersion.value, data.value.name))
 
 const runtimeShortSha = computed(() => {
   return data.value?.cur_version?.short_hash?.slice(0, 7) || ''
@@ -120,6 +151,11 @@ const isCurrentDevBuild = computed(() => {
 })
 
 const isCurrentChannelLatest = computed(() => {
+  // Agent builds always carry a unique version (v<upstream>+agent.<timestamp>),
+  // so there is no commit-hash comparison to make for the dev channel.
+  if (isAgent.value)
+    return isLatestVer.value
+
   if (channel.value === 'dev')
     return isCurrentDevBuild.value
 
@@ -149,6 +185,18 @@ const testCommitAndRestart = computed(() => {
 async function performUpgrade() {
   if (upgrading.value)
     return
+
+  // The button is disabled while the node is unpaired; keep the guard so a
+  // stale view or a programmatic click still cannot start the upgrade.
+  if (isUpgradeBlocked.value) {
+    progressStatus.value = 'exception'
+    progressPercent.value = 0
+    modalVisible.value = true
+    logContainer.value!.innerHTML = ''
+    log($gettext('Complete the pairing before upgrading this agent.'))
+    return
+  }
+
   upgrading.value = true
 
   try {
@@ -161,13 +209,17 @@ async function performUpgrade() {
     progressPercent.value = 0
     logContainer.value!.innerHTML = ''
     log($gettext('Upgrading Nginx UI, please wait...'))
+    // test_commit_and_restart is a debug switch of the full-instance upgrader;
+    // a standalone agent ignores it, so report that instead of failing.
+    if (isAgent.value && testCommitAndRestart.value)
+      log($gettext('test_commit_and_restart is not supported by agent nodes and has been ignored.'))
 
     await upgrader.perform({
       secureSessionId,
       control: {
         dry_run: dryRun.value,
         channel: channel.value,
-        test_commit_and_restart: testCommitAndRestart.value,
+        test_commit_and_restart: isAgent.value ? false : testCommitAndRestart.value,
       },
       target: data.value.tag_name || data.value.name,
       onLog: log,
@@ -188,9 +240,17 @@ async function performUpgrade() {
     if (!modalVisible.value)
       throw error
     progressStatus.value = 'exception'
-    log(error instanceof Error
+    const message = error instanceof Error
       ? error.message
-      : String(error))
+      : String(error)
+    log(message)
+    // A failed agent upgrade has already handed control to the watchdog:
+    // either it rolled back or the node is offline. Say so explicitly unless
+    // the controller already did (it phrases health check and watchdog
+    // failures itself).
+    if (isAgent.value && !dryRun.value && !mentionsUpgradeRollback(message)) {
+      log($gettext('The upgrade failed. The agent may have rolled back to the previous version, or the node may be offline; please check manually.'))
+    }
   }
   finally {
     modalClosable.value = true
@@ -199,7 +259,9 @@ async function performUpgrade() {
 }
 
 const performUpgradeBtnText = computed(() => {
-  if (channel.value === 'dev' && !isCurrentDevBuild.value)
+  // A standalone agent has no commit-hash dev build: its releases are versioned
+  // from the controller manifest, so the local "Install" wording never applies.
+  if (!isAgent.value && channel.value === 'dev' && !isCurrentDevBuild.value)
     return $gettext('Install')
   else if (isCurrentChannelLatest.value)
     return $gettext('Reinstall')
@@ -231,8 +293,14 @@ const performUpgradeBtnText = computed(() => {
     </AModal>
     <div class="upgrade-container">
       <p>{{ $gettext('You can check Nginx UI upgrade at this page.') }}</p>
+      <AAlert
+        v-if="isAgent"
+        type="info"
+        :title="$gettext('Version source: the controller local release directory (offline).')"
+        banner
+      />
       <h3>
-        {{ $gettext('Current Version') }}: v{{ version.version }}
+        {{ $gettext('Current Version') }}: {{ currentVersionLabel }}
         <span v-if="runtimeShortSha" class="short-hash">({{ runtimeShortSha }})</span>
       </h3>
       <template v-if="getReleaseError">
@@ -266,17 +334,25 @@ const performUpgradeBtnText = computed(() => {
         </AFormItem>
         <template v-if="!loading">
           <AAlert
-            v-if="isCurrentChannelLatest"
-            type="success"
-            :title="$gettext('You are using the latest version')"
+            v-if="isUpgradeBlocked"
+            type="warning"
+            :title="$gettext('Complete the pairing before upgrading this agent.')"
             banner
           />
-          <AAlert
-            v-else
-            type="info"
-            :title="$gettext('New version released')"
-            banner
-          />
+          <template v-else>
+            <AAlert
+              v-if="isCurrentChannelLatest"
+              type="success"
+              :title="$gettext('You are using the latest version')"
+              banner
+            />
+            <AAlert
+              v-else
+              type="info"
+              :title="$gettext('New version released')"
+              banner
+            />
+          </template>
           <template v-if="dryRun">
             <br>
             <AAlert
@@ -291,6 +367,7 @@ const performUpgradeBtnText = computed(() => {
                 type="primary"
                 ghost
                 :loading="upgrading"
+                :disabled="isUpgradeBlocked"
                 @click="performUpgrade"
               >
                 {{ performUpgradeBtnText }}

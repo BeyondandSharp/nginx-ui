@@ -21,6 +21,19 @@ const (
 	proxyInteractiveUserOrNode
 )
 
+// proxyDemoPolicy is the demo-mode policy a route declares through the demo
+// guards of this package. Proxy runs before route handlers and their
+// middleware, so it has to enforce the policy itself: otherwise a proxied
+// request, or a request dispatched to a local agentnode handler, would skip
+// RejectInDemo/DemoReadOnly entirely.
+type proxyDemoPolicy uint8
+
+const (
+	proxyDemoAllowed proxyDemoPolicy = iota
+	proxyDemoReadOnly
+	proxyDemoDenied
+)
+
 // Proxy runs before subrouter middleware, so the authorization guards of a
 // proxied route must run against the original caller before the node transport
 // replaces it with a node principal. A route's policy is the union of the
@@ -46,22 +59,38 @@ var proxyGuardAuthorizations = map[string]proxyAuthorization{
 // package, which is how Gin reports handlers in Context.HandlerNames.
 var middlewarePackagePrefix = reflect.TypeFor[proxyAuthorization]().PkgPath() + "."
 
-// proxyGuardPolicy derives the policy of the guards registered on the matched
-// route. known is false when the route carries a guard Proxy cannot enforce.
-func proxyGuardPolicy(handlerNames []string) (policy proxyAuthorization, known bool) {
+// proxyGuardPolicy derives the authorization and demo policy of the guards
+// registered on the matched route. known is false when the route carries a
+// guard Proxy cannot enforce.
+func proxyGuardPolicy(handlerNames []string) (policy proxyAuthorization, demo proxyDemoPolicy, known bool) {
 	for _, name := range handlerNames {
 		guard, ok := strings.CutPrefix(name, middlewarePackagePrefix)
-		if !ok || !strings.HasPrefix(guard, "Require") {
+		if !ok {
 			continue
 		}
 		guard, _, _ = strings.Cut(guard, ".")
-		guardPolicy, ok := proxyGuardAuthorizations[guard]
-		if !ok {
-			return 0, false
+
+		if strings.HasPrefix(guard, "Require") {
+			guardPolicy, ok := proxyGuardAuthorizations[guard]
+			if !ok {
+				return 0, proxyDemoAllowed, false
+			}
+			policy |= guardPolicy
+			continue
 		}
-		policy |= guardPolicy
+
+		// The demo guards return closures, so their runtime names are
+		// "<pkg>.RejectInDemo.func1"; the cut above leaves the function name.
+		switch guard {
+		case "RejectInDemo":
+			demo = proxyDemoDenied
+		case "DemoReadOnly":
+			if demo != proxyDemoDenied {
+				demo = proxyDemoReadOnly
+			}
+		}
 	}
-	return policy, true
+	return policy, demo, true
 }
 
 // proxyRouteAuthorizations adds caller checks that are not visible as route
@@ -115,6 +144,25 @@ func buildProxyRouteAuthorizations() map[string]proxyAuthorization {
 	add(interactive, http.MethodPost, "users/:id/mfa/reset")
 	add(interactive, http.MethodPost, "auto_backup/:id/stored/restore", "nodes", "nodes/:id", "nodes/load_from_settings", "nodes/:id/credentials/rotate", "nodes/:id/auth-upgrade/retry", "users", "users/:id", "external_notifies", "external_notifies/:id", "external_notifies/test", "service_tokens", "service_tokens/:id/rotate", "mcp/tokens", "mcp/tokens/:id/rotate")
 	add(interactive, http.MethodDelete, "auto_backup/:id/stored", "nodes/:id", "node/credentials/:credential_id", "users/:id", "external_notifies/:id", "service_tokens/:id", "mcp/tokens/:id")
+	// These node-side mutations accept the controller's signed node principal
+	// on the child (RequireInteractiveUserOrProxy), so the controller must
+	// still enforce its own caller's interactive check before forwarding.
+	add(interactive, http.MethodPost,
+		"cert_deploy_targets", "cert_deploy_targets/:id", "cert_deploy_targets/test", "cert_deploy_targets/:id/deploy", "certs/:id/deploy",
+		"blocklist_sources", "blocklist_sources/:id", "blocklist_sources/:id/refresh",
+		"upstream_discoveries", "upstream_discoveries/:id", "upstream_discoveries/:id/refresh",
+	)
+	add(interactive, http.MethodPut,
+		"cert_deploy_targets", "cert_deploy_targets/:id",
+		"blocklist_sources", "blocklist_sources/:id",
+		"upstream_discoveries", "upstream_discoveries/:id",
+	)
+	add(interactive, http.MethodPatch,
+		"cert_deploy_targets/:id", "blocklist_sources/:id", "upstream_discoveries/:id",
+	)
+	add(interactive, http.MethodDelete,
+		"cert_deploy_targets/:id", "blocklist_sources/:id", "upstream_discoveries/:id",
+	)
 	add(interactive, http.MethodPatch, "nodes/:id", "users/:id", "external_notifies/:id")
 	add(verified, http.MethodPost, "settings/nginx/control", "settings/nginx/private-key", "host/setup/keypair", "host/setup/connection", "host/setup/discover", "host/setup/diagnose", "host/setup/verify", "host/setup/host-key/scan", "host/setup/host-key/trust", "host/setup/host-key/replace")
 	add(verified, http.MethodDelete, "host/setup/keypair", "host/setup/host-key")
@@ -133,7 +181,7 @@ func authorizeProxyRequest(c *gin.Context) bool {
 		c.AbortWithStatusJSON(http.StatusBadRequest, ErrProxyPathNotCanonical)
 		return false
 	}
-	guardPolicy, known := proxyGuardPolicy(c.HandlerNames())
+	guardPolicy, demoPolicy, known := proxyGuardPolicy(c.HandlerNames())
 	if !known {
 		logger.GetLogger().Errorw("Refusing to proxy a route carrying an authorization guard the node proxy does not enforce",
 			"method", c.Request.Method, "route", proxyRoute(c.FullPath()))
@@ -158,6 +206,16 @@ func authorizeProxyRequest(c *gin.Context) bool {
 	}
 	if policy&proxyVerifiedTwoFactor != 0 && !VerifiedTwoFactorOrProxy(c, "Two-factor authentication is required for this operation") {
 		return false
+	}
+	// Proxy runs before the route's own middleware, so the demo guards have to
+	// be enforced here as well: otherwise a request forwarded to a child node,
+	// or one dispatched to a local agentnode handler, would skip RejectInDemo
+	// and DemoReadOnly. BlockInDemo is a no-op outside demo mode.
+	if demoPolicy == proxyDemoDenied ||
+		(demoPolicy == proxyDemoReadOnly && !isDemoSafeMethod(c.Request.Method)) {
+		if BlockInDemo(c) {
+			return false
+		}
 	}
 	return true
 }

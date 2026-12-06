@@ -4,6 +4,8 @@ import (
 	"net/http"
 
 	accesslist "github.com/0xJacky/Nginx-UI/api/access_list"
+	agentapi "github.com/0xJacky/Nginx-UI/api/agent"
+	agentnodeapi "github.com/0xJacky/Nginx-UI/api/agentnode"
 	"github.com/0xJacky/Nginx-UI/api/analytic"
 	"github.com/0xJacky/Nginx-UI/api/audit"
 	"github.com/0xJacky/Nginx-UI/api/backup"
@@ -101,6 +103,9 @@ func InitRouter() {
 		// browser, even while the UI is managing a selected remote node.
 		local := root.Group("/", middleware.AuthRequired())
 		{
+			// The controller reads an agent's capabilities itself with its
+			// stored node credential instead of forwarding this request.
+			agentapi.InitRouter(local)
 			license.InitRouter(local)
 			llm.InitLocalRouter(local)
 			user.InitTokenRouter(local)
@@ -126,6 +131,11 @@ func InitRouter() {
 		// The plugin http route serves both plain requests and WebSocket
 		// upgrades, so it picks its own authentication and proxy chain.
 		pluginapi.InitHTTPRouter(root)
+
+		// Register the routes the controller answers itself when the selected
+		// node is a standalone agent. This adds no route; it only fills the
+		// dispatch registry used by Proxy and ProxyWs below.
+		agentnodeapi.Register()
 
 		// Authorization required and not websocket request.
 		//

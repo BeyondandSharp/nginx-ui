@@ -4,6 +4,7 @@ import { ArrowRightOutlined, CloseOutlined, EditOutlined, SaveOutlined } from '@
 import settingsApi from '@/api/settings'
 import { SettingPanel, SettingRow } from '@/components/SettingPanel'
 import { TwoFACancelledError, use2FAModal } from '@/components/TwoFA'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import {
   applyNginxControlSettings,
   buildNginxControlPayload,
@@ -18,7 +19,9 @@ const emit = defineEmits<{
 }>()
 
 const systemSettingsStore = useSystemSettingsStore()
+const capabilitiesStore = useNodeCapabilitiesStore()
 const { data } = storeToRefs(systemSettingsStore)
+const canUseHostSetup = computed(() => capabilitiesStore.supports('host_setup'))
 const { message, modal } = useGlobalApp()
 const twoFAModal = use2FAModal()
 const router = useRouter()
@@ -254,7 +257,7 @@ async function openSSHSetup() {
           </AButton>
         </div>
         <AAlert
-          v-if="!isEditingControl && currentMode === 'host_via_ssh' && data.nginx.host_access_mode === 'sftp'"
+          v-if="canUseHostSetup && !isEditingControl && currentMode === 'host_via_ssh' && data.nginx.host_access_mode === 'sftp'"
           type="info"
           show-icon
           class="mt-3"
@@ -279,12 +282,12 @@ async function openSSHSetup() {
             <ARadio value="external_container">
               {{ $gettext('External Container') }}
             </ARadio>
-            <ARadio value="host_via_ssh">
+            <ARadio v-if="canUseHostSetup" value="host_via_ssh">
               {{ $gettext('Host via SSH') }}
             </ARadio>
           </ARadioGroup>
         </template>
-        <div v-if="isEditingControl && selectedMode === 'host_via_ssh'" class="mt-3">
+        <div v-if="canUseHostSetup && isEditingControl && selectedMode === 'host_via_ssh'" class="mt-3">
           <AButton type="primary" @click="openSSHSetup">
             {{ $gettext('Open SSH setup wizard') }}
             <ArrowRightOutlined />

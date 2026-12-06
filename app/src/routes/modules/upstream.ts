@@ -9,6 +9,7 @@ export const upstreamRoutes: RouteRecordRaw[] = [
     meta: {
       name: () => $gettext('Upstream'),
       icon: ClusterOutlined,
+      capabilities: ['upstream'],
     },
     children: [
       {

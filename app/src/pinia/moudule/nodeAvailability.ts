@@ -1,3 +1,4 @@
+import type { AgentInfo } from '@/api/agent'
 import type { AnalyticNode, Node } from '@/api/node'
 import { useEventListener } from '@vueuse/core'
 import analytic from '@/api/analytic'
@@ -5,13 +6,71 @@ import nodeApi from '@/api/node'
 import { nodeScopeGeneration, onNodeScopeReset } from '@/lib/node/nodeScope'
 import { useStoreWebSocket } from '@/lib/websocket'
 import { useConnectionSupervisor } from '@/lib/websocket/useConnectionSupervisor'
+import { useNodeCapabilitiesStore } from './nodeCapabilities'
+import { useSettingsStore } from './settings'
 
 // The backend pushes the node map every 10s, so this much silence means the
 // connection is gone even if readyState still reads OPEN.
 const STALE_MESSAGE_MS = 30_000
 const WATCHDOG_INTERVAL_MS = 15_000
 
+/**
+ * Applies a node map snapshot, re-keying a standalone agent's entry onto the
+ * selected node when needed.
+ *
+ * A standalone agent does not know the id the controller assigned to it, so
+ * `WS /api/analytic/nodes` pushes a single entry under the placeholder key
+ * `"0"`. Replacing the map verbatim would leave the selected node missing from
+ * the list, so for a standalone agent the entry is merged onto the known
+ * record (keeping its id/name/url) and the placeholder is dropped.
+ *
+ * The node list record can lack the agent fields right after a controller
+ * restart, before the analytic cache has polled the node. `capabilityInfo`
+ * carries the classification cached from `GET /api/agent/info`; either signal
+ * is enough to recognise a standalone agent.
+ *
+ * Every other node type, the local instance and multi-entry snapshots replace
+ * the map exactly as before.
+ */
+export function mergeNodeSnapshot(
+  current: Record<string, Partial<AnalyticNode>>,
+  snapshot: Record<string, Partial<AnalyticNode>>,
+  selectedId: number,
+  capabilityInfo?: AgentInfo | null,
+): Record<string, Partial<AnalyticNode>> {
+  const keys = Object.keys(snapshot)
+  const selected = current[selectedId]
+  const isStandaloneAgent = isStandaloneAgentRecord(selected)
+    || isStandaloneAgentRecord(capabilityInfo)
+
+  if (!selectedId || keys.length !== 1 || !isStandaloneAgent)
+    return snapshot
+
+  const placeholder = keys[0]
+  const merged = {
+    ...current,
+    [selectedId]: {
+      ...selected,
+      ...snapshot[placeholder],
+    },
+  }
+
+  // The controller assigns the id; a snapshot that already uses it needs no
+  // placeholder cleanup.
+  if (placeholder !== String(selectedId))
+    delete merged[placeholder]
+
+  return merged
+}
+
+/** Whether a node list record or an agent info response describes protocol 2+. */
+function isStandaloneAgentRecord(node?: Partial<AnalyticNode> | AgentInfo | null): boolean {
+  return node?.agent_mode === true && (node.agent_protocol ?? 0) >= 2
+}
+
 export const useNodeAvailabilityStore = defineStore('nodeAvailability', () => {
+  const capabilitiesStore = useNodeCapabilitiesStore()
+  const settingsStore = useSettingsStore()
   const cacheKey = 'node-availability-snapshot'
   const nodes = ref<Record<string, Partial<AnalyticNode>>>({})
   const websocket = shallowRef<WebSocket | null>(null)
@@ -78,7 +137,12 @@ export const useNodeAvailabilityStore = defineStore('nodeAvailability', () => {
       try {
         const nodesData = JSON.parse(event.data) as Record<string, Partial<AnalyticNode>>
 
-        nodes.value = nodesData
+        nodes.value = mergeNodeSnapshot(
+          nodes.value,
+          nodesData,
+          settingsStore.node.id,
+          capabilitiesStore.getInfo(settingsStore.node.id),
+        )
 
         writeCachedNodes(nodes.value)
 
@@ -120,7 +184,8 @@ export const useNodeAvailabilityStore = defineStore('nodeAvailability', () => {
 
       response.data.forEach((node: Node) => {
         const cachedNode = cachedNodes[node.id] ?? {}
-        nodeMap[node.id] = {
+        const info = node as AnalyticNode
+        const merged: Partial<AnalyticNode> = {
           ...cachedNode,
           id: node.id,
           name: node.name,
@@ -134,6 +199,17 @@ export const useNodeAvailabilityStore = defineStore('nodeAvailability', () => {
           connection_error_at: node.connection_error_at,
           enabled: true,
         }
+
+        // The node tabs and the switcher need these to decide whether a node
+        // can be opened. Keep the cached value when an older backend omits them.
+        if (info.version !== undefined)
+          merged.version = info.version
+        if (info.agent_mode !== undefined)
+          merged.agent_mode = info.agent_mode
+        if (info.agent_protocol !== undefined)
+          merged.agent_protocol = info.agent_protocol
+
+        nodeMap[node.id] = merged
       })
 
       nodes.value = nodeMap

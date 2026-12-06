@@ -311,6 +311,12 @@ func GetSettings(c *gin.Context) {
 // each section through SaveSettingsSection instead; this combined endpoint
 // stays for API clients and scripts that post the whole document.
 func SaveSettings(c *gin.Context) {
+	// An agent must not write a controller-only settings group, even through
+	// the combined endpoint that carries every section.
+	if rejectAgentBulkSettingsSections(c) {
+		return
+	}
+
 	// Start every section from its stored values, so a body that leaves a
 	// section or field out keeps it instead of resetting it.
 	json := saveSettingsPayload{

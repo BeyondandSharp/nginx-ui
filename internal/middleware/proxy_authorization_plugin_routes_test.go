@@ -268,13 +268,14 @@ func TestProxyRefusesInteractiveRoutesForUnauthorizedCallers(t *testing.T) {
 			require.Equal(t, http.StatusForbidden, res.Code, res.Body.String())
 			require.False(t, f.childReached)
 
-			// A stepped-up administrator passes the controller's checks. The
-			// child keeps these routes to interactive administrators, so it
-			// refuses the node principal, which the proxy reports as 503.
+			// A stepped-up administrator passes the controller's checks. These
+			// node-side routes accept the controller's signed node principal on
+			// the child, so the request reaches the handler instead of being
+			// refused as an interactive-only operation.
 			res = f.send(route.method, route.path, f.mfaJWT, true, true)
 			require.True(t, f.childReached)
-			require.Equal(t, http.StatusServiceUnavailable, res.Code, res.Body.String())
-			require.Equal(t, "403", res.Header().Get("X-Nginx-UI-Upstream-Status"))
+			require.NotEqual(t, http.StatusServiceUnavailable, res.Code, res.Body.String())
+			require.Empty(t, res.Header().Get("X-Nginx-UI-Upstream-Status"))
 		})
 	}
 }

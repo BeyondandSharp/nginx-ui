@@ -198,6 +198,12 @@ export interface CertListParams {
   keyword?: string
   state?: CertListFilter
   with_counts?: boolean
+  /**
+   * Restricts the list to the certificates of the selected standalone agent.
+   * Omitted by every other caller (site certificate pickers, recommendation),
+   * so the controller keeps returning the full list there.
+   */
+  scope?: 'node'
 }
 
 export interface CertListResponse {
@@ -209,6 +215,47 @@ export interface CertListResponse {
     total_pages: number
   }
   counts?: CertListCounts
+}
+
+/**
+ * Consistency of a certificate between the controller copy, the records of a
+ * node and the files on it. `unmanaged` marks records the controller does not
+ * manage; `offline` means the node could not be asked at all.
+ */
+export type CertSyncState = 'synced' | 'drift' | 'missing' | 'unmanaged' | 'offline'
+
+/** Paths and digests of the controller copy. */
+export interface CertSyncStatusController {
+  cert_path: string
+  key_path: string
+  cert_sha256: string
+  key_sha256: string
+}
+
+/** Read-only record summary reported by the agent for this certificate. */
+export interface CertSyncStatusAgentRecord {
+  record_id: number
+  name: string
+  key_type: string
+  ssl_certificate_path: string
+  ssl_certificate_key_path: string
+  cert_sha256?: string
+  key_sha256?: string
+  cert_mtime?: number
+  key_mtime?: number
+}
+
+export interface CertSyncStatus {
+  node_id: number
+  cert_id: number
+  state: CertSyncState
+  controller?: CertSyncStatusController
+  agent?: CertSyncStatusAgentRecord | null
+  /**
+   * Certificates found on the node that the controller does not manage. They
+   * never enter the list; the detail card only reports how many there are.
+   */
+  unmanaged_count?: number
 }
 
 export interface RecommendCertResponse {
@@ -241,6 +288,28 @@ const cert = extendCurdApi(useCurdApi<Cert>('/certs'), {
       params: removeRemote
         ? { remove_remote: true }
         : undefined,
+    })
+  },
+  /**
+   * Compares the controller copy with the record and files of a standalone
+   * agent. Answered by the controller itself; the node is read with the
+   * controller's own node credential.
+   */
+  get_sync_status(nodeId: number, certId: number): Promise<CertSyncStatus> {
+    return http.get('/agent/cert_sync/status', {
+      params: { node_id: nodeId, cert_id: certId },
+      skipNodeProxy: true,
+      // The card renders the failure itself, including the offline state.
+      skipErrHandling: true,
+    })
+  },
+  /** Pushes the controller copy to the node again after a drift or a failed sync. */
+  resync(nodeId: number, certId: number): Promise<void> {
+    return http.post('/agent/cert_sync/resync', undefined, {
+      params: { node_id: nodeId, cert_id: certId },
+      skipNodeProxy: true,
+      // The card reports the failure and keeps the previous state visible.
+      skipErrHandling: true,
     })
   },
   set_auto_renewal(id: number, enabled: boolean): Promise<Cert> {

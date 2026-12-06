@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentnode"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/internal/transport"
@@ -81,6 +82,15 @@ func Proxy() gin.HandlerFunc {
 			return
 		}
 		if refuseDisabledProxyNode(c, node) {
+			return
+		}
+
+		// A standalone agent only exposes a handful of primitives, so the
+		// controller answers the routes the agent does not serve itself. The
+		// decision is made after authorization, node loading and the disabled
+		// check, so dispatch can never widen who may reach a route.
+		c.Set(agentnode.NodeContextKey, node)
+		if agentnode.Dispatch(c) {
 			return
 		}
 

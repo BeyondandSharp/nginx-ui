@@ -135,7 +135,17 @@ msgstr ""
 msgid "DNS01"
 msgstr ""
 
+msgid ""
+"This instance validates the domain with DNS-01 and sends the certificate to "
+"the node."
+msgstr ""
+
 msgid "Validates the domain with a DNS record. Needs a DNS credential."
+msgstr ""
+
+msgid ""
+"A standalone agent cannot validate HTTP-01. Use DNS-01: this instance issues "
+"the certificate and sends it to the node."
 msgstr ""
 
 msgid "Wildcard certificates usually need DNS-01. HTTP-01 is likely to fail."
@@ -1018,7 +1028,16 @@ msgstr ""
 
 msgid ""
 "The remote Nginx UI version is not compatible with the local Nginx UI "
-"version. "
+"version. To avoid potential errors, please upgrade the remote Nginx UI to "
+"match the local version."
+msgstr ""
+
+msgid "The remote Nginx UI did not report its version."
+msgstr ""
+
+msgid ""
+"The remote agent speaks a protocol this Nginx UI does not support. Upgrade "
+"the agent or this Nginx UI so both sides match."
 msgstr ""
 
 msgid "No data"
@@ -1858,6 +1877,11 @@ msgid "On the main node"
 msgstr ""
 
 msgid "On this node"
+msgstr ""
+
+msgid ""
+"A standalone agent runs no ACME client. This instance validates the domain "
+"and sends the certificate to the node."
 msgstr ""
 
 msgid ""
@@ -2841,6 +2865,11 @@ msgid ""
 "disabled"
 msgstr ""
 
+msgid ""
+"Configuration files on this remote node are hidden from read-only service "
+"tokens until the node is upgraded"
+msgstr ""
+
 msgid "Log parser is not initialized; call indexer.InitLogParser() before use"
 msgstr ""
 
@@ -3251,6 +3280,9 @@ msgid ""
 msgstr ""
 
 msgid "Failed to verify external Nginx configuration directory {0}: {1}"
+msgstr ""
+
+msgid "Nginx is not installed on this host, the check is skipped"
 msgstr ""
 
 msgid "HTTP/2 requires HTTPS to be enabled"
@@ -5363,6 +5395,9 @@ msgstr ""
 msgid "Register"
 msgstr ""
 
+msgid "Synced from this instance"
+msgstr ""
+
 msgid "Advanced options"
 msgstr ""
 
@@ -5400,6 +5435,11 @@ msgid "Saved certificate response is missing an ID"
 msgstr ""
 
 msgid "More actions"
+msgstr ""
+
+msgid ""
+"This certificate is issued and renewed by this instance and synced to this "
+"node. Manage its renewal on this instance."
 msgstr ""
 
 msgid "Issued for %{node}"
@@ -5496,7 +5536,18 @@ msgstr ""
 msgid "Issue certificate"
 msgstr ""
 
+msgid "Certificates of this node are issued and renewed by this instance."
+msgstr ""
+
+msgid ""
+"Issue or import a certificate here and it is delivered to the node. "
+"Certificates placed on the node outside this instance are not listed."
+msgstr ""
+
 msgid "Search by name or domain"
+msgstr ""
+
+msgid "Show all certificates"
 msgstr ""
 
 msgid "Discover Certificates"
@@ -5785,10 +5836,44 @@ msgstr ""
 msgid "No renewal has run yet."
 msgstr ""
 
+msgid "Node sync status"
+msgstr ""
+
+msgid "Certificate synchronization requested"
+msgstr ""
+
+msgid "Failed to synchronize the certificate"
+msgstr ""
+
+msgid "The files on the node match the copy kept here."
+msgstr ""
+
+msgid ""
+"The files on the node differ from the copy kept here. Sync now pushes the "
+"copy kept here again."
+msgstr ""
+
+msgid "The node has no file for this certificate. Sync now delivers it."
+msgstr ""
+
+msgid "The node holds certificates this instance does not manage."
+msgstr ""
+
+msgid ""
+"The node is unreachable. The certificate is still kept here and can be "
+"synced once the node is back."
+msgstr ""
+
 msgid "Select nodes"
 msgstr ""
 
 msgid "Only kept on this node."
+msgstr ""
+
+msgid "Node files"
+msgstr ""
+
+msgid "Node: %{node}"
 msgstr ""
 
 msgid "Time"
@@ -5912,6 +5997,11 @@ msgstr ""
 
 msgid ""
 "They are kept when the Nginx configuration of the node still loads them."
+msgstr ""
+
+msgid ""
+"This instance stops managing the certificate for %{node}. The files on the "
+"node stay unless you remove them below."
 msgstr ""
 
 msgid ""
@@ -7392,7 +7482,7 @@ msgstr ""
 msgid "Track system events and message delivery status."
 msgstr ""
 
-msgid "Manage cluster nodes and synchronization targets."
+msgid "Manage cluster nodes, agent connections, and synchronization targets."
 msgstr ""
 
 msgid "Adjust application behavior, integrations, and auth settings."
@@ -8392,35 +8482,17 @@ msgstr ""
 msgid "Upgrading Nginx UI, please wait..."
 msgstr ""
 
-msgid "Dry run completed for %{node}. No changes were made."
-msgstr ""
-
-msgid "Upgraded Nginx UI on %{node} successfully 🎉"
-msgstr ""
-
-msgid "Upgrade failed for %{node}: %{error}"
-msgstr ""
-
-msgid "Upgrade cancelled."
-msgstr ""
-
-msgid "Batch Upgrade"
+msgid ""
+"test_commit_and_restart is not supported by agent nodes and has been ignored."
 msgstr ""
 
 msgid "Channel"
-msgstr ""
-
-msgid ""
-"This will upgrade or reinstall the Nginx UI on %{nodeNames} to %{version}."
 msgstr ""
 
 msgid "Dry run mode enabled"
 msgstr ""
 
 msgid "View on GitHub"
-msgstr ""
-
-msgid "Perform"
 msgstr ""
 
 msgid "Auto refresh enabled"
@@ -8448,9 +8520,6 @@ msgid "Nginx restart operations have been dispatched to remote nodes"
 msgstr ""
 
 msgid "Load from settings"
-msgstr ""
-
-msgid "Please select at least one node to upgrade"
 msgstr ""
 
 msgid "Sync Configs"
@@ -10305,6 +10374,32 @@ msgstr ""
 msgid "Save configuration"
 msgstr ""
 
+msgid "Connect an Agent"
+msgstr ""
+
+msgid ""
+"Run the lightweight Nginx UI agent on a remote host, then add that host as a "
+"node above."
+msgstr ""
+
+msgid "Start the agent on the remote host:"
+msgstr ""
+
+msgid "Start the agent"
+msgstr ""
+
+msgid "Read the Node Secret generated on the agent host:"
+msgstr ""
+
+msgid "Read the Node Secret"
+msgstr ""
+
+msgid ""
+"The node URL is the HTTP or HTTPS address the agent listens on. The Node "
+"Secret is generated on the agent host, so copy it from the command output "
+"above."
+msgstr ""
+
 msgid "%{count} unsaved change"
 msgid_plural "%{count} unsaved changes"
 msgstr[0] ""
@@ -10386,6 +10481,15 @@ msgstr ""
 msgid "Unable to open SSH setup"
 msgstr ""
 
+msgid "Switch node?"
+msgstr ""
+
+msgid "This settings page has unsaved changes. Switching nodes discards them."
+msgstr ""
+
+msgid "Switch anyway"
+msgstr ""
+
 msgid "Basics"
 msgstr ""
 
@@ -10402,13 +10506,12 @@ msgstr ""
 msgid "Sign-in session and list display of the web interface."
 msgstr ""
 
+msgid ""
+"Identity and display details of this node, plus the nodes and agents this "
+"instance manages."
+msgstr ""
+
 msgid "Node"
-msgstr ""
-
-msgid "Identity and display details of this node."
-msgstr ""
-
-msgid "Go to nodes"
 msgstr ""
 
 msgid "HTTP"
@@ -11538,6 +11641,11 @@ msgid "Continue without HTTPS"
 msgstr ""
 
 msgid ""
+"The controller did not report the certificate record. Update Nginx UI on the "
+"controller and try again."
+msgstr ""
+
+msgid ""
 "The node did not confirm that it received the certificate. Update Nginx UI "
 "on the node and try again."
 msgstr ""
@@ -11642,6 +11750,14 @@ msgid "Basic Mode"
 msgstr ""
 
 msgid "Nginx Configuration Parse Error"
+msgstr ""
+
+msgid "HTTPS setup is not available on an agent node."
+msgstr ""
+
+msgid ""
+"Prepare the certificate in the certificate manager, then add a HTTPS server "
+"with its certificate to this configuration."
 msgstr ""
 
 msgid "No."
@@ -12599,6 +12715,18 @@ msgstr ""
 msgid "In sync"
 msgstr ""
 
+msgid "Out of sync"
+msgstr ""
+
+msgid "Missing on the node"
+msgstr ""
+
+msgid "Not managed here"
+msgstr ""
+
+msgid "Node offline"
+msgstr ""
+
 msgid "Outdated"
 msgstr ""
 
@@ -12753,6 +12881,13 @@ msgstr ""
 msgid "Sync now"
 msgstr ""
 
+msgid ""
+"The node also holds %{count} certificate(s) this instance does not manage."
+msgstr ""
+
+msgid "This instance"
+msgstr ""
+
 msgid "Version, API version, start mode, updated time"
 msgstr ""
 
@@ -12880,7 +13015,23 @@ msgstr[1] ""
 msgid "Dev"
 msgstr ""
 
+msgid ""
+"The controller release directory is not configured, or it has no agent build "
+"for this node."
+msgstr ""
+
+msgid "Failed to fetch the latest release."
+msgstr ""
+
+msgid "Complete the pairing before upgrading this agent."
+msgstr ""
+
 msgid "Dry run completed. No changes were made."
+msgstr ""
+
+msgid ""
+"The upgrade failed. The agent may have rolled back to the previous version, "
+"or the node may be offline; please check manually."
 msgstr ""
 
 msgid "Reinstall"
@@ -12890,6 +13041,9 @@ msgid "Core Upgrade"
 msgstr ""
 
 msgid "You can check Nginx UI upgrade at this page."
+msgstr ""
+
+msgid "Version source: the controller local release directory (offline)."
 msgstr ""
 
 msgid "Current Version"

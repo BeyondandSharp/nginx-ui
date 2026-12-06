@@ -73,6 +73,12 @@ export interface NodeInfo {
   cpu_num: number
   memory_total: string
   disk_total: string
+  /** True when the node runs in agent mode; absent on older nodes. */
+  agent_mode?: boolean
+  /** Agent wire protocol, only meaningful when agent_mode is true. */
+  agent_protocol?: number
+  /** Capabilities reported by the node; null or absent means all of them. */
+  capabilities?: string[] | null
 }
 
 export interface AnalyticNode extends Node, NodeInfo, NodeStatus {

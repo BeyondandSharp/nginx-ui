@@ -1,11 +1,15 @@
 import type { MaybeRefOrGetter } from 'vue'
 import type { IssueErrorMessage } from '../Cert/issueFailure'
+import type { DelegatedCertificateError } from './delegatedIssue'
 import type { HTTPSOnboardingEvent, HTTPSOnboardingState } from './httpsOnboardingState'
 import type { HTTPSCheck, HTTPSCheckRequest, HTTPSDoneErrorEvent, HTTPSMessageArgs, HTTPSRequest } from '@/api/https'
 import https, { httpsWebSocketPath } from '@/api/https'
 import use2FAModal from '@/components/TwoFA/use2FAModal'
 import { useWebSocket } from '@/lib/websocket'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
+import { isStandaloneAgent } from '@/views/site/siteCapabilities'
 import { issueFailureDetail } from '../Cert/issueFailure'
+import { withIssuedCertificate } from './delegatedIssue'
 import { createHTTPSOnboardingState, parseHTTPSEvent, reduceHTTPSEvent } from './httpsOnboardingState'
 
 export * from './httpsOnboardingState'
@@ -24,6 +28,10 @@ export interface HTTPSDelegatedIssue {
 interface DelegatedIssueMessage extends IssueErrorMessage {
   status?: string
   args?: HTTPSMessageArgs
+  // The record in the controller certificate manager. Only a controller that
+  // serves the onboarding for the node returns it.
+  certificate_id?: number
+  // The record the node keeps the certificate in.
   remote_certificate_id?: number
 }
 
@@ -34,6 +42,11 @@ interface DelegatedIssueMessage extends IssueErrorMessage {
  */
 export function useHTTPSOnboarding(configName: MaybeRefOrGetter<string>) {
   const otpModal = use2FAModal()
+  const capabilitiesStore = useNodeCapabilitiesStore()
+  // A standalone agent serves no onboarding endpoint of its own: the
+  // controller runs it and loads the certificate from its certificate
+  // manager. A proxied full instance runs it on the node instead.
+  const onboardingServedByController = computed(() => isStandaloneAgent(capabilitiesStore.currentInfo))
 
   const state = shallowRef<HTTPSOnboardingState>(createHTTPSOnboardingState())
   const lastRequest = shallowRef<HTTPSRequest>()
@@ -83,10 +96,11 @@ export function useHTTPSOnboarding(configName: MaybeRefOrGetter<string>) {
 
     const id = ++runId
     closeSocket()
-    lastRequest.value = {
+    const runRequest: HTTPSRequest = {
       ...request,
       domains: [...request.domains],
     }
+    lastRequest.value = runRequest
     lastDelegated.value = delegated
     state.value = createHTTPSOnboardingState('running')
 
@@ -104,12 +118,12 @@ export function useHTTPSOnboarding(configName: MaybeRefOrGetter<string>) {
     if (id !== runId)
       return
 
-    let runRequest = lastRequest.value
+    let onboardingRequest = runRequest
     if (delegated) {
-      const certificateId = await issueOnMainNode(id, delegated, secureSessionId)
+      const certificateId = await issueOnMainNode(id, delegated, secureSessionId, runRequest)
       if (!certificateId || id !== runId)
         return
-      runRequest = { ...runRequest, certificate_id: certificateId }
+      onboardingRequest = { ...runRequest, certificate_id: certificateId }
     }
 
     const { ws } = useWebSocket(httpsWebSocketPath(toValue(configName)), false, undefined, {
@@ -124,7 +138,7 @@ export function useHTTPSOnboarding(configName: MaybeRefOrGetter<string>) {
 
     current.onopen = () => {
       if (id === runId)
-        current.send(JSON.stringify(runRequest))
+        current.send(JSON.stringify(onboardingRequest))
     }
 
     current.onmessage = (m: MessageEvent) => {
@@ -138,8 +152,9 @@ export function useHTTPSOnboarding(configName: MaybeRefOrGetter<string>) {
   }
 
   // Issues the certificate on the main node, which sends it to the node, and
-  // resolves with the record the node keeps it in, or 0 after a failure.
-  function issueOnMainNode(id: number, delegated: HTTPSDelegatedIssue, secureSessionId: string) {
+  // resolves with the certificate id the onboarding endpoint can load, or 0
+  // after a failure.
+  function issueOnMainNode(id: number, delegated: HTTPSDelegatedIssue, secureSessionId: string, request: HTTPSRequest) {
     const domains = lastRequest.value?.domains ?? []
     const key = JSON.stringify({ ...delegated, domains })
     dispatch(id, { type: 'step', step: 'delegate', status: 'running' })
@@ -205,17 +220,19 @@ export function useHTTPSOnboarding(configName: MaybeRefOrGetter<string>) {
           dispatch(id, { type: 'log', message: r.message, args: r.args })
         if (r.status !== 'success')
           return
-        if (!r.remote_certificate_id) {
+        const applied = withIssuedCertificate(request, r, onboardingServedByController.value)
+        if ('error' in applied) {
           settle(0, {
             type: 'done',
             status: 'error',
             step: 'delegate',
-            message: $gettext('The node did not confirm that it received the certificate. Update Nginx UI on the node and try again.'),
+            message: delegatedCertificateErrorMessage(applied.error),
           })
           return
         }
-        delegatedIssued = { key, certificateId: r.remote_certificate_id }
-        settle(r.remote_certificate_id)
+        const certificateId = applied.request.certificate_id ?? 0
+        delegatedIssued = { key, certificateId }
+        settle(certificateId)
       }
 
       const closed = () => {
@@ -228,6 +245,12 @@ export function useHTTPSOnboarding(configName: MaybeRefOrGetter<string>) {
       current.onerror = closed
       current.onclose = closed
     })
+  }
+
+  function delegatedCertificateErrorMessage(error: DelegatedCertificateError) {
+    return error === 'controller-id-missing'
+      ? $gettext('The controller did not report the certificate record. Update Nginx UI on the controller and try again.')
+      : $gettext('The node did not confirm that it received the certificate. Update Nginx UI on the node and try again.')
   }
 
   async function retry() {

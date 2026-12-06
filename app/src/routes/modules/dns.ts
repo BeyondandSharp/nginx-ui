@@ -9,6 +9,7 @@ export const dnsRoutes: RouteRecordRaw[] = [
     meta: {
       name: () => $gettext('DNS'),
       icon: CloudServerOutlined,
+      capabilities: ['dns'],
     },
     children: [
       {

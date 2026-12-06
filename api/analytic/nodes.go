@@ -3,6 +3,7 @@ package analytic
 import (
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentmode"
 	"github.com/0xJacky/Nginx-UI/internal/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/kernel"
@@ -58,6 +59,8 @@ func GetNodeStat(c *gin.Context) {
 					MemoryTotal:     memory.Total,
 					DiskTotal:       diskUsage.Total,
 					Version:         ver.Version,
+					AgentMode:       agentmode.Enabled(),
+					AgentProtocol:   agentmode.Protocol,
 				}
 
 				stat := analytic.GetNodeStat()

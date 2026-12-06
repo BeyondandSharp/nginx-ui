@@ -9,6 +9,7 @@ import use2FAModal, { TwoFACancelledError } from '@/components/TwoFA/use2FAModal
 import { getBrowserFingerprint } from '@/lib/helper'
 import { ENCODED_PATH_PREFIX, encodePathParam, normalizeRequestUrl, PATH_PARAMS_BY_URL } from '@/lib/helper/encodePathParam'
 import { useSettingsStore, useUserStore } from '@/pinia'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import router from '@/routes'
 import { handleApiError, useMessageDedupe } from './error'
 import { normalizeHttpError, shouldLogoutOnAuthFailure } from './normalizeError'
@@ -128,6 +129,39 @@ export function applyAuthHeaders(config: InternalAxiosRequestConfig): InternalAx
   return config
 }
 
+/**
+ * Endpoints the controller serves itself even while a node is selected, with
+ * the capability the selected node must advertise. An agent does not mount
+ * them, so the proxy would forward the request to a route it answers with
+ * 404. Full instances advertise every capability and stay proxied.
+ */
+const CONTROLLER_ENDPOINTS: { prefix: string, capability: string }[] = [
+  { prefix: '/notifications', capability: 'notifications' },
+]
+
+async function localizeControllerRequests(config: InternalAxiosRequestConfig) {
+  if (config.skipNodeProxy)
+    return
+
+  const path = normalizeRequestUrl(config.url)
+  const endpoint = CONTROLLER_ENDPOINTS.find(item => path === item.prefix
+    || path.startsWith(`${item.prefix}/`))
+  if (!endpoint)
+    return
+
+  const settings = useSettingsStore()
+  if (!settings.node.id)
+    return
+
+  // Loading the info first closes the race with the first poll after a page
+  // load, when the cached capabilities are not there yet.
+  const capabilities = useNodeCapabilitiesStore()
+  await capabilities.load(settings.node.id)
+
+  if (!capabilities.supports(endpoint.capability, settings.node.id))
+    config.skipNodeProxy = true
+}
+
 // Setup request interceptor
 export function setupRequestInterceptor() {
   // Setup stores and refs
@@ -139,6 +173,7 @@ export function setupRequestInterceptor() {
         throw new CanceledError('Session expired')
       }
 
+      await localizeControllerRequests(config)
       applyAuthHeaders(config)
 
       // Handle JSON encryption

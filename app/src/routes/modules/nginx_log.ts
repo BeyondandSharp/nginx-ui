@@ -9,6 +9,7 @@ export const nginxLogRoutes: RouteRecordRaw[] = [
     meta: {
       name: () => $gettext('Nginx Log'),
       icon: FileTextOutlined,
+      capabilities: ['logs'],
     },
     children: [
       {
@@ -51,6 +52,9 @@ export const nginxLogRoutes: RouteRecordRaw[] = [
         component: () => import('@/views/nginx_log/NginxLogList.vue'),
         meta: {
           name: () => $gettext('Log List'),
+          // Index management and its structured analysis need the controller
+          // side indexer, which a standalone agent does not have.
+          capabilities: ['logs_index'],
         },
       },
     ],

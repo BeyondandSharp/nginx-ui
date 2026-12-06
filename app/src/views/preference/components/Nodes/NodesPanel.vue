@@ -1,16 +1,14 @@
-<script setup lang="tsx">
+<script setup lang="ts">
 import type { SelectProps } from 'antdv-next'
 import type { AnalyticNode } from '@/api/node'
 import { StdCurd } from '@uozi-admin/curd'
 import nodeApi from '@/api/node'
 import FooterToolBar from '@/components/FooterToolbar'
-import BatchUpgrader from './BatchUpgrader.vue'
 import envColumns from './nodeColumns'
 import SyncConfigs from './SyncConfigs.vue'
 
-const route = useRoute()
 const { message } = useGlobalApp()
-const curd = ref()
+const curd = useTemplateRef('curd')
 const loadingFromSettings = ref(false)
 const loadingReload = ref(false)
 const loadingRestart = ref(false)
@@ -18,7 +16,7 @@ const loadingRestart = ref(false)
 // Auto refresh logic
 const isAutoRefresh = ref(true)
 const autoRefreshInterval = ref(5) // seconds
-const autoRefreshTimer = ref<NodeJS.Timeout | null>(null)
+const autoRefreshTimer = ref<ReturnType<typeof setInterval> | undefined>()
 const autoRefreshIntervalOptions: SelectProps['options'] = [
   { label: '5s', value: 5 },
   { label: '10s', value: 10 },
@@ -27,21 +25,17 @@ const autoRefreshIntervalOptions: SelectProps['options'] = [
 ]
 
 function startAutoRefresh() {
-  if (autoRefreshTimer.value) {
-    clearInterval(autoRefreshTimer.value)
-  }
+  stopAutoRefresh()
 
   autoRefreshTimer.value = setInterval(() => {
-    if (curd.value) {
-      curd.value.refresh()
-    }
+    curd.value?.refresh()
   }, autoRefreshInterval.value * 1000)
 }
 
 function stopAutoRefresh() {
   if (autoRefreshTimer.value) {
     clearInterval(autoRefreshTimer.value)
-    autoRefreshTimer.value = null
+    autoRefreshTimer.value = undefined
   }
 }
 
@@ -56,6 +50,14 @@ watch(isAutoRefresh, newValue => {
     message.success($gettext('Auto refresh disabled'))
   }
 })
+
+// The interval select is disabled while auto refresh runs, so it only matters
+// when a new interval is picked after switching it off and on again.
+function onAutoRefreshIntervalChange() {
+  if (isAutoRefresh.value) {
+    startAutoRefresh()
+  }
+}
 
 // Initialize auto refresh on mount if enabled
 onMounted(() => {
@@ -72,15 +74,15 @@ onBeforeUnmount(() => {
 function loadFromSettings() {
   loadingFromSettings.value = true
   nodeApi.load_from_settings().then(() => {
-    curd.value.getList()
+    curd.value?.refresh(true)
     message.success($gettext('Load successfully'))
   }).finally(() => {
     loadingFromSettings.value = false
   })
 }
+
 const selectedNodeIds = ref<number[]>([])
 const selectedNodes = ref<AnalyticNode[]>([])
-const refUpgrader = ref()
 const refSyncConfigs = useTemplateRef('refSyncConfigs')
 
 // A newly added node starts empty, so pushing everything at once is the fastest
@@ -92,10 +94,6 @@ function syncConfigs() {
   }
 
   refSyncConfigs.value?.open(selectedNodeIds.value, selectedNodes.value)
-}
-
-function batchUpgrade() {
-  refUpgrader.value.open(selectedNodeIds, selectedNodes)
 }
 
 function reloadNginx() {
@@ -125,14 +123,10 @@ function restartNginx() {
     loadingRestart.value = false
   })
 }
-
-const inTrash = computed(() => {
-  return route.query.trash === 'true'
-})
 </script>
 
 <template>
-  <div>
+  <div class="nodes-panel mt-4">
     <StdCurd
       ref="curd"
       v-model:selected-row-keys="selectedNodeIds"
@@ -160,14 +154,14 @@ const inTrash = computed(() => {
       </template>
 
       <template #afterListActions>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <ASelect
             v-model:value="autoRefreshInterval"
             size="small"
             class="w-16"
             :disabled="isAutoRefresh"
             :options="autoRefreshIntervalOptions"
-            @change="isAutoRefresh && startAutoRefresh()"
+            @change="onAutoRefreshIntervalChange"
           />
 
           <span>{{ $gettext('Auto Refresh') }}</span>
@@ -179,52 +173,10 @@ const inTrash = computed(() => {
       </template>
     </StdCurd>
 
-    <BatchUpgrader ref="refUpgrader" @success="curd.refresh()" />
-
     <SyncConfigs ref="refSyncConfigs" />
 
-    <FooterToolBar v-if="!inTrash">
-      <ASpace>
-        <ATooltip
-          v-if="selectedNodeIds.length === 0"
-          :title="$gettext('Please select at least one node to upgrade')"
-          placement="topLeft"
-        >
-          <AButton
-            :disabled="selectedNodeIds.length === 0"
-            type="primary"
-            @click="batchUpgrade"
-          >
-            {{ $gettext('Upgrade') }}
-          </AButton>
-        </ATooltip>
-        <AButton
-          v-else
-          type="primary"
-          @click="batchUpgrade"
-        >
-          {{ $gettext('Upgrade') }}
-        </AButton>
-
-        <ATooltip
-          v-if="selectedNodeIds.length === 0"
-          :title="$gettext('Please select at least one node to sync configs')"
-          placement="topLeft"
-        >
-          <AButton
-            :disabled="selectedNodeIds.length === 0"
-            @click="syncConfigs"
-          >
-            {{ $gettext('Sync Configs') }}
-          </AButton>
-        </ATooltip>
-        <AButton
-          v-else
-          @click="syncConfigs"
-        >
-          {{ $gettext('Sync Configs') }}
-        </AButton>
-
+    <FooterToolBar>
+      <ASpace wrap>
         <ATooltip
           v-if="selectedNodeIds.length === 0"
           :title="$gettext('Please select at least one node to reload Nginx')"
@@ -266,11 +218,26 @@ const inTrash = computed(() => {
         >
           {{ $gettext('Restart Nginx') }}
         </AButton>
+
+        <ATooltip
+          v-if="selectedNodeIds.length === 0"
+          :title="$gettext('Please select at least one node to sync configs')"
+          placement="topLeft"
+        >
+          <AButton
+            :disabled="selectedNodeIds.length === 0"
+            @click="syncConfigs"
+          >
+            {{ $gettext('Sync Configs') }}
+          </AButton>
+        </ATooltip>
+        <AButton
+          v-else
+          @click="syncConfigs"
+        >
+          {{ $gettext('Sync Configs') }}
+        </AButton>
       </ASpace>
     </FooterToolBar>
   </div>
 </template>
-
-<style lang="less" scoped>
-
-</style>

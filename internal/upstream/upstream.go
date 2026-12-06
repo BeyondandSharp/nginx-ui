@@ -1,21 +1,19 @@
 package upstream
 
 import (
-	"crypto/tls"
 	"maps"
-	"net"
-	"strings"
 	"sync"
-	"time"
+
+	"github.com/0xJacky/Nginx-UI/internal/upstream/probe"
 )
 
-const MaxTimeout = 5 * time.Second
-const MaxConcurrentWorker = 10
+// MaxTimeout and MaxConcurrentWorker are kept here for callers that used the
+// upstream package constants before the probe logic moved to the leaf package.
+const MaxTimeout = probe.MaxTimeout
+const MaxConcurrentWorker = probe.MaxConcurrentWorker
 
-type Status struct {
-	Online  bool    `json:"online"`
-	Latency float32 `json:"latency"`
-}
+// Status is the probe result of one upstream socket.
+type Status = probe.Status
 
 // Prober overrides how upstream targets are probed.
 //
@@ -108,127 +106,32 @@ func AvailabilityTestTargets(targets []ProxyTarget) (result map[string]*Status) 
 	return result
 }
 
-func realAvailabilityTest(body []string) (result map[string]*Status) {
-	result = make(map[string]*Status)
-
-	wg := sync.WaitGroup{}
-	wg.Add(len(body))
-	c := make(chan struct{}, MaxConcurrentWorker)
-	for _, socket := range body {
-		c <- struct{}{}
-		s := &Status{}
-		go testLatency(c, &wg, socket, s)
-		result[socket] = s
-	}
-	wg.Wait()
-
-	return
+func realAvailabilityTest(body []string) map[string]*Status {
+	return probe.Plain(body)
 }
 
-func realTLSAvailabilityTest(targets []ProxyTarget) (result map[string]*Status) {
-	result = make(map[string]*Status, len(targets))
-	wg := sync.WaitGroup{}
-	wg.Add(len(targets))
-	workers := make(chan struct{}, MaxConcurrentWorker)
-
+func realTLSAvailabilityTest(targets []ProxyTarget) map[string]*Status {
+	targetsForProbe := make([]probe.Target, 0, len(targets))
 	for _, target := range targets {
-		workers <- struct{}{}
-		status := &Status{}
-		go testTLSLatency(workers, &wg, target, status)
-		result[formatSocketAddress(target.Host, target.Port)] = status
+		targetsForProbe = append(targetsForProbe, probe.Target{Host: target.Host, Port: target.Port})
 	}
-
-	wg.Wait()
-	return result
+	return probe.TLS(targetsForProbe)
 }
 
-func testTLSLatency(workers chan struct{}, wg *sync.WaitGroup, target ProxyTarget, status *Status) {
-	defer func() {
-		wg.Done()
-		<-workers
-	}()
-
-	start := time.Now()
-	address := formatSocketAddress(target.Host, target.Port)
-	dialer := &net.Dialer{Timeout: MaxTimeout}
-	conn, err := tls.DialWithDialer(dialer, "tcp", address, &tls.Config{
-		// Availability checks validate that the endpoint can negotiate TLS. They
-		// intentionally do not duplicate certificate-policy validation performed
-		// by the real proxy request, which may use a private CA or an IP address.
-		InsecureSkipVerify: true, //nolint:gosec
-		ServerName:         target.Host,
-	})
-	if err != nil {
-		// Some HTTPS backends intentionally reject generic probe handshakes
-		// (for example mTLS-only policies). Fall back to plain TCP reachability
-		// so the availability check still reflects whether the socket is up.
-		tcpConn, tcpErr := net.DialTimeout("tcp", address, MaxTimeout)
-		if tcpErr != nil {
-			return
-		}
-		defer tcpConn.Close()
-
-		status.Online = true
-		status.Latency = float32(time.Since(start)) / float32(time.Millisecond)
-		return
-	}
-	defer conn.Close()
-
-	status.Online = true
-	status.Latency = float32(time.Since(start)) / float32(time.Millisecond)
-}
-
-func testLatency(c chan struct{}, wg *sync.WaitGroup, socket string, status *Status) {
-	defer func() {
-		wg.Done()
-		<-c
-	}()
-
-	scopedWg := sync.WaitGroup{}
-	scopedWg.Add(2)
-	go testTCPLatency(&scopedWg, socket, status)
-	go testUnixSocketLatency(&scopedWg, socket, status)
-	scopedWg.Wait()
-}
-
+// testTCPLatency and testUnixSocketLatency are kept as the single-socket
+// primitives the package tests drive directly.
 func testTCPLatency(wg *sync.WaitGroup, socket string, status *Status) {
-	defer func() {
-		wg.Done()
-	}()
-	start := time.Now()
-	conn, err := net.DialTimeout("tcp", socket, MaxTimeout)
-
-	if err != nil {
-		return
+	defer wg.Done()
+	if latency, ok := probe.TCP(socket); ok {
+		status.Online = true
+		status.Latency = latency
 	}
-
-	defer conn.Close()
-
-	end := time.Now()
-
-	status.Online = true
-	status.Latency = float32(end.Sub(start)) / float32(time.Millisecond)
 }
 
 func testUnixSocketLatency(wg *sync.WaitGroup, socket string, status *Status) {
-	defer func() {
-		wg.Done()
-	}()
-	// nginx spells a unix socket upstream as `unix:/run/php-fpm.sock`, and the
-	// parsed target carries that spelling through to here, so the scheme prefix
-	// has to be dropped before the rest is used as a filesystem path.
-	path := strings.TrimPrefix(socket, "unix:")
-	start := time.Now()
-	conn, err := net.DialTimeout("unix", path, MaxTimeout)
-
-	if err != nil {
-		return
+	defer wg.Done()
+	if latency, ok := probe.Unix(socket); ok {
+		status.Online = true
+		status.Latency = latency
 	}
-
-	defer conn.Close()
-
-	end := time.Now()
-
-	status.Online = true
-	status.Latency = float32(end.Sub(start)) / float32(time.Millisecond)
 }

@@ -8,12 +8,19 @@ import NodeSelector from '@/components/NodeSelector'
 import SyncNodesPreview from '@/components/SyncNodesPreview'
 import { formatDateTime } from '@/lib/helper'
 import { useSettingsStore } from '@/pinia'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import namespaceColumns from '@/views/namespace/columns'
 import SiteStatusSelect from '@/views/site/components/SiteStatusSelect.vue'
 import ConfigName from '@/views/site/site_edit/components/ConfigName/ConfigName.vue'
+import { supportsAccessControl, supportsNamespaces } from '@/views/site/siteCapabilities'
 import { useSiteEditorStore } from '../SiteEditor/store'
 
 const settings = useSettingsStore()
+const capabilitiesStore = useNodeCapabilitiesStore()
+// A standalone agent keeps its site metadata on the controller and has no
+// namespace or access list store, so both selectors are hidden there.
+const canUseNamespaces = computed(() => supportsNamespaces(capabilitiesStore.currentInfo))
+const canUseAccessControl = computed(() => supportsAccessControl(capabilitiesStore.currentInfo))
 
 const editorStore = useSiteEditorStore()
 const { name, data, forceManaged, isManagedLocked } = storeToRefs(editorStore)
@@ -55,7 +62,7 @@ function handleStatusChanged(event: { status: SiteStatus }) {
         <AFormItem :label="$gettext('Updated at')">
           {{ formatDateTime(data.modified_at) }}
         </AFormItem>
-        <AFormItem :label="$gettext('Namespace')">
+        <AFormItem v-if="canUseNamespaces" :label="$gettext('Namespace')">
           <StdSelector
             v-model:value="data.namespace_id"
             :get-list-api="namespace.getList"
@@ -64,7 +71,7 @@ function handleStatusChanged(event: { status: SiteStatus }) {
             selection-type="radio"
           />
         </AFormItem>
-        <AFormItem :label="$gettext('Access Control')">
+        <AFormItem v-if="canUseAccessControl" :label="$gettext('Access Control')">
           <AccessSummary />
         </AFormItem>
       </AForm>

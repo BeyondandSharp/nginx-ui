@@ -4,6 +4,10 @@ import cert from '@/api/cert'
 import use2FAModal from '@/components/TwoFA/use2FAModal'
 import { AutoCertState } from '@/constants'
 import { useWebSocket } from '@/lib/websocket'
+import { useSettingsStore } from '@/pinia'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
+import { isStandaloneAgentInfo } from '../agentNode'
+import { certBelongsToNode } from '../certSyncStatus'
 
 const props = defineProps<{
   id: number
@@ -17,6 +21,8 @@ const emit = defineEmits(['removed'])
 
 const { message } = App.useApp()
 const otpModal = use2FAModal()
+const settingsStore = useSettingsStore()
+const capabilitiesStore = useNodeCapabilitiesStore()
 
 const modalVisible = ref(false)
 const confirmLoading = ref(false)
@@ -29,6 +35,13 @@ const removeRemote = ref(false)
 const delegatedNodeName = computed(() => props.certificate?.delegated_node_id
   ? props.certificate.delegated_node_name || `#${props.certificate.delegated_node_id}`
   : '')
+
+const selectedNodeName = computed(() => settingsStore.node.name || `#${settingsStore.node.id}`)
+const isStandaloneAgent = computed(() => isStandaloneAgentInfo(capabilitiesStore.currentInfo))
+// A certificate synced to the selected standalone agent can optionally take
+// its files with it; the controller is the authority and pushes the removal.
+const syncedToSelectedNode = computed(() => certBelongsToNode(props.certificate, settingsStore.node.id))
+const canRemoveNodeFiles = computed(() => isStandaloneAgent.value && syncedToSelectedNode.value)
 
 // Managed certificates renew through ACME, including ones whose renewal is paused
 const isManagedCertificate = computed(() => {
@@ -158,6 +171,22 @@ function handleCancel() {
         <div class="mb-4">
           <ACheckbox v-model:checked="removeRemote">
             {{ $gettext('Also remove the certificate files from %{node}', { node: delegatedNodeName }) }}
+          </ACheckbox>
+          <div class="remove-remote-help mt-1 ml-6">
+            {{ $gettext('They are kept when the Nginx configuration of the node still loads them.') }}
+          </div>
+        </div>
+      </template>
+      <template v-else-if="canRemoveNodeFiles">
+        <AAlert
+          type="warning"
+          show-icon
+          :title="$gettext('This instance stops managing the certificate for %{node}. The files on the node stay unless you remove them below.', { node: selectedNodeName })"
+          class="mb-4"
+        />
+        <div class="mb-4">
+          <ACheckbox v-model:checked="removeRemote">
+            {{ $gettext('Also remove the certificate files from %{node}', { node: selectedNodeName }) }}
           </ACheckbox>
           <div class="remove-remote-help mt-1 ml-6">
             {{ $gettext('They are kept when the Nginx configuration of the node still loads them.') }}

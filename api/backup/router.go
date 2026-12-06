@@ -36,7 +36,7 @@ func InitAutoBackupRouter(r *gin.RouterGroup) {
 		// the backend; deleting and restoring change data for good.
 		o.POST("/auto_backup/test_storage", middleware.RejectInDemo(), TestPluginStorage)
 		o.GET("/auto_backup/:id/stored", middleware.RejectInDemo(), ListStoredBackups)
-		o.DELETE("/auto_backup/:id/stored", middleware.RequireInteractiveUser(), middleware.RejectInDemo(), DeleteStoredBackup)
-		o.POST("/auto_backup/:id/stored/restore", middleware.RequireInteractiveUser(), middleware.RejectInDemo(), RestoreStoredBackup)
+		o.DELETE("/auto_backup/:id/stored", middleware.RequireInteractiveUserOrProxy(), middleware.RejectInDemo(), DeleteStoredBackup)
+		o.POST("/auto_backup/:id/stored/restore", middleware.RequireInteractiveUserOrProxy(), middleware.RejectInDemo(), RestoreStoredBackup)
 	}
 }

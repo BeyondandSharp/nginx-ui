@@ -166,8 +166,8 @@ async function expectSelectHasOptions(page: Page, select: Locator) {
   await expect(dropdown).toBeHidden()
 }
 
-async function expectVisibleSelectsHaveOptions(page: Page) {
-  const selects = page.locator('.ant-select:visible')
+async function expectVisibleSelectsHaveOptions(page: Page, root: Page | Locator = page) {
+  const selects = root.locator('.ant-select:visible')
   await expect.poll(() => selects.count()).toBeGreaterThan(0)
 
   const count = await selects.count()
@@ -257,12 +257,14 @@ test('users and namespaces keep table renderers, overlays, and form controls pop
   expect(diagnostics.browserErrors, 'Unexpected browser errors were reported').toEqual([])
 })
 
-test('nodes keep auth Steps, Select options, and batch-upgrade overlays populated', async ({ page }) => {
+test('nodes keep auth Steps, Select options, and sync overlays populated', async ({ page }) => {
   const diagnostics = collectDiagnostics(page)
   await installNodeFixture(page)
 
-  await gotoRoute(page, '/nodes')
-  const nodesTable = page.locator('.ant-table').last()
+  await gotoRoute(page, '/preference?tab=node')
+  const nodePanel = page.locator('.nodes-panel')
+  await expect(nodePanel).toBeVisible()
+  const nodesTable = nodePanel.locator('.ant-table').last()
   const nodeRows = await expectTableRows(nodesTable, 1)
   const authRow = nodeRows.filter({ has: page.locator('button[aria-label]') }).first()
   await expect(authRow).toBeVisible()
@@ -289,26 +291,21 @@ test('nodes keep auth Steps, Select options, and batch-upgrade overlays populate
   await authTrigger.click()
   await expect(authPopover).toBeHidden()
 
-  const autoRefreshSelect = page.locator('.ant-select.w-16')
+  const autoRefreshSelect = nodePanel.locator('.ant-select.w-16')
   await expect(autoRefreshSelect).toHaveClass(/ant-select-disabled/)
-  await page.locator('.ant-switch').click()
+  await nodePanel.locator('.ant-switch').click()
   await expect(autoRefreshSelect).not.toHaveClass(/ant-select-disabled/)
-  await expectVisibleSelectsHaveOptions(page)
+  await expectVisibleSelectsHaveOptions(page, nodePanel)
 
   await authRow.getByRole('checkbox').check()
-  const footerButtons = page.locator('.ant-pro-footer-toolbar').getByRole('button')
-  await expect.poll(() => footerButtons.count()).toBeGreaterThanOrEqual(4)
-  await footerButtons.first().click()
+  const footerToolbar = page.locator('.ant-pro-footer-toolbar')
+  const footerButtons = footerToolbar.getByRole('button')
+  // Removing the Upgrade action leaves Reload, Restart, and Sync Configs.
+  await expect.poll(() => footerButtons.count()).toBeGreaterThanOrEqual(3)
+  await expect(footerToolbar.getByRole('button', { name: 'Reload Nginx' })).toBeVisible()
+  await expect(footerToolbar.getByRole('button', { name: 'Restart Nginx' })).toBeVisible()
 
-  const batchModal = page.locator('.ant-modal:visible').last()
-  await expect(batchModal).toBeVisible()
-  await expect(batchModal.locator('.ant-modal-container')).toBeVisible()
-  await expect(batchModal.locator('.ant-modal-body')).not.toHaveText(/^\s*$/)
-  await expectSensibleWidth(batchModal.locator('.ant-modal-container'), 500)
-  await expectSelectHasOptions(page, batchModal.locator('.ant-select').first())
-  await closeOverlay(batchModal)
-
-  await footerButtons.nth(1).click()
+  await footerToolbar.getByRole('button', { name: 'Sync Configs' }).click()
   const syncModal = page.locator('.ant-modal:visible').last()
   await expect(syncModal).toBeVisible()
   await expect(syncModal.locator('.ant-modal-container')).toBeVisible()

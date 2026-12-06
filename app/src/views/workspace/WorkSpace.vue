@@ -7,6 +7,7 @@ import { BorderOutlined, CloseOutlined, PlusOutlined, SplitCellsOutlined } from 
 import { useElementBounding, useEventListener } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { Pane, Splitpanes } from 'splitpanes'
+import { SUPPORTED_AGENT_PROTOCOLS } from '@/api/agent'
 import nodeApi from '@/api/node'
 import settingsApi from '@/api/settings'
 import NodeSwitcher from '@/components/NodeSwitcher'
@@ -237,7 +238,7 @@ async function resolveNode(nodeId: number): Promise<WorkspaceNode | null> {
 
   nodeList ??= nodeApi.getLocalList().catch(() => [])
   const target = (await nodeList).find(item => item.id === nodeId)
-  if (!target || getNodeSwitchBlocker(target, version)) {
+  if (!target || getNodeSwitchBlocker(target, version, SUPPORTED_AGENT_PROTOCOLS)) {
     message.warning($gettext('Node %{name} cannot be opened', { name: target?.name ?? String(nodeId) }))
     return null
   }

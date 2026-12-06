@@ -1,7 +1,8 @@
 import type { RouteLocationNormalized, RouteRecordRaw } from 'vue-router'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { useNProgress } from '@/lib/nprogress/nprogress'
-import { useUserStore } from '@/pinia'
+import { useSettingsStore, useUserStore } from '@/pinia'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 // The loader imports this module as well; both sides only use the other one
 // inside functions, so the cycle is safe.
 import { usePluginLoader, usePluginStore } from '@/plugin'
@@ -17,7 +18,6 @@ import { errorRoutes } from './modules/error'
 import { ingressRoutes } from './modules/ingress'
 import { namespacesRoutes } from './modules/namespaces'
 import { nginxLogRoutes } from './modules/nginx_log'
-import { nodesRoutes } from './modules/nodes'
 import { notificationsRoutes } from './modules/notifications'
 import { preferenceRoutes } from './modules/preference'
 import { securityRoutes } from './modules/security'
@@ -38,6 +38,20 @@ const mainLayoutChildren: RouteRecordRaw[] = [
     meta: {
       name: () => $gettext('Home'),
       hiddenInSidebar: true,
+      capabilities: ['analytic'],
+    },
+  },
+  // Node management moved into the settings page; keep old links working.
+  {
+    path: 'nodes',
+    name: 'Nodes',
+    redirect: {
+      path: '/preference',
+      query: { tab: 'node' },
+    },
+    meta: {
+      name: () => $gettext('Nodes'),
+      hiddenInSidebar: true,
     },
   },
   ...dashboardRoutes,
@@ -53,7 +67,6 @@ const mainLayoutChildren: RouteRecordRaw[] = [
   ...terminalRoutes,
   ...nginxLogRoutes,
   ...namespacesRoutes,
-  ...nodesRoutes,
   ...notificationsRoutes,
   ...userRoutes,
   ...preferenceRoutes,
@@ -117,6 +130,28 @@ async function retryAfterPluginLoad(to: RouteLocationNormalized): Promise<string
   return to.fullPath
 }
 
+/** Capabilities every matched record of `to` requires. */
+function requiredCapabilities(to: RouteLocationNormalized): string[] {
+  return to.matched.flatMap(record => record.meta?.capabilities ?? [])
+}
+
+/**
+ * An agent only serves a subset of the controller pages, so a URL it cannot
+ * answer lands on the dashboard. Unknown capabilities let the route through:
+ * an older backend or a failed info request must not lock the user out.
+ */
+async function supportsRoute(to: RouteLocationNormalized): Promise<boolean> {
+  const required = requiredCapabilities(to)
+  if (!required.length || to.path === '/dashboard')
+    return true
+
+  const capabilitiesStore = useNodeCapabilitiesStore()
+  const settingsStore = useSettingsStore()
+  await capabilitiesStore.load(settingsStore.node.id)
+
+  return capabilitiesStore.supportsAll(required)
+}
+
 router.beforeEach(async to => {
   document.title = `${to?.meta.name?.() ?? ''} | Nginx UI`
 
@@ -131,8 +166,12 @@ router.beforeEach(async to => {
       return retry
   }
 
-  if (to.meta.noAuth || user.isLogin)
+  if (to.meta.noAuth || user.isLogin) {
+    if (user.isLogin && !await supportsRoute(to))
+      return { path: '/dashboard' }
+
     return true
+  }
 
   return {
     path: '/login',

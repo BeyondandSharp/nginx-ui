@@ -68,6 +68,8 @@ func GenerateAllModel() []any {
 		CertDeployment{},
 		BlocklistSource{},
 		UpstreamDiscovery{},
+		AgentSiteMeta{},
+		AgentUpstreamSocket{},
 	}
 }
 

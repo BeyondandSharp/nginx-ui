@@ -9,6 +9,7 @@ export const backupRoutes: RouteRecordRaw[] = [
     meta: {
       icon: ClockCircleOutlined,
       name: () => $gettext('Backup Manage'),
+      capabilities: ['backup'],
     },
     children: [
       {
@@ -26,6 +27,9 @@ export const backupRoutes: RouteRecordRaw[] = [
         component: () => import('@/views/backup/index.vue'),
         meta: {
           name: () => $gettext('Backup'),
+          // Creating and restoring a full archive reads and replaces the
+          // whole instance, which an agent does not serve.
+          capabilities: ['backup_restore'],
         },
       },
       {

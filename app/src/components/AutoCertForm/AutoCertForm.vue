@@ -10,6 +10,7 @@ import { useDns01Plugin } from '@/composables/useDns01Plugin'
 import { useMainNodeDns01 } from '@/composables/useMainNodeDns01'
 import { PrivateKeyTypeEnum, PrivateKeyTypeList } from '@/constants'
 import { isIPAddress } from '@/utils/certificate'
+import { challengeMethodForNode, verifyOnForNode } from '@/views/certificate/agentNode'
 import ACMEUserSelector from '@/views/certificate/components/ACMEUserSelector.vue'
 import DNSChallenge from './DNSChallenge.vue'
 
@@ -47,11 +48,13 @@ const isWildcard = computed(() => !!props.wildcard
 
 const isDns01 = computed(() => data.value.challenge_method === AutoCertChallengeMethod.dns01)
 
-const { canVerifyOnMain, mainDns01, verifyOptions, verifyHint: hintFor } = useMainNodeDns01(() => !props.existing)
+const { canVerifyOnMain, isStandaloneAgent, mainDns01, verifyOptions, verifyHint: hintFor } = useMainNodeDns01(() => !props.existing)
 const verifyOn = computed<DnsVerifyOn>({
-  get: () => data.value.verify_on ?? 'main',
+  // A standalone agent cannot run the challenge, so the controller always
+  // validates it and delivers the certificate.
+  get: () => verifyOnForNode(data.value.verify_on, isStandaloneAgent.value),
   set: value => {
-    data.value.verify_on = value
+    data.value.verify_on = isStandaloneAgent.value ? 'main' : value
   },
 })
 const isOnMainNode = computed(() => canVerifyOnMain.value && isDns01.value && verifyOn.value === 'main')
@@ -66,6 +69,8 @@ const challengeMethodOptions = computed<SelectProps['options']>(() => [
   {
     value: AutoCertChallengeMethod.http01,
     label: $gettext('HTTP01'),
+    // An agent has no ACME client and no challenge service on port 80.
+    disabled: isStandaloneAgent.value,
   },
   {
     value: AutoCertChallengeMethod.dns01,
@@ -79,8 +84,16 @@ const challengeHint = computed<{ text: string, warning?: boolean } | undefined>(
     return isDns01Blocked.value
       ? undefined
       : {
-          text: $gettext('Validates the domain with a DNS record. Needs a DNS credential.'),
+          text: isStandaloneAgent.value
+            ? $gettext('This instance validates the domain with DNS-01 and sends the certificate to the node.')
+            : $gettext('Validates the domain with a DNS record. Needs a DNS credential.'),
         }
+  }
+  if (isStandaloneAgent.value) {
+    return {
+      text: $gettext('A standalone agent cannot validate HTTP-01. Use DNS-01: this instance issues the certificate and sends it to the node.'),
+      warning: true,
+    }
   }
   if (isWildcard.value) {
     return {
@@ -127,6 +140,11 @@ onMounted(() => {
     data.value.challenge_method = AutoCertChallengeMethod.dns01
   else if (props.isIpCertificate || props.needsManualIpInput)
     data.value.challenge_method = AutoCertChallengeMethod.http01
+
+  if (isStandaloneAgent.value) {
+    data.value.verify_on = 'main'
+    data.value.challenge_method = challengeMethodForNode(data.value.challenge_method, true, isIpOnly.value)
+  }
 })
 
 watch(() => props.forceDnsChallenge, v => {
@@ -137,6 +155,16 @@ watch(() => props.forceDnsChallenge, v => {
 watch(() => [props.isIpCertificate, props.needsManualIpInput], ([isIpCertificate, needsManualIpInput]) => {
   if ((isIpCertificate || needsManualIpInput) && !props.forceDnsChallenge)
     data.value.challenge_method = AutoCertChallengeMethod.http01
+})
+
+// Selecting a standalone agent excludes node-side challenge and renewal, so
+// the form switches to the controller-issued DNS-01 path as soon as the
+// capabilities are known.
+watch([isStandaloneAgent, isIpOnly], ([agent, ipOnly]) => {
+  if (!agent)
+    return
+  data.value.verify_on = 'main'
+  data.value.challenge_method = challengeMethodForNode(data.value.challenge_method, true, ipOnly)
 })
 
 // IP address validation function

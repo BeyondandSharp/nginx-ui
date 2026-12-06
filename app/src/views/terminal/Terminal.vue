@@ -6,6 +6,7 @@ import use2FAModal, { TwoFACancelledError } from '@/components/TwoFA/use2FAModal
 import { useDemoTerminalSession } from '@/composables/useDemoTerminalSession'
 import { useTerminalSession } from '@/composables/useTerminalSession'
 import { useGlobalStore, useTerminalStore } from '@/pinia'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import TerminalHeader from './components/TerminalHeader.vue'
 import TerminalRightPanel from './components/TerminalRightPanel.vue'
 import TerminalSessionContent from './components/TerminalSessionContent.vue'
@@ -14,6 +15,10 @@ import '@xterm/xterm/css/xterm.css'
 
 const terminalStore = useTerminalStore()
 const globalStore = useGlobalStore()
+const capabilitiesStore = useNodeCapabilitiesStore()
+// The assistant keeps its sessions on the selected node; an agent does not
+// mount them, so the panel is only offered where it can work.
+const assistantAvailable = computed(() => capabilitiesStore.supports('openai'))
 const { open: openOtpModal } = use2FAModal()
 const liveSession = useTerminalSession()
 const demoSession = useDemoTerminalSession()
@@ -314,6 +319,7 @@ const terminalMainContainerHeight = computed(() => {
             :tabs="terminalStore.tabs"
             :active-tab-id="terminalStore.activeTabId"
             :llm-panel-visible="terminalStore.llm_panel_visible"
+            :assistant-available="assistantAvailable"
             @switch-tab="switchTab"
             @close-tab="closeTab"
             @create-new-terminal="createNewTerminal"
@@ -334,7 +340,7 @@ const terminalMainContainerHeight = computed(() => {
 
         <TerminalRightPanel
           ref="rightPanelRef"
-          :is-visible="terminalStore.llm_panel_visible"
+          :is-visible="assistantAvailable && terminalStore.llm_panel_visible"
         />
       </div>
     </AConfigProvider>

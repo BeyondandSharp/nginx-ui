@@ -4,11 +4,13 @@ import type { NodeSwitchTarget } from '@/composables/useNodeSwitch'
 import type { NodeSwitchBlocker } from '@/lib/node/switch'
 import { SettingOutlined } from '@antdv-next/icons'
 import { storeToRefs } from 'pinia'
+import { SUPPORTED_AGENT_PROTOCOLS } from '@/api/agent'
 import nodeApi from '@/api/node'
 import { useNodeSwitch } from '@/composables/useNodeSwitch'
 import { filterSwitchNodes, getNodeSwitchBlocker, sortSwitchNodes } from '@/lib/node/switch'
 import { isWorkspacePane } from '@/lib/workspace/env'
 import { useSettingsStore } from '@/pinia'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import { version } from '@/version.json'
 
 const props = defineProps<{
@@ -29,6 +31,7 @@ const SEARCH_THRESHOLD = 8
 const router = useRouter()
 const settingsStore = useSettingsStore()
 const { node, server_name } = storeToRefs(settingsStore)
+const capabilitiesStore = useNodeCapabilitiesStore()
 const { switchNode, switchToLocal } = useNodeSwitch()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -45,10 +48,25 @@ const localName = computed(() => server_name.value || $gettext('Local'))
 const showSearch = computed(() => nodes.value.length > SEARCH_THRESHOLD)
 
 const options = computed(() => sortSwitchNodes(filterSwitchNodes(nodes.value, keyword.value))
-  .map(item => ({
-    node: item,
-    blocker: getNodeSwitchBlocker(item, version),
-  })))
+  .map(item => {
+    // Fall back to the cached agent info for listings that do not carry the
+    // agent fields yet.
+    const info = item.id === undefined
+      ? undefined
+      : capabilitiesStore.getInfo(item.id)
+    const target = info
+      ? {
+          ...item,
+          agent_mode: item.agent_mode ?? info.agent_mode,
+          agent_protocol: item.agent_protocol ?? info.agent_protocol,
+        }
+      : item
+
+    return {
+      node: item,
+      blocker: getNodeSwitchBlocker(target, version, SUPPORTED_AGENT_PROTOCOLS),
+    }
+  }))
 
 function blockerLabel(blocker: NodeSwitchBlocker, item: AnalyticNode) {
   switch (blocker) {
@@ -58,6 +76,19 @@ function blockerLabel(blocker: NodeSwitchBlocker, item: AnalyticNode) {
       return item.version
     case 'version_unknown':
       return $gettext('Unknown')
+    case 'agent_protocol_mismatch':
+      return $gettext('Protocol')
+  }
+}
+
+function blockerTooltip(blocker: NodeSwitchBlocker | null) {
+  switch (blocker) {
+    case 'version_mismatch':
+      return $gettext('The remote Nginx UI version is not compatible with the local Nginx UI version. To avoid potential errors, please upgrade the remote Nginx UI to match the local version.')
+    case 'agent_protocol_mismatch':
+      return $gettext('The remote agent speaks a protocol this Nginx UI does not support. Upgrade the agent or this Nginx UI so both sides match.')
+    default:
+      return undefined
   }
 }
 
@@ -185,10 +216,7 @@ function pickFirstMatch() {
             v-for="option in options"
             :key="option.node.id"
             placement="right"
-            :title="option.blocker === 'version_mismatch'
-              ? $gettext('The remote Nginx UI version is not compatible with the local Nginx UI version. '
-                + 'To avoid potential errors, please upgrade the remote Nginx UI to match the local version.')
-              : undefined"
+            :title="blockerTooltip(option.blocker)"
           >
             <div class="node-row" :class="{ splittable: canSplit && !option.blocker }">
               <button
@@ -235,7 +263,7 @@ function pickFirstMatch() {
 
         <RouterLink
           v-if="isLocal && !picker"
-          to="/nodes"
+          to="/preference?tab=node"
           class="manage-link"
           @click="open = false"
         >

@@ -3,9 +3,18 @@ import { useRouteQuery } from '@vueuse/router'
 import nginxLog from '@/api/nginx_log'
 import FooterToolBar from '@/components/FooterToolbar'
 import PluginSlotItem from '@/components/PluginSlot/PluginSlotItem.vue'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import { NGINX_LOG_VIEW_SLOT_PREFIX, uniqueByKey } from '@/plugin/slots'
 import { usePluginStore } from '@/plugin/store'
 import DashboardViewer from './dashboard/DashboardViewer.vue'
+import {
+  defaultLogView,
+  indexedLogViews,
+  LOGS_INDEX_CAPABILITY,
+  resolveLogView,
+  shouldLoadLogIndexingStatus,
+  showsLogViewToggle,
+} from './logViewGate'
 import RawLogViewer from './raw/RawLogViewer.vue'
 import ErrorLogViewer from './structured/ErrorLogViewer.vue'
 import StructuredLogViewer from './structured/StructuredLogViewer.vue'
@@ -39,9 +48,15 @@ const isErrorLog = computed(() => {
   return logPath.value.includes('error.log') || logPath.value.includes('error_log')
 })
 
+// Structured views, the traffic dashboard and the index status need the
+// controller-side indexer. A standalone agent only serves the raw log APIs,
+// so it gets no indexed view and opens Raw by default.
+const capabilitiesStore = useNodeCapabilitiesStore()
+const supportsIndexedViews = computed(() => capabilitiesStore.supports(LOGS_INDEX_CAPABILITY))
+
 // One of the built-in views or the key of a view a plugin registered. Error
 // logs open raw unless the URL asks for another view.
-const viewMode = useRouteQuery<string>('view', () => isErrorLog.value ? 'raw' : 'structured')
+const viewMode = useRouteQuery<string>('view', () => defaultLogView(supportsIndexedViews.value, isErrorLog.value))
 
 const BUILTIN_VIEWS = new Set(['raw', 'structured', 'dashboard'])
 
@@ -145,12 +160,18 @@ async function fetchLogPathOptions() {
 const isIndexingEnabled = ref<boolean | null>(null)
 
 onMounted(async () => {
-  try {
-    const res = await nginxLog.getAdvancedIndexingStatus()
-    isIndexingEnabled.value = res.enabled
+  if (shouldLoadLogIndexingStatus(supportsIndexedViews.value)) {
+    try {
+      const res = await nginxLog.getAdvancedIndexingStatus()
+      isIndexingEnabled.value = res.enabled
+    }
+    catch (err) {
+      console.error('Failed to get indexing status:', err)
+      isIndexingEnabled.value = false
+    }
   }
-  catch (err) {
-    console.error('Failed to get indexing status:', err)
+  else {
+    // No index exists on this node, so nothing can be switched on.
     isIndexingEnabled.value = false
   }
 
@@ -184,12 +205,13 @@ const activePluginView = computed(() => pluginViews.value.find(item => item.key 
 // What the page shows. A plugin view nobody provides shows the raw view once
 // plugins finished loading, until then nothing is decided yet.
 const effectiveView = computed(() => {
-  // Error logs have no traffic to chart
-  if (viewMode.value === 'dashboard' && isErrorLog.value)
-    return 'raw'
+  const requested = resolveLogView(viewMode.value, {
+    supportsIndexedViews: supportsIndexedViews.value,
+    isErrorLog: isErrorLog.value,
+  })
 
-  if (BUILTIN_VIEWS.has(viewMode.value) || activePluginView.value)
-    return viewMode.value
+  if (BUILTIN_VIEWS.has(requested) || activePluginView.value)
+    return requested
 
   return pluginStore.ready ? 'raw' : ''
 })
@@ -205,23 +227,15 @@ const viewModeOptions = computed(() => {
   const advancedViewDisabled = isIndexingEnabled.value !== true
 
   // Error logs have a structured view but no dashboard: there is no traffic
-  // to chart
-  const indexedViews = [
-    {
-      label: $gettext('Structured'),
-      value: 'structured',
+  // to chart. A node without the index has neither.
+  const indexedViews = indexedLogViews(supportsIndexedViews.value, isErrorLog.value)
+    .map(view => ({
+      label: view === 'structured'
+        ? $gettext('Structured')
+        : $gettext('Dashboard'),
+      value: view,
       disabled: advancedViewDisabled,
-    },
-    ...(isErrorLog.value
-      ? []
-      : [
-          {
-            label: $gettext('Dashboard'),
-            value: 'dashboard',
-            disabled: advancedViewDisabled,
-          },
-        ]),
-  ]
+    }))
 
   return [
     ...indexedViews,
@@ -236,37 +250,41 @@ const viewModeOptions = computed(() => {
   ]
 })
 
-// Without the index an error log only has the raw view, unless a plugin adds one
-const showViewToggle = computed(() => !isErrorLog.value
-  || isIndexingEnabled.value === true
-  || pluginViews.value.length > 0)
+// Without the index an error log only has the raw view, unless a plugin adds
+// one. An agent without the index has only the raw view either way.
+const showViewToggle = computed(() => showsLogViewToggle({
+  supportsIndexedViews: supportsIndexedViews.value,
+  isErrorLog: isErrorLog.value,
+  indexingEnabled: isIndexingEnabled.value,
+  hasPluginViews: pluginViews.value.length > 0,
+}))
 
 // The structured viewer of the log type, both take the same props and slot
 const structuredViewer = computed(() => isErrorLog.value ? ErrorLogViewer : StructuredLogViewer)
 
 watch(viewMode, v => {
-  const indexingDisabled = isIndexingEnabled.value === false
+  const indexingDisabled = !supportsIndexedViews.value || isIndexingEnabled.value === false
   if ((v === 'structured' && indexingDisabled) || (v === 'dashboard' && (indexingDisabled || isErrorLog.value))) {
     viewMode.value = 'raw'
   }
 }, { immediate: true })
 
 // View mode logic: set defaults based on log type and indexing status
-watch([isErrorLog, isIndexingEnabled], ([isError, enabled], [prevIsError, prevEnabled]) => {
-  if (enabled === null)
+watch([isErrorLog, isIndexingEnabled, supportsIndexedViews], ([isError, enabled, supportsIndexed], [prevIsError, prevEnabled, prevSupportsIndexed]) => {
+  if (enabled === null && supportsIndexed)
     return
 
   // Only set default when conditions change or initial load
-  const isInitialLoad = prevIsError === undefined && prevEnabled === undefined
-  const conditionsChanged = isError !== prevIsError || enabled !== prevEnabled
+  const isInitialLoad = prevIsError === undefined && prevEnabled === undefined && prevSupportsIndexed === undefined
+  const conditionsChanged = isError !== prevIsError || enabled !== prevEnabled || supportsIndexed !== prevSupportsIndexed
 
   // A plugin view stays as requested, the defaults only pick a built-in view
   if (!BUILTIN_VIEWS.has(viewMode.value))
     return
 
   if (isInitialLoad || conditionsChanged) {
-    if (!enabled) {
-      // Indexing disabled: default to raw
+    if (!supportsIndexed || !enabled) {
+      // Index unavailable: default to raw
       viewMode.value = 'raw'
     }
     else if (isError) {

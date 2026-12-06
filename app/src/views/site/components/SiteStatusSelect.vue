@@ -5,7 +5,9 @@ import { Modal } from 'antdv-next'
 import site from '@/api/site'
 import { configStatusColors, configStatusLabel } from '@/components/ConfigStatusTag'
 import { ConfigStatus } from '@/constants'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import MaintenanceConfigModal from '@/views/site/components/MaintenanceConfigModal.vue'
+import { supportsSiteMaintenance } from '@/views/site/siteCapabilities'
 
 // Define props with TypeScript
 const props = defineProps<{
@@ -24,6 +26,10 @@ const emit = defineEmits<{
 
 const { message } = useGlobalApp()
 const [modal, ContextHolder] = Modal.useModal()
+const capabilitiesStore = useNodeCapabilitiesStore()
+// Maintenance mode rewrites the whole config on the node; a standalone agent
+// has neither the database nor the endpoints for it, so the option is hidden.
+const canUseMaintenance = computed(() => supportsSiteMaintenance(capabilitiesStore.currentInfo))
 const maintenanceModalOpen = ref(false)
 const pendingMaintenanceOriginalStatus = ref<SiteStatus>(ConfigStatus.Disabled)
 const displayStatus = ref<SiteStatus>(props.status)
@@ -39,14 +45,21 @@ function restoreDisplayStatus(statusValue: SiteStatus) {
   selectRenderKey.value += 1
 }
 
-const statusOptions = computed<SelectProps['options']>(() => [
-  ConfigStatus.Enabled,
-  ConfigStatus.Disabled,
-  ConfigStatus.Maintenance,
-].map(value => ({
-  value,
-  label: configStatusLabel(value),
-})))
+const statusOptions = computed<SelectProps['options']>(() => {
+  const values: SiteStatus[] = [
+    ConfigStatus.Enabled,
+    ConfigStatus.Disabled,
+  ]
+  // Keep showing a maintenance status left behind by an older version, even
+  // where it can no longer be selected.
+  if (canUseMaintenance.value || displayStatus.value === ConfigStatus.Maintenance)
+    values.push(ConfigStatus.Maintenance)
+
+  return values.map(value => ({
+    value,
+    label: configStatusLabel(value),
+  }))
+})
 
 // Computed property for select style based on current status
 const selectStyle = computed(() => {

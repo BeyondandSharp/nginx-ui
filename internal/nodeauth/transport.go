@@ -135,6 +135,23 @@ func NewHTTPClient(node *model.Node, timeout time.Duration) (*http.Client, error
 	}, nil
 }
 
+// NewUserHTTPClient returns a signed client for a request the controller makes
+// on behalf of a person, such as a site or upstream operation dispatched to a
+// standalone agent. Such a request is not fanned out by the node, so the
+// replication loop guard must not mistake a person repeating the same action
+// for a cycle: NewHTTPClient would drop the sixth byte-identical write within a
+// minute and the API would report a false "the outcome is unknown".
+func NewUserHTTPClient(node *model.Node, timeout time.Duration) (*http.Client, error) {
+	base, err := internalTransport.NewTransport()
+	if err != nil {
+		return nil, err
+	}
+	return &http.Client{
+		Transport: NewTransport(node, base),
+		Timeout:   timeout,
+	}, nil
+}
+
 func NewRestyClient(node *model.Node) *resty.Client {
 	base, _ := internalTransport.NewTransport()
 	return resty.New().SetTransport(newReplicationTransport(node.ID, NewTransport(node, base)))

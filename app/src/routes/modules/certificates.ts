@@ -9,6 +9,7 @@ export const certificatesRoutes: RouteRecordRaw[] = [
     meta: {
       name: () => $gettext('Certificates'),
       icon: SafetyCertificateOutlined,
+      capabilities: ['acme'],
     },
     children: [
       {

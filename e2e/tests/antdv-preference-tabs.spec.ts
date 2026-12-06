@@ -37,6 +37,10 @@ async function assertSelectOptions(page: Page, root: Locator, context: string) {
 
   for (let index = 0; index < await selects.count(); index++) {
     const select = selects.nth(index)
+    // The node section starts with auto refresh on, so its interval select is
+    // disabled and cannot open until the switch is turned off.
+    if ((await select.getAttribute('class') ?? '').includes('ant-select-disabled'))
+      continue
     const combobox = select.getByRole('combobox')
     const content = select.locator('.ant-select-content').first()
     const closedText = (await content.innerText()).trim()

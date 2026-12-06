@@ -1,7 +1,7 @@
 import type { Info } from '@/api/upgrade'
 import type { UpgradeCallbacks, UpgradeOptions } from '@/lib/upgrade'
 import { describe, expect, mock, test } from 'bun:test'
-import { matchesUpgradeTarget, runUpgrade } from '@/lib/upgrade'
+import { isAgentUpgradeBlocked, isSameReleaseVersion, isUpgradePaired, matchesUpgradeTarget, mentionsUpgradeRollback, runUpgrade } from '@/lib/upgrade'
 
 Object.assign(globalThis, {
   $gettext: (message: string) => message,
@@ -218,6 +218,30 @@ describe('upgrade verification', () => {
     expect(h.close).toHaveBeenCalledTimes(1)
   })
 
+  test('accepts the agent "Upgrade completed" message as the hand-off to verification', async () => {
+    const h = harness()
+    const { result, callbacks } = await h.start()
+    h.readVersion.mockImplementation(async () => version({ version: '2.9.1', instance_id: 'new-process' }))
+    callbacks.onMessage(JSON.stringify({ status: 'info', message: 'Upgrade completed' }))
+    // The literal message is forwarded to the log and only marks the
+    // installation as completed; the new process still has to be observed.
+    expect(h.logs).toContain('Upgrade completed')
+    expect(h.progress.at(-1)).toBe(95)
+    expect(h.progress).not.toContain(100)
+    callbacks.onDisconnected()
+    await result
+    expect(h.progress.at(-1)).toBe(100)
+  })
+
+  test('does not report success when "Upgrade completed" arrives but no new process starts', async () => {
+    const h = harness({ verificationTimeout: 10 })
+    const { result, callbacks } = await h.start()
+    callbacks.onMessage(JSON.stringify({ status: 'info', message: 'Upgrade completed' }))
+    callbacks.onDisconnected()
+    await expect(result).rejects.toThrow('Could not verify the upgrade')
+    expect(h.progress).not.toContain(100)
+  })
+
   test('keeps polling while the old process still responds and during restart downtime', async () => {
     const h = harness()
     const { result, callbacks } = await h.start()
@@ -407,5 +431,85 @@ describe('upgrade target matching', () => {
     version({ instance_id: 123 as unknown as string }),
   ])('rejects malformed version responses: %j', info => {
     expect(matchesUpgradeTarget(info as Info, 'v2.9.0')).toBe(false)
+  })
+})
+
+describe('agent release version comparison', () => {
+  test.each([
+    ['v3.0.6+agent.202612051200', 'v3.0.6+agent.202612051200'],
+    ['3.0.6+agent.202612051200', 'v3.0.6+agent.202612051200'],
+    ['v3.0.6+agent.202612051200', '3.0.6+agent.202612051200'],
+    ['3.0.6', 'v3.0.6'],
+  ])('treats %s and %s as the same release', (current, release) => {
+    expect(isSameReleaseVersion(current, release)).toBe(true)
+  })
+
+  test.each([
+    ['v3.0.6+agent.202611010900', 'v3.0.6+agent.202612051200'],
+    ['', 'v3.0.6'],
+    [undefined, 'v3.0.6'],
+    ['v3.0.6', ''],
+  ])('does not treat %s and %s as the same release', (current, release) => {
+    expect(isSameReleaseVersion(current, release)).toBe(false)
+  })
+})
+
+describe('agent upgrade pairing gate', () => {
+  test.each([
+    { auth_method: 'paired_ed25519', credential_status: 'active' },
+    { auth_method: 'paired_ed25519', credential_status: 'rotating' },
+    // Unknown (older controller) must not hide the action; the agent still
+    // enforces pairing on its own side.
+    {},
+    undefined,
+    null,
+  ])('allows %j', node => {
+    expect(isUpgradePaired(node)).toBe(true)
+  })
+
+  test.each([
+    { auth_method: 'legacy_secret' },
+    { auth_method: 'paired_ed25519', credential_status: 'unpaired' },
+    { auth_method: 'paired_ed25519', credential_status: 'revoked' },
+  ])('blocks %j', node => {
+    expect(isUpgradePaired(node)).toBe(false)
+  })
+})
+
+describe('agent upgrade failure guidance', () => {
+  test.each([
+    'upgrade failed: health check timed out; the node was rolled back to the previous version (v1.2.3)',
+    'a rollback was scheduled',
+    'agent node #1 is offline',
+  ])('detects rollback or offline wording: %s', message => {
+    expect(mentionsUpgradeRollback(message)).toBe(true)
+  })
+
+  test.each([
+    'health check timed out after 180s',
+    'the upgrade connection failed. Check authentication and network connectivity.',
+    '',
+  ])('does not detect guidance in: %s', message => {
+    expect(mentionsUpgradeRollback(message)).toBe(false)
+  })
+})
+
+describe('agent upgrade authorization', () => {
+  const paired = { auth_method: 'paired_ed25519', credential_status: 'active' }
+  const legacy = { auth_method: 'legacy_secret', credential_status: 'unpaired' }
+
+  test('never blocks a full instance', () => {
+    expect(isAgentUpgradeBlocked(false, false, legacy)).toBe(false)
+  })
+
+  test('the controller answer is authoritative over the node pairing fields', () => {
+    expect(isAgentUpgradeBlocked(true, false, paired)).toBe(true)
+    expect(isAgentUpgradeBlocked(true, true, legacy)).toBe(false)
+  })
+
+  test('falls back to the pairing fields when the controller omits the field', () => {
+    expect(isAgentUpgradeBlocked(true, undefined, paired)).toBe(false)
+    expect(isAgentUpgradeBlocked(true, undefined, legacy)).toBe(true)
+    expect(isAgentUpgradeBlocked(true, undefined, undefined)).toBe(false)
   })
 })

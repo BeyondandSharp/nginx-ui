@@ -95,6 +95,8 @@ func Init(confPath string) {
 		settings.ServerSettings.Port = 9000
 	}
 
+	applyNodeDefaults()
+
 	for prefix, ptr := range envPrefixMap {
 		parseEnv(ptr, prefix+"_")
 	}
@@ -118,6 +120,15 @@ func Init(confPath string) {
 
 	if AuthSettings.SecureSessionTimeoutMinutes <= 0 {
 		AuthSettings.SecureSessionTimeoutMinutes = DefaultSecureSessionTimeoutMinutes
+	}
+}
+
+// applyNodeDefaults fills the node settings whose zero value would point the
+// feature at an unusable place. An environment variable or the configuration
+// file still wins, because this runs before them.
+func applyNodeDefaults() {
+	if NodeSettings.AgentReleaseDir == "" {
+		NodeSettings.AgentReleaseDir = DefaultAgentReleaseDir
 	}
 }
 

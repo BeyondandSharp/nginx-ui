@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"runtime/debug"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentmode"
 	"github.com/0xJacky/Nginx-UI/internal/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
 	"github.com/0xJacky/Nginx-UI/internal/cert"
@@ -76,7 +77,13 @@ func Boot(ctx context.Context) {
 			InitDatabase(ctx)
 			cache.Init(ctx)
 		},
-		CheckAndCleanupOTA,
+		func() {
+			// An agent has no Docker client and must not probe the host
+			// container runtime; OTA cleanup belongs to the controller.
+			if !agentmode.Enabled() {
+				CheckAndCleanupOTA()
+			}
+		},
 		WarnOfficialDockerEnvMissing,
 	}
 
@@ -97,33 +104,49 @@ func Boot(ctx context.Context) {
 }
 
 func InitAfterDatabase(ctx context.Context) {
+	agent := agentmode.Enabled()
+
 	syncs := []func(ctx context.Context){
+		// An agent authenticates requests as the initial user, which node
+		// authentication sets.
 		InitUser,
-		registerPredefinedUser,
-		cluster.RegisterPredefinedNodes,
-		RegisterAcmeUser,
-		// Before sitecheck.Init, so the site prober sees the seeded rows.
-		demo.Seed,
+	}
+	if !agent {
+		// Controller accounts and predefined cluster nodes belong to the
+		// controller that manages the agents.
+		syncs = append(syncs, registerPredefinedUser, cluster.RegisterPredefinedNodes)
+	}
+	syncs = append(syncs, RegisterAcmeUser)
+	if !agent {
+		// Demo fixtures belong to the demo controller only.
+		syncs = append(syncs, demo.Seed)
+	}
+	syncs = append(syncs,
+		// Both modes need site checks, plugin registration and the certificate
+		// registry: an agent serves the certificate, plugin and log APIs.
+		// sitecheck.Init runs after demo.Seed so a demo prober sees its rows.
 		sitecheck.Init,
 		// Before cert.InitRegister, so plugin provided DNS-01 providers are
 		// already registered when the certificate registry builds itself.
 		plugin.Init,
 		initPluginCapabilities,
-	}
-
-	for _, v := range syncs {
-		v(ctx)
-	}
+	)
 
 	asyncs := []func(ctx context.Context){
 		cert.InitRegister,
 		cron.InitCronJobs,
-		analytic.RetrieveNodesStatus,
-		passkey.Init,
-		mcp.Init,
-		nginx_log.InitializeServices,
-		user.InitTokenCache,
-		ingress.Start,
+	}
+	if !agent {
+		asyncs = append(asyncs, analytic.RetrieveNodesStatus, passkey.Init, mcp.Init)
+	}
+	asyncs = append(asyncs, nginx_log.InitializeServices)
+	if !agent {
+		asyncs = append(asyncs, user.InitTokenCache)
+	}
+	asyncs = append(asyncs, ingress.Start)
+
+	for _, v := range syncs {
+		v(ctx)
 	}
 
 	for _, v := range asyncs {

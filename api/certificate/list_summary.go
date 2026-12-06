@@ -4,9 +4,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentnode"
 	"github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/settings"
+	"github.com/gin-gonic/gin"
+	"github.com/samber/lo"
 	cosyModel "github.com/uozi-tech/cosy/model"
 	"gorm.io/gorm"
 )
@@ -48,12 +51,38 @@ func applyCertKeyword(tx *gorm.DB, keyword string) *gorm.DB {
 	return tx.Where("(LOWER(certs.name) LIKE ? OR LOWER(certs.domains) LIKE ?)", like, like)
 }
 
+// certListScopeIDs returns the node scope of the request, or nil when the list
+// is not scoped. Only the certificate page of a standalone agent asks for
+// ?scope=node; the default stays the full list so the certificate picker of the
+// site editor and every other caller keep their behavior.
+func certListScopeIDs(c *gin.Context) (map[uint64]bool, error) {
+	nodeID := agentnode.SelectedNodeID(c)
+	if nodeID == 0 || c.Query("scope") != "node" {
+		return nil, nil
+	}
+	return cert.CertIDsForNode(nodeID)
+}
+
+// applyCertScope narrows a certificate query to the ids of a node scope. A nil
+// scope keeps the query untouched; an empty scope matches nothing, which is the
+// honest answer for a node without a managed certificate.
+func applyCertScope(tx *gorm.DB, scopeIDs map[uint64]bool) *gorm.DB {
+	if scopeIDs == nil {
+		return tx
+	}
+	if len(scopeIDs) == 0 {
+		return tx.Where("1 = 0")
+	}
+	return tx.Where("certs.id IN ?", lo.Keys(scopeIDs))
+}
+
 // summarizeCertList reads every certificate matching the keyword once, so the
 // counts cover the whole list and not only the current page. The state lives
 // partly in the certificate files, which rules out a pure SQL filter.
-func summarizeCertList(keyword string, filter cert.ListFilter) (*certListSummary, error) {
+func summarizeCertList(keyword string, filter cert.ListFilter, scopeIDs map[uint64]bool) (*certListSummary, error) {
 	var models []*model.Cert
-	if err := applyCertKeyword(model.UseDB().Model(&model.Cert{}), keyword).Find(&models).Error; err != nil {
+	tx := applyCertScope(model.UseDB().Model(&model.Cert{}), scopeIDs)
+	if err := applyCertKeyword(tx, keyword).Find(&models).Error; err != nil {
 		return nil, err
 	}
 

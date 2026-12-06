@@ -10,6 +10,7 @@ export const streamsRoutes: RouteRecordRaw[] = [
       name: () => $gettext('Manage Streams'),
       icon: ShareAltOutlined,
       modules: ['stream'],
+      capabilities: ['streams'],
     },
   },
   {
@@ -21,6 +22,7 @@ export const streamsRoutes: RouteRecordRaw[] = [
       hiddenInSidebar: true,
       lastRouteName: 'Manage Streams',
       modules: ['stream'],
+      capabilities: ['streams'],
     },
   },
 ]

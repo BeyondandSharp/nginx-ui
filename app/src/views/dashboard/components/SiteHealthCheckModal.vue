@@ -6,6 +6,7 @@ import { CloseOutlined, PlusOutlined } from '@antdv-next/icons'
 import { listExternalNotifies } from '@/api/external_notify'
 import { siteNavigationApi } from '@/api/site_navigation'
 import PluginConfigForm from '@/components/PluginConfigForm'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 
 interface Props {
   site?: SiteInfo
@@ -22,6 +23,11 @@ const { message } = useGlobalApp()
 const visible = defineModel<boolean>('open', { required: true })
 const testing = ref(false)
 const externalNotifies = ref<ExternalNotify[]>([])
+
+const capabilitiesStore = useNodeCapabilitiesStore()
+// Notification channels are configured on the controller; an agent does not
+// serve the external notify API, so the picker would fail to load there.
+const canUseExternalNotify = computed(() => capabilitiesStore.supports('external_notify'))
 // Probe kinds plugins offer next to the built-in check
 const probeKinds = ref<ProbeKindInfo[]>([])
 
@@ -240,7 +246,9 @@ async function loadExistingConfig() {
   try {
     const [config, notifyResponse, probeKindResponse] = await Promise.all([
       siteNavigationApi.getHealthCheck(props.site.id),
-      listExternalNotifies(),
+      canUseExternalNotify.value
+        ? listExternalNotifies()
+        : Promise.resolve({ data: [] as ExternalNotify[] }),
       siteNavigationApi.getProbeKinds().catch(() => ({ data: [] as ProbeKindInfo[] })),
     ])
     externalNotifies.value = (notifyResponse.data || []).filter(item => item.enabled)
@@ -941,7 +949,7 @@ async function handleTest() {
                 </ACheckbox>
               </AFormItem>
 
-              <AFormItem :label="$gettext('Notification Channels')">
+              <AFormItem v-if="canUseExternalNotify" :label="$gettext('Notification Channels')">
                 <ASelect
                   v-model:value="formData.externalNotifyIds"
                   data-testid="health-alert-notifiers"

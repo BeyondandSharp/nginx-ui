@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentnode"
 	"github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
@@ -103,6 +104,12 @@ func GetCertList(c *gin.Context) {
 	s := logger.NewSessionLogger(c)
 	s.Info("GetCertList")
 
+	scopeIDs, err := certListScopeIDs(c)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+
 	usageIndex := site.BuildCertificateUsageIndex()
 	keyword := strings.TrimSpace(c.Query("keyword"))
 	filter := cert.ParseListFilter(c.Query("state"))
@@ -110,8 +117,7 @@ func GetCertList(c *gin.Context) {
 
 	var summary *certListSummary
 	if filter != cert.FilterAll || withCounts {
-		var err error
-		summary, err = summarizeCertList(keyword, filter)
+		summary, err = summarizeCertList(keyword, filter, scopeIDs)
 		if err != nil {
 			cosy.ErrHandler(c, err)
 			return
@@ -120,6 +126,9 @@ func GetCertList(c *gin.Context) {
 
 	var providers map[uint64]string
 	core := cosy.Core[model.Cert](c).SetFussy("name", "domain").
+		GormScope(func(tx *gorm.DB) *gorm.DB {
+			return applyCertScope(tx, scopeIDs)
+		}).
 		GormScope(func(tx *gorm.DB) *gorm.DB {
 			return applyCertKeyword(tx, keyword)
 		}).
@@ -319,11 +328,28 @@ func RemoveCert(c *gin.Context) {
 	}
 
 	// A certificate issued for a node keeps its files there unless asked.
+	removeRemote := cast.ToBool(c.Query("remove_remote"))
 	if certModel.IsDelegated() {
-		if err = cert.RemoveDelegated(c.Request.Context(), certModel, cast.ToBool(c.Query("remove_remote"))); err != nil {
+		if err = cert.RemoveDelegated(c.Request.Context(), certModel, removeRemote); err != nil {
 			cosy.ErrHandler(c, err)
 		}
 		return
+	}
+
+	// A certificate synchronized to the selected standalone agent can remove
+	// its files there too. The controller record is kept when the node refuses
+	// the removal (a configuration there still loads the files), so the two
+	// sides never disagree about a certificate the controller manages.
+	if nodeID := agentnode.SelectedNodeID(c); removeRemote && nodeID != 0 && cert.SyncedToNode(certModel, nodeID) {
+		node, nodeErr := query.Node.FirstByID(nodeID)
+		if nodeErr != nil {
+			cosy.ErrHandler(c, nodeErr)
+			return
+		}
+		if err = cert.RemoveCertificateFromNode(c.Request.Context(), node, certModel); err != nil {
+			cosy.ErrHandler(c, err)
+			return
+		}
 	}
 
 	if err = query.Cert.DeleteByID(id); err != nil {

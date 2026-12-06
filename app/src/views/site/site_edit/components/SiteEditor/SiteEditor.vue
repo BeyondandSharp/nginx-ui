@@ -9,12 +9,14 @@ import NgxConfigEditor from '@/components/NgxConfigEditor'
 import { siteUpstreamContextKey } from '@/components/NgxConfigEditor/siteUpstreamContext'
 import UpstreamCards from '@/components/UpstreamCards/UpstreamCards.vue'
 import { ConfigStatus } from '@/constants'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import ManagedSiteAlert from '@/views/site/components/ManagedSiteAlert.vue'
 import Cert from '@/views/site/site_edit/components/Cert'
 import EnableTLS from '@/views/site/site_edit/components/EnableTLS'
 import EditorHTTPSCard from '@/views/site/site_edit/components/HTTPS/EditorHTTPSCard.vue'
 import { extractSiteDomains, hasTLSServer, sameStringList } from '@/views/site/site_edit/components/HTTPS/siteHTTPSState'
 import QuickSetupModal from '@/views/site/site_edit/components/QuickSetupModal.vue'
+import { isStandaloneAgent, supportsAccessControl, supportsHTTPSOnboarding } from '@/views/site/siteCapabilities'
 import { useSiteEditorStore } from './store'
 
 const { message } = App.useApp()
@@ -24,6 +26,12 @@ const route = useRoute()
 const name = computed(() => decodeURIComponent(route.params?.name?.toString() ?? ''))
 
 const editorStore = useSiteEditorStore()
+const capabilitiesStore = useNodeCapabilitiesStore()
+const isAgentNode = computed(() => isStandaloneAgent(capabilitiesStore.currentInfo))
+// A standalone agent does not serve the onboarding endpoints, and its access
+// list store does not exist; both are hidden instead of failing.
+const canUseHTTPSOnboarding = computed(() => supportsHTTPSOnboarding(capabilitiesStore.currentInfo))
+const canUseAccessControl = computed(() => supportsAccessControl(capabilitiesStore.currentInfo))
 const {
   data,
   parseErrorStatus,
@@ -46,10 +54,17 @@ const {
 // are handled per server tab by the Cert component.
 const showHTTPSOnboarding = computed(() => {
   const status = data.value.status
-  return (status === ConfigStatus.Enabled || status === ConfigStatus.Maintenance)
+  return canUseHTTPSOnboarding.value
+    && (status === ConfigStatus.Enabled || status === ConfigStatus.Maintenance)
     && (ngxConfig.value.servers?.length ?? 0) > 0
     && !hasTLSServer(ngxConfig.value)
 })
+
+// An enabled site cannot hold a TLS server without certificate, so the
+// classic "Enable TLS" switch is only offered where the onboarding or a
+// disabled site can complete it.
+const isSiteActive = computed(() => data.value.status === ConfigStatus.Enabled
+  || data.value.status === ConfigStatus.Maintenance)
 
 // Keep the same array while the names are unchanged so the card does not
 // reset domains the operator added.
@@ -109,7 +124,11 @@ const accessControl = useAccessControlStore()
 watch(advanceMode, value => {
   accessControl.advanced = value
 }, { immediate: true })
-onMounted(() => accessControl.activate())
+// A standalone agent has no access list endpoints; activating the store there
+// would request them on every editor open.
+watch(canUseAccessControl, value => value
+  ? accessControl.activate()
+  : accessControl.deactivate(), { immediate: true })
 onBeforeUnmount(() => accessControl.deactivate())
 
 // Vue Router can reuse this component when only the site name changes, so reload
@@ -164,7 +183,7 @@ async function save() {
     <template #extra>
       <ASpace>
         <AButton
-          v-if="filepath"
+          v-if="filepath && !isAgentNode"
           type="link"
           @click="showHistory = true"
         >
@@ -257,7 +276,15 @@ async function save() {
               @success="onHTTPSEnabled"
             />
           </div>
-          <EnableTLS v-else />
+          <EnableTLS v-else-if="canUseHTTPSOnboarding || !isSiteActive" />
+          <AAlert
+            v-else-if="isAgentNode"
+            type="info"
+            class="mb-4 mx-6"
+            show-icon
+            :title="$gettext('HTTPS setup is not available on an agent node.')"
+            :description="$gettext('Prepare the certificate in the certificate manager, then add a HTTPS server with its certificate to this configuration.')"
+          />
 
           <!-- Upstream Cards Display -->
           <UpstreamCards
@@ -277,13 +304,13 @@ async function save() {
                 :config-name="name"
                 :cert-info="certInfoMap?.[tabIdx]"
               />
-              <AccessControlCard :server-idx="tabIdx" />
+              <AccessControlCard v-if="canUseAccessControl" :server-idx="tabIdx" />
             </template>
             <template #location-label="{ serverIdx, locationIdx }">
-              <LocationAccessTag :server-idx="serverIdx" :location-idx="locationIdx" />
+              <LocationAccessTag v-if="canUseAccessControl" :server-idx="serverIdx" :location-idx="locationIdx" />
             </template>
             <template #location-form="{ serverIdx, locationIdx }">
-              <LocationAccessSelect :server-idx="serverIdx" :location-idx="locationIdx" />
+              <LocationAccessSelect v-if="canUseAccessControl" :server-idx="serverIdx" :location-idx="locationIdx" />
             </template>
           </NgxConfigEditor>
         </div>

@@ -1,7 +1,7 @@
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
 /** Why a node cannot be switched to right now. */
-export type NodeSwitchBlocker = 'offline' | 'version_unknown' | 'version_mismatch'
+export type NodeSwitchBlocker = 'offline' | 'version_unknown' | 'version_mismatch' | 'agent_protocol_mismatch'
 
 export interface SwitchableNode {
   id?: number
@@ -9,12 +9,47 @@ export interface SwitchableNode {
   url?: string
   status?: boolean
   version?: string
+  /** True when the node runs the lightweight agent runtime. */
+  agent_mode?: boolean
+  /** Wire protocol the node agent speaks. */
+  agent_protocol?: number
 }
 
 export type NodeVersionState = 'compatible' | 'mismatch' | 'unknown'
 
-/** Remote UIs must run exactly the local version: mismatched APIs break the proxied pages. */
-export function getNodeVersionState(node: SwitchableNode, localVersion: string): NodeVersionState {
+/** One accepted protocol or the list of accepted protocols. */
+export type SupportedAgentProtocols = number | readonly number[]
+
+function protocolList(supported: SupportedAgentProtocols | undefined): readonly number[] {
+  if (supported === undefined)
+    return []
+
+  return typeof supported === 'number'
+    ? [supported]
+    : supported
+}
+
+/**
+ * Full Nginx UI instances must run exactly the local version: mismatched APIs
+ * break the proxied pages. Agents are versioned independently, so they only
+ * have to speak one of the protocols this controller supports. A number is
+ * accepted for callers that only know a single protocol.
+ */
+export function getNodeVersionState(
+  node: SwitchableNode,
+  localVersion: string,
+  supportedAgentProtocols?: SupportedAgentProtocols,
+): NodeVersionState {
+  if (node.agent_mode) {
+    const supported = protocolList(supportedAgentProtocols)
+    if (!node.agent_protocol || supported.length === 0)
+      return 'unknown'
+
+    return supported.includes(node.agent_protocol)
+      ? 'compatible'
+      : 'mismatch'
+  }
+
   if (!node.version || !localVersion)
     return 'unknown'
 
@@ -23,12 +58,22 @@ export function getNodeVersionState(node: SwitchableNode, localVersion: string):
     : 'mismatch'
 }
 
-/** Mirrors the dashboard Link button: a node must be online and version-compatible. */
-export function getNodeSwitchBlocker(node: SwitchableNode, localVersion: string): NodeSwitchBlocker | null {
+/** Mirrors the dashboard Link button: a node must be online and compatible. */
+export function getNodeSwitchBlocker(
+  node: SwitchableNode,
+  localVersion: string,
+  supportedAgentProtocols?: SupportedAgentProtocols,
+): NodeSwitchBlocker | null {
   if (!node.status)
     return 'offline'
 
-  const versionState = getNodeVersionState(node, localVersion)
+  const versionState = getNodeVersionState(node, localVersion, supportedAgentProtocols)
+
+  // An agent that does not report its protocol cannot be checked, and
+  // guessing would risk sending payloads it does not understand.
+  if (node.agent_mode && versionState !== 'compatible')
+    return 'agent_protocol_mismatch'
+
   if (versionState === 'unknown')
     return 'version_unknown'
 

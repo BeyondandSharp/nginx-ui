@@ -9,6 +9,7 @@ export const ingressRoutes: RouteRecordRaw[] = [
     meta: {
       name: () => $gettext('Ingresses'),
       icon: ApiOutlined,
+      capabilities: ['ingress'],
     },
   },
 ]

@@ -66,4 +66,10 @@ export const msg = [
 
   $gettext('Select Provider'),
   $gettext('Select Credential'),
+
+  $gettext('Out of sync'),
+  $gettext('Missing on the node'),
+  $gettext('Not managed here'),
+  $gettext('Node offline'),
+  $gettext('In sync'),
 ]

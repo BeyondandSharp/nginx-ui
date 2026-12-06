@@ -6,8 +6,10 @@ import { useMediaQuery, watchDebounced } from '@vueuse/core'
 import { Tag, Tooltip } from 'antdv-next'
 import dayjs from 'dayjs'
 import cert from '@/api/cert'
-import { useGlobalStore } from '@/pinia'
-import { certRenewalMethodLabel, certStateLabel, certStateTone, isAcmeCert, splitVisible } from '../certState'
+import { useGlobalStore, useSettingsStore } from '@/pinia'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
+import { certListRenewalDisplay, certListScope, certRenewalDisplayLabel, isStandaloneAgentInfo } from '../agentNode'
+import { certStateLabel, certStateTone, isAcmeCert, splitVisible } from '../certState'
 import WildcardCertificate from '../components/DNSIssueCertificate.vue'
 import RetryCert from '../components/RetryCert.vue'
 
@@ -23,6 +25,16 @@ const filter = ref<CertListFilter>('all')
 const page = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
+
+// A standalone agent only holds the certificates the controller manages for
+// it, so the list asks for that scope by default and offers the full list
+// through the toggle. Every other caller keeps the controller default (all).
+const settingsStore = useSettingsStore()
+const capabilitiesStore = useNodeCapabilitiesStore()
+const isStandaloneAgent = computed(() => isStandaloneAgentInfo(capabilitiesStore.currentInfo))
+const showAllCertificates = ref(false)
+const listScope = computed(() => certListScope(isStandaloneAgent.value, showAllCertificates.value))
+
 const counts = ref<CertListCounts>({
   all: 0,
   expiring: 0,
@@ -44,6 +56,7 @@ async function loadList() {
         ? undefined
         : filter.value,
       with_counts: true,
+      scope: listScope.value,
     })
     if (seq !== listSeq)
       return
@@ -67,12 +80,22 @@ watch(filter, () => {
   void loadList()
 })
 
+watch(listScope, () => {
+  page.value = 1
+  void loadList()
+})
+
 watchDebounced(keyword, () => {
   page.value = 1
   void loadList()
 }, { debounce: 300 })
 
-onMounted(loadList)
+onMounted(async () => {
+  // The route guard normally loaded this already; asking again is free and
+  // makes the first request carry the right scope on a cold page load.
+  await capabilitiesStore.load(settingsStore.node.id)
+  await loadList()
+})
 
 const filterOptions = computed(() => [
   {
@@ -144,6 +167,20 @@ function expiryDate(record: Cert) {
     : '-'
 }
 
+// A certificate delivered to the standalone agent by this instance is not
+// renewed by the node, so the list names the delivery instead of its ACME
+// settings. The full list can also hold certificates of other nodes, which
+// keep their own renewal method.
+function renderRenewalMethod(record: Cert) {
+  const display = certListRenewalDisplay(
+    isStandaloneAgent.value,
+    record,
+    settingsStore.node.id,
+    listScope.value,
+  )
+  return certRenewalDisplayLabel(display, record.renewal_method, record.dns_provider)
+}
+
 // A function so the title follows a language switch.
 function actionsColumn(): TableColumnsType<Cert>[number] {
   return {
@@ -211,7 +248,7 @@ const columns = computed<TableColumnsType<Cert>>(() => [
     dataIndex: 'renewal_method',
     width: 190,
     ellipsis: true,
-    render: (_: unknown, record: Cert) => certRenewalMethodLabel(record.renewal_method, record.dns_provider),
+    render: (_: unknown, record: Cert) => renderRenewalMethod(record),
   },
   {
     title: $gettext('Expiry date'),
@@ -361,7 +398,9 @@ async function importSelectedDiscoveredCerts() {
   <ACard :title="$gettext('Certificates')">
     <template #extra>
       <AFlex wrap gap="small">
-        <AButton :aria-label="$gettext('Discover')" @click="openDiscovery">
+        <!-- Scanning this controller's ssl directory says nothing about the
+             certificates a standalone agent holds, so the action is hidden. -->
+        <AButton v-if="!isStandaloneAgent" :aria-label="$gettext('Discover')" @click="openDiscovery">
           <template #icon>
             <SearchOutlined />
           </template>
@@ -389,6 +428,20 @@ async function importSelectedDiscoveredCerts() {
       </AFlex>
     </template>
 
+    <AAlert
+      v-if="isStandaloneAgent"
+      class="mb-4"
+      type="info"
+      show-icon
+      :title="$gettext('Certificates of this node are issued and renewed by this instance.')"
+    >
+      <template #description>
+        <p class="mb-0">
+          {{ $gettext('Issue or import a certificate here and it is delivered to the node. Certificates placed on the node outside this instance are not listed.') }}
+        </p>
+      </template>
+    </AAlert>
+
     <div class="cert-toolbar">
       <AInput
         v-model:value="keyword"
@@ -400,6 +453,9 @@ async function importSelectedDiscoveredCerts() {
           <SearchOutlined class="cert-muted" />
         </template>
       </AInput>
+      <ACheckbox v-if="isStandaloneAgent" v-model:checked="showAllCertificates">
+        {{ $gettext('Show all certificates') }}
+      </ACheckbox>
       <div class="cert-filter">
         <ASegmented v-model:value="filter" :options="filterOptions">
           <template #labelRender="option">

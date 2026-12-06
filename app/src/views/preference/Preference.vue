@@ -4,9 +4,13 @@ import type { SettingCatalogEntry } from './catalog'
 import type { PreferenceSectionKey } from './sections'
 import { LeftOutlined, RightOutlined } from '@antdv-next/icons'
 import { useMediaQuery } from '@vueuse/core'
+import { Modal } from 'antdv-next'
+import NodeScopeTabs from '@/components/NodeScopeTabs'
 import { SETTING_ROW_CONTEXT } from '@/components/SettingPanel'
+import { registerNodeSwitchGuard } from '@/composables/useNodeSwitch'
 import gettext from '@/gettext'
-import { useGlobalStore } from '@/pinia'
+import { useGlobalStore, useSettingsStore } from '@/pinia'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import {
   AccessTokens,
   AppSettings,
@@ -30,7 +34,9 @@ import {
   buildPreferenceGroups,
   buildPreferenceSections,
   DEFAULT_SECTION_KEY,
+  defaultSectionKey,
   findSectionForPath,
+  visibleSections,
 } from './sections'
 import useSystemSettingsStore from './store'
 
@@ -55,6 +61,8 @@ const sectionComponents: Record<PreferenceSectionKey, Component> = {
 const systemSettingsStore = useSystemSettingsStore()
 const { changedPaths, isDirty, isSaving } = storeToRefs(systemSettingsStore)
 const globalStore = useGlobalStore()
+const settingsStore = useSettingsStore()
+const capabilitiesStore = useNodeCapabilitiesStore()
 const isDemoResolved = ref(false)
 
 void systemSettingsStore.getSettings()
@@ -74,12 +82,17 @@ const groups = computed(() => {
 const sections = computed(() => {
   void gettext.current
   const showTerminal = isDemoResolved.value && !globalStore.isDemo
-  return buildPreferenceSections().filter(section => section.key !== 'terminal' || showTerminal)
+  return visibleSections(buildPreferenceSections(), {
+    isRemote: settingsStore.is_remote,
+    isAgent: capabilitiesStore.isAgent,
+  }).filter(section => section.key !== 'terminal' || showTerminal)
 })
 
+// The search box only offers rows of sections the selected node serves.
 const catalog = computed(() => {
   void gettext.current
-  return buildSettingCatalog()
+  const visibleKeys = new Set(sections.value.map(section => section.key))
+  return buildSettingCatalog().filter(entry => visibleKeys.has(entry.section))
 })
 
 function isSectionKey(value: string): value is PreferenceSectionKey {
@@ -95,7 +108,7 @@ const routeSectionKey = computed(() => {
     : undefined
 })
 
-const activeKey = computed(() => routeSectionKey.value ?? DEFAULT_SECTION_KEY)
+const activeKey = computed(() => routeSectionKey.value ?? defaultSectionKey({ isAgent: capabilitiesStore.isAgent }))
 
 const activeSection = computed(() => sections.value.find(section => section.key === activeKey.value)
   ?? sections.value[0])
@@ -173,7 +186,48 @@ async function revealEntry(entry: SettingCatalogEntry) {
   highlightedPath.value = entry.path
 }
 
+// A section hidden for the selected node (an agent offers almost none) must
+// not stay in the address: normalize it to the node's default section.
+watch([sections, isDemoResolved], () => {
+  if (!isDemoResolved.value)
+    return
+
+  const tab = route.query.tab?.toString()
+  if (!tab || !isSectionKey(tab) || sections.value.some(section => section.key === tab))
+    return
+
+  router.replace({
+    query: {
+      ...route.query,
+      tab: isMobile.value
+        ? undefined
+        : defaultSectionKey({ isAgent: capabilitiesStore.isAgent }),
+    },
+  })
+})
+
+function confirmDiscardUnsaved(): Promise<boolean> {
+  return new Promise(resolve => {
+    Modal.confirm({
+      title: $gettext('Switch node?'),
+      content: $gettext('This settings page has unsaved changes. Switching nodes discards them.'),
+      okText: $gettext('Switch anyway'),
+      cancelText: $gettext('Cancel'),
+      okType: 'danger',
+      onOk: () => resolve(true),
+      onCancel: () => resolve(false),
+    })
+  })
+}
+
+let unregisterSwitchGuard: (() => void) | undefined
+
 onMounted(async () => {
+  // NodeScopeTabs and the header switcher consult this before switching.
+  unregisterSwitchGuard = registerNodeSwitchGuard(() => isDirty.value
+    ? confirmDiscardUnsaved()
+    : true)
+
   await globalStore.ensureDemoFlag()
   isDemoResolved.value = true
   // The terminal section is hidden in the demo, send its links to the default.
@@ -184,6 +238,11 @@ onMounted(async () => {
         : { tab: DEFAULT_SECTION_KEY },
     })
   }
+})
+
+onUnmounted(() => {
+  unregisterSwitchGuard?.()
+  unregisterSwitchGuard = undefined
 })
 </script>
 
@@ -236,6 +295,10 @@ onMounted(async () => {
           {{ $gettext('Preference') }}
         </button>
         <header class="preference-section-head">
+          <NodeScopeTabs
+            v-if="activeSection.key !== 'node'"
+            class="preference-scope-tabs"
+          />
           <h2 class="preference-section-title">
             {{ activeSection.label }}
           </h2>

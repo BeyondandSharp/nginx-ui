@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/agentmode"
 	"github.com/0xJacky/Nginx-UI/internal/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/kernel"
@@ -271,6 +272,8 @@ func GetNode(c *gin.Context) {
 		CPUNum:          len(cpuInfo),
 		MemoryTotal:     memory.Total,
 		DiskTotal:       diskStat.Total,
+		AgentMode:       agentmode.Enabled(),
+		AgentProtocol:   agentmode.Protocol,
 	}
 
 	c.JSON(http.StatusOK, nodeInfo)

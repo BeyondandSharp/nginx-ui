@@ -9,6 +9,7 @@ export const sitesRoutes: RouteRecordRaw[] = [
     meta: {
       name: () => $gettext('Manage Sites'),
       icon: CloudOutlined,
+      capabilities: ['sites'],
     },
     children: [
       {
@@ -43,6 +44,7 @@ export const sitesRoutes: RouteRecordRaw[] = [
         component: () => import('@/views/snippet/SnippetList.vue'),
         meta: {
           name: () => $gettext('Snippets'),
+          capabilities: ['snippets'],
         },
       },
       {
@@ -53,6 +55,7 @@ export const sitesRoutes: RouteRecordRaw[] = [
           name: () => $gettext('Create Snippet'),
           hiddenInSidebar: true,
           lastRouteName: 'Snippets',
+          capabilities: ['snippets'],
         },
       },
       {
@@ -63,6 +66,7 @@ export const sitesRoutes: RouteRecordRaw[] = [
           name: () => $gettext('Template'),
           hiddenInSidebar: true,
           lastRouteName: 'Snippets',
+          capabilities: ['snippets'],
         },
       },
       {
@@ -73,6 +77,7 @@ export const sitesRoutes: RouteRecordRaw[] = [
           name: () => $gettext('Edit Snippet'),
           hiddenInSidebar: true,
           lastRouteName: 'Snippets',
+          capabilities: ['snippets'],
         },
       },
       {

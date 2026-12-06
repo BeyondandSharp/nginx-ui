@@ -22,6 +22,15 @@ export interface ReleaseInfo extends RuntimeInfo {
   html_url: string
   published_at: string
   body: string
+  /**
+   * Whether the controller will accept an upgrade of the selected agent node.
+   * Only the controller-local release answer for a standalone agent sets it:
+   * false covers an unpaired/revoked node, or a legacy node while the
+   * controller does not allow legacy upgrades. Absent on the public release
+   * endpoint and on older controllers, where the page falls back to the node's
+   * pairing fields.
+   */
+  upgrade_allowed?: boolean
 }
 
 const upgrade = {

@@ -9,14 +9,42 @@ import FooterToolBar from '@/components/FooterToolbar'
 import InspectConfig from '@/components/InspectConfig'
 import NamespaceTabs from '@/components/NamespaceTabs'
 import { ConfigStatus } from '@/constants'
+import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import MaintenanceConfigModal from '@/views/site/components/MaintenanceConfigModal.vue'
 import { managedIngressName } from '@/views/site/managedSite'
 import columns from '@/views/site/site_list/columns'
 import SiteDuplicate from '@/views/site/site_list/SiteDuplicate.vue'
 import SiteLogActions from '@/views/site/site_list/SiteLogActions.vue'
+import {
+  supportsAccessControl,
+  supportsLogIndex,
+  supportsNamespaces,
+  supportsSiteLogs,
+  supportsSiteMaintenance,
+} from '@/views/site/siteCapabilities'
 
 const route = useRoute()
 const router = useRouter()
+
+const capabilitiesStore = useNodeCapabilitiesStore()
+// A standalone agent has no namespace store, maintenance rewriter or access
+// list store, so those controls are hidden instead of requesting endpoints
+// the controller does not serve for it.
+const canUseNamespaces = computed(() => supportsNamespaces(capabilitiesStore.currentInfo))
+const canUseMaintenance = computed(() => supportsSiteMaintenance(capabilitiesStore.currentInfo))
+const canUseAccessControl = computed(() => supportsAccessControl(capabilitiesStore.currentInfo))
+// The structured log dashboard is a controller-side index a standalone agent
+// never reports.
+const canUseLogIndex = computed(() => supportsLogIndex(capabilitiesStore.currentInfo))
+// The site log entry survives on a standalone agent: the controller resolves
+// the paths with the node's log defaults. It is only hidden while the node
+// reports no log endpoints at all.
+const canUseSiteLogs = computed(() => supportsSiteLogs(capabilitiesStore.currentInfo))
+// Columns mirror the controls: the namespace column (and its batch edit) only
+// exists where namespaces are available.
+const tableColumns = computed(() => canUseNamespaces.value
+  ? columns
+  : columns.filter(column => column.dataIndex !== 'namespace_id'))
 
 const curd = ref()
 const inspectConfig = ref()
@@ -60,6 +88,11 @@ function destroy(site_name: string) {
 const isIndexingEnabled = ref(false)
 
 onMounted(async () => {
+  // Without a log index the Analytics action is hidden, so the status is only
+  // worth asking for where it can enable it.
+  if (!canUseLogIndex.value)
+    return
+
   try {
     const res = await nginxLog.getAdvancedIndexingStatus()
     isIndexingEnabled.value = !!res.enabled
@@ -234,7 +267,7 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
       v-model:selected-rows="selectedSites"
       :title="$gettext('Manage Sites')"
       :api="site"
-      :columns="columns"
+      :columns="tableColumns"
       :table-props="{
         rowKey: 'name',
       }"
@@ -265,18 +298,18 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
       </template>
       <template #beforeCardBody>
         <InspectConfig ref="inspectConfig" :namespace-id="namespaceId" />
-        <NamespaceTabs v-model:active-key="namespaceId" />
+        <NamespaceTabs v-if="canUseNamespaces" v-model:active-key="namespaceId" />
       </template>
       <template #afterActions="{ record }">
         <AButton
-          v-if="isIndexingEnabled"
+          v-if="canUseLogIndex && isIndexingEnabled"
           type="link"
           size="small"
           @click="handleClickAnalytics(record.name)"
         >
           {{ $gettext('Analytics') }}
         </AButton>
-        <SiteLogActions :site="record" />
+        <SiteLogActions v-if="canUseSiteLogs" :site="record" />
         <AButton
           type="link"
           size="small"
@@ -358,6 +391,7 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
         </AButton>
 
         <AButton
+          v-if="canUseMaintenance"
           :loading="loadingMaintenance"
           :disabled="isBatchLocked"
           type="primary"
@@ -368,6 +402,7 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
         </AButton>
 
         <AButton
+          v-if="canUseAccessControl"
           data-testid="batch-access"
           :disabled="isBatchLocked"
           @click="isBatchAccessOpen = true"
@@ -378,6 +413,7 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
     </FooterToolBar>
 
     <BatchAccessModal
+      v-if="canUseAccessControl"
       v-model:open="isBatchAccessOpen"
       kind="site"
       :names="selectedSiteNames"

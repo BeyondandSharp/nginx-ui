@@ -32,6 +32,11 @@ type IssueCertResponse struct {
 	SSLCertificateKey string             `json:"ssl_certificate_key,omitempty"`
 	KeyType           certcrypto.KeyType `json:"key_type,omitempty"`
 	Profile           string             `json:"profile,omitempty"`
+	// CertificateID is the record of this controller the certificate is kept
+	// in. IssueCertForNode fills it so the HTTPS onboarding of a node can load
+	// the controller record; RemoteCertificateID below only confirms that the
+	// node received the files.
+	CertificateID uint64 `json:"certificate_id,omitempty"`
 	// RemoteCertificateID is the record of the node a certificate issued for it
 	// is kept in there. Only set by IssueCertForNode.
 	RemoteCertificateID uint64 `json:"remote_certificate_id,omitempty"`

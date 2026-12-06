@@ -33,4 +33,5 @@ var (
 	ErrCriticalRecoveryFailed           = e.New(50010, "Failed to restore nginx-ui.conf from backup: {0}")
 	ErrExternalConfigNotShared          = e.New(40422, "Nginx configuration directory is not shared with external container at {0}")
 	ErrExternalConfigCheckFailed        = e.New(50011, "Failed to verify external Nginx configuration directory {0}: {1}")
+	ErrNginxNotInstalled                = e.New(40423, "Nginx is not installed on this host, the check is skipped")
 )
