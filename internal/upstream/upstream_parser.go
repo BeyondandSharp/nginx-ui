@@ -43,6 +43,10 @@ func ParseProxyTargetsAndUpstreamsFromRawContent(content string) *ParseResult {
 	upstreams := make(map[string][]ProxyTarget)
 	upstreamSchemes := make(map[string]string)
 
+	// The patterns below read one directive per line, so put every directive on
+	// its own line first ("location / { proxy_pass http://app; }" is valid nginx).
+	content = splitDirectives(content)
+
 	// First, collect all upstream names and their contexts
 	// Also collect literal variable assignments from `set $var value;`
 	upstreamNames := make(map[string]bool)
@@ -152,11 +156,12 @@ func ParseProxyTargetsAndUpstreamsFromRawContent(content string) *ParseResult {
 	}
 
 	serverSchemes := make(map[string]string)
-	for upstreamName, scheme := range upstreamSchemes {
-		servers, exists := upstreams[upstreamName]
+	for passHost, scheme := range upstreamSchemes {
+		upstreamName, exists := findUpstreamName(upstreams, passHost)
 		if !exists {
 			continue
 		}
+		servers := upstreams[upstreamName]
 		for i := range servers {
 			servers[i].Scheme = mergeProbeScheme(servers[i].Scheme, scheme)
 			socket := formatSocketAddress(servers[i].Host, servers[i].Port)
@@ -190,6 +195,19 @@ func parseProxyPassURL(passURL, passType string) ProxyTarget {
 
 	// Handle HTTP/HTTPS/gRPC URLs (e.g., "http://backend", "grpc://backend")
 	if strings.HasPrefix(passURL, "http://") || strings.HasPrefix(passURL, "https://") || strings.HasPrefix(passURL, "grpc://") || strings.HasPrefix(passURL, "grpcs://") {
+		// nginx ends an inline socket path at the next colon ("http://unix:/run/app.sock:/uri"),
+		// and url.Parse would read it as host "unix" on the default port.
+		_, rest, _ := strings.Cut(passURL, "://")
+		if path, ok := strings.CutPrefix(rest, "unix:"); ok {
+			path, _, _ = strings.Cut(path, ":")
+			if path == "" {
+				return ProxyTarget{}
+			}
+			target := parseAddressOnly("unix:" + path)
+			target.Type = passType
+			return target
+		}
+
 		if parsedURL, err := url.Parse(passURL); err == nil {
 			host := parsedURL.Hostname()
 			port := parsedURL.Port()
@@ -417,6 +435,35 @@ func isTLSProbeScheme(scheme string) bool {
 	return scheme == "https" || scheme == "grpcs"
 }
 
+// hasUpstreamName reports whether name is one of the upstream names. nginx
+// compares them without regard to case (ngx_http_upstream_add), so
+// "proxy_pass http://Backend" uses the upstream declared as "backend".
+func hasUpstreamName(names map[string]bool, name string) bool {
+	if names[name] {
+		return true
+	}
+	for candidate := range names {
+		if strings.EqualFold(candidate, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// findUpstreamName returns the name an upstream was declared with that nginx
+// treats as name, comparing without regard to case like hasUpstreamName.
+func findUpstreamName(upstreams map[string][]ProxyTarget, name string) (string, bool) {
+	if _, ok := upstreams[name]; ok {
+		return name, true
+	}
+	for candidate := range upstreams {
+		if strings.EqualFold(candidate, name) {
+			return candidate, true
+		}
+	}
+	return "", false
+}
+
 // isUpstreamReference checks if a proxy_pass or grpc_pass URL references an upstream block
 func isUpstreamReference(passURL string, upstreamNames map[string]bool) bool {
 	passURL = strings.TrimSpace(passURL)
@@ -434,7 +481,7 @@ func isUpstreamReference(passURL string, upstreamNames map[string]bool) bool {
 		if parsedURL, err := url.Parse(schemeAndHost); err == nil {
 			hostname := parsedURL.Hostname()
 			// Check if the hostname matches any upstream name
-			return upstreamNames[hostname]
+			return hasUpstreamName(upstreamNames, hostname)
 		} else {
 			// Fallback: manually extract hostname for URLs with variables
 			// Remove scheme prefix
@@ -461,17 +508,77 @@ func isUpstreamReference(passURL string, upstreamNames map[string]bool) bool {
 				hostname = hostname[:dollarIndex]
 			}
 
-			return upstreamNames[hostname]
+			return hasUpstreamName(upstreamNames, hostname)
 		}
 	}
 
 	// For stream module, proxy_pass/grpc_pass can directly reference upstream name without protocol
 	// Check if the pass value directly matches an upstream name
 	if !strings.Contains(passURL, "://") && !strings.Contains(passURL, ":") {
-		return upstreamNames[passURL]
+		return hasUpstreamName(upstreamNames, passURL)
 	}
 
 	return false
+}
+
+// splitDirectives drops nginx comments and starts a new line after every ";",
+// "{" and "}", so each directive starts its own line. Like nginx, it reads "#"
+// as a comment only where a token starts and outside quotes, so "a#b" and
+// "\"#\"" are kept. Quoted text and "${name}" are copied as they are.
+func splitDirectives(content string) string {
+	var b strings.Builder
+	b.Grow(len(content))
+	var quote byte
+	tokenStart := true
+	for i := 0; i < len(content); i++ {
+		c := content[i]
+		if quote != 0 {
+			b.WriteByte(c)
+			if c == '\\' && i+1 < len(content) {
+				i++
+				b.WriteByte(content[i])
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '#':
+			if tokenStart {
+				for i+1 < len(content) && content[i+1] != '\n' {
+					i++
+				}
+				continue
+			}
+		case '"', '\'':
+			if tokenStart {
+				quote = c
+			}
+		case '\\':
+			b.WriteByte(c)
+			if i+1 < len(content) {
+				i++
+				b.WriteByte(content[i])
+			}
+			tokenStart = false
+			continue
+		}
+		b.WriteByte(c)
+		switch {
+		// "${name}" is a variable, not a block.
+		case c == '{' && i > 0 && content[i-1] == '$':
+			tokenStart = false
+		// Inside a token, "}" is a plain character, as in nginx.
+		case c == ';' || c == '{' || (c == '}' && tokenStart):
+			b.WriteByte('\n')
+			tokenStart = true
+		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
+			tokenStart = true
+		default:
+			tokenStart = false
+		}
+	}
+	return b.String()
 }
 
 // extractLiteralSetVariables parses `set $var value;` directives from the entire content and

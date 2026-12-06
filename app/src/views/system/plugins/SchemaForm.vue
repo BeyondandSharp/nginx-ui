@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Rule } from 'antdv-next'
 import type { SettingsField, SettingsSchema } from '@/api/plugin'
-import { DeleteOutlined, PlusOutlined } from '@antdv-next/icons'
+import ListSettingInput from './ListSettingInput.vue'
 import { changedSettingKeys, translatePluginText as t } from './settingsForm'
 
 const props = defineProps<{
@@ -9,11 +9,17 @@ const props = defineProps<{
   /** The stored values, what Discard goes back to. */
   saved: Record<string, unknown>
   saving?: boolean
+  /** The plugin declares settings_schema.test. */
+  canTest?: boolean
+  testing?: boolean
+  /** Messages the server tied to single settings, by key. */
+  fieldErrors?: Record<string, string>
 }>()
 
 const emit = defineEmits<{
   save: []
   discard: []
+  test: []
 }>()
 
 const values = defineModel<Record<string, unknown>>('values', {
@@ -35,30 +41,6 @@ function listOf(key: string): string[] {
   return Array.isArray(value)
     ? value as string[]
     : []
-}
-
-function setListItem(key: string, index: number, text: string) {
-  const next = [
-    ...listOf(key),
-  ]
-  next[index] = text
-  values.value[key] = next
-}
-
-// Adds an empty row and moves the focus into it.
-async function addListItem(key: string, event: MouseEvent) {
-  const field = (event.currentTarget as HTMLElement | null)?.closest('.list-field')
-  values.value[key] = [
-    ...listOf(key),
-    '',
-  ]
-  await nextTick()
-  const inputs = field?.querySelectorAll<HTMLInputElement>('.list-row input')
-  inputs?.[inputs.length - 1]?.focus()
-}
-
-function removeListItem(key: string, index: number) {
-  values.value[key] = listOf(key).filter((_, i) => i !== index)
 }
 
 const rules = computed(() => {
@@ -108,6 +90,8 @@ const rules = computed(() => {
       :name="field.key"
       :extra="t(field.help_text) || undefined"
       :required="field.required"
+      :validate-status="props.fieldErrors?.[field.key] ? 'error' : undefined"
+      :help="props.fieldErrors?.[field.key] || undefined"
     >
       <template #label>
         <span class="field-label">
@@ -143,35 +127,11 @@ const rules = computed(() => {
         v-model:value="(values[field.key] as string)"
         :rows="4"
       />
-      <div v-else-if="field.type === 'list'" class="list-field">
-        <div
-          v-for="(item, index) in listOf(field.key)"
-          :key="index"
-          class="list-row"
-        >
-          <AInput
-            :value="item"
-            @update:value="text => setListItem(field.key, index, String(text ?? ''))"
-          />
-          <AButton
-            type="text"
-            :aria-label="$gettext('Remove')"
-            @click="removeListItem(field.key, index)"
-          >
-            <template #icon>
-              <DeleteOutlined />
-            </template>
-          </AButton>
-        </div>
-        <div>
-          <AButton @click="addListItem(field.key, $event)">
-            <template #icon>
-              <PlusOutlined />
-            </template>
-            {{ $gettext('Add') }}
-          </AButton>
-        </div>
-      </div>
+      <ListSettingInput
+        v-else-if="field.type === 'list'"
+        :value="listOf(field.key)"
+        @update:value="list => values[field.key] = list"
+      />
       <AInput
         v-else
         v-model:value="(values[field.key] as string)"
@@ -181,6 +141,16 @@ const rules = computed(() => {
     <p v-if="props.schema.footer" class="text-gray-500">
       {{ t(props.schema.footer) }}
     </p>
+
+    <AButton
+      v-if="props.canTest"
+      :loading="props.testing"
+      :disabled="props.saving"
+      class="mb-4"
+      @click="emit('test')"
+    >
+      {{ $gettext('Test') }}
+    </AButton>
 
     <div v-if="changedCount > 0" class="save-bar">
       <span class="save-bar-text">
@@ -203,18 +173,6 @@ const rules = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-}
-
-.list-field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.list-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
 }
 
 // Stays in view at the bottom of the drawer while the form scrolls.

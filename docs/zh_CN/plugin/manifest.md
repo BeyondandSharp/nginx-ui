@@ -24,6 +24,7 @@ outline: [2, 3]
 | `version` | string | 是 | 插件自身的版本，使用[语义化版本](https://semver.org/lang/zh-CN/)。 |
 | `description` | string | 否 | 插件列表中显示的一行简介。 |
 | `i18n` | object | 否 | `name`、`description`、`permission_reasons` 和截图说明的翻译。参见[翻译](#translations)。 |
+| `author` | string | 否 | 插件作者。参见[标识](#identity)。 |
 | `homepage_url` | string | 否 | 文档或仓库链接。 |
 | `icon_path` | string | 否 | 插件包内图标文件的路径。 |
 | `api_version` | integer | 是 | 插件使用的协议代次，目前固定为 `1`。 |
@@ -56,6 +57,7 @@ outline: [2, 3]
 - `name` 必填且不能为空。
 - `version` 遵循语义化版本 2.0.0，例如 `1.4.0` 或 `2.0.0-beta.1`。预发布版本会让该版本进入较不稳定的[发布渠道](./catalog.md#release-channels)。
 - `api_version` 为 `1`。Nginx UI 会拒绝其他任何值。
+- `author` 仅供参考。官方插件目录以仓库在 GitHub 上的所有者作为社区插件的作者，不看 `author` 写了什么，因此请填写该用户名。提交前的检查会在两者不一致时给出提示。
 
 ## 翻译 {#translations}
 
@@ -192,7 +194,11 @@ outline: [2, 3]
 | `settings[].default` | 默认值。`list` 类型为字符串数组。 |
 | `settings[].options` | `{ "value", "label" }` 选项，`select` 类型必填。 |
 | `settings[].required` | 该字段必须填写。 |
+| `settings[].bound_to` | 仅用于 `secret`：它所绑定的设置项的键。只有当这些设置项都保持已保存的值时，[设置测试](./lifecycle.md#which-secrets-a-test-may-use)才会使用已存储的机密；不填时绑定其他所有设置项。修改了所列设置项的[保存](./lifecycle.md#which-secrets-a-save-keeps)必须重新带上机密；不填时保存不受限制。 |
+| `test` | 声明进程实现了 [`plugin.settings.test`](./lifecycle.md#testing-settings)：`{ "timeout_seconds": 15 }`，最多 60；为 0 或不填时为 15。需要 `server` 块。 |
 
 `list` 字段保存字符串数组，显示为可编辑的列表。`secret` 字段的值永远不会发回浏览器：表单显示占位内容，原样保存占位内容会保留已存储的值。
+
+声明了 `test` 时，生成的表单会多出一个“测试”按钮，它用表单中的值（包括已存储的机密）运行 [`plugin.settings.test`](./lifecycle.md#testing-settings)，但不会保存这些值。
 
 带有浏览器包的插件可以用自己的组件替换生成的表单，参见[浏览器包](./webapp.md#settings-panel)。

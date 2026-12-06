@@ -2544,6 +2544,28 @@ msgid ""
 "your account: {0} in {1}"
 msgstr ""
 
+msgid "Path is inside the nginx modules directory: {0}"
+msgstr ""
+
+msgid "Path contains the nginx modules directory: {0}"
+msgstr ""
+
+msgid "Path could not be resolved on the nginx target: {0}"
+msgstr ""
+
+msgid "Path leads through /proc, /sys or /dev: {0}"
+msgstr ""
+
+msgid "Included path is not a regular file: {0}"
+msgstr ""
+
+msgid "Included files exceed the validation limits at: {0}"
+msgstr ""
+
+msgid ""
+"Nginx directive {0} writes outside the nginx log and temp directories: {1}"
+msgstr ""
+
 msgid "Destination file: {0} already exists"
 msgstr ""
 
@@ -3113,6 +3135,30 @@ msgid ""
 "Plugin version {0} was withdrawn from the catalog and is not pushed to nodes"
 msgstr ""
 
+msgid ""
+"A service token can only install plugins signed with an official or partner "
+"key, this package is {0}"
+msgstr ""
+
+msgid "A service token cannot name the key that signed a plugin package"
+msgstr ""
+
+msgid ""
+"A service token cannot approve plugin permissions, an administrator has to"
+msgstr ""
+
+msgid "This plugin cannot test its settings"
+msgstr ""
+
+msgid "Enter {0} again to use it with a changed {1}"
+msgstr ""
+
+msgid "A settings test of this plugin is still running"
+msgstr ""
+
+msgid "The settings are too large to test"
+msgstr ""
+
 msgid "Storage backend {0} is not available"
 msgstr ""
 
@@ -3192,6 +3238,9 @@ msgid "No plugin package is available for {0}"
 msgstr ""
 
 msgid "The marketplace has no more trusted package of this plugin"
+msgstr ""
+
+msgid "The marketplace source list is missing from the request"
 msgstr ""
 
 msgid "Task not found"
@@ -3302,6 +3351,16 @@ msgid ""
 msgstr ""
 
 msgid "A trusted publisher is not in the expected format or is listed twice"
+msgstr ""
+
+msgid ""
+"The value of {0} cannot be stored in app.ini. Remove a trailing backslash, "
+"triple quotes next to a line break, or a %(name)s reference from it"
+msgstr ""
+
+msgid ""
+"Only an administrator can change which plugins this node trusts or where it "
+"installs them from"
 msgstr ""
 
 msgid "Site not found"
@@ -3665,6 +3724,12 @@ msgid "Off"
 msgstr ""
 
 msgid "Medium"
+msgstr ""
+
+msgid "Extra high"
+msgstr ""
+
+msgid "Maximum"
 msgstr ""
 
 msgid "Default"
@@ -4781,6 +4846,12 @@ msgid ""
 "Could not verify the upgrade. Check the node version and service status."
 msgstr ""
 
+msgid ""
+"Failed to authorize live connections. Live updates, terminal and log "
+"streaming are unavailable until this succeeds. It is retried on the next "
+"page or reconnect; reload the page to retry now."
+msgstr ""
+
 msgid "Home"
 msgstr ""
 
@@ -5492,27 +5563,10 @@ msgstr ""
 msgid "Not After"
 msgstr ""
 
-msgid "Used by %{count} configuration"
-msgid_plural "Used by %{count} configurations"
-msgstr[0] ""
-msgstr[1] ""
-
 msgid "Expiring within 30 days"
 msgstr ""
 
 msgid "Renewal failed"
-msgstr ""
-
-msgid "Issued by this instance for %{node} and renewed here"
-msgstr ""
-
-msgid "For %{node}"
-msgstr ""
-
-msgid "Renewal method"
-msgstr ""
-
-msgid "Expiry date"
 msgstr ""
 
 msgid "Failed to scan certificates"
@@ -5557,6 +5611,18 @@ msgid "Import selected"
 msgstr ""
 
 msgid "Scan"
+msgstr ""
+
+msgid "Issued by this instance for %{node} and renewed here"
+msgstr ""
+
+msgid "For %{node}"
+msgstr ""
+
+msgid "Renewal method"
+msgstr ""
+
+msgid "Expiry date"
 msgstr ""
 
 msgid "Trying renewal."
@@ -5627,6 +5693,11 @@ msgstr ""
 
 msgid "Upload"
 msgstr ""
+
+msgid "Used by %{count} configuration"
+msgid_plural "Used by %{count} configurations"
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "System Initial User"
 msgstr ""
@@ -9429,6 +9500,9 @@ msgstr ""
 msgid "Open ID"
 msgstr ""
 
+msgid "Push URL"
+msgstr ""
+
 msgid "SSL"
 msgstr ""
 
@@ -9468,10 +9542,17 @@ msgstr ""
 msgid "Lark"
 msgstr ""
 
+msgid ""
+"No level is selected, so this notifier will not receive any notifications."
+msgstr ""
+
 msgid "Mattermost"
 msgstr ""
 
 msgid "Ntfy"
+msgstr ""
+
+msgid "Opush"
 msgstr ""
 
 msgid "Microsoft Teams（Power Automate webhook）"
@@ -10899,6 +10980,9 @@ msgstr ""
 msgid "tokens"
 msgstr ""
 
+msgid "Maximum output"
+msgstr ""
+
 msgid "Pricing per million tokens"
 msgstr ""
 
@@ -11045,13 +11129,65 @@ msgstr ""
 msgid "Include"
 msgstr ""
 
+msgid "%{count} site"
+msgid_plural "%{count} sites"
+msgstr[0] ""
+msgstr[1] ""
+
 msgid ""
 "Blocklist sources fetch lists of addresses to deny from plugins and write "
-"them as deny rules to a file of their own. Nothing is blocked until you add "
-"the include line of a source to a server or location block."
+"them as deny rules to a file of their own. Apply a source to sites directly "
+"or add its include line to a server or location block."
+msgstr ""
+
+msgid "Apply to Sites"
 msgstr ""
 
 msgid "Refresh Now"
+msgstr ""
+
+msgid "Managed by %{owner}"
+msgstr ""
+
+msgid "Remote deploy sites cannot include local blocklist files"
+msgstr ""
+
+msgid "Sites synced to cluster nodes cannot include local blocklist files"
+msgstr ""
+
+msgid "Updated %{count} site"
+msgid_plural "Updated %{count} sites"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Apply %{name} to Sites"
+msgstr ""
+
+msgid ""
+"Select the sites that should include this blocklist in their server blocks. "
+"Each changed site is tested and Nginx is reloaded."
+msgstr ""
+
+msgid ""
+"The blocklist is placed ahead of the allow and deny rules of each server. A "
+"location with allow or deny rules or an access list of its own does not "
+"inherit them, so add the include to that location as well."
+msgstr ""
+
+msgid "Search sites"
+msgstr ""
+
+msgid "Add to %{count} site"
+msgid_plural "Add to %{count} sites"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Remove from %{count} site"
+msgid_plural "Remove from %{count} sites"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Some sites were not updated"
 msgstr ""
 
 msgid ""
@@ -12310,6 +12446,14 @@ msgstr ""
 msgid "Search installed plugins"
 msgstr ""
 
+msgid "%{count} installed plugin has a newer release."
+msgid_plural "%{count} installed plugins have a newer release."
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Show updates"
+msgstr ""
+
 msgid "No plugins installed yet"
 msgstr ""
 
@@ -12326,6 +12470,12 @@ msgid "No plugins match the current filter"
 msgstr ""
 
 msgid "Recommended memory: %{size}"
+msgstr ""
+
+msgid "Update to %{version} (permissions changed)"
+msgstr ""
+
+msgid "Update to %{version}"
 msgstr ""
 
 msgid "This plugin cannot run on this node"
@@ -12444,6 +12594,9 @@ msgstr ""
 msgid "Failed to load the plugin list"
 msgstr ""
 
+msgid "Drag to reorder"
+msgstr ""
+
 msgid "Failed to load the plugin logs"
 msgstr ""
 
@@ -12489,14 +12642,6 @@ msgstr ""
 msgid "All sources"
 msgstr ""
 
-msgid "%{count} installed plugin has a newer release."
-msgid_plural "%{count} installed plugins have a newer release."
-msgstr[0] ""
-msgstr[1] ""
-
-msgid "Show updates"
-msgstr ""
-
 msgid "The marketplace is unavailable"
 msgstr ""
 
@@ -12528,6 +12673,9 @@ msgid "%{phase}: %{plugin}"
 msgstr ""
 
 msgid "Failed to load the plugin from the marketplace"
+msgstr ""
+
+msgid "Plugin updated"
 msgstr ""
 
 msgid "No release available for this platform"
@@ -12646,9 +12794,6 @@ msgid ""
 "install from the mirror first."
 msgstr ""
 
-msgid "Drag to reorder"
-msgstr ""
-
 msgid "Enter a domain or a web address."
 msgstr ""
 
@@ -12751,9 +12896,6 @@ msgstr ""
 msgid "Failed to synchronize the plugin"
 msgstr ""
 
-msgid "Update to %{version}"
-msgstr ""
-
 msgid "Sync to this node"
 msgstr ""
 
@@ -12832,6 +12974,17 @@ msgid "This plugin needs your approval before it can run."
 msgstr ""
 
 msgid "Turn it on to review what it can access."
+msgstr ""
+
+msgid "Update available: v%{version}"
+msgstr ""
+
+msgid ""
+"Installed v%{current}. This update changes the permissions the plugin "
+"requests."
+msgstr ""
+
+msgid "Installed v%{current}. Settings and data are kept when updating."
 msgstr ""
 
 msgid "Provides"
@@ -12954,6 +13107,9 @@ msgid_plural "%{count} unsaved"
 msgstr[0] ""
 msgstr[1] ""
 
+msgid "Enter this secret again to use it with the changed %{field}"
+msgstr ""
+
 msgid "Failed to load the plugin settings"
 msgstr ""
 
@@ -12963,7 +13119,16 @@ msgstr ""
 msgid "Failed to save the plugin settings"
 msgstr ""
 
+msgid "Failed to test the plugin settings"
+msgstr ""
+
 msgid "This plugin has no settings."
+msgstr ""
+
+msgid "Settings test passed"
+msgstr ""
+
+msgid "Settings test failed"
 msgstr ""
 
 msgid "Sync %{name} to nodes"

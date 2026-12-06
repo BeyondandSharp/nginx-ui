@@ -4,14 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/0xJacky/Nginx-UI/internal/config"
-	"github.com/0xJacky/Nginx-UI/internal/helper"
 	"github.com/0xJacky/Nginx-UI/internal/ingress"
 	"github.com/0xJacky/Nginx-UI/internal/mcp"
+	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
@@ -68,7 +67,7 @@ func handleNginxConfigRename(ctx context.Context, request mcpgo.CallToolRequest)
 		return nil, err
 	}
 
-	stat, err := os.Stat(origFullPath)
+	stat, err := nginx.Stat(origFullPath)
 	if err != nil {
 		return nil, err
 	}
@@ -79,11 +78,24 @@ func handleNginxConfigRename(ctx context.Context, request mcpgo.CallToolRequest)
 		}
 	}
 
-	if helper.FileExists(newFullPath) {
+	// Nothing may be moved into, out of or over the nginx modules
+	// directory, whose files load_module trusts without the two-factor
+	// step-up: neither end may lie in it or hold it.
+	for _, path := range []string{origFullPath, newFullPath} {
+		if err := config.ValidateConfigWritePath(path); err != nil {
+			return nil, err
+		}
+	}
+
+	destinationExists, err := nginx.Exists(newFullPath)
+	if err != nil {
+		return nil, err
+	}
+	if destinationExists {
 		return nil, ErrFileAlreadyExists
 	}
 
-	err = os.Rename(origFullPath, newFullPath)
+	err = nginx.Rename(origFullPath, newFullPath)
 	if err != nil {
 		return nil, err
 	}

@@ -42,12 +42,33 @@ export interface SettingsField {
   default?: unknown
   options?: SettingsOption[]
   required?: boolean
+  /**
+   * For a secret: the settings it is bound to. A settings test uses the
+   * stored secret only while they keep their saved values; empty means every
+   * other setting. A save that changes a listed setting must carry the secret
+   * again; empty leaves saving unrestricted.
+   */
+  bound_to?: string[]
+}
+
+/** Present when the plugin can test candidate settings. */
+export interface SettingsTest {
+  timeout_seconds?: number
 }
 
 export interface SettingsSchema {
   header?: string
   footer?: string
   settings: SettingsField[]
+  test?: SettingsTest
+}
+
+/** The whole answer of a settings test, it never carries the settings. */
+export interface PluginSettingsTestResult {
+  ok: boolean
+  message: string
+  /** The setting the plugin rejected, when it named one. */
+  field?: string
 }
 
 export interface PluginRequirement {
@@ -567,8 +588,17 @@ const plugin = {
     return http.get(pluginPath(id, '/settings'))
   },
 
-  saveSettings(id: string, values: Record<string, unknown>): Promise<PluginSettingsResponse> {
-    return http.post(pluginPath(id, '/settings'), { settings: values })
+  saveSettings(id: string, values: Record<string, unknown>, config?: HttpConfig): Promise<PluginSettingsResponse> {
+    return http.post(pluginPath(id, '/settings'), { settings: values }, config)
+  },
+
+  /**
+   * Asks the plugin to test candidate settings without storing them. A secret
+   * left as the redaction placeholder is filled in by the server, but only
+   * while the settings it is bound to are unchanged.
+   */
+  testSettings(id: string, values: Record<string, unknown>, config?: HttpConfig): Promise<PluginSettingsTestResult> {
+    return http.post(pluginPath(id, '/settings/test'), { settings: values }, config)
   },
 
   getUsage(id: string): Promise<PluginUsage> {

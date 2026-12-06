@@ -262,7 +262,7 @@ describe('full instance regression', () => {
   test('keeps showing the frontend build version and comparing it with the release', async () => {
     const h = await setupSystem()
     expect(h.state.isAgent.value).toBe(false)
-    expect(h.state.currentVersionLabel.value).toBe('v3.0.6')
+    expect(h.state.currentVersionLabel.value).toBe('v3.0.9')
     expect(h.state.isLatestVer.value).toBe(false)
     h.scope.stop()
   })

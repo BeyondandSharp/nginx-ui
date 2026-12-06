@@ -166,10 +166,16 @@ router.beforeEach(async to => {
       return retry
   }
 
-  if (to.meta.noAuth || user.isLogin) {
-    if (user.isLogin && !await supportsRoute(to))
-      return { path: '/dashboard' }
+  if (to.meta.noAuth)
+    return true
 
+  if (user.isLogin) {
+    // Pages open their WebSockets on mount and those carry the short token,
+    // so get it before the page renders. A failure is reported by the store
+    // and does not block navigation.
+    await user.ensureShortToken()
+    if (!await supportsRoute(to))
+      return { path: '/dashboard' }
     return true
   }
 

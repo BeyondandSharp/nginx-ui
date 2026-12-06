@@ -129,6 +129,7 @@ func setupTokenizerConfDir(t *testing.T) string {
 	settings.NginxSettings.ConfigDir = confDir
 	settings.NginxSettings.ConfigPath = filepath.Join(confDir, "nginx.conf")
 	t.Cleanup(func() { *settings.NginxSettings = previous })
+	useNginxModulesLayout(t)
 	for _, dir := range []string{"conf.d", "sites-available", "streams-available"} {
 		if err := os.MkdirAll(filepath.Join(confDir, dir), 0o755); err != nil {
 			t.Fatal(err)
@@ -210,7 +211,7 @@ func TestTokenizerKeepsLegitimateConfigValid(t *testing.T) {
 }
 
 func TestTokenizerKeepsRepositoryFixturesValid(t *testing.T) {
-	setupTokenizerConfDir(t)
+	confDir := setupTokenizerConfDir(t)
 
 	repoRoot := filepath.Join("..", "..")
 	var fixtures []string
@@ -245,6 +246,9 @@ func TestTokenizerKeepsRepositoryFixturesValid(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The fixtures name /etc/nginx, the config directory they are
+			// deployed to; an include outside it would need the step-up.
+			content = []byte(strings.ReplaceAll(string(content), "/etc/nginx", confDir))
 			err = ValidateConfigContentBytes(content)
 			if wantParam, ok := wantRestricted[relative]; ok {
 				requireRestrictedDirectiveError(t, err, wantParam)

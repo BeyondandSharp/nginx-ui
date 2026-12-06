@@ -16,15 +16,26 @@ The API scopes are:
 | Scope | Access |
 | --- | --- |
 | `api:read` | `GET`, `HEAD`, and `OPTIONS` management API requests, with stored secrets hidden |
-| `api:write` | Mutating management API requests and API read access, including stored secrets |
+| `api:write` | Mutating management API requests and API read access, including stored secrets except plugin form values |
 
 `api:read` is a read-only role and never receives stored secrets. Responses
 keep their shape and every non-secret field, but secret values are replaced by
 `__NGINX_UI_REDACTED__`. This covers notifier configuration values, site health
 check header values, request bodies and the passwords and query values of
 their probe and click URLs, DNS provider credentials attached to DNS domains, and
-the private key in certificate details. The DNS credential, ACME account and S3
-auto-backup endpoints omit their credential fields for every service token. Reading a
+the private key in certificate details. The DNS credential, ACME account and
+auto-backup endpoints omit their credential fields for every service token,
+including the S3 keys and the form values of a plugin storage backend
+(`storage_config`). The form values of a plugin probe kind on a site health
+check (`probe_config`) are replaced by `__NGINX_UI_REDACTED__` for every service
+token as well, `api:write` included, because the plugin defines that form and
+any of its values may be a credential. Saving a health check back with the
+`probe_config` it returned, every value still the placeholder, or without
+`probe_config`, keeps the stored values as long as the probe kind and the probe
+target URL stay the same. To change the kind, the target or any value, send
+every value; the placeholder mixed with other values is refused. This keeps the
+values out of API answers; it does not limit what else an `api:write` token may
+do, such as exporting a backup. Reading a
 secret file through `GET /api/config` is refused with `403` and error code
 `40019`: a `.key` or `.htpasswd` file, any file containing a PEM or PGP private
 key block, and any file that the Nginx configuration names in
@@ -37,7 +48,7 @@ Certificates and other configuration files stay readable. The site navigation
 WebSocket feed of a remote node (`X-Node-ID`) is refused with `403` and error
 code `40301`, because the controller cannot redact relayed frames. Use
 `GET /api/site_navigation` instead. Use an `api:write` token when automation
-needs to export keys or read stored credentials.
+needs to export keys or read the other stored credentials.
 
 MCP scopes are independent of API scopes. Granting `mcp:write` does not grant
 management API access, and granting `api:write` does not grant MCP access.
@@ -47,6 +58,25 @@ modify interactive users, reveal protected settings, manage other service
 tokens, or open the web terminal. The `api:read` scope may list and inspect
 users, but user creation, modification, deletion, and recovery require an
 authenticated interactive administrator session.
+
+Service tokens can never take the two-factor step-up, so an `api:write` token
+manages plugins only within what an administrator already trusts. A token may
+install, update and enable plugins whose package is signed with an `official` or
+`verified` key, and disable or uninstall any plugin. It cannot install or enable
+a `community` or `unsigned` package (marketplace community plugins and packages
+signed by a trusted publisher included), name a signing key in
+`author_public_key`, approve the permissions a plugin asks for (a plugin whose
+permissions are not approved yet stays disabled until an administrator approves
+them), push a `community` plugin to cluster nodes or make it sync automatically,
+change the marketplace sources, or change the settings that decide what can be
+installed: `developer_mode`, `allow_community_plugins`,
+`allow_insecure_download_url`, `allow_uploads`, `trusted_public_keys`,
+`marketplace_enabled`, `marketplace_sources` and `default_sync_policy` in the
+plugin section, and `github_proxy` in the http section, which serves the
+catalogs and packages hosted on GitHub. Through `X-Node-ID`, a token cannot
+install, update, enable or sync plugins on a remote node, change its marketplace
+sources, or save its plugin settings or GitHub proxy; disabling, uninstalling
+and the other plugin routes are still relayed.
 
 ## Configure the client
 

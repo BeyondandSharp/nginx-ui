@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false
 
       - name: Plumber Score
-        uses: getplumber/plumber@ec8cb3a7edd6a324b33e85109b627b2df6023d94 # v0.7.23
+        uses: getplumber/plumber@a8e7aed044e37c1ec5c7e30b2bcb2bf9a4746fc3 # v0.7.24
         with:
           soft-fail: true
           upload-sarif: false
@@ -63,7 +63,7 @@ jobs:
 
       - name: Upload SARIF to Code Scanning
         if: ${{ always() && hashFiles('plumber.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: plumber.sarif
 
@@ -85,7 +85,7 @@ jobs:
           persist-credentials: false
 
       - name: Plumber Score
-        uses: getplumber/plumber@ec8cb3a7edd6a324b33e85109b627b2df6023d94 # v0.7.23
+        uses: getplumber/plumber@a8e7aed044e37c1ec5c7e30b2bcb2bf9a4746fc3 # v0.7.24
         with:
           soft-fail: true
           upload-sarif: false
@@ -102,6 +102,6 @@ jobs:
 
       - name: Upload SARIF to Code Scanning
         if: ${{ always() && hashFiles('plumber.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: plumber.sarif

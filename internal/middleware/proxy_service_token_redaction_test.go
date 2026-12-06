@@ -173,7 +173,10 @@ type serviceTokenAwareHandler struct {
 // full. Add new checks here with the routes they serve; the test then demands
 // the matching proxy redaction.
 var serviceTokenAwareHandlers = map[string]serviceTokenAwareHandler{
+	"api.ActorName":                                 {exempt: "names the caller a change is attributed to and leaves the response alone"},
 	"audit.newRequestSnapshot":                      {exempt: "records the caller in the audit log and leaves the response alone"},
+	"plugin.delegated":                              {exempt: "limits what a service token may install, update, enable or push; Proxy refuses to relay a service token to those routes"},
+	"settings.authorizeInstallTrust":                {exempt: "refuses a service token's change to the plugin trust settings; Proxy refuses to relay such a change for a service token"},
 	"backup.GetAutoBackup":                          {routes: []string{"GET /api/auto_backup/:id"}},
 	"backup.GetAutoBackupList":                      {routes: []string{"GET /api/auto_backup"}},
 	"blocklist.setView":                             {routes: []string{"GET /api/blocklist_sources", "GET /api/blocklist_sources/:id"}},
@@ -188,10 +191,10 @@ var serviceTokenAwareHandlers = map[string]serviceTokenAwareHandler{
 	"dns.GetDomain":                                 {routes: []string{"GET /api/dns/domains/:id"}},
 	"dns.ListDomains":                               {routes: []string{"GET /api/dns/domains"}},
 	"external_notify.redactConfigForReadOnlyTokens": {routes: []string{"GET /api/external_notifies", "GET /api/external_notifies/:id"}},
-	"sites.GetHealthCheck":                          {routes: []string{"GET /api/site_navigation/health_check/:id"}},
-	"sites.GetSiteNavigation":                       {routes: []string{"GET /api/site_navigation"}},
-	"sites.SiteNavigationWebSocket":                 {routes: []string{"GET /api/site_navigation_ws"}},
-	"upstream_discovery.setView":                    {routes: []string{"GET /api/upstream_discoveries", "GET /api/upstream_discoveries/:id"}},
+	"sites.healthCheckSecretViewFor": {routes: []string{
+		"GET /api/site_navigation", "GET /api/site_navigation/health_check/:id", "GET /api/site_navigation_ws",
+	}},
+	"upstream_discovery.setView": {routes: []string{"GET /api/upstream_discoveries", "GET /api/upstream_discoveries/:id"}},
 }
 
 // serviceTokenChecks are the identifiers a handler uses to tell a service
@@ -223,6 +226,9 @@ func findServiceTokenChecks(t *testing.T, apiDir string) map[string]bool {
 			return err
 		}
 		pkg := filepath.ToSlash(relative)
+		if pkg == "." {
+			pkg = filepath.Base(apiDir)
+		}
 		for _, decl := range file.Decls {
 			name := "<package scope>"
 			if function, ok := decl.(*ast.FuncDecl); ok {

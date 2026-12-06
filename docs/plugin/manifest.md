@@ -28,6 +28,7 @@ of the manifest gives editors completion and validation:
 | `version` | string | yes | The plugin's own version, [semantic versioning](https://semver.org/). |
 | `description` | string | no | One line summary shown in the plugin list. |
 | `i18n` | object | no | Translations of `name`, `description`, `permission_reasons` and the screenshot captions. See [Translations](#translations). |
+| `author` | string | no | Who the plugin is by. See [Identity](#identity). |
 | `homepage_url` | string | no | Documentation or repository link. |
 | `icon_path` | string | no | Path of an icon file inside the package. |
 | `api_version` | integer | yes | Protocol generation the plugin speaks. Always `1` today. |
@@ -69,6 +70,9 @@ exception: they are relative to the repository, see [Screenshots](#screenshots).
   `2.0.0-beta.1`. Prerelease versions put a release on a less stable
   [channel](./catalog.md#release-channels).
 - `api_version` is `1`. Nginx UI refuses a plugin with any other value.
+- `author` is informational. The official catalog lists a community plugin
+  by the GitHub owner of its repository, whatever `author` says, so set it to
+  that login. The checks before a submission warn when the two differ.
 
 ## Translations
 
@@ -254,10 +258,16 @@ plugin. The values reach the process in the handshake and in every
 | `settings[].default` | Default value. For `list`, an array of strings. |
 | `settings[].options` | `{ "value", "label" }` choices, required for `select`. |
 | `settings[].required` | The field must be filled in. |
+| `settings[].bound_to` | For a `secret`: the keys of the settings it is bound to. A [settings test](./lifecycle.md#which-secrets-a-test-may-use) uses the stored secret only while they keep their saved values, and binds it to every other setting when left out. A [save](./lifecycle.md#which-secrets-a-save-keeps) that changes one of the listed settings must carry the secret again; left out, saving is not restricted. |
+| `test` | Declares that the process serves [`plugin.settings.test`](./lifecycle.md#testing-settings): `{ "timeout_seconds": 15 }`, at most 60; 0 or left out means 15. Needs a `server` block. |
 
 A `list` field holds an array of strings and is shown as an editable list. A
 `secret` field is never sent back to the browser: the form shows a
 placeholder, and saving the placeholder unchanged keeps the stored value.
+
+With `test`, the generated form gets a Test button that runs
+[`plugin.settings.test`](./lifecycle.md#testing-settings) with the values in
+the form, stored secrets included, without saving them.
 
 A plugin with a browser bundle can replace the generated form with its own
 component, see [Browser Bundle](./webapp.md#settings-panel).

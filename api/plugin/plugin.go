@@ -2,9 +2,11 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
+	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/pkgsign"
 	plugin "github.com/0xJacky/Nginx-UI/internal/plugin"
 	"github.com/0xJacky/Nginx-UI/internal/plugin/protocol"
@@ -79,6 +81,46 @@ func InspectPlugin(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
+// delegated reports whether the caller is a service token (api:write, or an
+// MCP client), which can never take the two-factor step-up. It may install,
+// update and enable plugins only within what an administrator already
+// trusts, see plugin.InstallOptions.Delegated. A cluster node principal is not
+// delegated: the controller that signed the request checked its own caller,
+// and Proxy refuses to relay a service token to the routes that rely on this.
+func delegated(c *gin.Context) bool {
+	return internalmcp.IsServiceTokenRequest(c)
+}
+
+// refuseDelegated answers a request a service token may not make with 403 and
+// reports whether it did. Only service tokens get this answer, so it cannot
+// sign the web UI out.
+func refuseDelegated(c *gin.Context, refused bool, err error) bool {
+	if !refused || !delegated(c) {
+		return false
+	}
+	c.AbortWithStatusJSON(http.StatusForbidden, err)
+	return true
+}
+
+// delegablePlugin keeps a service token from pushing to the nodes an
+// installed plugin that no official or partner key signed. An administrator
+// installed it for this node only: a push installs the plugin on each node and
+// approves its permissions there, with the key a community package was
+// trusted by. EnableWith applies the same rule to turning a plugin on. It
+// answers the refusal itself and reports whether the call may go ahead.
+func delegablePlugin(c *gin.Context, id string) bool {
+	if !delegated(c) {
+		return true
+	}
+	info, err := plugin.GetManager().Get(id)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return false
+	}
+	return !refuseDelegated(c, !plugin.DelegableTrust(info.Trust),
+		cosy.WrapErrorWithParams(plugin.ErrDelegatedTrust, info.Trust))
+}
+
 // InstallPlugin installs or upgrades a plugin from an uploaded package, or
 // from the package an earlier inspect kept under upload_id. A controller that
 // pushes a community package names the key that signed it in
@@ -98,6 +140,11 @@ func InstallPlugin(c *gin.Context) {
 	defer form.cleanup()
 
 	authorKey := strings.TrimSpace(form.fields["author_public_key"])
+	// A key named in the request would make any package it signed community
+	// trust, so a service token naming one is refused rather than ignored.
+	if refuseDelegated(c, authorKey != "", plugin.ErrDelegatedAuthorKey) {
+		return
+	}
 	if authorKey != "" {
 		if _, err = pkgsign.ParseTrustedKeys([]string{authorKey}); err != nil {
 			cosy.ErrHandler(c, cosy.WrapErrorWithParams(plugin.ErrSignatureInvalid, "author_public_key: "+err.Error()))
@@ -124,6 +171,7 @@ func InstallPlugin(c *gin.Context) {
 		Enable:           form.fields["enable"] == "true",
 		ReplaceConflicts: form.fields["replace_conflicts"] == "true",
 		AuthorPublicKey:  authorKey,
+		Delegated:        delegated(c),
 	})
 	if err != nil {
 		cosy.ErrHandler(c, err)
@@ -158,10 +206,14 @@ func EnablePlugin(c *gin.Context) {
 	}
 	// The UI sends an empty body when it does not need to approve anything.
 	_ = c.ShouldBindJSON(&body)
+	if refuseDelegated(c, body.ApprovePermissions, plugin.ErrDelegatedApproval) {
+		return
+	}
 
 	info, err := plugin.GetManager().EnableWith(detach(c), id, plugin.EnableOptions{
 		ApprovePermissions: body.ApprovePermissions,
 		ReplaceConflicts:   body.ReplaceConflicts,
+		Delegated:          delegated(c),
 	})
 	if err != nil {
 		cosy.ErrHandler(c, err)
@@ -251,6 +303,41 @@ func SavePluginSettings(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, settingsResponse{Schema: schema, Values: values})
+}
+
+// TestPluginSettings asks the plugin to test candidate settings without
+// storing them. The body has the shape of SavePluginSettings. The answer is
+// only ever the bounded outcome, never the settings themselves.
+func TestPluginSettings(c *gin.Context) {
+	id, ok := pluginID(c)
+	if !ok {
+		return
+	}
+
+	// The manager checks the size of the merged settings too; this stops a
+	// large body before it is decoded.
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, plugin.MaxSettingsTestBytes)
+	var body struct {
+		Settings map[string]any `json:"settings"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			cosy.ErrHandler(c, plugin.ErrSettingsTestTooLarge)
+			return
+		}
+		cosy.ErrHandler(c, err)
+		return
+	}
+
+	// The manager keeps the call running to its timeout even when the caller
+	// goes away, so the one-test-per-plugin limit holds.
+	outcome, err := plugin.GetManager().TestSettings(c.Request.Context(), id, body.Settings)
+	if err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, outcome)
 }
 
 // GetPluginUsage lists what depends on a plugin on this node, so the UI can

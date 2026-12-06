@@ -25,14 +25,14 @@ outline: [2, 3]
 | `cron` | 在运行时用 `host.cron.register` 和 `unregister` 注册定时调用。 |
 | `notify` | 用 `host.notify` 在 Nginx UI 中发出通知。 |
 | `metrics.read` | 用 `host.metrics.snapshot` 读取 Nginx UI 的指标。 |
-| `core_api` | 在浏览器包中通过 `registry.coreHttp` 调用 Nginx UI 的 REST API。 |
+| `core_api` | 在浏览器包中通过 `registry.coreHttp` 调用 Nginx UI 的 REST API。参见[浏览器中的权限](#permissions-in-the-browser)。 |
 | `mcp` | 把插件的工具发布给 MCP 客户端。`mcp` 能力必须请求它。 |
 | `cert.deploy` | 在 `deploy.push` 中接收证书及其私钥。`cert.deploy` 能力必须请求它。 |
 | `log.read` | 在 `log.push` 中接收每一行 nginx 访问日志。`log.sink` 能力必须请求它。 |
 | `log.files` | 用 `host.logs.list` 列出 nginx 日志文件、接收 `log.paths_changed` 事件，并读取这些文件及其轮转副本。 |
 | `nginx.snippet` | 用 `host.nginx.snippet.*` 维护 nginx 配置片段。每次变更时 Nginx UI 都会测试配置并重载 nginx。 |
 | `nginx.config.read` | 用 `host.nginx.config.list` 和 `get` 读取 nginx 配置文件。 |
-| `sites.read` | 用 `host.sites.list` 列出站点。 |
+| `sites.read` | 用 `host.sites.list` 列出站点及其 server_name。 |
 | `certs.read` | 用 `host.certs.list` 列出证书，不包含私钥。 |
 | `credentials.read:<kind>` | 用 `host.credentials.get` 读取某一类已保存的凭据，例如 `credentials.read:dns`。 |
 
@@ -45,6 +45,16 @@ outline: [2, 3]
 清单列出插件请求的权限，安装插件的人批准这个列表，只有已批准的权限才算数：调用需要插件未持有的权限时，会以[权限拒绝错误](./protocol.md#error-codes)失败，并且不执行任何操作。
 
 当更新请求了尚未批准的权限时，Nginx UI 不会静默授予。在有人批准新的权限列表之前，更新后的插件保持停止，它的能力也不可用。只减少权限的更新不需要批准；被去掉的权限如果在之后的版本中再次请求，需要重新批准。因此运行中的插件总是持有清单请求的全部权限。握手会告诉进程它持有哪些权限，参见[生命周期](./lifecycle.md#handshake)。
+
+### 浏览器中的权限 {#permissions-in-the-browser}
+
+Nginx UI 在插件进程一侧执行权限检查，每一次宿主调用都会被校验。浏览器包则不同：它运行在 Nginx UI 的页面中，与界面其余部分同源，并共用同一个登录会话。浏览器里没有任何机制能阻止浏览器包自己向 REST API 发送请求。
+
+因此 `core_api` 权限的作用是让守规矩的浏览器包只做它声明过的事，并告诉安装插件的人它的浏览器包会调用 REST API；它不是安全边界。调用 REST API 的浏览器包应声明 `core_api`，并且只通过 `registry.coreHttp` 调用，绝不绕过它。评估带浏览器包的插件时，请像评估它的进程一样，看它由谁发布。
+
+::: warning 弃用说明
+目前 Nginx UI 还不会拒绝没有 `core_api` 的浏览器包调用 REST API。这类浏览器包仍能拿到可用的 `registry.coreHttp`，第一次调用时会在浏览器控制台输出弃用警告。`window.NginxUI.shared.http` 是同一个客户端但不做任何检查，同样已弃用，第一次使用时也会警告。之后的版本会拒绝没有已批准 `core_api` 权限的插件通过 `registry.coreHttp` 发出的每次调用，并移除 `window.NginxUI.shared.http`。如果浏览器包需要调用 REST API，请现在就声明 `core_api`。
+:::
 
 ### 敏感权限 {#sensitive-permissions}
 
@@ -106,3 +116,67 @@ Nginx UI 会把这个列表展示给安装插件的人。它仅供参考，不�
 通过环境变量把凭据传给库的插件（很多 DNS 库从环境变量读取凭据）必须在调用结束后立即恢复原来的值，使使用不同凭据的两次调用互不可见，并且绝不能把它们写入任何持久化位置。
 
 Nginx UI 也遵守同样的要求：它加密存储机密，绝不把已存储的机密发回浏览器，也绝不在日志中写入机密的值。
+
+### 使用已存储的机密 {#using-a-stored-secret}
+
+用户保存机密时，是为一个目标保存的：与它一起存储的那个地址。插件中使用已存储机密的接口，例如它的某个 [HTTP 接口](./http.md)或 MCP 工具，绝不能把这个机密发往调用者提供的目标。否则调用者可以填入自己的服务器，从到达那里的请求中读出机密，尽管 Nginx UI 从不向他们显示它。对于插件的 HTTP 接口，Nginx UI 会转发每个已通过身份验证的调用者的请求，包括服务令牌，并且不要求二次验证。
+
+常见的情形是[设置面板](./webapp.md#settings-panel)中的“测试连接”按钮。它在保存之前就把表单发给插件，其中已存储的机密以占位内容 `__NGINX_UI_REDACTED__` 代替。请这样处理这类请求：
+
+- 只有当请求中的目标就是已保存的目标时，才使用已存储的机密：规范化之后协议、主机、端口和路径都相同，TLS 选项也相同，例如跳过证书验证的开关。
+- 对于其他任何目标，要求请求本身带上机密，没有带上就拒绝请求。
+- 拒绝重定向，或者至少绝不带着机密跟随重定向：重定向会把请求带到一个没有人保存过的目标。
+
+```go
+const placeholder = "__NGINX_UI_REDACTED__"
+
+type target struct {
+	URL           string `json:"url"`
+	Token         string `json:"token"`
+	SkipTLSVerify bool   `json:"skip_tls_verify"`
+}
+
+// destination reduces a URL to what decides where a request goes.
+func destination(raw string) (string, error) {
+	defaults := map[string]string{"http": "80", "https": "443"}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || defaults[u.Scheme] == "" {
+		return "", errors.New("url: not an http or https address")
+	}
+	port := u.Port()
+	if port == "" {
+		port = defaults[u.Scheme]
+	}
+	host := net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+	return u.Scheme + "://" + host + path.Clean("/"+u.Path), nil
+}
+
+// tokenFor returns the token a connection test may send to req.URL.
+func tokenFor(req, saved target) (string, error) {
+	if req.Token != placeholder {
+		return req.Token, nil // entered for this test, possibly empty
+	}
+	got, err := destination(req.URL)
+	if err != nil {
+		return "", err
+	}
+	want, _ := destination(saved.URL)
+	same := got == want && req.SkipTLSVerify == saved.SkipTLSVerify
+	if !same || saved.Token == "" {
+		return "", errors.New("token: enter the token to test this address")
+	}
+	return saved.Token, nil
+}
+
+// testClient answers a redirect instead of following it with the token.
+var testClient = &http.Client{
+	Timeout: 10 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+```
+
+目标不是 URL 时同样适用，例如邮件服务器或数据库：比较主机、端口和 TLS 模式。
+
+[设置测试](./lifecycle.md#testing-settings)会替你执行这条规则，因此“测试连接”按钮不需要你自己的接口。同时请为机密声明 `bound_to`：这样，修改目标却保留已存储机密的保存也会被拒绝，参见[保存会保留哪些机密](./lifecycle.md#which-secrets-a-save-keeps)。

@@ -123,7 +123,7 @@ Expect `setup` to run more than once and reset any module level state in it.
 | `http` | HTTP client for the plugin's own [HTTP endpoints](./http.md), based at `./api/plugins/<plugin id>/http`. Resolves with the full response. |
 | `wsUrl(path)` | The URL of a WebSocket to `path` under the plugin's HTTP endpoints, with what Nginx UI needs to accept it. Optional. |
 | `loadChunk(name)` | Loads a declared [chunk](#chunks). Optional. |
-| `coreHttp` | Client for the Nginx UI REST API, available with the `core_api` permission. Resolves with the response body. |
+| `coreHttp` | Client for the Nginx UI REST API. Resolves with the response body. Requires the `core_api` permission: without it, calls work for now with a deprecation warning and a later release rejects them, see [Permissions in the Browser](./permissions.md#permissions-in-the-browser). Use it instead of the deprecated `window.NginxUI.shared.http`. |
 | `manifest` | The plugin's manifest. |
 | `host` | Read-only `{ theme, locale, nodeId, username }`. |
 
@@ -153,12 +153,113 @@ reaches the plugin. Never build such a URL yourself. On versions without
 current values, and `save(settings)`, which stores new values and sends them to
 the process.
 
+A stored secret never reaches the panel. Before Nginx UI answers the browser,
+it replaces the value of every field that `settings_schema` declares as
+`secret` with the placeholder `__NGINX_UI_REDACTED__`, and that is what
+`settings` holds for it. A secret that has no value, stored or `default`,
+stays empty or absent.
+
+Only that declaration marks a value as a secret. Keep `settings_schema` in the
+manifest even when the panel replaces its form: a field of any other type
+reaches the browser as stored, and so does every value of a plugin without
+`settings_schema`.
+
+`save(settings)` treats a `secret` field by the value it gets:
+
+| Value | What Nginx UI stores |
+| --- | --- |
+| `__NGINX_UI_REDACTED__` | The secret it already stores. Nothing, when it stores none. |
+| Key left out | The value it already stores. This holds for a field of any type. |
+| `""` | The empty string, which clears the secret. |
+| Any other string | That string, as the new secret. |
+
+A save fails, and nothing is stored, when a `required` field ends up without
+a value: sent as `""` or an empty list, or left out or sent as the placeholder
+while nothing is stored for it. A `default` does not count. A save also
+fails when it keeps a stored secret, by the placeholder or by leaving the key
+out, while a setting that the secret's `bound_to` lists changed; Nginx UI
+shows an error that names the secret and the setting, and the person has to
+enter that secret again, see
+[Which Secrets a Save Keeps](./lifecycle.md#which-secrets-a-save-keeps).
+Nginx UI stores only the keys `settings_schema` declares and drops the rest. None of this
+applies to a plugin without `settings_schema`: `save` stores exactly the values
+it receives, so a key left out is removed. After a save, `settings` holds the stored values again, with the secrets
+replaced as before, and a running process receives the real values in
+[`plugin.configure`](./lifecycle.md#settings).
+
+`save` resolves once the values are stored. When the save fails it rejects
+with an `Error` whose `message` says what failed. Nginx UI already shows that
+text above the panel, unless the person dismissed the second factor prompt, so
+the panel does not need to repeat it. When the save was refused because a
+setting a secret is bound to changed, the error's `field` names that secret,
+so the panel can ask for it again. Catch the rejection even when the panel has
+nothing to add, or the browser logs it as unhandled. On an older Nginx UI,
+`save` resolves even when the save fails.
+
+So show a field whose value is the placeholder as set, never as text to read,
+and pass the placeholder back unless the person entered a new secret. The
+placeholder means something only to `save`, and only in a field declared
+`secret`: a field of any other type stores it as text. Nginx UI forwards the
+body of a request the panel sends to the plugin's own
+[HTTP endpoints](./http.md) unchanged, so the plugin receives the placeholder
+there as an ordinary string, see
+[Using a Stored Secret](./permissions.md#using-a-stored-secret).
+
+Saving passes the same check as installing or enabling a plugin. When the
+signed in account has a second factor, a one-time password or a passkey, the
+save needs a secure session: Nginx UI asks for the second factor when the page
+holds no valid one, then repeats the save. An account without a second factor
+is not asked, and neither is a service token with the `api:write` scope or a
+cluster controller that syncs settings to its nodes. Do not take a saved value
+as proof that someone passed a second factor. The public demo refuses every
+save.
+
+When the manifest declares `settings_schema.test`, the component also receives
+`test(settings)`. It asks the process to
+[test the settings](./lifecycle.md#testing-settings) without storing them and
+resolves with `{ ok, message, field? }`. It never rejects: a failed call, a
+refused test or a plugin error all resolve with `ok: false`. Leave a secret as
+the placeholder in `settings` to test with the stored one. When the test is
+refused because a setting the secret is bound to changed, `field` names that
+secret, so the panel can ask for it again. `test` is
+`undefined` when the manifest declares no test or on an older Nginx UI, so
+check for it before showing a Test button:
+
+```vue
+<script setup lang="ts">
+import type { SettingsPanelProps } from '@nginxui/plugin-sdk'
+import { ref } from 'vue'
+
+const props = defineProps<SettingsPanelProps>()
+const result = ref<string>()
+
+async function runTest() {
+  const outcome = await props.test!({ ...props.settings })
+  result.value = outcome.ok ? 'Connected' : outcome.message
+}
+</script>
+
+<template>
+  <button v-if="props.test" @click="runTest">Test</button>
+  <p v-if="result">{{ result }}</p>
+</template>
+```
+
+Do not add an HTTP endpoint of your own that tests with the stored secret:
+see [Testing Settings](./lifecycle.md#testing-settings) for why.
+
 ### Host Dialogs
 
 `window.NginxUI.shared.ui` exposes dialogs of Nginx UI a bundle can reuse.
 `openDnsCredentialEditor()` opens the DNS credential editor and resolves with
 the created credential, or `undefined` when the person cancels. Check that a
 member exists before calling it.
+
+`listDnsCredentials()` resolves with every stored DNS credential of the
+selected node as `{ id, name, code, provider?, provider_code? }`, and rejects
+when the list cannot be read. It never returns a credential's configuration or
+secrets and needs no permission, so a DNS-01 form can offer the stored
+credentials without `core_api`.
 
 ## Chunks
 

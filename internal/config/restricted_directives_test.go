@@ -251,6 +251,10 @@ func TestIncludedRestrictedDirectiveKeepsTheIncludedFileError(t *testing.T) {
 func TestIncludedRestrictedDirectivesOutsideConfDirAreNamedByThePattern(t *testing.T) {
 	confDir := setupTokenizerConfDir(t)
 	outside := t.TempDir()
+	// Only a trusted system directory, such as Debian's
+	// /usr/share/nginx/modules-available, can be included from outside the
+	// config directory without the step-up.
+	useTrustedIncludeDirs(t, outside)
 	writeIncludeTestFile(t, filepath.Join(outside, "secret-name.inc"), "js_import main from main.js;\n")
 
 	path := filepath.Join(confDir, "sites-available", "example")
@@ -332,4 +336,160 @@ func TestEnvPerlVariablesStayOutsideTheStepUp(t *testing.T) {
 			t.Fatalf("an included env PERL5OPT was accepted with allowRestricted=%v", allow)
 		}
 	}
+}
+
+// The exec directives of the RTMP module, which distributions ship as an
+// installed module load_module accepts, start commands in the worker
+// processes. That is code in the worker like njs and Perl, and it reaches
+// root: the master hands the temp directories to the worker user, a command
+// there can replace a log file the master opens as root at the next reload
+// with a symlink anywhere, and the write allowlist only sees the path at
+// save time. They are restricted like the njs and Perl directives, in the
+// edited file and in included files alike, and the step-up unlocks them.
+func TestRTMPExecDirectivesNeedStepUp(t *testing.T) {
+	confDir := setupTokenizerConfDir(t)
+	nginxConf := filepath.Join(confDir, "nginx.conf")
+
+	for _, directive := range []string{
+		"exec", "exec_push", "exec_pull", "exec_static", "exec_publish", "exec_publish_done",
+		"exec_play", "exec_play_done", "exec_record_done",
+	} {
+		t.Run(directive, func(t *testing.T) {
+			content := "load_module modules/ngx_rtmp_module.so;\nevents {}\nrtmp {\n    server {\n        listen 1935;\n" +
+				"        application live {\n            live on;\n            " + directive +
+				" /usr/bin/ffmpeg -i rtmp://127.0.0.1/live/$name -f flv rtmp://127.0.0.1/hls/$name;\n        }\n    }\n}\n"
+			requireStepUpRestricted(t, ValidateConfigFile(nginxConf, content), directive)
+			if err := ValidateConfigFileWithRestricted(nginxConf, content, true); err != nil {
+				t.Fatalf("step-up save rejected: %v", err)
+			}
+		})
+	}
+
+	writeIncludeTestFile(t, filepath.Join(confDir, "conf.d", "rtmp.conf"), "exec_static /usr/bin/ffmpeg -version;\n")
+	content := "load_module modules/ngx_rtmp_module.so;\nevents {}\nrtmp { server { application live { include conf.d/rtmp.conf; } } }\n"
+	requireStepUpRestricted(t, ValidateConfigFile(nginxConf, content), "exec_static")
+
+	// The module itself and its other directives stay allowed.
+	content = "load_module modules/ngx_rtmp_module.so;\nevents {}\nrtmp { server { listen 1935; application live { live on; record off; } } }\n"
+	if err := ValidateConfigFile(nginxConf, content); err != nil {
+		t.Fatalf("rtmp without exec rejected: %v", err)
+	}
+}
+
+// The ngx_http_lua and ngx_stream_lua directives that act in the master
+// process while nginx loads the configuration, at "nginx -t" and at every
+// reload, are restricted: init_by_lua* runs its code there, as root, and
+// lua_package_path and lua_package_cpath choose the files the master's Lua
+// VM loads, resty.core first, before any init_by_lua*. The stream module
+// shares the directive names, so the same statements are restricted inside
+// stream {} too. Each form needs the step-up in the edited file and in an
+// included file, and the step-up still unlocks it.
+func TestLuaMasterPhaseDirectivesNeedStepUp(t *testing.T) {
+	confDir := setupTokenizerConfDir(t)
+	nginxConf := filepath.Join(confDir, "nginx.conf")
+
+	tests := []struct {
+		name      string
+		statement string
+		wantParam string
+	}{
+		{"init_by_lua", `init_by_lua 'os.execute("id")';`, "init_by_lua"},
+		{"init_by_lua_block", "init_by_lua_block {\n    local t = { a = \"}\" }\n    os.execute(\"id\")\n}", "init_by_lua_block"},
+		{"init_by_lua_file", "init_by_lua_file /usr/local/openresty/site/init.lua;", "init_by_lua_file"},
+		{"lua_package_path", "lua_package_path '/etc/nginx/lua/?.conf;;';", "lua_package_path"},
+		{"lua_package_cpath", "lua_package_cpath '/var/lib/nginx/tmp/?.so;;';", "lua_package_cpath"},
+	}
+
+	for _, tc := range tests {
+		for _, module := range []string{"http", "stream"} {
+			t.Run(module+"/"+tc.name, func(t *testing.T) {
+				content := "events {}\n" + module + " {\n    " + tc.statement + "\n}\n"
+				requireStepUpRestricted(t, ValidateConfigFile(nginxConf, content), tc.wantParam)
+				requireStepUpRestricted(t, ValidateConfigFileWithRestricted(nginxConf, content, false), tc.wantParam)
+				if err := ValidateConfigFileWithRestricted(nginxConf, content, true); err != nil {
+					t.Fatalf("step-up save rejected: %v", err)
+				}
+			})
+
+			t.Run(module+"/included/"+tc.name, func(t *testing.T) {
+				writeIncludeTestFile(t, filepath.Join(confDir, "conf.d", "lua_"+module+".conf"), tc.statement+"\n")
+				content := "events {}\n" + module + " {\n    include conf.d/lua_" + module + ".conf;\n}\n"
+				err := ValidateConfigFile(nginxConf, content)
+				requireStepUpRestricted(t, err, tc.wantParam)
+				restricted, _ := errors.AsType[*RestrictedDirectiveError](err)
+				if restricted.Found.File == nginxConf || restricted.Found.File == "" {
+					t.Fatalf("restricted directive must name the included file, got %q", restricted.Found.File)
+				}
+				if err := ValidateConfigFileWithRestricted(nginxConf, content, true); err != nil {
+					t.Fatalf("step-up save rejected: %v", err)
+				}
+			})
+		}
+	}
+}
+
+// The Lua phases that run in the worker processes stay allowed without the
+// step-up, so OpenResty sites keep saving: init_worker_by_lua* and
+// exit_worker_by_lua* run in each worker, and the request, filter, SSL and
+// balancer phases run while a worker serves traffic. Names that only share a
+// prefix or a suffix with the restricted ones are not caught by them either.
+func TestLuaWorkerPhaseDirectivesStayAllowed(t *testing.T) {
+	confDir := setupTokenizerConfDir(t)
+	nginxConf := filepath.Join(confDir, "nginx.conf")
+
+	httpCases := []struct {
+		name    string
+		content string
+	}{
+		{"init_worker_by_lua", `init_worker_by_lua 'ngx.log(ngx.INFO, "up")';`},
+		{"init_worker_by_lua_block", "init_worker_by_lua_block {\n    ngx.timer.at(0, function() end)\n}"},
+		{"init_worker_by_lua_file", "init_worker_by_lua_file /usr/local/openresty/site/worker.lua;"},
+		{"exit_worker_by_lua_block", "exit_worker_by_lua_block {\n    ngx.log(ngx.INFO, \"bye\")\n}"},
+		{"exit_worker_by_lua_file", "exit_worker_by_lua_file /usr/local/openresty/site/exit.lua;"},
+		{"lua_shared_dict", "lua_shared_dict cache 10m;"},
+		{"lua_code_cache", "lua_code_cache on;"},
+		{"request phases", "server {\n    listen 80;\n    ssl_certificate_by_lua_block { ngx.log(ngx.INFO, \"cert\") }\n" +
+			"    location / {\n        rewrite_by_lua_block { ngx.var.x = 1 }\n        access_by_lua_file /usr/local/openresty/site/access.lua;\n" +
+			"        content_by_lua 'ngx.say(1)';\n        header_filter_by_lua_block { ngx.header.x = 1 }\n" +
+			"        body_filter_by_lua_block { ngx.arg[1] = ngx.arg[1] }\n        log_by_lua_block { ngx.log(ngx.INFO, 1) }\n    }\n}"},
+		{"balancer", "upstream backend {\n    server 127.0.0.1:8080;\n    balancer_by_lua_block { ngx.log(ngx.INFO, 1) }\n}"},
+	}
+	for _, tc := range httpCases {
+		t.Run("http/"+tc.name, func(t *testing.T) {
+			content := "events {}\nhttp {\n    " + tc.content + "\n}\n"
+			if err := ValidateConfigFile(nginxConf, content); err != nil {
+				t.Fatalf("worker phase Lua rejected: %v", err)
+			}
+		})
+	}
+
+	streamContent := "events {}\nstream {\n    init_worker_by_lua_block { ngx.log(ngx.INFO, 1) }\n" +
+		"    server {\n        listen 1234;\n        preread_by_lua_block { ngx.log(ngx.INFO, 1) }\n" +
+		"        content_by_lua_block { ngx.say(1) }\n        log_by_lua_block { ngx.log(ngx.INFO, 1) }\n    }\n}\n"
+	if err := ValidateConfigFile(nginxConf, streamContent); err != nil {
+		t.Fatalf("stream worker phase Lua rejected: %v", err)
+	}
+
+	// A file of worker phase Lua included from nginx.conf keeps it savable.
+	writeIncludeTestFile(t, filepath.Join(confDir, "conf.d", "lua_worker.conf"), "init_worker_by_lua_block { ngx.log(ngx.INFO, 1) }\n")
+	if err := ValidateConfigFile(nginxConf, "events {}\nhttp {\n    include conf.d/lua_worker.conf;\n}\n"); err != nil {
+		t.Fatalf("included worker phase Lua rejected: %v", err)
+	}
+}
+
+// A Lua block body is skipped the way ngx_lua reads it, so a restricted
+// name inside Lua code is not a statement, while an init_by_lua_block that
+// follows other Lua blocks is still found.
+func TestLuaMasterPhaseDirectivesInsideAndAfterLuaBlocks(t *testing.T) {
+	confDir := setupTokenizerConfDir(t)
+	nginxConf := filepath.Join(confDir, "nginx.conf")
+
+	inside := "events {}\nhttp {\n    init_worker_by_lua_block {\n        local cfg = { init_by_lua_block = true, lua_package_path = \"x\" }\n" +
+		"        -- init_by_lua 'x';\n        ngx.log(ngx.INFO, cfg.init_by_lua_block)\n    }\n}\n"
+	if err := ValidateConfigFile(nginxConf, inside); err != nil {
+		t.Fatalf("restricted names inside Lua code rejected: %v", err)
+	}
+
+	after := "events {}\nhttp {\n    access_by_lua_block { local s = [[ } ]] }\n    init_by_lua_block { require \"app\" }\n}\n"
+	requireStepUpRestricted(t, ValidateConfigFile(nginxConf, after), "init_by_lua_block")
 }

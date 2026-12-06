@@ -24,6 +24,7 @@ outline: [2, 3]
 | `version` | string | 是 | 外掛本身的版本，使用[語意化版本](https://semver.org/lang/zh-TW/)。 |
 | `description` | string | 否 | 外掛清單中顯示的一行簡介。 |
 | `i18n` | object | 否 | `name`、`description`、`permission_reasons` 和螢幕截圖說明的翻譯。參見[翻譯](#translations)。 |
+| `author` | string | 否 | 外掛作者。參見[識別](#identity)。 |
 | `homepage_url` | string | 否 | 文件或儲存庫連結。 |
 | `icon_path` | string | 否 | 外掛套件內圖示檔案的路徑。 |
 | `api_version` | integer | 是 | 外掛使用的協定世代，目前固定為 `1`。 |
@@ -56,6 +57,7 @@ outline: [2, 3]
 - `name` 必填且不能為空。
 - `version` 遵循語意化版本 2.0.0，例如 `1.4.0` 或 `2.0.0-beta.1`。預發佈版本會讓該版本進入較不穩定的[發佈通道](./catalog.md#release-channels)。
 - `api_version` 為 `1`。Nginx UI 會拒絕其他任何值。
+- `author` 僅供參考。官方外掛目錄以儲存庫在 GitHub 上的擁有者作為社群外掛的作者，不看 `author` 寫了什麼，因此請填寫該使用者名稱。提交前的檢查會在兩者不一致時給出提示。
 
 ## 翻譯 {#translations}
 
@@ -192,7 +194,11 @@ outline: [2, 3]
 | `settings[].default` | 預設值。`list` 型別為字串陣列。 |
 | `settings[].options` | `{ "value", "label" }` 選項，`select` 型別必填。 |
 | `settings[].required` | 該欄位必須填寫。 |
+| `settings[].bound_to` | 僅用於 `secret`：它所綁定的設定項的鍵。只有當這些設定項都保持已儲存的值時，[設定測試](./lifecycle.md#which-secrets-a-test-may-use)才會使用已儲存的機密；未填時綁定其他所有設定項。修改了所列設定項的[儲存](./lifecycle.md#which-secrets-a-save-keeps)必須重新帶上機密；未填時儲存不受限制。 |
+| `test` | 宣告進程實作了 [`plugin.settings.test`](./lifecycle.md#testing-settings)：`{ "timeout_seconds": 15 }`，最多 60；為 0 或未填時為 15。需要 `server` 區塊。 |
 
 `list` 欄位儲存字串陣列，顯示為可編輯的清單。`secret` 欄位的值永遠不會傳回瀏覽器：表單顯示預留位置內容，原樣儲存預留位置內容會保留已儲存的值。
+
+宣告了 `test` 時，產生的表單會多出一個「測試」按鈕，它用表單中的值（包括已儲存的機密）執行 [`plugin.settings.test`](./lifecycle.md#testing-settings)，但不會儲存這些值。
 
 帶有瀏覽器套件的外掛可以用自己的元件取代產生的表單，參見[瀏覽器套件](./webapp.md#settings-panel)。

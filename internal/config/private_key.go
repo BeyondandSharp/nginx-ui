@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/0xJacky/Nginx-UI/model"
@@ -32,21 +33,56 @@ func IsSecretFileContent(path string, content []byte) bool {
 }
 
 // IsSecretFile reports whether a file is secret by its extension, its content
-// or a secret directive that references it.
-func IsSecretFile(path string, content []byte, references SecretReferences) bool {
+// or a secret directive that references it. A file that a secret path built
+// from variables can name is a secret as well, and when such a path can name
+// any file, so is every other file. Files Nginx loads as configuration are
+// exempt from both: Nginx would refuse to start if one held a password list,
+// key or key set, so the variable cannot name them in a working setup.
+//
+// The file is looked up on the file system the references were found on.
+// When that is a remote target that could not be reached, for the scan or for
+// this lookup, the references may miss the directive that makes the file
+// secret, so every file counts as a secret. SFTP reports no file identity, so
+// on such a target a file is matched by its name and the file its symlinks
+// lead to, but a hard link to a referenced file is not recognized.
+func IsSecretFile(path string, content []byte, references *SecretReferences) bool {
 	if IsSecretFileContent(path, content) {
 		return true
 	}
-	path = filepath.Clean(path)
-	if _, ok := references[path]; ok {
+	if references == nil {
+		return false
+	}
+	if references.incomplete {
 		return true
 	}
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		if _, ok := references[resolved]; ok {
+	fsys := references.fsys
+	failures := fsys.failures()
+	path = filepath.Clean(path)
+	resolved, err := fsys.evalSymlinks(path)
+	if err != nil {
+		resolved = ""
+	}
+	names := []string{path}
+	if resolved != "" {
+		names = append(names, resolved)
+	}
+	for _, name := range names {
+		if _, ok := references.files[name]; ok {
 			return true
 		}
 	}
-	return opensReferencedFile(path, references)
+	if references.opensReferencedFile(path, references.files) {
+		return true
+	}
+
+	variable := references.anyFile ||
+		slices.ContainsFunc(names, references.matchesPattern) ||
+		slices.ContainsFunc(names, func(name string) bool { _, ok := references.patternFiles[name]; return ok }) ||
+		references.opensReferencedFile(path, references.patternFiles)
+	if variable && !references.loadsAsConfiguration(path, resolved) {
+		return true
+	}
+	return fsys.failedSince(failures)
 }
 
 // opensReferencedFile reports whether path opens a referenced file under
@@ -56,15 +92,15 @@ func IsSecretFile(path string, content []byte, references SecretReferences) bool
 // names covers every file system, so the file path opens is compared by
 // identity with every referenced file, each of which the scan has already
 // looked up once.
-func opensReferencedFile(path string, references SecretReferences) bool {
-	if len(references) == 0 {
+func (references *SecretReferences) opensReferencedFile(path string, files map[string]os.FileInfo) bool {
+	if len(files) == 0 {
 		return false
 	}
-	info, err := os.Stat(path)
+	info, err := references.fsys.stat(path)
 	if err != nil {
 		return false
 	}
-	for _, referenced := range references {
+	for _, referenced := range files {
 		if referenced != nil && os.SameFile(info, referenced) {
 			return true
 		}
@@ -77,7 +113,7 @@ func opensReferencedFile(path string, references SecretReferences) bool {
 // placeholder. Editing a secret file through the configuration editor records
 // its previous content as history, so history reads must follow the same rule
 // as file reads.
-func SecretBackupRedactor(references SecretReferences) func(*model.ConfigBackup) model.ConfigBackup {
+func SecretBackupRedactor(references *SecretReferences) func(*model.ConfigBackup) model.ConfigBackup {
 	return func(backup *model.ConfigBackup) model.ConfigBackup {
 		redacted := *backup
 		if IsSecretFile(backup.FilePath, []byte(backup.Content), references) {

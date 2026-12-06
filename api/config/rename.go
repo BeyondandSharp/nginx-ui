@@ -69,6 +69,16 @@ func Rename(c *gin.Context) {
 		}
 	}
 
+	// Nothing may be moved into, out of or over the nginx modules
+	// directory, whose files load_module trusts without the two-factor
+	// step-up: neither end may lie in it or hold it.
+	for _, path := range []string{origFullPath, newFullPath} {
+		if err = config.ValidateConfigWritePath(path); err != nil {
+			cosy.ErrHandler(c, err)
+			return
+		}
+	}
+
 	destinationExists, err := nginx.Exists(newFullPath)
 	if err != nil {
 		cosy.ErrHandler(c, err)

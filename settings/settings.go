@@ -3,6 +3,8 @@ package settings
 import (
 	"log"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/caarlos0/env/v11"
 	"github.com/elliotchance/orderedmap/v3"
 	"github.com/spf13/cast"
+	"github.com/uozi-tech/cosy/logger"
 	"github.com/uozi-tech/cosy/settings"
 	"gopkg.in/ini.v1"
 )
@@ -87,6 +90,13 @@ func init() {
 
 func Init(confPath string) {
 	migrate(confPath)
+	restrictConfFileAccess(confPath)
+
+	// MapTo leaves a list stored empty at its default, so empty it first.
+	// The environment is parsed after and still overrides it.
+	if conf, err := ini.LoadSources(confLoadOptions, confPath); err == nil {
+		emptyListsStoredEmpty(conf)
+	}
 
 	settings.Init(confPath)
 
@@ -121,6 +131,8 @@ func Init(confPath string) {
 	if AuthSettings.SecureSessionTimeoutMinutes <= 0 {
 		AuthSettings.SecureSessionTimeoutMinutes = DefaultSecureSessionTimeoutMinutes
 	}
+
+	reportUnstorableSettings()
 }
 
 // applyNodeDefaults fills the node settings whose zero value would point the
@@ -132,27 +144,36 @@ func applyNodeDefaults() {
 	}
 }
 
+// Update applies fn to the live settings and saves them to app.ini. When the
+// document cannot be stored, nothing is written and the live settings are
+// rolled back, so a refused change never stays in effect unsaved: neither a
+// value fn set nor a change that a value stored in app.ini itself keeps from
+// being written.
 func Update(fn func()) (err error) {
 	settingsMu.Lock()
 	defer settingsMu.Unlock()
 
+	snapshot := snapshotSettings()
 	fn()
 
-	return saveLocked()
+	err = saveLocked(snapshot)
+	if IsUnstorableValue(err) {
+		snapshot.restore()
+	}
+	return
 }
 
 func Save() (err error) {
 	settingsMu.Lock()
 	defer settingsMu.Unlock()
 
-	return saveLocked()
+	return saveLocked(nil)
 }
 
-func saveLocked() (err error) {
-	// "fix" unable to save empty slice
-	if len(CertSettings.RecursiveNameservers) == 0 {
-		settings.Conf.Section("cert").Key("RecursiveNameservers").SetValue("")
-	}
+// saveLocked writes the live settings to app.ini. previous holds the settings
+// from before the change being saved, or is nil when none was made.
+func saveLocked(previous *settingsSnapshot) (err error) {
+	clearEmptyListKeys(settings.Conf)
 
 	settings.ReflectFrom("app", settings.AppSettings)
 	settings.ReflectFrom("server", settings.ServerSettings)
@@ -163,8 +184,28 @@ func saveLocked() (err error) {
 		settings.ReflectFrom(name, ptr)
 	}
 
+	if keys := unstorableKeys(settings.Conf); len(keys) > 0 {
+		var before *ini.File
+		if previous != nil {
+			before = previous.document()
+		}
+		for _, key := range keys {
+			if changedSince(before, settings.Conf, key) {
+				discardConfChanges()
+				return unstorableValueError(key)
+			}
+		}
+		// None of them was set by this change; see keepStoredValues.
+		restoreLive := keepStoredValues(settings.Conf, keys)
+		defer restoreLive()
+	}
+
 	err = saveConfAtomically(settings.Conf, settings.ConfPath)
 	if err != nil {
+		if IsUnstorableValue(err) {
+			// app.ini itself stores a value it cannot write back.
+			discardConfChanges()
+		}
 		return
 	}
 
@@ -203,21 +244,89 @@ func saveLocked() (err error) {
 	return
 }
 
+// discardConfChanges reloads the ini document from app.ini, dropping the values
+// just reflected into it. If app.ini cannot be read, the current document is
+// kept rather than left nil; the next save reflects every setting into it
+// again anyway.
+func discardConfChanges() {
+	current := settings.Conf
+	if err := settings.Reload(); err != nil {
+		settings.Conf = current
+		logger.Error("Reload app.ini: ", err)
+	}
+}
+
+// saveConfAtomically is the only writer of app.ini; cosy's settings.Save
+// writes the file world-readable and must not be used.
 func saveConfAtomically(conf *ini.File, confPath string) (err error) {
-	tmpPath := confPath + ".tmp"
-
-	err = conf.SaveTo(tmpPath)
+	content, err := encodeConf(conf)
 	if err != nil {
 		return
 	}
 
-	err = os.Rename(tmpPath, confPath)
+	// app.ini holds the JWT, crypto and node secrets, so only the user Nginx
+	// UI runs as may read it. CreateTemp opens a new file exclusively with
+	// mode 0600, so the content is never readable by others, and a save from
+	// another process cannot write into the same temp file.
+	f, err := os.CreateTemp(filepath.Dir(confPath), "."+filepath.Base(confPath)+".*.tmp")
 	if err != nil {
-		_ = os.Remove(tmpPath)
+		return
+	}
+	tmpPath := f.Name()
+	defer func() {
+		if err != nil {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err = f.Write(content); err != nil {
+		_ = f.Close()
 		return
 	}
 
-	return
+	if err = f.Sync(); err != nil {
+		_ = f.Close()
+		return
+	}
+
+	if err = f.Close(); err != nil {
+		return
+	}
+
+	return os.Rename(tmpPath, confPath)
+}
+
+// restrictConfFileAccess removes group and other access from an existing
+// app.ini, which earlier versions wrote world-readable, following a symlink to
+// its target. It also removes the app.ini.tmp an interrupted save of those
+// versions could leave behind. A file that cannot be changed, such as one
+// owned by another user or on a read-only mount, is left as it is with a
+// warning. Windows has no such permission bits.
+func restrictConfFileAccess(confPath string) {
+	legacyTmpPath := confPath + ".tmp"
+	if _, err := os.Lstat(legacyTmpPath); err == nil {
+		if err := os.Remove(legacyTmpPath); err != nil {
+			logger.Warnf("Failed to remove %s: %v", legacyTmpPath, err)
+		}
+	}
+
+	if runtime.GOOS == "windows" {
+		return
+	}
+
+	info, err := os.Stat(confPath)
+	if err != nil || !info.Mode().IsRegular() {
+		return
+	}
+
+	perm := info.Mode().Perm()
+	if perm&0o077 == 0 {
+		return
+	}
+
+	if err := os.Chmod(confPath, perm&^0o077); err != nil {
+		logger.Warnf("Failed to restrict the permissions of %s to the owner: %v", confPath, err)
+	}
 }
 
 func parseEnv(ptr interface{}, prefix string) {

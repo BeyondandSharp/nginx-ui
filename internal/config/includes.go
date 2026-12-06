@@ -14,7 +14,12 @@ import (
 const (
 	maxConfigIncludeDepth = 16
 	maxConfigIncludeFiles = 1024
+	// maxConfigIncludeBytes bounds what one validation reads in all, the
+	// edited file and every file it includes together.
 	maxConfigIncludeBytes = 64 << 20
+	// maxConfigIncludeFileBytes bounds one included file. mime.types and
+	// generated maps or blocklists stay far below it.
+	maxConfigIncludeFileBytes = 16 << 20
 )
 
 type configIncludeValidator struct {
@@ -32,7 +37,9 @@ type configIncludeValidator struct {
 // validateConfigIncludes applies the directive policy to existing include
 // targets as well as the edited file. Relative includes use Nginx's main config
 // prefix, not the directory of the file containing the include. Globs with no
-// matches remain valid, and safe system snippets outside the conf root work.
+// matches remain valid. An include outside the conf root and the trusted
+// system directories is restricted on its own, before any file it matches is
+// read; see nginxPathPolicy.includeStaysInTrustedDirs.
 func validateConfigIncludes(path string, content []byte, opts validateOptions) error {
 	validator := configIncludeValidator{
 		base:    includeBasePath(),
@@ -63,7 +70,7 @@ func canonicalIncludePath(path string) string {
 
 func (validator *configIncludeValidator) validate(path string, content []byte, depth int) error {
 	if depth > maxConfigIncludeDepth || validator.files >= maxConfigIncludeFiles || validator.bytes+len(content) > maxConfigIncludeBytes {
-		return fmt.Errorf("nginx include validation limit exceeded")
+		return cosy.WrapErrorWithParams(ErrConfigIncludeLimitExceeded, validator.fileName(path, depth))
 	}
 	canonical := canonicalIncludePath(path)
 	if validator.active[canonical] {
@@ -95,16 +102,9 @@ func (validator *configIncludeValidator) validate(path string, content []byte, d
 			return fmt.Errorf("resolve nginx include %s: %w", pattern, err)
 		}
 		for _, match := range matches {
-			info, err := nginx.Stat(match)
+			included, err := readIncludedFile(match, maxConfigIncludeBytes-validator.bytes)
 			if err != nil {
-				return fmt.Errorf("stat nginx include %s: %w", match, err)
-			}
-			if info.Size() > int64(maxConfigIncludeBytes-validator.bytes) {
-				return fmt.Errorf("nginx include validation limit exceeded")
-			}
-			included, err := nginx.ReadFile(match)
-			if err != nil {
-				return fmt.Errorf("read nginx include %s: %w", match, err)
+				return validator.includeReadError(match, err)
 			}
 			if err = validator.validate(match, included, depth+1); err != nil {
 				return err
@@ -116,6 +116,54 @@ func (validator *configIncludeValidator) validate(path string, content []byte, d
 	}
 	validator.visited[canonical] = true
 	return nil
+}
+
+// readIncludedFile reads one file an include matched, refusing it unread
+// unless it is a regular file within both maxConfigIncludeFileBytes and
+// budget, the bytes the validation may still read. A path in /proc, /sys or
+// /dev, as written or once resolved, fails with errProcessRelativePath
+// before anything is opened: such files report a size they do not hold,
+// block, or never end, and nginx-ui reading them in its own process says
+// nothing about what nginx would read. The include policy already
+// restricts these paths for a save without the step-up; this keeps the
+// step-up save, the restricted directive scan and the prefetch walk from
+// reading them too.
+func readIncludedFile(path string, budget int) ([]byte, error) {
+	if isWrittenProcessRelativePath(path) {
+		return nil, errProcessRelativePath
+	}
+	resolved, err := nginx.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
+	}
+	if isResolvedProcessRelativePath(resolved) {
+		return nil, errProcessRelativePath
+	}
+	return nginx.ReadRegularFile(path, int64(min(maxConfigIncludeFileBytes, budget)))
+}
+
+// includeReadError reports why an included file was not read, naming it
+// the way includedFileName does.
+func (validator *configIncludeValidator) includeReadError(path string, err error) error {
+	name := validator.includedFileName(path)
+	switch {
+	case errors.Is(err, errProcessRelativePath):
+		return cosy.WrapErrorWithParams(ErrPathIsProcessRelative, name)
+	case errors.Is(err, nginx.ErrNotRegularFile):
+		return cosy.WrapErrorWithParams(ErrConfigIncludeNotRegularFile, name)
+	case errors.Is(err, nginx.ErrFileTooLarge):
+		return cosy.WrapErrorWithParams(ErrConfigIncludeLimitExceeded, name)
+	}
+	return fmt.Errorf("read nginx include %s: %w", path, err)
+}
+
+// fileName is the name a file at depth is reported under: the edited file
+// by its own path, an included one as includedFileName names it.
+func (validator *configIncludeValidator) fileName(path string, depth int) string {
+	if depth == 0 {
+		return path
+	}
+	return validator.includedFileName(path)
 }
 
 // validateContent applies the content policy to one file and names that file
@@ -143,10 +191,7 @@ func (validator *configIncludeValidator) validateContent(path string, content []
 	// included file is named the way includedDirectiveError names it, so the
 	// confirmation an administrator sees never reveals a path outside the
 	// config directory either.
-	name := path
-	if depth > 0 {
-		name = validator.includedFileName(path)
-	}
+	name := validator.fileName(path, depth)
 
 	if validator.opts.found != nil {
 		for index := range found {
@@ -184,12 +229,21 @@ func (validator *configIncludeValidator) includedDirectiveError(path string, err
 	if !ok || len(cErr.Params) == 0 {
 		return err
 	}
-	wantErr, ok := errors.AsType[*cosy.Error](ErrConfigDirectiveNotAllowed)
-	if !ok || cErr.Scope != wantErr.Scope || cErr.Code != wantErr.Code {
+	// A write path outside nginx's log and temp directories is reported
+	// like any other restricted directive of an included file, by directive
+	// only, so the error never echoes what a file outside the config
+	// directory holds.
+	if !isCosyErrorCode(cErr, ErrConfigDirectiveNotAllowed) && !isCosyErrorCode(cErr, ErrConfigWritePathNotAllowed) {
 		return err
 	}
 
 	return cosy.WrapErrorWithParams(ErrIncludedDirectiveNotAllowed, validator.includedFileName(path), cErr.Params[0])
+}
+
+// isCosyErrorCode reports whether got is the cosy error want.
+func isCosyErrorCode(got *cosy.Error, want error) bool {
+	wantErr, ok := errors.AsType[*cosy.Error](want)
+	return ok && got.Scope == wantErr.Scope && got.Code == wantErr.Code
 }
 
 // includedFileName is the name an included file is reported under: its own
@@ -226,7 +280,10 @@ type includeWalker struct {
 	active map[string]bool
 	bytes  int
 	files  int
-	visit  func(statement []string, depth int)
+	// blocks holds the directives of the blocks that are open at the
+	// statement being read, outermost first, across the files of the walk.
+	blocks []string
+	opts   IncludeWalk
 }
 
 // VisitStatementsWithIncludes calls visit for every statement of a
@@ -236,10 +293,40 @@ type includeWalker struct {
 // path may be empty when content is not saved yet.
 //
 // The walk never fails: includes built from variables, globs without matches,
-// and files that cannot be read are skipped, and expansion stops at include
-// cycles and at the limits the include validation applies.
+// and files that cannot be read or that readIncludedFile refuses are skipped,
+// and expansion stops at include cycles and at the limits the include
+// validation applies.
 func VisitStatementsWithIncludes(path string, content []byte, visit func(statement []string, depth int)) {
-	walker := includeWalker{base: includeBasePath(), active: make(map[string]bool), visit: visit}
+	IncludeWalk{Visit: func(statement []string, _ string, depth int) { visit(statement, depth) }}.Run(path, content)
+}
+
+// IncludeWalk is VisitStatementsWithIncludes for a caller that needs the
+// block a statement is in, or that follows only some of the included files.
+type IncludeWalk struct {
+	// Visit is called for every statement, as VisitStatementsWithIncludes
+	// calls its visit. block is the directive of the innermost block the
+	// statement is in, as written, and "" outside every block. The statements
+	// of an included file are in the block their include is in.
+	Visit func(statement []string, block string, depth int)
+	// Allow, when set, is asked about every file an include matches before
+	// the file is read. It returns the path to read the file by, which lets
+	// it hand back the path it checked, such as the one with symbolic links
+	// resolved, so that the file read is the file it allowed; false skips
+	// the file.
+	Allow func(path string) (read string, ok bool)
+	// AllowDir, when set, is asked about every directory a glob in an
+	// include would list, before it is listed. A directory it refuses is not
+	// listed and matches nothing.
+	AllowDir func(dir string) bool
+	// Follow, when set, is asked about the block of every include, as
+	// Visit receives it, and only the includes it accepts are followed.
+	Follow func(block string) bool
+}
+
+// Run walks content, the configuration at path, as
+// VisitStatementsWithIncludes does.
+func (walk IncludeWalk) Run(path string, content []byte) {
+	walker := includeWalker{base: includeBasePath(), active: make(map[string]bool), opts: walk}
 	walker.walk(path, content, 0)
 }
 
@@ -255,13 +342,38 @@ func (walker *includeWalker) walk(path string, content []byte, depth int) {
 	walker.files++
 	walker.bytes += len(content)
 
-	_ = visitConfigStatementsAsNginx(content, func(statement []string) error {
-		if len(statement) == 0 {
-			return nil
+	// Nginx reads a file as a whole, so a file closes only the blocks it
+	// opened and leaves none of them open for the file that includes it.
+	opened := len(walker.blocks)
+	defer func() { walker.blocks = walker.blocks[:opened] }()
+
+	_ = visitConfigBlocksAsNginx(content, func(statement []string, terminator rune) error {
+		if len(statement) > 0 {
+			block := ""
+			if len(walker.blocks) > 0 {
+				block = walker.blocks[len(walker.blocks)-1]
+			}
+			walker.opts.Visit(statement, block, depth)
+			if len(statement) == 2 && strings.EqualFold(statement[0], "include") && depth < maxConfigIncludeDepth &&
+				(walker.opts.Follow == nil || walker.opts.Follow(block)) {
+				walker.include(statement[1], depth+1)
+			}
 		}
-		walker.visit(statement, depth)
-		if len(statement) == 2 && strings.EqualFold(statement[0], "include") && depth < maxConfigIncludeDepth {
-			walker.include(statement[1], depth+1)
+		switch terminator {
+		case '{':
+			// The body of a *_by_lua_block is skipped with its closing
+			// brace, so that block is never seen open.
+			if !isLuaBlockDirective(statement) {
+				directive := ""
+				if len(statement) > 0 {
+					directive = statement[0]
+				}
+				walker.blocks = append(walker.blocks, directive)
+			}
+		case '}':
+			if len(walker.blocks) > opened {
+				walker.blocks = walker.blocks[:len(walker.blocks)-1]
+			}
 		}
 		return nil
 	})
@@ -271,7 +383,7 @@ func (walker *includeWalker) include(pattern string, depth int) {
 	if strings.Contains(pattern, "$") {
 		return
 	}
-	matches, err := resolveIncludePattern(includeFullPath(walker.base, pattern))
+	matches, err := resolveIncludePatternWithin(includeFullPath(walker.base, pattern), walker.opts.AllowDir)
 	if err != nil {
 		return
 	}
@@ -279,12 +391,14 @@ func (walker *includeWalker) include(pattern string, depth int) {
 		if walker.files >= maxConfigIncludeFiles {
 			return
 		}
-		info, err := nginx.Stat(match)
-		if err != nil || info.IsDir() || info.Size() > int64(maxConfigIncludeBytes-walker.bytes) {
-			continue
+		if walker.opts.Allow != nil {
+			var ok bool
+			if match, ok = walker.opts.Allow(match); !ok {
+				continue
+			}
 		}
-		included, err := nginx.ReadFile(match)
-		if err != nil || walker.bytes+len(included) > maxConfigIncludeBytes {
+		included, err := readIncludedFile(match, maxConfigIncludeBytes-walker.bytes)
+		if err != nil {
 			continue
 		}
 		walker.walk(match, included, depth)

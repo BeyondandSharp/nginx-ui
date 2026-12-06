@@ -154,6 +154,7 @@ var pluginManagementRoutes = []struct{ method, path string }{
 	{http.MethodPost, "/api/plugins/demo/disable"},
 	{http.MethodPost, "/api/plugins/demo/channel"},
 	{http.MethodPost, "/api/plugins/demo/settings"},
+	{http.MethodPost, "/api/plugins/demo/settings/test"},
 	{http.MethodDelete, "/api/plugins/demo"},
 	{http.MethodPost, "/api/plugins/demo/sync"},
 	{http.MethodPost, "/api/plugins/demo/sync_policy"},
@@ -184,9 +185,11 @@ func TestProxyRefusesPluginManagementWithoutStepUp(t *testing.T) {
 	}
 }
 
-// A stepped-up administrator, an administrator without a second factor and
-// an api:write token still manage plugins on a child node: the controller
-// forwards the request, and the child runs the handler for its node principal.
+// A stepped-up administrator and an administrator without a second factor
+// still manage plugins on a child node: the controller forwards the request,
+// and the child runs the handler for its node principal. An api:write token
+// is no longer forwarded to the install routes, see
+// TestProxyRefusesServiceTokenPluginInstallRelay.
 func TestProxyForwardsPluginManagementForAuthorizedCallers(t *testing.T) {
 	f := setupPluginProxyFixture(t)
 	for _, tc := range []struct {
@@ -196,7 +199,6 @@ func TestProxyForwardsPluginManagementForAuthorizedCallers(t *testing.T) {
 	}{
 		{"stepped-up administrator", func() string { return f.mfaJWT }, true},
 		{"administrator without second factor", func() string { return f.plainJWT }, false},
-		{"write service token", func() string { return f.writeToken }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			res := f.send(http.MethodPost, "/api/plugins", tc.token(), true, tc.steppedUp)

@@ -99,7 +99,7 @@ registerPlugin('io.github.example.myplugin', defineNginxUIPlugin({
 | `http` | 存取外掛自己的 [HTTP 介面](./http.md)的 HTTP 用戶端，基礎路徑為 `./api/plugins/<外掛 ID>/http`。回傳完整的回應。 |
 | `wsUrl(path)` | 連線到外掛 HTTP 介面下 `path` 的 WebSocket 網址，包含 Nginx UI 接受連線所需的資訊。選用。 |
 | `loadChunk(name)` | 載入已宣告的[分塊](#chunks)。選用。 |
-| `coreHttp` | Nginx UI REST API 的用戶端，需要 `core_api` 權限。回傳回應本文。 |
+| `coreHttp` | Nginx UI REST API 的用戶端，回傳回應本文。需要 `core_api` 權限：沒有該權限時，目前呼叫仍可用但會輸出棄用警告，之後的版本會拒絕這些呼叫，參見[瀏覽器中的權限](./permissions.md#permissions-in-the-browser)。請用它代替已棄用的 `window.NginxUI.shared.http`。 |
 | `manifest` | 外掛的清單。 |
 | `host` | 唯讀的 `{ theme, locale, nodeId, username }`。 |
 
@@ -119,9 +119,56 @@ const socket = registry.wsUrl ? new WebSocket(registry.wsUrl('/events')) : undef
 
 `registerSettingsPanel(component)` 用你自己的元件取代根據 `settings_schema` 產生的表單。元件會收到目前值 `settings`，以及 `save(settings)`，後者儲存新值並把它們傳給進程。
 
+已儲存的機密永遠不會到達面板。Nginx UI 在回應瀏覽器之前，會把 `settings_schema` 中宣告為 `secret` 的每個欄位的值取代為預留位置內容 `__NGINX_UI_REDACTED__`，`settings` 中對應的就是這個值。既沒有已儲存的值、也沒有 `default` 的機密保持為空或不出現。
+
+只有這項宣告才會把一個值標記為機密。即使面板取代了表單，也請在清單中保留 `settings_schema`：其他型別的欄位會按儲存的原樣到達瀏覽器，沒有 `settings_schema` 的外掛的每個值也是如此。
+
+`save(settings)` 根據收到的值處理 `secret` 欄位：
+
+| 值 | Nginx UI 儲存的內容 |
+| --- | --- |
+| `__NGINX_UI_REDACTED__` | 它已儲存的機密。沒有已儲存的機密時，什麼也不儲存。 |
+| 省略該鍵 | 它已儲存的值。任何型別的欄位都是如此。 |
+| `""` | 空字串，也就是清除機密。 |
+| 其他任何字串 | 該字串，作為新的機密。 |
+
+如果儲存後某個 `required` 欄位沒有值，儲存會失敗，並且不儲存任何內容：它被傳送為 `""` 或空清單，或者在沒有已儲存的值時被省略或以預留位置內容傳送。`default` 不算作值。如果儲存透過預留位置內容或省略鍵保留了已儲存的機密，而該機密的 `bound_to` 列出的某個設定項被修改了，儲存也會失敗；Nginx UI 會顯示一個指出該機密和設定項的錯誤，使用者需要重新輸入這個機密，參見[儲存會保留哪些機密](./lifecycle.md#which-secrets-a-save-keeps)。Nginx UI 只儲存 `settings_schema` 宣告的鍵，其餘的鍵會被捨棄。以上規則都不適用於沒有 `settings_schema` 的外掛：`save` 會原樣儲存收到的值，因此省略的鍵會被刪除。儲存之後，`settings` 重新變為已儲存的值，機密照舊被取代，執行中的進程則透過 [`plugin.configure`](./lifecycle.md#settings) 收到真實的值。
+
+`save` 在值儲存後完成。儲存失敗時，它以一個 `Error` 拒絕，其 `message` 說明失敗的原因。Nginx UI 已經在面板上方顯示了這段文字（使用者關閉了雙因素驗證提示時除外），因此面板不需要再顯示一遍。如果儲存因機密綁定的設定項被修改而被拒絕，該錯誤的 `field` 會指出這個機密，面板可以據此請使用者重新輸入。即使面板沒有其他要處理的，也請捕捉這個拒絕，否則瀏覽器會把它記錄為未處理的拒絕。在較舊的 Nginx UI 上，即使儲存失敗，`save` 也會完成。
+
+因此，值為預留位置內容的欄位應顯示為已設定，絕不要把它當作可讀的文字顯示；除非使用者輸入了新的機密，否則把預留位置內容原樣傳回。預留位置內容只對 `save` 有意義，並且只在宣告為 `secret` 的欄位中有意義：其他型別的欄位會把它當作文字儲存。面板發往外掛自己的 [HTTP 介面](./http.md)的請求，其請求本文會被 Nginx UI 原樣轉發，因此外掛在那裡收到的預留位置內容只是一個普通字串，參見[使用已儲存的機密](./permissions.md#using-a-stored-secret)。
+
+儲存要通過與安裝或啟用外掛相同的檢查。已登入的帳號啟用了雙因素驗證（一次性密碼或 Passkey）時，儲存需要安全工作階段：頁面沒有有效的安全工作階段時，Nginx UI 會要求完成雙因素驗證，然後重新傳送這次儲存。沒有啟用雙因素驗證的帳號不會被要求驗證，具有 `api:write` 範圍的服務權杖以及向節點同步設定的叢集控制端也不會。不要把已儲存的值當作有人通過了雙因素驗證的證明。公開展示拒絕一切儲存。
+
+清單宣告了 `settings_schema.test` 時，元件還會收到 `test(settings)`。它請求進程[測試這些設定](./lifecycle.md#testing-settings)但不儲存，並以 `{ ok, message, field? }` 完成。它從不拒絕：呼叫失敗、測試被拒絕或外掛出錯，都會以 `ok: false` 完成。把 `settings` 中的機密保留為預留位置內容，即可用已儲存的機密測試。如果測試因機密綁定的設定項被修改而被拒絕，`field` 會指出該機密，面板可以據此請使用者重新輸入。清單沒有宣告測試或 Nginx UI 版本較舊時，`test` 為 `undefined`，所以顯示「測試」按鈕前要先檢查它：
+
+```vue
+<script setup lang="ts">
+import type { SettingsPanelProps } from '@nginxui/plugin-sdk'
+import { ref } from 'vue'
+
+const props = defineProps<SettingsPanelProps>()
+const result = ref<string>()
+
+async function runTest() {
+  const outcome = await props.test!({ ...props.settings })
+  result.value = outcome.ok ? 'Connected' : outcome.message
+}
+</script>
+
+<template>
+  <button v-if="props.test" @click="runTest">Test</button>
+  <p v-if="result">{{ result }}</p>
+</template>
+```
+
+不要自己新增用已儲存機密做測試的 HTTP 介面，原因參見[測試設定](./lifecycle.md#testing-settings)。
+
 ### 宿主對話框 {#host-dialogs}
 
 `window.NginxUI.shared.ui` 提供了瀏覽器套件可以重複使用的 Nginx UI 對話框。`openDnsCredentialEditor()` 開啟 DNS 認證編輯器，回傳新建的認證，使用者取消時回傳 `undefined`。呼叫前請先檢查該成員是否存在。
+
+`listDnsCredentials()` 以 `{ id, name, code, provider?, provider_code? }` 的形式回傳目前所選節點上儲存的全部 DNS 認證，讀取清單失敗時會被拒絕。它從不回傳認證的設定或金鑰，也不需要任何權限，因此 DNS-01 表單不需要 `core_api` 就能列出已儲存的認證。
 
 ## 分塊 {#chunks}
 

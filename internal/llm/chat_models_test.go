@@ -76,6 +76,43 @@ func TestSaveChatModelsReplacesTheListInOrder(t *testing.T) {
 	assert.Equal(t, "high", models[0].ThinkingParams[ThinkingHigh]["reasoning_effort"])
 }
 
+func TestSaveChatModelsAcceptsTheMiniMaxPresets(t *testing.T) {
+	useChatModelDB(t, "MiniMax-M3")
+
+	require.NoError(t, SaveChatModels([]model.LLMModel{
+		{Name: "MiniMax-M3.1-Flash", ThinkingPreset: "minimax_flash"},
+		{Name: "MiniMax-M3", ThinkingPreset: "minimax_m3"},
+	}))
+}
+
+func TestMiniMaxM4ChatRequestOptions(t *testing.T) {
+	useChatModelDB(t, "MiniMax-M3.1-Flash")
+	const modelName = "MiniMax-M4"
+	levels := []string{"low", "medium", "high", "xhigh", "max"}
+	params := model.LLMThinkingParams{}
+	for _, level := range levels {
+		params[level] = map[string]any{
+			"thinking":         map[string]any{"type": "adaptive"},
+			"reasoning_effort": level,
+		}
+	}
+	require.NoError(t, SaveChatModels([]model.LLMModel{
+		{Name: modelName, ThinkingPreset: "minimax_m4", ThinkingParams: params},
+	}))
+
+	for _, level := range levels {
+		name, extra, err := ChatRequestOptions(modelName, level)
+		require.NoError(t, err)
+		assert.Equal(t, modelName, name)
+		assert.Equal(t, params[level], extra)
+	}
+	_, extra, err := ChatRequestOptions(modelName, "")
+	require.NoError(t, err)
+	assert.Nil(t, extra)
+	_, _, err = ChatRequestOptions(modelName, ThinkingOff)
+	requireCosyCode(t, err, ErrThinkingLevelNotConfigured)
+}
+
 func TestSaveChatModelsRejectsInvalidLists(t *testing.T) {
 	useChatModelDB(t, "gpt-5")
 

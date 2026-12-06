@@ -8,7 +8,7 @@ import Dns01PluginNotice from '@/components/Dns01PluginNotice'
 import PluginSlot from '@/components/PluginSlot'
 import { useDns01Plugin } from '@/composables/useDns01Plugin'
 import { useMainNodeDns01 } from '@/composables/useMainNodeDns01'
-import { PrivateKeyTypeEnum, PrivateKeyTypeList } from '@/constants'
+import { DefaultAutoCertKeyType, PrivateKeyTypeList } from '@/constants'
 import { isIPAddress } from '@/utils/certificate'
 import { challengeMethodForNode, verifyOnForNode } from '@/views/certificate/agentNode'
 import ACMEUserSelector from '@/views/certificate/components/ACMEUserSelector.vue'
@@ -133,8 +133,10 @@ const cardStyles = {
 }
 
 onMounted(() => {
-  if (!data.value.key_type)
-    data.value.key_type = PrivateKeyTypeEnum.P256
+  // Only a new certificate gets the default. An existing record keeps what it
+  // stores, so opening and saving it never changes the key used on renewal.
+  if (!props.existing && !data.value.key_type)
+    data.value.key_type = DefaultAutoCertKeyType
 
   if (props.forceDnsChallenge)
     data.value.challenge_method = AutoCertChallengeMethod.dns01

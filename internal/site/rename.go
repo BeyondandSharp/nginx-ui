@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/0xJacky/Nginx-UI/internal/config"
+	"github.com/0xJacky/Nginx-UI/internal/event"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/internal/notification"
@@ -38,6 +39,13 @@ func Rename(ctx context.Context, oldName string, newName string, opts ...MutateO
 	err = config.ValidateConfigFilename(newPath)
 	if err != nil {
 		return
+	}
+	// Neither end of the rename may lie in the nginx modules directory or
+	// hold it.
+	for _, path := range []string{oldPath, newPath} {
+		if err = config.ValidateConfigWritePath(path); err != nil {
+			return
+		}
 	}
 
 	// check if dst file exists, do not rename
@@ -132,6 +140,7 @@ func Rename(ctx context.Context, oldName string, newName string, opts ...MutateO
 	})
 
 	startSync(func() { syncRename(ctx, oldName, newName) })
+	event.PublishSiteRenamed(oldName, newName)
 
 	return
 }
