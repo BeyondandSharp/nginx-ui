@@ -7,10 +7,9 @@
 # "is this tag releasable?" check. Exit 0 = publish, non-zero = refuse
 # (a repository variable RELEASE_PRECHECK_OVERRIDE=pass can bypass it).
 #
-# nginx-ui keeps the version in three places (app/package.json,
-# charts/nginx-ui/Chart.yaml and app/src/version.json); they must all agree
+# nginx-ui keeps the version in one place, app/src/version.json; it must agree
 # with the tag, otherwise the Release and the published images would advertise
-# different versions.
+# different versions. scripts/sync-version.sh copies it into the Helm chart.
 set -eu
 
 cd "${GITHUB_WORKSPACE:-$(pwd)}"
@@ -54,41 +53,9 @@ else
   warn "RELEASE_SHA is not set; skipping HEAD check"
 fi
 
-# 3. Every version file in the tagged tree must advertise the release version.
-#    Values are extracted with sed so the hook needs no node/jq at runtime.
-
-# app/package.json — the first "version" field of the root object.
-if [ -f app/package.json ]; then
-  actual=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' app/package.json | head -n 1)
-  if [ "$actual" = "$version" ]; then
-    ok "app/package.json version = $actual"
-  else
-    err "app/package.json version is '${actual:-<not found>}', expected '$version'"
-  fi
-else
-  err "missing app/package.json"
-fi
-
-# charts/nginx-ui/Chart.yaml — both the chart version and appVersion.
-if [ -f charts/nginx-ui/Chart.yaml ]; then
-  chart_version=$(sed -n 's/^version:[[:space:]]*//p' charts/nginx-ui/Chart.yaml | head -n 1 | tr -d "\"'")
-  if [ "$chart_version" = "$version" ]; then
-    ok "charts/nginx-ui/Chart.yaml version = $chart_version"
-  else
-    err "charts/nginx-ui/Chart.yaml version is '${chart_version:-<not found>}', expected '$version'"
-  fi
-
-  chart_appversion=$(sed -n 's/^appVersion:[[:space:]]*//p' charts/nginx-ui/Chart.yaml | head -n 1 | tr -d "\"'")
-  if [ "$chart_appversion" = "$version" ]; then
-    ok "charts/nginx-ui/Chart.yaml appVersion = $chart_appversion"
-  else
-    err "charts/nginx-ui/Chart.yaml appVersion is '${chart_appversion:-<not found>}', expected '$version'"
-  fi
-else
-  err "missing charts/nginx-ui/Chart.yaml"
-fi
-
-# app/src/version.json — the first "version" field of the root object.
+# 3. The version has a single source of truth, app/src/version.json, and it
+#    must advertise the release version. The value is extracted with sed so the
+#    hook needs no node/jq at runtime.
 if [ -f app/src/version.json ]; then
   actual=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' app/src/version.json | head -n 1)
   if [ "$actual" = "$version" ]; then

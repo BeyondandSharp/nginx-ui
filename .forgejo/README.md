@@ -65,9 +65,9 @@ workflows.
 ## Release hooks
 
 - `release/preflight.sh` refuses a tag whose version does not match
-  `app/package.json`, `charts/nginx-ui/Chart.yaml` and `app/src/version.json`,
-  whose HEAD is not the tagged commit, or whose tree lacks the files the
-  images and the assets are built from.
+  `app/src/version.json` (the only place the version is set), whose HEAD is
+  not the tagged commit, or whose tree lacks the files the images and the
+  assets are built from.
 - `release/prepare.sh` builds the assets: `app-dist.tar.gz`,
   `nginx-ui-<NAME>.tar.gz` (plus `.digest`, Windows also `.zip`) for the
   targets of the upstream workflow, the standalone agent for `linux/amd64` and

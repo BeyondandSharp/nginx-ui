@@ -44,22 +44,18 @@ else
     done
 fi
 
-# Cross-platform compatible sed command
-if [[ "$OSTYPE" == "darwin"* ]]; then
-    sed -i '' "s/\"version\": \".*\"/\"version\": \"${VERSION#v}\"/" app/package.json
-else
-    sed -i "s/\"version\": \".*\"/\"version\": \"${VERSION#v}\"/" app/package.json
-fi
-echo "Updated package.json to version ${VERSION#v}"
+# The version lives in a single file. The frontend reads it, the backend embeds
+# it through cmd/version/generate.go, and the release preflight compares it
+# with the tag.
+version_file="app/src/version.json"
+tmp_file="${version_file}.tmp.$$"
+sed "s/\"version\"[[:space:]]*:[[:space:]]*\"[^\"]*\"/\"version\": \"${VERSION#v}\"/" "$version_file" > "$tmp_file"
+mv "$tmp_file" "$version_file"
+echo "Updated $version_file to version ${VERSION#v}"
 
 # The Helm chart pulls the image tagged with its appVersion by default, so the
-# chart follows every release.
-if [[ "$OSTYPE" == "darwin"* ]]; then
-    sed -i '' -e "s/^version: .*/version: ${VERSION#v}/" -e "s/^appVersion: .*/appVersion: \"${VERSION#v}\"/" charts/nginx-ui/Chart.yaml
-else
-    sed -i -e "s/^version: .*/version: ${VERSION#v}/" -e "s/^appVersion: .*/appVersion: \"${VERSION#v}\"/" charts/nginx-ui/Chart.yaml
-fi
-echo "Updated charts/nginx-ui/Chart.yaml to version ${VERSION#v}"
+# chart follows every release; it is derived, not set by hand.
+bash "$(dirname "$0")/scripts/sync-version.sh"
 
 # Build app
 echo "Building app..."

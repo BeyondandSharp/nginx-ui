@@ -1,7 +1,6 @@
 {
   "name": "nginx-ui-app-next",
   "type": "module",
-  "version": "3.0.9",
   "scripts": {
     "test": "bun test --isolate tests",
     "dev": "vite --host",
