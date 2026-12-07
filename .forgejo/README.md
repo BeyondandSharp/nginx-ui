@@ -36,7 +36,7 @@ trigger list of the promote entries (see `RELEASE_BRANCHES`).
 | `RELEASE_BRANCHES` | `dev` | tags on `dev` are skipped unless `dev` is allowed; the two promote entries also need `dev` in their `branches:` list |
 | `RELEASE_TO_GITHUB`, `RELEASE_ASSETS_TO_GITHUB` | `false` | publish on Forgejo only |
 | `RELEASE_JOB_PACKAGES` | `zip gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 gcc-mingw-w64-i686 g++-mingw-w64-i686` | Windows cross compilers; `prepare.sh` installs them through `ensure-tools` when they are missing |
-| `DOCKER_MAX_PARALLELISM` | `2` | BuildKit runs the platforms of a variant at the same time; the runner has 2 CPUs and about 4 GB of memory, so cap it. Unset means BuildKit's own default |
+| `DOCKER_MAX_PARALLELISM` | *(unset)* | BuildKit runs the platforms of a variant at the same time; the runner has 2 CPUs and about 4 GB of memory, so the Action caps it at 2 by default. Set a positive integer to change it, `0` for no cap |
 
 ```
 DOCKER_VARIANTS: |
