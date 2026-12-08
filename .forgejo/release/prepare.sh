@@ -474,9 +474,23 @@ build_frontend() {
   # build output in app/dist/version.json carries the same values). The tagged
   # checkout must stay pristine, so keep the committed files aside and put
   # them back after the build, whether the build worked or not.
+  #
+  # The release version is the tag's version, not the tree's VERSION file: that
+  # file is the development default and may lag behind (a tree that says 4.0.0
+  # can be released as 0.1.0). Writing it here makes the frontend, the chart
+  # and the generated version strings agree with the tag; it is restored below
+  # like the other generated files.
+  version_file_backup=""
   version_source_backup=""
   package_backup=""
   chart_backup=""
+  if [ -f VERSION ]; then
+    if cp VERSION "$WORK/VERSION.before-build"; then
+      version_file_backup="$WORK/VERSION.before-build"
+    else
+      warn "could not snapshot VERSION"
+    fi
+  fi
   if [ -f app/src/version.json ]; then
     if cp app/src/version.json "$WORK/version.json.before-build"; then
       version_source_backup="$WORK/version.json.before-build"
@@ -499,9 +513,18 @@ build_frontend() {
     fi
   fi
 
+  if [ -n "$version_file_backup" ]; then
+    if ! printf '%s\n' "$VERSION" > VERSION; then
+      warn "could not write VERSION = $VERSION"
+    fi
+  fi
+
   info "building the frontend with bun run build"
   rm -rf app/dist
   if ! bun run build; then
+    if [ -n "$version_file_backup" ]; then
+      cp "$version_file_backup" VERSION || warn "could not restore VERSION"
+    fi
     if [ -n "$version_source_backup" ]; then
       cp "$version_source_backup" app/src/version.json || warn "could not restore app/src/version.json"
     fi
@@ -526,6 +549,9 @@ build_frontend() {
   fi
   if [ -n "$chart_backup" ]; then
     cp "$chart_backup" charts/nginx-ui/Chart.yaml || warn "could not restore charts/nginx-ui/Chart.yaml"
+  fi
+  if [ -n "$version_file_backup" ]; then
+    cp "$version_file_backup" VERSION || warn "could not restore VERSION"
   fi
   [ -f app/dist/index.html ] || { warn "app/dist/index.html is missing after the frontend build"; return 1; }
   [ -d app/dist/assets ] || { warn "app/dist/assets is missing after the frontend build"; return 1; }

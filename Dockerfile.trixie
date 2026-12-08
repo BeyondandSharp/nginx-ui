@@ -18,6 +18,7 @@ ARG S6_OVERLAY_VERSION=3.2.1.0
 # ---------------------------------------------------------------------------
 FROM --platform=$BUILDPLATFORM node:22-bookworm AS frontend
 ARG NPM_REGISTRY=
+ARG VERSION=
 WORKDIR /src
 
 # Keep bun in sync with the packageManager field in package.json.
@@ -43,7 +44,12 @@ RUN set -eux; \
     fi
 
 COPY app ./app
-RUN bun run build
+# The release version is the tag's version and the workflow passes it
+# as VERSION; without it the tree's VERSION file (the development
+# default) is used as it is.
+RUN set -eux; \
+    if [ -n "${VERSION}" ]; then printf '%s\n' "${VERSION}" > VERSION; fi; \
+    bun run build
 
 # ---------------------------------------------------------------------------
 # Bootstrap: a native nginx-ui that only resolves and downloads the bundled
