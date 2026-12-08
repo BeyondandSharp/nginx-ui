@@ -79,17 +79,14 @@ GitHub) follow the `HTTP_PROXY` / `HTTPS_PROXY` build arguments.
 
 ## Release hooks
 
-- The **tag** sets the release version: `release/prepare.sh` writes it into
-  `VERSION` (restoring the file afterwards), so the Release, the assets, the
-  Helm chart and the images all advertise the version of the tag. `VERSION`
-  is the development default (`scripts/sync-version.sh` copies it into
-  `app/package.json` and the chart for ordinary `dev`/`build` runs, and
-  `vite-plugin-build-id` then writes `app/src/version.json` from the package
-  version); it may lag behind the tag, so a tree that says `4.0.0` can be
-  released as `0.1.0`.
-- `release/preflight.sh` refuses a tag whose HEAD is not the tagged commit or
-  whose tree lacks the files the images and the assets are built from. A
-  `VERSION` that differs from the tag is only a warning.
+- The version is set in `VERSION` only. `scripts/sync-version.sh` copies it
+  into `app/package.json` and the Helm chart; the root `dev` and `build`
+  scripts run it first, and `vite-plugin-build-id` then writes
+  `app/src/version.json` from the package version.
+- `release/preflight.sh` refuses a tag whose version does not match the
+  `VERSION` file (the only place the version is set), whose HEAD is not the
+  tagged commit, or whose tree lacks the files the images and the assets are
+  built from.
 - `release/prepare.sh` builds the assets: `app-dist.tar.gz`,
   `nginx-ui-<NAME>.tar.gz` (plus `.digest`, Windows also `.zip`) for the
   targets of the upstream workflow, the standalone agent for `linux/amd64` and

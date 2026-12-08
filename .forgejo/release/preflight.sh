@@ -7,12 +7,10 @@
 # "is this tag releasable?" check. Exit 0 = publish, non-zero = refuse
 # (a repository variable RELEASE_PRECHECK_OVERRIDE=pass can bypass it).
 #
-# The release version comes from the tag: the Action derives RELEASE_VERSION
-# from it, and prepare.sh writes that version into the tree before building,
-# so the Release, the assets and the published images all advertise it. The
-# VERSION file is the tree's development default and may lag behind (a tree
-# that says 4.0.0 can be released as 0.1.0); scripts/sync-version.sh copies
-# whichever version is in effect into app/src/version.json and the Helm chart.
+# nginx-ui keeps the version in one place, the VERSION file; it must agree with
+# the tag, otherwise the Release and the published images would advertise
+# different versions. scripts/sync-version.sh copies it into
+# app/src/version.json and the Helm chart.
 set -eu
 
 cd "${GITHUB_WORKSPACE:-$(pwd)}"
@@ -56,15 +54,14 @@ else
   warn "RELEASE_SHA is not set; skipping HEAD check"
 fi
 
-# 3. The tree must carry a VERSION file: it is the development default, and
-#    prepare.sh overwrites it with the tag's version for the build. A tree
-#    whose VERSION differs from the tag is releasable, it just lags behind.
+# 3. The version has a single source of truth, the VERSION file, and it must
+#    advertise the release version.
 if [ -f VERSION ]; then
   actual=$(head -n 1 VERSION | tr -d '[:space:]' | sed 's/^v//')
-  if [ -n "$actual" ] && [ "$actual" = "$version" ]; then
+  if [ "$actual" = "$version" ]; then
     ok "VERSION = $actual"
   else
-    warn "VERSION is '${actual:-<empty>}'; the release is built as '$version' from the tag"
+    err "VERSION is '${actual:-<empty>}', expected '$version'"
   fi
 else
   err "missing VERSION"
