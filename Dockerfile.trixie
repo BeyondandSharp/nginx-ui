@@ -185,7 +185,7 @@ ENV NGINX_UI_WORKING_DIR=/var/run/
 # applies in the job container; a value that already names a distribution is
 # used as it is.
 RUN set -eux; \
-    if [ -n "${APT_PROXY}" ]; then \
+    if [ -n "${APT_PROXY:-}" ]; then \
         root="${APT_PROXY%/}"; \
         . /etc/os-release; \
         case "${root}" in \
