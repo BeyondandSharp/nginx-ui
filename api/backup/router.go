@@ -11,6 +11,9 @@ func InitRouter(r *gin.RouterGroup) {
 	r.GET("/backup", middleware.AuthRequired(), middleware.RequireSecureSession(), middleware.RejectInDemo(), CreateBackup)
 	// Restoring the application database also replaces interactive accounts.
 	r.POST("/restore", middleware.AuthRequired(), middleware.RequireInteractiveUser(), middleware.RequireSecureSession(), middleware.RejectInDemo(), middleware.EncryptedForm(), RestoreBackup)
+	// Restoring to nodes writes other instances and imports their records, so
+	// it needs exactly the same gates as a local restore.
+	r.POST("/backup/restore_node", middleware.AuthRequired(), middleware.RequireInteractiveUser(), middleware.RequireSecureSession(), middleware.RejectInDemo(), middleware.EncryptedForm(), RestoreToNode)
 }
 
 func InitSetupRouter(r *gin.RouterGroup) {
