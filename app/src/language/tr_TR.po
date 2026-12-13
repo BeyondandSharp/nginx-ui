@@ -14923,3 +14923,90 @@ msgstr "Bölünmüş görünüm"
 
 #~ msgid "2FA"
 #~ msgstr "İki aşamalı kimlik doğrulaması(2FA)"
+
+msgid "Failed to load the node list"
+msgstr "Düğüm listesi yüklenemedi"
+
+msgid "Enable at least one of the two actions to continue."
+msgstr "Devam etmek için iki eylemden en az birini etkinleştirin."
+
+msgid "Please select at least one node to push the nginx configuration to."
+msgstr "nginx yapılandırmasının gönderileceği en az bir düğüm seçin."
+
+msgid "Restore to node completed"
+msgstr "Düğüme geri yükleme tamamlandı"
+
+msgid "Restore to node failed"
+msgstr "Düğüme geri yükleme başarısız oldu"
+
+msgid "Restore to Node"
+msgstr "Düğüme Geri Yükle"
+
+msgid "Restore a backup onto standalone agent nodes and/or import its Nginx UI data into this controller. The nginx configuration and app.ini of this controller are not changed."
+msgstr "Bir yedeği bağımsız ajan düğümlerine geri yükleyin ve/veya Nginx UI verilerini bu denetleyiciye aktarın. Bu denetleyicinin nginx yapılandırması ve app.ini dosyası değiştirilmez."
+
+msgid "Target Nodes"
+msgstr "Hedef Düğümler"
+
+msgid "Select standalone agent nodes"
+msgstr "Bağımsız ajan düğümlerini seçin"
+
+msgid "Nodes whose agent does not support restore are not selectable: %{nodes}"
+msgstr "Ajanı geri yüklemeyi desteklemeyen düğümler seçilemez: %{nodes}"
+
+msgid "No standalone agent node is available. Register an agent node before restoring to a node."
+msgstr "Kullanılabilir bağımsız ajan düğümü yok. Düğüme geri yükleme yapmadan önce bir ajan düğümü kaydedin."
+
+msgid "Push the nginx configuration to the selected nodes"
+msgstr "nginx yapılandırmasını seçilen düğümlere gönder"
+
+msgid "The /etc/nginx directory of each selected node is replaced as a whole: files that are missing from the backup are deleted. The node is rolled back if nginx -t or the reload fails."
+msgstr "Seçilen her düğümün /etc/nginx dizini bir bütün olarak değiştirilir: yedekte bulunmayan dosyalar silinir. nginx -t veya yeniden yükleme başarısız olursa düğüm geri alınır."
+
+msgid "Import the Nginx UI data into this controller"
+msgstr "Nginx UI verilerini bu denetleyiciye aktar"
+
+msgid "Import only adds records to this controller. Existing controller records are kept: conflicting records from the backup are skipped, and encrypted values from the source instance are cleared."
+msgstr "İçe aktarma bu denetleyiciye yalnızca kayıt ekler. Denetleyicideki mevcut kayıtlar korunur: yedekle çakışan kayıtlar atlanır ve kaynak örneğin şifrelenmiş değerleri temizlenir."
+
+msgid "Start Restore to Node"
+msgstr "Düğüme Geri Yüklemeyi Başlat"
+
+msgid "Portable"
+msgstr "Taşınabilir"
+
+msgid "Current server"
+msgstr "Geçerli sunucu"
+
+msgid "Table"
+msgstr "Tablo"
+
+msgid "Inserted"
+msgstr "Eklenen"
+
+msgid "Notes"
+msgstr "Notlar"
+
+msgid "Trust level"
+msgstr "Güven düzeyi"
+
+msgid "Import into this controller"
+msgstr "Bu denetleyiciye aktar"
+
+msgid "Cleared columns"
+msgstr "Temizlenen sütunlar"
+
+msgid "Node results"
+msgstr "Düğüm sonuçları"
+
+msgid "Configuration directory"
+msgstr "Yapılandırma dizini"
+
+msgid "Excluded entries"
+msgstr "Hariç tutulan girdiler"
+
+msgid "Test output"
+msgstr "Test çıktısı"
+
+msgid "Reload output"
+msgstr "Yeniden yükleme çıktısı"

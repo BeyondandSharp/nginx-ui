@@ -13450,3 +13450,90 @@ msgstr ""
 
 msgid "Split view"
 msgstr ""
+
+msgid "Failed to load the node list"
+msgstr ""
+
+msgid "Enable at least one of the two actions to continue."
+msgstr ""
+
+msgid "Please select at least one node to push the nginx configuration to."
+msgstr ""
+
+msgid "Restore to node completed"
+msgstr ""
+
+msgid "Restore to node failed"
+msgstr ""
+
+msgid "Restore to Node"
+msgstr ""
+
+msgid "Restore a backup onto standalone agent nodes and/or import its Nginx UI data into this controller. The nginx configuration and app.ini of this controller are not changed."
+msgstr ""
+
+msgid "Target Nodes"
+msgstr ""
+
+msgid "Select standalone agent nodes"
+msgstr ""
+
+msgid "Nodes whose agent does not support restore are not selectable: %{nodes}"
+msgstr ""
+
+msgid "No standalone agent node is available. Register an agent node before restoring to a node."
+msgstr ""
+
+msgid "Push the nginx configuration to the selected nodes"
+msgstr ""
+
+msgid "The /etc/nginx directory of each selected node is replaced as a whole: files that are missing from the backup are deleted. The node is rolled back if nginx -t or the reload fails."
+msgstr ""
+
+msgid "Import the Nginx UI data into this controller"
+msgstr ""
+
+msgid "Import only adds records to this controller. Existing controller records are kept: conflicting records from the backup are skipped, and encrypted values from the source instance are cleared."
+msgstr ""
+
+msgid "Start Restore to Node"
+msgstr ""
+
+msgid "Portable"
+msgstr ""
+
+msgid "Current server"
+msgstr ""
+
+msgid "Table"
+msgstr ""
+
+msgid "Inserted"
+msgstr ""
+
+msgid "Notes"
+msgstr ""
+
+msgid "Trust level"
+msgstr ""
+
+msgid "Import into this controller"
+msgstr ""
+
+msgid "Cleared columns"
+msgstr ""
+
+msgid "Node results"
+msgstr ""
+
+msgid "Configuration directory"
+msgstr ""
+
+msgid "Excluded entries"
+msgstr ""
+
+msgid "Test output"
+msgstr ""
+
+msgid "Reload output"
+msgstr ""

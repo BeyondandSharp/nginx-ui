@@ -32,6 +32,7 @@ export const AGENT_CAPABILITIES = [
   'terminal',
   'ingress',
   'backup',
+  'restore',
   'plugins',
   'access_lists',
   'namespaces',

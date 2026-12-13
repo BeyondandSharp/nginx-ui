@@ -28,6 +28,70 @@ export interface RestoreAccessOptions {
   setupAuth?: boolean
 }
 
+/** How the manifest signature of a backup was verified. */
+export type RestoreNodeTrustLevel = 'current_server' | 'portable'
+
+/** A node-side nginx test or reload result, shaped like files/apply. */
+export interface RestoreNodeControlResult {
+  message: string
+  level: number
+}
+
+/** What importing the backup database did to one table. */
+export interface RestoreNodeImportTable {
+  table: string
+  inserted: number
+  skipped: number
+  failed: number
+  /** Why rows were skipped or failed, at most 50 entries per table. */
+  notes?: string[]
+}
+
+/** Certificate files the controller import touched. */
+export interface RestoreNodeCertFiles {
+  copied: string[]
+  skipped: string[]
+  failed: string[]
+}
+
+/** Records the backup import added to the controller database. */
+export interface RestoreNodeImportResult {
+  tables: RestoreNodeImportTable[]
+  /** "table.column" of the encrypted columns cleared by the import. */
+  cleared_columns: string[]
+  cert_files: RestoreNodeCertFiles
+}
+
+/** Result of pushing the backup nginx configuration to one node. */
+export interface RestoreNodeNodeResult {
+  node_id: number
+  name: string
+  success: boolean
+  conf_dir?: string
+  /** Archive entries skipped while extracting, such as the UI reverse proxy. */
+  excluded?: string[]
+  test?: RestoreNodeControlResult
+  reload?: RestoreNodeControlResult
+  error?: string
+}
+
+/** Response of POST /backup/restore_node. */
+export interface RestoreToNodeResponse {
+  trust_level: RestoreNodeTrustLevel
+  /** null when the import was not requested. */
+  import: RestoreNodeImportResult | null
+  /** Empty when pushing to nodes was not requested. */
+  nodes: RestoreNodeNodeResult[]
+}
+
+export interface RestoreToNodeOptions {
+  backup_file: File
+  security_token: string
+  node_ids: number[]
+  restore_nginx: boolean
+  import_nginx_ui: boolean
+}
+
 function installSecretHeaders(installSecret?: string) {
   if (!installSecret) {
     return {}
@@ -130,6 +194,27 @@ const backup = {
       skipAuthRedirect: !!accessOptions?.setupAuth,
     })
   },
+}
+
+/**
+ * Restores a backup onto standalone agent nodes and imports its Nginx UI data
+ * into this controller. Kept separate from restoreBackup: that one restores the
+ * local instance only.
+ */
+export function restoreToNode(options: RestoreToNodeOptions): Promise<RestoreToNodeResponse> {
+  const formData = new FormData()
+  formData.append('backup_file', options.backup_file)
+  formData.append('security_token', options.security_token)
+  formData.append('node_ids', JSON.stringify(options.node_ids))
+  formData.append('restore_nginx', options.restore_nginx.toString())
+  formData.append('import_nginx_ui', options.import_nginx_ui.toString())
+
+  return http.post<RestoreToNodeResponse>('/backup/restore_node', formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data;charset=UTF-8',
+    },
+    crypto: true,
+  })
 }
 
 /**

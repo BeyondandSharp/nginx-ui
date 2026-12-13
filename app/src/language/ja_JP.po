@@ -15038,3 +15038,90 @@ msgstr "分割表示"
 
 #~ msgid "2FA"
 #~ msgstr "二要素認証"
+
+msgid "Failed to load the node list"
+msgstr "ノード一覧の読み込みに失敗しました"
+
+msgid "Enable at least one of the two actions to continue."
+msgstr "続行するには、2つの操作のうち少なくとも1つを有効にしてください。"
+
+msgid "Please select at least one node to push the nginx configuration to."
+msgstr "nginx 設定を送信するノードを少なくとも1つ選択してください。"
+
+msgid "Restore to node completed"
+msgstr "ノードへの復元が完了しました"
+
+msgid "Restore to node failed"
+msgstr "ノードへの復元に失敗しました"
+
+msgid "Restore to Node"
+msgstr "ノードに復元"
+
+msgid "Restore a backup onto standalone agent nodes and/or import its Nginx UI data into this controller. The nginx configuration and app.ini of this controller are not changed."
+msgstr "バックアップをスタンドアロンエージェントノードに復元し、その Nginx UI データをこのコントローラーにインポートします。このコントローラーの nginx 設定と app.ini は変更されません。"
+
+msgid "Target Nodes"
+msgstr "対象ノード"
+
+msgid "Select standalone agent nodes"
+msgstr "スタンドアロンエージェントノードを選択"
+
+msgid "Nodes whose agent does not support restore are not selectable: %{nodes}"
+msgstr "エージェントが復元をサポートしていないノードは選択できません: %{nodes}"
+
+msgid "No standalone agent node is available. Register an agent node before restoring to a node."
+msgstr "利用可能なスタンドアロンエージェントノードがありません。ノードに復元する前にエージェントノードを登録してください。"
+
+msgid "Push the nginx configuration to the selected nodes"
+msgstr "nginx 設定を選択したノードに送信する"
+
+msgid "The /etc/nginx directory of each selected node is replaced as a whole: files that are missing from the backup are deleted. The node is rolled back if nginx -t or the reload fails."
+msgstr "選択した各ノードの /etc/nginx ディレクトリは丸ごと置き換えられます。バックアップにないファイルは削除されます。nginx -t またはリロードに失敗した場合、ノードはロールバックされます。"
+
+msgid "Import the Nginx UI data into this controller"
+msgstr "Nginx UI データをこのコントローラーにインポートする"
+
+msgid "Import only adds records to this controller. Existing controller records are kept: conflicting records from the backup are skipped, and encrypted values from the source instance are cleared."
+msgstr "インポートはこのコントローラーにレコードを追加するだけです。コントローラーの既存レコードは保持されます。バックアップの競合レコードはスキップされ、移行元インスタンスの暗号化された値は消去されます。"
+
+msgid "Start Restore to Node"
+msgstr "ノードへの復元を開始"
+
+msgid "Portable"
+msgstr "ポータブル"
+
+msgid "Current server"
+msgstr "現在のサーバー"
+
+msgid "Table"
+msgstr "テーブル"
+
+msgid "Inserted"
+msgstr "追加"
+
+msgid "Notes"
+msgstr "メモ"
+
+msgid "Trust level"
+msgstr "信頼レベル"
+
+msgid "Import into this controller"
+msgstr "このコントローラーにインポート"
+
+msgid "Cleared columns"
+msgstr "消去された列"
+
+msgid "Node results"
+msgstr "ノード結果"
+
+msgid "Configuration directory"
+msgstr "設定ディレクトリ"
+
+msgid "Excluded entries"
+msgstr "除外されたエントリ"
+
+msgid "Test output"
+msgstr "テスト出力"
+
+msgid "Reload output"
+msgstr "リロード出力"

@@ -14550,3 +14550,90 @@ msgstr "عرض مقسّم"
 
 #~ msgid "2FA"
 #~ msgstr "المصادقة الثنائية"
+
+msgid "Failed to load the node list"
+msgstr "تعذّر تحميل قائمة العُقد"
+
+msgid "Enable at least one of the two actions to continue."
+msgstr "فعّل واحدًا على الأقل من الإجراءين للمتابعة."
+
+msgid "Please select at least one node to push the nginx configuration to."
+msgstr "اختر عقدة واحدة على الأقل لدفع إعدادات nginx إليها."
+
+msgid "Restore to node completed"
+msgstr "اكتملت الاستعادة إلى العقدة"
+
+msgid "Restore to node failed"
+msgstr "فشلت الاستعادة إلى العقدة"
+
+msgid "Restore to Node"
+msgstr "الاستعادة إلى العقدة"
+
+msgid "Restore a backup onto standalone agent nodes and/or import its Nginx UI data into this controller. The nginx configuration and app.ini of this controller are not changed."
+msgstr "استعِد نسخة احتياطية إلى عُقد وكيل مستقلة و/أو استورد بيانات Nginx UI منها إلى هذا المتحكّم. لا يتم تغيير إعدادات nginx أو ملف app.ini في هذا المتحكّم."
+
+msgid "Target Nodes"
+msgstr "العُقد الهدف"
+
+msgid "Select standalone agent nodes"
+msgstr "اختر عُقد الوكيل المستقلة"
+
+msgid "Nodes whose agent does not support restore are not selectable: %{nodes}"
+msgstr "العُقد التي لا يدعم وكيلها الاستعادة غير قابلة للتحديد: %{nodes}"
+
+msgid "No standalone agent node is available. Register an agent node before restoring to a node."
+msgstr "لا توجد عقدة وكيل مستقلة متاحة. سجّل عقدة وكيل أولًا ثم أعد المحاولة."
+
+msgid "Push the nginx configuration to the selected nodes"
+msgstr "دفع إعدادات nginx إلى العُقد المحددة"
+
+msgid "The /etc/nginx directory of each selected node is replaced as a whole: files that are missing from the backup are deleted. The node is rolled back if nginx -t or the reload fails."
+msgstr "يُستبدل دليل /etc/nginx في كل عقدة محددة بالكامل: تُحذف الملفات غير الموجودة في النسخة الاحتياطية. تُرجَع العقدة إلى حالتها السابقة إذا فشل nginx -t أو إعادة التحميل."
+
+msgid "Import the Nginx UI data into this controller"
+msgstr "استيراد بيانات Nginx UI إلى هذا المتحكّم"
+
+msgid "Import only adds records to this controller. Existing controller records are kept: conflicting records from the backup are skipped, and encrypted values from the source instance are cleared."
+msgstr "الاستيراد يضيف سجلات إلى هذا المتحكّم فقط. تُحفظ سجلات المتحكّم الحالية: تُتخطّى السجلات المتعارضة من النسخة الاحتياطية، وتُمسح القيم المشفّرة الخاصة بالمصدر."
+
+msgid "Start Restore to Node"
+msgstr "بدء الاستعادة إلى العقدة"
+
+msgid "Portable"
+msgstr "قابلة للنقل"
+
+msgid "Current server"
+msgstr "الخادم الحالي"
+
+msgid "Table"
+msgstr "الجدول"
+
+msgid "Inserted"
+msgstr "المُدرج"
+
+msgid "Notes"
+msgstr "ملاحظات"
+
+msgid "Trust level"
+msgstr "مستوى الثقة"
+
+msgid "Import into this controller"
+msgstr "الاستيراد إلى هذا المتحكّم"
+
+msgid "Cleared columns"
+msgstr "الأعمدة الممسوحة"
+
+msgid "Node results"
+msgstr "نتائج العُقد"
+
+msgid "Configuration directory"
+msgstr "دليل الإعدادات"
+
+msgid "Excluded entries"
+msgstr "الإدخالات المستثناة"
+
+msgid "Test output"
+msgstr "مخرجات الاختبار"
+
+msgid "Reload output"
+msgstr "مخرجات إعادة التحميل"

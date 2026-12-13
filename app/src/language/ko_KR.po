@@ -14477,3 +14477,90 @@ msgstr "분할 보기"
 
 #~ msgid "2FA"
 #~ msgstr "2FA"
+
+msgid "Failed to load the node list"
+msgstr "노드 목록을 불러오지 못했습니다"
+
+msgid "Enable at least one of the two actions to continue."
+msgstr "계속하려면 두 작업 중 하나 이상을 활성화하세요."
+
+msgid "Please select at least one node to push the nginx configuration to."
+msgstr "nginx 구성을 푸시할 노드를 하나 이상 선택하세요."
+
+msgid "Restore to node completed"
+msgstr "노드로 복원이 완료되었습니다"
+
+msgid "Restore to node failed"
+msgstr "노드로 복원에 실패했습니다"
+
+msgid "Restore to Node"
+msgstr "노드로 복원"
+
+msgid "Restore a backup onto standalone agent nodes and/or import its Nginx UI data into this controller. The nginx configuration and app.ini of this controller are not changed."
+msgstr "백업을 독립 에이전트 노드로 복원하거나 해당 Nginx UI 데이터를 이 컨트롤러로 가져옵니다. 이 컨트롤러의 nginx 구성과 app.ini는 변경되지 않습니다."
+
+msgid "Target Nodes"
+msgstr "대상 노드"
+
+msgid "Select standalone agent nodes"
+msgstr "독립 에이전트 노드 선택"
+
+msgid "Nodes whose agent does not support restore are not selectable: %{nodes}"
+msgstr "에이전트가 복원을 지원하지 않는 노드는 선택할 수 없습니다: %{nodes}"
+
+msgid "No standalone agent node is available. Register an agent node before restoring to a node."
+msgstr "사용 가능한 독립 에이전트 노드가 없습니다. 노드로 복원하기 전에 에이전트 노드를 등록하세요."
+
+msgid "Push the nginx configuration to the selected nodes"
+msgstr "nginx 구성을 선택한 노드로 푸시"
+
+msgid "The /etc/nginx directory of each selected node is replaced as a whole: files that are missing from the backup are deleted. The node is rolled back if nginx -t or the reload fails."
+msgstr "선택한 각 노드의 /etc/nginx 디렉터리가 통째로 교체됩니다. 백업에 없는 파일은 삭제됩니다. nginx -t 또는 다시 불러오기에 실패하면 노드가 롤백됩니다."
+
+msgid "Import the Nginx UI data into this controller"
+msgstr "Nginx UI 데이터를 이 컨트롤러로 가져오기"
+
+msgid "Import only adds records to this controller. Existing controller records are kept: conflicting records from the backup are skipped, and encrypted values from the source instance are cleared."
+msgstr "가져오기는 이 컨트롤러에 레코드만 추가합니다. 컨트롤러의 기존 레코드는 유지됩니다. 백업의 충돌 레코드는 건너뛰고, 원본 인스턴스의 암호화된 값은 지워집니다."
+
+msgid "Start Restore to Node"
+msgstr "노드로 복원 시작"
+
+msgid "Portable"
+msgstr "이식 가능"
+
+msgid "Current server"
+msgstr "현재 서버"
+
+msgid "Table"
+msgstr "테이블"
+
+msgid "Inserted"
+msgstr "추가됨"
+
+msgid "Notes"
+msgstr "비고"
+
+msgid "Trust level"
+msgstr "신뢰 수준"
+
+msgid "Import into this controller"
+msgstr "이 컨트롤러로 가져오기"
+
+msgid "Cleared columns"
+msgstr "지워진 열"
+
+msgid "Node results"
+msgstr "노드 결과"
+
+msgid "Configuration directory"
+msgstr "구성 디렉터리"
+
+msgid "Excluded entries"
+msgstr "제외된 항목"
+
+msgid "Test output"
+msgstr "테스트 출력"
+
+msgid "Reload output"
+msgstr "다시 불러오기 출력"

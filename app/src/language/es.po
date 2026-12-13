@@ -15140,3 +15140,90 @@ msgstr "Vista dividida"
 
 #~ msgid "2FA"
 #~ msgstr "2FA"
+
+msgid "Failed to load the node list"
+msgstr "No se pudo cargar la lista de nodos"
+
+msgid "Enable at least one of the two actions to continue."
+msgstr "Active al menos una de las dos acciones para continuar."
+
+msgid "Please select at least one node to push the nginx configuration to."
+msgstr "Seleccione al menos un nodo al que enviar la configuración de nginx."
+
+msgid "Restore to node completed"
+msgstr "Restauración en el nodo completada"
+
+msgid "Restore to node failed"
+msgstr "Error al restaurar en el nodo"
+
+msgid "Restore to Node"
+msgstr "Restaurar en el nodo"
+
+msgid "Restore a backup onto standalone agent nodes and/or import its Nginx UI data into this controller. The nginx configuration and app.ini of this controller are not changed."
+msgstr "Restaure una copia de seguridad en nodos de agente independientes y/o importe sus datos de Nginx UI en este controlador. La configuración de nginx y el app.ini de este controlador no se modifican."
+
+msgid "Target Nodes"
+msgstr "Nodos de destino"
+
+msgid "Select standalone agent nodes"
+msgstr "Seleccione nodos de agente independientes"
+
+msgid "Nodes whose agent does not support restore are not selectable: %{nodes}"
+msgstr "Los nodos cuyo agente no admite la restauración no se pueden seleccionar: %{nodes}"
+
+msgid "No standalone agent node is available. Register an agent node before restoring to a node."
+msgstr "No hay ningún nodo de agente independiente disponible. Registre un nodo de agente antes de restaurar en un nodo."
+
+msgid "Push the nginx configuration to the selected nodes"
+msgstr "Enviar la configuración de nginx a los nodos seleccionados"
+
+msgid "The /etc/nginx directory of each selected node is replaced as a whole: files that are missing from the backup are deleted. The node is rolled back if nginx -t or the reload fails."
+msgstr "El directorio /etc/nginx de cada nodo seleccionado se reemplaza por completo: los archivos que faltan en la copia de seguridad se eliminan. El nodo se revierte si nginx -t o la recarga fallan."
+
+msgid "Import the Nginx UI data into this controller"
+msgstr "Importar los datos de Nginx UI en este controlador"
+
+msgid "Import only adds records to this controller. Existing controller records are kept: conflicting records from the backup are skipped, and encrypted values from the source instance are cleared."
+msgstr "La importación solo añade registros a este controlador. Los registros existentes del controlador se conservan: los registros en conflicto de la copia de seguridad se omiten y los valores cifrados de la instancia de origen se borran."
+
+msgid "Start Restore to Node"
+msgstr "Iniciar restauración en el nodo"
+
+msgid "Portable"
+msgstr "Portátil"
+
+msgid "Current server"
+msgstr "Servidor actual"
+
+msgid "Table"
+msgstr "Tabla"
+
+msgid "Inserted"
+msgstr "Insertados"
+
+msgid "Notes"
+msgstr "Notas"
+
+msgid "Trust level"
+msgstr "Nivel de confianza"
+
+msgid "Import into this controller"
+msgstr "Importar en este controlador"
+
+msgid "Cleared columns"
+msgstr "Columnas borradas"
+
+msgid "Node results"
+msgstr "Resultados por nodo"
+
+msgid "Configuration directory"
+msgstr "Directorio de configuración"
+
+msgid "Excluded entries"
+msgstr "Entradas excluidas"
+
+msgid "Test output"
+msgstr "Salida de la prueba"
+
+msgid "Reload output"
+msgstr "Salida de la recarga"

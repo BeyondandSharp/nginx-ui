@@ -14260,3 +14260,90 @@ msgstr "分割檢視"
 
 #~ msgid "2FA"
 #~ msgstr "雙因素驗證"
+
+msgid "Failed to load the node list"
+msgstr "載入節點清單失敗"
+
+msgid "Enable at least one of the two actions to continue."
+msgstr "至少啟用兩個操作中的一個才能繼續。"
+
+msgid "Please select at least one node to push the nginx configuration to."
+msgstr "請至少選擇一個要推送 nginx 設定的節點。"
+
+msgid "Restore to node completed"
+msgstr "還原到節點已完成"
+
+msgid "Restore to node failed"
+msgstr "還原到節點失敗"
+
+msgid "Restore to Node"
+msgstr "還原到節點"
+
+msgid "Restore a backup onto standalone agent nodes and/or import its Nginx UI data into this controller. The nginx configuration and app.ini of this controller are not changed."
+msgstr "將備份還原到獨立 Agent 節點，和/或將備份中的 Nginx UI 資料匯入目前控制端。本控制端的 nginx 設定和 app.ini 不會被修改。"
+
+msgid "Target Nodes"
+msgstr "目標節點"
+
+msgid "Select standalone agent nodes"
+msgstr "選擇獨立 Agent 節點"
+
+msgid "Nodes whose agent does not support restore are not selectable: %{nodes}"
+msgstr "Agent 不支援還原的節點無法選擇：%{nodes}"
+
+msgid "No standalone agent node is available. Register an agent node before restoring to a node."
+msgstr "沒有可用的獨立 Agent 節點。請先註冊 Agent 節點，然後再還原到節點。"
+
+msgid "Push the nginx configuration to the selected nodes"
+msgstr "將 nginx 設定推送到所選節點"
+
+msgid "The /etc/nginx directory of each selected node is replaced as a whole: files that are missing from the backup are deleted. The node is rolled back if nginx -t or the reload fails."
+msgstr "每個所選節點的 /etc/nginx 目錄會被整體替換：備份中不存在的檔案將被刪除。如果 nginx -t 或重新載入失敗，節點會回滾。"
+
+msgid "Import the Nginx UI data into this controller"
+msgstr "將 Nginx UI 資料匯入本控制端"
+
+msgid "Import only adds records to this controller. Existing controller records are kept: conflicting records from the backup are skipped, and encrypted values from the source instance are cleared."
+msgstr "匯入只會向本控制端新增記錄。控制端已有記錄會保留：與備份衝突的記錄會被跳過，來源執行個體的加密值會被清空。"
+
+msgid "Start Restore to Node"
+msgstr "開始還原到節點"
+
+msgid "Portable"
+msgstr "可移植"
+
+msgid "Current server"
+msgstr "目前伺服器"
+
+msgid "Table"
+msgstr "資料表"
+
+msgid "Inserted"
+msgstr "已新增"
+
+msgid "Notes"
+msgstr "備註"
+
+msgid "Trust level"
+msgstr "信任等級"
+
+msgid "Import into this controller"
+msgstr "匯入到本控制端"
+
+msgid "Cleared columns"
+msgstr "已清空的欄位"
+
+msgid "Node results"
+msgstr "節點結果"
+
+msgid "Configuration directory"
+msgstr "設定目錄"
+
+msgid "Excluded entries"
+msgstr "已排除的項目"
+
+msgid "Test output"
+msgstr "測試輸出"
+
+msgid "Reload output"
+msgstr "重新載入輸出"

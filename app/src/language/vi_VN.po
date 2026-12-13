@@ -14741,3 +14741,90 @@ msgstr "Chia đôi màn hình"
 
 #~ msgid "2FA"
 #~ msgstr "2fa"
+
+msgid "Failed to load the node list"
+msgstr "Không thể tải danh sách nút"
+
+msgid "Enable at least one of the two actions to continue."
+msgstr "Bật ít nhất một trong hai hành động để tiếp tục."
+
+msgid "Please select at least one node to push the nginx configuration to."
+msgstr "Chọn ít nhất một nút để đẩy cấu hình nginx tới."
+
+msgid "Restore to node completed"
+msgstr "Khôi phục lên nút đã hoàn tất"
+
+msgid "Restore to node failed"
+msgstr "Khôi phục lên nút thất bại"
+
+msgid "Restore to Node"
+msgstr "Khôi phục lên nút"
+
+msgid "Restore a backup onto standalone agent nodes and/or import its Nginx UI data into this controller. The nginx configuration and app.ini of this controller are not changed."
+msgstr "Khôi phục bản sao lưu lên các nút agent độc lập và/hoặc nhập dữ liệu Nginx UI của bản sao lưu vào bộ điều khiển này. Cấu hình nginx và tệp app.ini của bộ điều khiển này không bị thay đổi."
+
+msgid "Target Nodes"
+msgstr "Nút đích"
+
+msgid "Select standalone agent nodes"
+msgstr "Chọn các nút agent độc lập"
+
+msgid "Nodes whose agent does not support restore are not selectable: %{nodes}"
+msgstr "Các nút có agent không hỗ trợ khôi phục không thể chọn: %{nodes}"
+
+msgid "No standalone agent node is available. Register an agent node before restoring to a node."
+msgstr "Không có nút agent độc lập nào khả dụng. Hãy đăng ký một nút agent trước khi khôi phục lên nút."
+
+msgid "Push the nginx configuration to the selected nodes"
+msgstr "Đẩy cấu hình nginx tới các nút đã chọn"
+
+msgid "The /etc/nginx directory of each selected node is replaced as a whole: files that are missing from the backup are deleted. The node is rolled back if nginx -t or the reload fails."
+msgstr "Thư mục /etc/nginx của mỗi nút đã chọn được thay thế toàn bộ: các tệp không có trong bản sao lưu sẽ bị xóa. Nút sẽ được hoàn nguyên nếu nginx -t hoặc thao tác tải lại thất bại."
+
+msgid "Import the Nginx UI data into this controller"
+msgstr "Nhập dữ liệu Nginx UI vào bộ điều khiển này"
+
+msgid "Import only adds records to this controller. Existing controller records are kept: conflicting records from the backup are skipped, and encrypted values from the source instance are cleared."
+msgstr "Nhập chỉ thêm bản ghi vào bộ điều khiển này. Các bản ghi hiện có của bộ điều khiển được giữ lại: các bản ghi xung đột từ bản sao lưu bị bỏ qua và các giá trị được mã hóa của phiên bản nguồn bị xóa."
+
+msgid "Start Restore to Node"
+msgstr "Bắt đầu khôi phục lên nút"
+
+msgid "Portable"
+msgstr "Khả chuyển"
+
+msgid "Current server"
+msgstr "Máy chủ hiện tại"
+
+msgid "Table"
+msgstr "Bảng"
+
+msgid "Inserted"
+msgstr "Đã chèn"
+
+msgid "Notes"
+msgstr "Ghi chú"
+
+msgid "Trust level"
+msgstr "Mức độ tin cậy"
+
+msgid "Import into this controller"
+msgstr "Nhập vào bộ điều khiển này"
+
+msgid "Cleared columns"
+msgstr "Các cột đã xóa"
+
+msgid "Node results"
+msgstr "Kết quả theo nút"
+
+msgid "Configuration directory"
+msgstr "Thư mục cấu hình"
+
+msgid "Excluded entries"
+msgstr "Các mục bị loại trừ"
+
+msgid "Test output"
+msgstr "Kết quả kiểm tra"
+
+msgid "Reload output"
+msgstr "Kết quả tải lại"

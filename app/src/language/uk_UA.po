@@ -15015,3 +15015,90 @@ msgstr "Розділений вигляд"
 
 #~ msgid "2FA"
 #~ msgstr "2FA"
+
+msgid "Failed to load the node list"
+msgstr "Не вдалося завантажити список вузлів"
+
+msgid "Enable at least one of the two actions to continue."
+msgstr "Увімкніть принаймні одну з двох дій, щоб продовжити."
+
+msgid "Please select at least one node to push the nginx configuration to."
+msgstr "Виберіть принаймні один вузол, на який потрібно надіслати конфігурацію nginx."
+
+msgid "Restore to node completed"
+msgstr "Відновлення на вузлі завершено"
+
+msgid "Restore to node failed"
+msgstr "Не вдалося відновити на вузлі"
+
+msgid "Restore to Node"
+msgstr "Відновити на вузол"
+
+msgid "Restore a backup onto standalone agent nodes and/or import its Nginx UI data into this controller. The nginx configuration and app.ini of this controller are not changed."
+msgstr "Відновіть резервну копію на окремі вузли агентів та/або імпортуйте дані Nginx UI з неї в цей контролер. Конфігурація nginx і app.ini цього контролера не змінюються."
+
+msgid "Target Nodes"
+msgstr "Цільові вузли"
+
+msgid "Select standalone agent nodes"
+msgstr "Виберіть окремі вузли агентів"
+
+msgid "Nodes whose agent does not support restore are not selectable: %{nodes}"
+msgstr "Вузли, агент яких не підтримує відновлення, недоступні для вибору: %{nodes}"
+
+msgid "No standalone agent node is available. Register an agent node before restoring to a node."
+msgstr "Немає доступних окремих вузлів агентів. Спершу зареєструйте вузол агента, а потім відновлюйте на вузол."
+
+msgid "Push the nginx configuration to the selected nodes"
+msgstr "Надіслати конфігурацію nginx на вибрані вузли"
+
+msgid "The /etc/nginx directory of each selected node is replaced as a whole: files that are missing from the backup are deleted. The node is rolled back if nginx -t or the reload fails."
+msgstr "Каталог /etc/nginx кожного вибраного вузла замінюється повністю: файли, відсутні в резервній копії, видаляються. Вузол відкочується, якщо nginx -t або перезавантаження не вдалися."
+
+msgid "Import the Nginx UI data into this controller"
+msgstr "Імпортувати дані Nginx UI в цей контролер"
+
+msgid "Import only adds records to this controller. Existing controller records are kept: conflicting records from the backup are skipped, and encrypted values from the source instance are cleared."
+msgstr "Імпорт лише додає записи до цього контролера. Наявні записи контролера зберігаються: конфліктні записи з резервної копії пропускаються, а зашифровані значення вихідного екземпляра очищуються."
+
+msgid "Start Restore to Node"
+msgstr "Почати відновлення на вузол"
+
+msgid "Portable"
+msgstr "Переносний"
+
+msgid "Current server"
+msgstr "Поточний сервер"
+
+msgid "Table"
+msgstr "Таблиця"
+
+msgid "Inserted"
+msgstr "Додано"
+
+msgid "Notes"
+msgstr "Примітки"
+
+msgid "Trust level"
+msgstr "Рівень довіри"
+
+msgid "Import into this controller"
+msgstr "Імпорт у цей контролер"
+
+msgid "Cleared columns"
+msgstr "Очищені стовпці"
+
+msgid "Node results"
+msgstr "Результати вузлів"
+
+msgid "Configuration directory"
+msgstr "Каталог конфігурації"
+
+msgid "Excluded entries"
+msgstr "Виключені записи"
+
+msgid "Test output"
+msgstr "Вивід тесту"
+
+msgid "Reload output"
+msgstr "Вивід перезавантаження"

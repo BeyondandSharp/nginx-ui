@@ -14436,3 +14436,90 @@ msgid ""
 "This certificate is issued and renewed by this instance and synced to this "
 "node. Manage its renewal on this instance."
 msgstr "此证书由控制端签发并续期，并已同步到该节点。续期设置请在控制端管理。"
+
+msgid "Failed to load the node list"
+msgstr "加载节点列表失败"
+
+msgid "Enable at least one of the two actions to continue."
+msgstr "至少启用两个操作中的一个才能继续。"
+
+msgid "Please select at least one node to push the nginx configuration to."
+msgstr "请至少选择一个要推送 nginx 配置的节点。"
+
+msgid "Restore to node completed"
+msgstr "还原到节点已完成"
+
+msgid "Restore to node failed"
+msgstr "还原到节点失败"
+
+msgid "Restore to Node"
+msgstr "还原到节点"
+
+msgid "Restore a backup onto standalone agent nodes and/or import its Nginx UI data into this controller. The nginx configuration and app.ini of this controller are not changed."
+msgstr "将备份还原到独立 Agent 节点，和/或将备份中的 Nginx UI 数据导入当前控制端。本控制端的 nginx 配置和 app.ini 不会被修改。"
+
+msgid "Target Nodes"
+msgstr "目标节点"
+
+msgid "Select standalone agent nodes"
+msgstr "选择独立 Agent 节点"
+
+msgid "Nodes whose agent does not support restore are not selectable: %{nodes}"
+msgstr "Agent 不支持还原的节点不可选择：%{nodes}"
+
+msgid "No standalone agent node is available. Register an agent node before restoring to a node."
+msgstr "没有可用的独立 Agent 节点。请先注册 Agent 节点，然后再还原到节点。"
+
+msgid "Push the nginx configuration to the selected nodes"
+msgstr "将 nginx 配置推送到所选节点"
+
+msgid "The /etc/nginx directory of each selected node is replaced as a whole: files that are missing from the backup are deleted. The node is rolled back if nginx -t or the reload fails."
+msgstr "每个所选节点的 /etc/nginx 目录会被整体替换：备份中不存在的文件将被删除。如果 nginx -t 或重载失败，节点会回滚。"
+
+msgid "Import the Nginx UI data into this controller"
+msgstr "将 Nginx UI 数据导入本控制端"
+
+msgid "Import only adds records to this controller. Existing controller records are kept: conflicting records from the backup are skipped, and encrypted values from the source instance are cleared."
+msgstr "导入只会向本控制端新增记录。控制端已有记录会保留：与备份冲突的记录会被跳过，源实例的加密值会被清空。"
+
+msgid "Start Restore to Node"
+msgstr "开始还原到节点"
+
+msgid "Portable"
+msgstr "可移植"
+
+msgid "Current server"
+msgstr "当前服务器"
+
+msgid "Table"
+msgstr "数据表"
+
+msgid "Inserted"
+msgstr "已新增"
+
+msgid "Notes"
+msgstr "备注"
+
+msgid "Trust level"
+msgstr "信任级别"
+
+msgid "Import into this controller"
+msgstr "导入到本控制端"
+
+msgid "Cleared columns"
+msgstr "已清空的列"
+
+msgid "Node results"
+msgstr "节点结果"
+
+msgid "Configuration directory"
+msgstr "配置目录"
+
+msgid "Excluded entries"
+msgstr "已排除的条目"
+
+msgid "Test output"
+msgstr "测试输出"
+
+msgid "Reload output"
+msgstr "重载输出"

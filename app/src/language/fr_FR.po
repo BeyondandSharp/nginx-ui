@@ -15222,3 +15222,90 @@ msgstr "Vue partagée"
 
 #~ msgid "2FA"
 #~ msgstr "2fa"
+
+msgid "Failed to load the node list"
+msgstr "Échec du chargement de la liste des nœuds"
+
+msgid "Enable at least one of the two actions to continue."
+msgstr "Activez au moins l'une des deux actions pour continuer."
+
+msgid "Please select at least one node to push the nginx configuration to."
+msgstr "Sélectionnez au moins un nœud vers lequel envoyer la configuration nginx."
+
+msgid "Restore to node completed"
+msgstr "Restauration sur le nœud terminée"
+
+msgid "Restore to node failed"
+msgstr "Échec de la restauration sur le nœud"
+
+msgid "Restore to Node"
+msgstr "Restaurer sur le nœud"
+
+msgid "Restore a backup onto standalone agent nodes and/or import its Nginx UI data into this controller. The nginx configuration and app.ini of this controller are not changed."
+msgstr "Restaurez une sauvegarde sur des nœuds agents autonomes et/ou importez ses données Nginx UI dans ce contrôleur. La configuration nginx et le fichier app.ini de ce contrôleur ne sont pas modifiés."
+
+msgid "Target Nodes"
+msgstr "Nœuds cibles"
+
+msgid "Select standalone agent nodes"
+msgstr "Sélectionnez des nœuds agents autonomes"
+
+msgid "Nodes whose agent does not support restore are not selectable: %{nodes}"
+msgstr "Les nœuds dont l'agent ne prend pas en charge la restauration ne sont pas sélectionnables : %{nodes}"
+
+msgid "No standalone agent node is available. Register an agent node before restoring to a node."
+msgstr "Aucun nœud agent autonome n'est disponible. Enregistrez un nœud agent avant de restaurer sur un nœud."
+
+msgid "Push the nginx configuration to the selected nodes"
+msgstr "Envoyer la configuration nginx aux nœuds sélectionnés"
+
+msgid "The /etc/nginx directory of each selected node is replaced as a whole: files that are missing from the backup are deleted. The node is rolled back if nginx -t or the reload fails."
+msgstr "Le répertoire /etc/nginx de chaque nœud sélectionné est remplacé en entier : les fichiers absents de la sauvegarde sont supprimés. Le nœud est restauré à son état précédent si nginx -t ou le rechargement échoue."
+
+msgid "Import the Nginx UI data into this controller"
+msgstr "Importer les données Nginx UI dans ce contrôleur"
+
+msgid "Import only adds records to this controller. Existing controller records are kept: conflicting records from the backup are skipped, and encrypted values from the source instance are cleared."
+msgstr "L'import ne fait qu'ajouter des enregistrements à ce contrôleur. Les enregistrements existants du contrôleur sont conservés : les enregistrements en conflit de la sauvegarde sont ignorés et les valeurs chiffrées de l'instance source sont effacées."
+
+msgid "Start Restore to Node"
+msgstr "Démarrer la restauration sur le nœud"
+
+msgid "Portable"
+msgstr "Portable"
+
+msgid "Current server"
+msgstr "Serveur actuel"
+
+msgid "Table"
+msgstr "Table"
+
+msgid "Inserted"
+msgstr "Insérés"
+
+msgid "Notes"
+msgstr "Remarques"
+
+msgid "Trust level"
+msgstr "Niveau de confiance"
+
+msgid "Import into this controller"
+msgstr "Importer dans ce contrôleur"
+
+msgid "Cleared columns"
+msgstr "Colonnes effacées"
+
+msgid "Node results"
+msgstr "Résultats par nœud"
+
+msgid "Configuration directory"
+msgstr "Répertoire de configuration"
+
+msgid "Excluded entries"
+msgstr "Entrées exclues"
+
+msgid "Test output"
+msgstr "Sortie du test"
+
+msgid "Reload output"
+msgstr "Sortie du rechargement"

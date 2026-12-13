@@ -15254,3 +15254,90 @@ msgstr "Geteilte Ansicht"
 
 #~ msgid "2FA"
 #~ msgstr "2FA"
+
+msgid "Failed to load the node list"
+msgstr "Knotenliste konnte nicht geladen werden"
+
+msgid "Enable at least one of the two actions to continue."
+msgstr "Aktivieren Sie mindestens eine der beiden Aktionen, um fortzufahren."
+
+msgid "Please select at least one node to push the nginx configuration to."
+msgstr "Wählen Sie mindestens einen Knoten aus, an den die nginx-Konfiguration gesendet werden soll."
+
+msgid "Restore to node completed"
+msgstr "Wiederherstellung auf dem Knoten abgeschlossen"
+
+msgid "Restore to node failed"
+msgstr "Wiederherstellung auf dem Knoten fehlgeschlagen"
+
+msgid "Restore to Node"
+msgstr "Auf Knoten wiederherstellen"
+
+msgid "Restore a backup onto standalone agent nodes and/or import its Nginx UI data into this controller. The nginx configuration and app.ini of this controller are not changed."
+msgstr "Stellen Sie ein Backup auf eigenständigen Agent-Knoten wieder her und/oder importieren Sie dessen Nginx-UI-Daten in diesen Controller. Die nginx-Konfiguration und die app.ini dieses Controllers werden nicht geändert."
+
+msgid "Target Nodes"
+msgstr "Zielknoten"
+
+msgid "Select standalone agent nodes"
+msgstr "Eigenständige Agent-Knoten auswählen"
+
+msgid "Nodes whose agent does not support restore are not selectable: %{nodes}"
+msgstr "Knoten, deren Agent die Wiederherstellung nicht unterstützt, sind nicht auswählbar: %{nodes}"
+
+msgid "No standalone agent node is available. Register an agent node before restoring to a node."
+msgstr "Es ist kein eigenständiger Agent-Knoten verfügbar. Registrieren Sie zuerst einen Agent-Knoten, bevor Sie auf einen Knoten wiederherstellen."
+
+msgid "Push the nginx configuration to the selected nodes"
+msgstr "Die nginx-Konfiguration an die ausgewählten Knoten senden"
+
+msgid "The /etc/nginx directory of each selected node is replaced as a whole: files that are missing from the backup are deleted. The node is rolled back if nginx -t or the reload fails."
+msgstr "Das Verzeichnis /etc/nginx jedes ausgewählten Knotens wird vollständig ersetzt: Dateien, die im Backup fehlen, werden gelöscht. Der Knoten wird zurückgerollt, wenn nginx -t oder das Neuladen fehlschlägt."
+
+msgid "Import the Nginx UI data into this controller"
+msgstr "Die Nginx-UI-Daten in diesen Controller importieren"
+
+msgid "Import only adds records to this controller. Existing controller records are kept: conflicting records from the backup are skipped, and encrypted values from the source instance are cleared."
+msgstr "Der Import fügt nur Datensätze zu diesem Controller hinzu. Bestehende Datensätze des Controllers bleiben erhalten: konfliktende Datensätze aus dem Backup werden übersprungen, verschlüsselte Werte der Quellinstanz werden gelöscht."
+
+msgid "Start Restore to Node"
+msgstr "Wiederherstellung auf Knoten starten"
+
+msgid "Portable"
+msgstr "Portabel"
+
+msgid "Current server"
+msgstr "Aktueller Server"
+
+msgid "Table"
+msgstr "Tabelle"
+
+msgid "Inserted"
+msgstr "Eingefügt"
+
+msgid "Notes"
+msgstr "Hinweise"
+
+msgid "Trust level"
+msgstr "Vertrauensstufe"
+
+msgid "Import into this controller"
+msgstr "Import in diesen Controller"
+
+msgid "Cleared columns"
+msgstr "Geleerte Spalten"
+
+msgid "Node results"
+msgstr "Knotenergebnisse"
+
+msgid "Configuration directory"
+msgstr "Konfigurationsverzeichnis"
+
+msgid "Excluded entries"
+msgstr "Ausgeschlossene Einträge"
+
+msgid "Test output"
+msgstr "Testausgabe"
+
+msgid "Reload output"
+msgstr "Neuladeausgabe"
