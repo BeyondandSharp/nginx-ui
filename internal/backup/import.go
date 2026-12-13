@@ -191,6 +191,13 @@ type importJSONReferenceDefinition struct {
 	deferred bool
 }
 
+// importAdditionalTableDependencies lists parent tables a table needs without a
+// plain column foreign key. site_configs.health_check_alert stores the ids of
+// external_notifies, so those rows must be imported first.
+var importAdditionalTableDependencies = map[string][]string{
+	"site_configs": {"external_notifies"},
+}
+
 // importSyncNodeIDsColumn is emptied on every inserted row: node ids of the
 // source instance mean nothing on the controller.
 const importSyncNodeIDsColumn = "sync_node_ids"
@@ -656,6 +663,16 @@ func importTableOrder(source *importSourceSchema, target importTargetSchema) []s
 			parents[reference.table] = append(parents[reference.table], parent)
 		}
 	}
+	for table, dependencies := range importAdditionalTableDependencies {
+		if !candidates[table] {
+			continue
+		}
+		for _, parent := range dependencies {
+			if parent != table && candidates[parent] {
+				parents[table] = append(parents[table], parent)
+			}
+		}
+	}
 
 	order := make([]string, 0, len(names))
 	visited := make(map[string]bool, len(names))
@@ -796,6 +813,20 @@ func (r *importRun) importRow(target *importTargetTable, sourceValues map[string
 		if failure := r.remapIngressJSON(values); failure != "" {
 			return importRowFailed, []string{failure}, nil
 		}
+	}
+	if target.name == "site_configs" {
+		notes, failure := r.remapSiteConfigAlerts(values)
+		if failure != "" {
+			return importRowFailed, []string{failure}, nil
+		}
+		adjustedNotes = append(adjustedNotes, notes...)
+	}
+	if target.name == "namespaces" {
+		notes, failure := r.clearNamespaceLegacyMemberNames(values)
+		if failure != "" {
+			return importRowFailed, []string{failure}, nil
+		}
+		adjustedNotes = append(adjustedNotes, notes...)
 	}
 
 	// A required target column without a source column fails the row, not the
@@ -977,6 +1008,100 @@ func (r *importRun) remapIngressJSON(values map[string]any) string {
 func (r *importRun) resolveJSONReference(parent string, oldID int64) (uint64, bool) {
 	newID, found := r.idMaps[parent][oldID]
 	return newID, found && newID != 0
+}
+
+// remapSiteConfigAlerts remaps the external notification ids of
+// health_check_alert. A non-zero id that has no imported controller channel is
+// dropped, because sending an alert to an unrelated controller channel would
+// be worse than not sending it. Invalid JSON fails the row.
+func (r *importRun) remapSiteConfigAlerts(values map[string]any) ([]string, string) {
+	value, ok := values["health_check_alert"]
+	if !ok || value == nil {
+		return nil, ""
+	}
+	raw := importStringValue(value)
+	if strings.TrimSpace(raw) == "" || strings.TrimSpace(raw) == "null" {
+		return nil, ""
+	}
+	root, err := importDecodeJSON(raw)
+	if err != nil {
+		return nil, fmt.Sprintf("health_check_alert is not valid JSON: %v", err)
+	}
+	alert, ok := root.(map[string]any)
+	if !ok {
+		return nil, "health_check_alert is not a JSON object"
+	}
+	notifyIDs, ok := alert["external_notify_ids"]
+	if !ok || notifyIDs == nil {
+		return nil, ""
+	}
+	list, ok := notifyIDs.([]any)
+	if !ok {
+		return nil, "health_check_alert.external_notify_ids is not an array"
+	}
+
+	remapped := make([]any, 0, len(list))
+	changed := false
+	dropped := 0
+	for _, item := range list {
+		oldID, ok := importJSONInteger(item)
+		if !ok {
+			return nil, "health_check_alert.external_notify_ids contains a non-numeric id"
+		}
+		if oldID == 0 {
+			remapped = append(remapped, item)
+			continue
+		}
+		newID, found := r.idMaps["external_notifies"][oldID]
+		if !found || newID == 0 {
+			dropped++
+			changed = true
+			continue
+		}
+		remapped = append(remapped, json.Number(strconv.FormatUint(newID, 10)))
+		changed = true
+	}
+	if !changed {
+		return nil, ""
+	}
+	alert["external_notify_ids"] = remapped
+	encoded, err := json.Marshal(alert)
+	if err != nil {
+		return nil, fmt.Sprintf("health_check_alert cannot be encoded: %v", err)
+	}
+	values["health_check_alert"] = string(encoded)
+
+	if dropped == 0 {
+		return nil, ""
+	}
+	return []string{fmt.Sprintf("health_check_alert.external_notify_ids: dropped %d unresolvable id(s)", dropped)}, ""
+}
+
+// clearNamespaceLegacyMemberNames clears the legacy member names of a namespace.
+// The map is keyed by source node ids, and nodes are never imported, so a kept
+// key could collide with an unrelated controller node.
+func (r *importRun) clearNamespaceLegacyMemberNames(values map[string]any) ([]string, string) {
+	value, ok := values["legacy_member_names"]
+	if !ok || value == nil {
+		return nil, ""
+	}
+	raw := importStringValue(value)
+	if strings.TrimSpace(raw) == "" || strings.TrimSpace(raw) == "null" {
+		return nil, ""
+	}
+	root, err := importDecodeJSON(raw)
+	if err != nil {
+		return nil, fmt.Sprintf("legacy_member_names is not valid JSON: %v", err)
+	}
+	members, ok := root.(map[string]any)
+	if !ok {
+		return nil, "legacy_member_names is not a JSON object"
+	}
+	if len(members) == 0 {
+		return nil, ""
+	}
+	values["legacy_member_names"] = "{}"
+	return []string{fmt.Sprintf("legacy_member_names cleared (%d source node id(s))", len(members))}, ""
 }
 
 // remapAccessListReferences resolves the self references of rules of the rows

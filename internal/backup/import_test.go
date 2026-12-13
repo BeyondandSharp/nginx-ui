@@ -108,7 +108,8 @@ CREATE TABLE site_configs (
 	site_index INTEGER,
 	host TEXT,
 	port INTEGER,
-	scheme TEXT
+	scheme TEXT,
+	health_check_alert TEXT
 );
 CREATE TABLE config_backups (
 	id INTEGER PRIMARY KEY,
@@ -819,6 +820,154 @@ func TestImportFailsUnresolvableIngressJSONReference(t *testing.T) {
 	require.Len(t, ingresses.Notes, 1)
 	assert.Contains(t, ingresses.Notes[0], "references missing certs id 99")
 	assert.Equal(t, int64(0), importTestCount(t, controller, "ingresses"), "a row with a foreign id must not be stored")
+}
+
+func TestImportRemapsSiteConfigExternalNotifyIDs(t *testing.T) {
+	controller := importTestControllerDatabase(t)
+	sourcePath, source := importTestSourceDatabase(t)
+
+	importTestExec(t, source,
+		`INSERT INTO external_notifies (id, type, description, language, config, levels, enabled)
+			VALUES (7, 'webhook', 'ops', 'en', '{}', '[]', 1)`,
+		`INSERT INTO external_notifies (id, type, description, language, config, levels, enabled)
+			VALUES (8, 'dingtalk', 'dev', 'en', '{}', '[]', 1)`,
+		`INSERT INTO site_configs (id, site_key, site_name, site_id, site_index, host, port, scheme, health_check_alert)
+			VALUES (1, 'alert.example.com', 'alert.example.com', NULL, 0, 'alert.example.com:80', 80, 'http',
+				'{"enabled":true,"failure_threshold":3,"external_notify_ids":[7,8,99]}')`)
+	require.NoError(t, source.Close())
+
+	result, err := Import(ImportOptions{DatabasePath: sourcePath})
+	require.NoError(t, err)
+	siteConfigs := importTestTableResult(t, result, "site_configs")
+	assert.Equal(t, 1, siteConfigs.Inserted)
+	assert.Equal(t, 0, siteConfigs.Failed)
+	assert.Contains(t, strings.Join(siteConfigs.Notes, " "), "dropped 1 unresolvable id(s)")
+
+	opsID := importTestReadInt(t, controller, `SELECT id FROM external_notifies WHERE description = ?`, "ops")
+	devID := importTestReadInt(t, controller, `SELECT id FROM external_notifies WHERE description = ?`, "dev")
+	require.NotZero(t, opsID)
+	require.NotZero(t, devID)
+
+	alert := importTestReadString(t, controller,
+		`SELECT health_check_alert FROM site_configs WHERE site_key = ?`, "alert.example.com")
+	var alertValue map[string]any
+	require.NoError(t, json.Unmarshal([]byte(alert), &alertValue))
+	ids := alertValue["external_notify_ids"].([]any)
+	require.Len(t, ids, 2)
+	assert.Equal(t, float64(opsID), ids[0])
+	assert.Equal(t, float64(devID), ids[1])
+	assert.Equal(t, true, alertValue["enabled"])
+	assert.Equal(t, float64(3), alertValue["failure_threshold"])
+}
+
+func TestImportDropsAllSiteConfigExternalNotifyIDsWhenNoChannelWasImported(t *testing.T) {
+	controller := importTestControllerDatabase(t)
+	sourcePath, source := importTestSourceDatabase(t)
+
+	// external_notifies has no row for the referenced id.
+	importTestExec(t, source,
+		`INSERT INTO site_configs (id, site_key, site_name, site_id, site_index, host, port, scheme, health_check_alert)
+			VALUES (1, 'orphan-alert.example.com', 'orphan-alert.example.com', NULL, 0, 'orphan-alert.example.com:80', 80, 'http',
+				'{"enabled":true,"external_notify_ids":[42]}')`)
+	require.NoError(t, source.Close())
+
+	result, err := Import(ImportOptions{DatabasePath: sourcePath})
+	require.NoError(t, err)
+	siteConfigs := importTestTableResult(t, result, "site_configs")
+	assert.Equal(t, 1, siteConfigs.Inserted)
+	assert.Equal(t, 0, siteConfigs.Failed)
+	assert.Contains(t, strings.Join(siteConfigs.Notes, " "), "dropped 1 unresolvable id(s)")
+
+	alert := importTestReadString(t, controller,
+		`SELECT health_check_alert FROM site_configs WHERE site_key = ?`, "orphan-alert.example.com")
+	var alertValue map[string]any
+	require.NoError(t, json.Unmarshal([]byte(alert), &alertValue))
+	assert.Empty(t, alertValue["external_notify_ids"], "an unresolvable channel id must be dropped")
+}
+
+func TestImportFailsInvalidSiteConfigHealthCheckAlertJSON(t *testing.T) {
+	controller := importTestControllerDatabase(t)
+	sourcePath, source := importTestSourceDatabase(t)
+
+	importTestExec(t, source,
+		`INSERT INTO site_configs (id, site_key, site_name, site_id, site_index, host, port, scheme, health_check_alert)
+			VALUES (1, 'invalid-alert.example.com', 'invalid-alert.example.com', NULL, 0, 'invalid-alert.example.com:80', 80, 'http',
+				'not-json{')`)
+	require.NoError(t, source.Close())
+
+	result, err := Import(ImportOptions{DatabasePath: sourcePath})
+	require.NoError(t, err)
+	siteConfigs := importTestTableResult(t, result, "site_configs")
+	assert.Equal(t, 0, siteConfigs.Inserted)
+	assert.Equal(t, 1, siteConfigs.Failed)
+	require.Len(t, siteConfigs.Notes, 1)
+	assert.Contains(t, siteConfigs.Notes[0], "not valid JSON")
+	assert.Equal(t, int64(0), importTestCount(t, controller, "site_configs"))
+}
+
+const importTestNamespacesTable = `CREATE TABLE namespaces (
+	id INTEGER PRIMARY KEY,
+	created_at DATETIME,
+	updated_at DATETIME,
+	deleted_at DATETIME,
+	name TEXT,
+	legacy_member_names TEXT,
+	sync_node_ids TEXT,
+	order_id INTEGER,
+	post_sync_action TEXT,
+	upstream_test_type TEXT,
+	deploy_mode TEXT,
+	sync_strategy TEXT,
+	sync_interval_minutes INTEGER
+)`
+
+func TestImportClearsNamespaceLegacyMemberNames(t *testing.T) {
+	controller := importTestControllerDatabase(t)
+	sourcePath, source := importTestSourceDatabase(t)
+
+	importTestExec(t, source,
+		importTestNamespacesTable,
+		`INSERT INTO namespaces (id, name, legacy_member_names, sync_node_ids)
+			VALUES (1, 'imported', '{"1":"old-name","2":"older-name"}', '[1,2]')`)
+	require.NoError(t, source.Close())
+
+	result, err := Import(ImportOptions{DatabasePath: sourcePath})
+	require.NoError(t, err)
+	namespaces := importTestTableResult(t, result, "namespaces")
+	assert.Equal(t, 1, namespaces.Inserted)
+	assert.Equal(t, 0, namespaces.Failed)
+	assert.Contains(t, strings.Join(namespaces.Notes, " "), "legacy_member_names cleared (2 source node id(s))")
+
+	assert.Equal(t, "{}", importTestReadString(t, controller,
+		`SELECT legacy_member_names FROM namespaces WHERE name = ?`, "imported"))
+	assert.Equal(t, "[]", importTestReadString(t, controller,
+		`SELECT sync_node_ids FROM namespaces WHERE name = ?`, "imported"))
+}
+
+func TestImportLeavesEmptyNamespaceLegacyMemberNamesAlone(t *testing.T) {
+	controller := importTestControllerDatabase(t)
+	sourcePath, source := importTestSourceDatabase(t)
+
+	importTestExec(t, source,
+		importTestNamespacesTable,
+		`INSERT INTO namespaces (id, name, legacy_member_names, sync_node_ids) VALUES (1, 'empty', '{}', '[]')`,
+		`INSERT INTO namespaces (id, name, legacy_member_names, sync_node_ids) VALUES (2, 'null', NULL, '[]')`)
+	require.NoError(t, source.Close())
+
+	result, err := Import(ImportOptions{DatabasePath: sourcePath})
+	require.NoError(t, err)
+	namespaces := importTestTableResult(t, result, "namespaces")
+	assert.Equal(t, 2, namespaces.Inserted)
+	assert.Equal(t, 0, namespaces.Failed)
+	for _, note := range namespaces.Notes {
+		assert.NotContains(t, note, "legacy_member_names")
+	}
+	assert.Equal(t, "{}", importTestReadString(t, controller,
+		`SELECT legacy_member_names FROM namespaces WHERE name = ?`, "empty"))
+	var nullValue sql.NullString
+	require.NoError(t, controller.Raw(
+		`SELECT legacy_member_names FROM namespaces WHERE name = ?`, "null").Row().Scan(&nullValue))
+	assert.False(t, nullValue.Valid, "a null legacy_member_names must stay null")
 }
 
 func TestImportRollsBackOnInfrastructureError(t *testing.T) {
