@@ -14828,3 +14828,6 @@ msgstr "Kết quả kiểm tra"
 
 msgid "Reload output"
 msgstr "Kết quả tải lại"
+
+msgid "Restore to node completed with failures"
+msgstr "Khôi phục lên nút đã hoàn tất nhưng có lỗi"

@@ -15083,3 +15083,6 @@ msgstr "Вывод теста"
 
 msgid "Reload output"
 msgstr "Вывод перезагрузки"
+
+msgid "Restore to node completed with failures"
+msgstr "Восстановление на узле завершено с ошибками"

@@ -15010,3 +15010,6 @@ msgstr "Test çıktısı"
 
 msgid "Reload output"
 msgstr "Yeniden yükleme çıktısı"
+
+msgid "Restore to node completed with failures"
+msgstr "Düğüme geri yükleme hatalarla tamamlandı"

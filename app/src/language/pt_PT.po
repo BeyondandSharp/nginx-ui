@@ -15125,3 +15125,6 @@ msgstr "Saída do teste"
 
 msgid "Reload output"
 msgstr "Saída do recarregamento"
+
+msgid "Restore to node completed with failures"
+msgstr "Restauro no nó concluído com falhas"

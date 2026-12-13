@@ -13537,3 +13537,6 @@ msgstr ""
 
 msgid "Reload output"
 msgstr ""
+
+msgid "Restore to node completed with failures"
+msgstr ""

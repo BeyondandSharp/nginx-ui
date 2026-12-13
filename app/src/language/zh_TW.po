@@ -14347,3 +14347,6 @@ msgstr "測試輸出"
 
 msgid "Reload output"
 msgstr "重新載入輸出"
+
+msgid "Restore to node completed with failures"
+msgstr "還原到節點已完成，但發生失敗"

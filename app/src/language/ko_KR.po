@@ -14564,3 +14564,6 @@ msgstr "테스트 출력"
 
 msgid "Reload output"
 msgstr "다시 불러오기 출력"
+
+msgid "Restore to node completed with failures"
+msgstr "노드로 복원이 완료되었지만 실패가 있습니다"

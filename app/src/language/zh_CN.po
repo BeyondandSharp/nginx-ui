@@ -14523,3 +14523,6 @@ msgstr "测试输出"
 
 msgid "Reload output"
 msgstr "重载输出"
+
+msgid "Restore to node completed with failures"
+msgstr "还原到节点已完成，但存在失败"

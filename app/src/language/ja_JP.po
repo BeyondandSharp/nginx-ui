@@ -15125,3 +15125,6 @@ msgstr "テスト出力"
 
 msgid "Reload output"
 msgstr "リロード出力"
+
+msgid "Restore to node completed with failures"
+msgstr "ノードへの復元は完了しましたが、失敗があります"

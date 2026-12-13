@@ -15102,3 +15102,6 @@ msgstr "Вивід тесту"
 
 msgid "Reload output"
 msgstr "Вивід перезавантаження"
+
+msgid "Restore to node completed with failures"
+msgstr "Відновлення на вузлі завершено з помилками"

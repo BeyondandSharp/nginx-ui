@@ -162,8 +162,19 @@ async function doRestore() {
 
   try {
     isRestoring.value = true
-    result.value = await restoreToNode(options)
-    message.success($gettext('Restore to node completed'))
+    const data = await restoreToNode(options)
+    result.value = data
+
+    // Some nodes and rows may fail while the request itself succeeds, and the
+    // result view then carries the details. Keep the toast honest.
+    const hasFailures = data.nodes.some(node => !node.success)
+      || (data.import?.tables.some(table => table.failed > 0) ?? false)
+      || (data.import?.cert_files.failed.length ?? 0) > 0
+
+    if (hasFailures)
+      message.warning($gettext('Restore to node completed with failures'))
+    else
+      message.success($gettext('Restore to node completed'))
   }
   catch (error) {
     console.error('Restore to node failed:', error)

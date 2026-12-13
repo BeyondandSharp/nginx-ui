@@ -15156,3 +15156,6 @@ msgstr "Output del test"
 
 msgid "Reload output"
 msgstr "Output del ricaricamento"
+
+msgid "Restore to node completed with failures"
+msgstr "Ripristino sul nodo completato con errori"

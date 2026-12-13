@@ -15227,3 +15227,6 @@ msgstr "Salida de la prueba"
 
 msgid "Reload output"
 msgstr "Salida de la recarga"
+
+msgid "Restore to node completed with failures"
+msgstr "Restauración en el nodo completada con errores"

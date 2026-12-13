@@ -15341,3 +15341,6 @@ msgstr "Testausgabe"
 
 msgid "Reload output"
 msgstr "Neuladeausgabe"
+
+msgid "Restore to node completed with failures"
+msgstr "Wiederherstellung auf dem Knoten mit Fehlern abgeschlossen"

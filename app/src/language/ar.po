@@ -14637,3 +14637,6 @@ msgstr "مخرجات الاختبار"
 
 msgid "Reload output"
 msgstr "مخرجات إعادة التحميل"
+
+msgid "Restore to node completed with failures"
+msgstr "اكتملت الاستعادة إلى العقدة مع وجود حالات فشل"
