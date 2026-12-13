@@ -177,7 +177,7 @@ func TestClearDirectoryContentsWithNestedDirs(t *testing.T) {
 	level1 := filepath.Join(tempDir, "level1")
 	level2 := filepath.Join(level1, "level2")
 	level3 := filepath.Join(level2, "level3")
-	
+
 	err = os.MkdirAll(level3, 0755)
 	assert.NoError(t, err)
 
@@ -282,8 +282,7 @@ func TestCleanDirectoryPreservingStructureWithSymlinks(t *testing.T) {
 // TestCleanDirectoryPreservingStructureNonExistent tests error handling for non-existent directory
 func TestCleanDirectoryPreservingStructureNonExistent(t *testing.T) {
 	nonExistentDir := "/tmp/non-existent-dir-12345"
-	
+
 	err := cleanDirectoryPreservingStructure(nonExistentDir)
 	assert.Error(t, err, "Should return error for non-existent directory")
 }
-

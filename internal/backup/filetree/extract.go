@@ -1,4 +1,4 @@
-package backup
+package filetree
 
 import (
 	"archive/zip"
@@ -21,9 +21,15 @@ const (
 	zipEntrySymlink
 )
 
-type zipExtractionPolicy struct {
-	absoluteSymlinkRewriteRoot string
-	allowedAbsoluteLinkRoots   []string
+// Policy controls how archive paths and symlink targets are validated while
+// extracting an archive.
+type Policy struct {
+	// AbsoluteSymlinkRewriteRoot, when non-empty, rewrites absolute symlink
+	// targets inside this root into targets relative to the link itself.
+	AbsoluteSymlinkRewriteRoot string
+	// AllowedAbsoluteLinkRoots lists roots whose absolute symlink targets are
+	// kept verbatim instead of being rejected.
+	AllowedAbsoluteLinkRoots []string
 }
 
 type preparedZipEntry struct {
@@ -33,21 +39,28 @@ type preparedZipEntry struct {
 	linkTarget string
 }
 
-func extractZipArchive(zipPath, destDir string) error {
-	return extractZipArchiveWithPolicy(zipPath, destDir, zipExtractionPolicy{})
+// ExtractZip extracts zipPath into the empty directory destDir and rejects
+// entries that would escape the extraction root.
+func ExtractZip(zipPath, destDir string) error {
+	return ExtractZipWithPolicy(zipPath, destDir, Policy{})
 }
 
-func extractNginxZipArchive(zipPath, destDir, configRoot, modulesRoot string) error {
-	policy := zipExtractionPolicy{
-		absoluteSymlinkRewriteRoot: configRoot,
+// ExtractNginxZip extracts an nginx configuration archive into destDir.
+// Absolute symlink targets inside configRoot are rewritten to relative
+// targets; absolute targets inside modulesRoot are preserved.
+func ExtractNginxZip(zipPath, destDir, configRoot, modulesRoot string) error {
+	policy := Policy{
+		AbsoluteSymlinkRewriteRoot: configRoot,
 	}
 	if strings.TrimSpace(modulesRoot) != "" {
-		policy.allowedAbsoluteLinkRoots = []string{modulesRoot}
+		policy.AllowedAbsoluteLinkRoots = []string{modulesRoot}
 	}
-	return extractZipArchiveWithPolicy(zipPath, destDir, policy)
+	return ExtractZipWithPolicy(zipPath, destDir, policy)
 }
 
-func extractZipArchiveWithPolicy(zipPath, destDir string, policy zipExtractionPolicy) error {
+// ExtractZipWithPolicy extracts zipPath into the empty directory destDir while
+// applying the given symlink policy.
+func ExtractZipWithPolicy(zipPath, destDir string, policy Policy) error {
 	reader, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return fmt.Errorf("open zip %q: %w", zipPath, err)
@@ -107,7 +120,7 @@ func extractZipArchiveWithPolicy(zipPath, destDir string, policy zipExtractionPo
 	return validateExtractedEntries(root, entries)
 }
 
-func prepareZipEntries(files []*zip.File, policy zipExtractionPolicy) ([]preparedZipEntry, error) {
+func prepareZipEntries(files []*zip.File, policy Policy) ([]preparedZipEntry, error) {
 	entries := make([]preparedZipEntry, 0, len(files))
 	byName := make(map[string]zipEntryKind, len(files))
 
@@ -223,7 +236,7 @@ func readZipSymlinkTarget(file *zip.File) (string, error) {
 	return string(target), nil
 }
 
-func normalizeArchiveSymlinkTarget(entryName, rawTarget string, policy zipExtractionPolicy) (string, error) {
+func normalizeArchiveSymlinkTarget(entryName, rawTarget string, policy Policy) (string, error) {
 	if rawTarget == "" || strings.ContainsRune(rawTarget, '\x00') {
 		return "", fmt.Errorf("archive symlink %q has an invalid target", entryName)
 	}
@@ -233,14 +246,14 @@ func normalizeArchiveSymlinkTarget(entryName, rawTarget string, policy zipExtrac
 
 	if filepath.IsAbs(rawTarget) || path.IsAbs(rawTarget) {
 		cleanTarget := filepath.Clean(rawTarget)
-		if policy.absoluteSymlinkRewriteRoot != "" && isPathWithin(cleanTarget, policy.absoluteSymlinkRewriteRoot) {
-			relativeToRoot, err := filepath.Rel(filepath.Clean(policy.absoluteSymlinkRewriteRoot), cleanTarget)
+		if policy.AbsoluteSymlinkRewriteRoot != "" && isPathWithin(cleanTarget, policy.AbsoluteSymlinkRewriteRoot) {
+			relativeToRoot, err := filepath.Rel(filepath.Clean(policy.AbsoluteSymlinkRewriteRoot), cleanTarget)
 			if err != nil {
 				return "", fmt.Errorf("resolve archive symlink %q target: %w", entryName, err)
 			}
 			return relativeArchiveSymlinkTarget(entryName, filepath.ToSlash(relativeToRoot))
 		}
-		for _, allowedRoot := range policy.allowedAbsoluteLinkRoots {
+		for _, allowedRoot := range policy.AllowedAbsoluteLinkRoots {
 			if allowedRoot != "" && isPathWithin(cleanTarget, allowedRoot) {
 				return cleanTarget, nil
 			}

@@ -1,7 +1,6 @@
 package backup
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,96 +107,6 @@ func ValidateStoragePath(path string) error {
 	}
 
 	return nil
-}
-
-// copyFile copies a file from source to destination with proper error handling.
-// This function handles file copying operations used in backup processes.
-//
-// Parameters:
-//   - src: Source file path
-//   - dst: Destination file path
-//
-// Returns:
-//   - error: Standard error if copy operation fails
-func copyFile(src, dst string) error {
-	// Open source file for reading
-	source, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer source.Close()
-
-	// Create destination file for writing
-	destination, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer destination.Close()
-
-	// Copy file content from source to destination
-	_, err = io.Copy(destination, source)
-	return err
-}
-
-// copyDirectory recursively copies a directory from source to destination.
-// This function preserves file permissions and handles symbolic links properly.
-//
-// Parameters:
-//   - src: Source directory path
-//   - dst: Destination directory path
-//
-// Returns:
-//   - error: CosyError if copy operation fails
-func copyDirectory(src, dst string) error {
-	// Verify source is a directory
-	srcInfo, err := os.Stat(src)
-	if err != nil {
-		return err
-	}
-	if !srcInfo.IsDir() {
-		return cosy.WrapErrorWithParams(ErrCopyNginxConfigDir, "%s is not a directory", src)
-	}
-
-	// Create destination directory with same permissions as source
-	if err := os.MkdirAll(dst, 0755); err != nil {
-		return err
-	}
-
-	// Walk through source directory and copy all contents
-	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-
-		// Calculate relative path from source root
-		relPath, err := filepath.Rel(src, path)
-		if err != nil {
-			return err
-		}
-		if relPath == "." {
-			return nil
-		}
-
-		// Construct target path
-		targetPath := filepath.Join(dst, relPath)
-
-		// Handle symbolic links by recreating them
-		if info.Mode()&os.ModeSymlink != 0 {
-			linkTarget, err := os.Readlink(path)
-			if err != nil {
-				return err
-			}
-			return os.Symlink(linkTarget, targetPath)
-		}
-
-		// Create directories with original permissions
-		if info.IsDir() {
-			return os.MkdirAll(targetPath, 0755)
-		}
-
-		// Copy regular files
-		return copyFile(path, targetPath)
-	})
 }
 
 // copyBackupDirectory stages an exported tree without copying live application

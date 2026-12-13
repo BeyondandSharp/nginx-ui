@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
-	"syscall"
 
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/settings"
@@ -202,129 +200,6 @@ func restoreNginxConfigs(nginxBackupDir string) error {
 		return err
 	}
 	return applied.Commit()
-}
-
-// cleanDirectoryPreservingStructure removes all files and subdirectories in a directory
-// but preserves the directory structure itself and handles mount points correctly.
-func cleanDirectoryPreservingStructure(dir string) error {
-	logger.Infof("Cleaning directory: %s", dir)
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-
-	for _, entry := range entries {
-		path := filepath.Join(dir, entry.Name())
-
-		if err := removeOrClearPath(path, entry.IsDir()); err != nil {
-			return err
-		}
-	}
-
-	logger.Infof("Successfully cleaned directory: %s", dir)
-	return nil
-}
-
-// removeOrClearPath removes a path or clears it if it's a mount point
-func removeOrClearPath(path string, isDir bool) error {
-	// Try to remove the path first
-	err := os.RemoveAll(path)
-	if err == nil {
-		return nil
-	}
-
-	// Handle removal failures
-	if !isDeviceBusyError(err) {
-		return fmt.Errorf("failed to remove %s: %w", path, err)
-	}
-
-	// Device busy - check if it's a mount point or directory
-	if !isDir {
-		return fmt.Errorf("file is busy and cannot be removed: %s: %w", path, err)
-	}
-
-	logger.Warnf("Path is busy (mount point): %s, clearing contents only", path)
-	return clearDirectoryContents(path)
-}
-
-// isMountPoint checks if a path is a mount point by comparing device IDs
-// or checking /proc/mounts on Linux systems
-func isMountPoint(path string) bool {
-	if isDeviceDifferent(path) {
-		return true
-	}
-
-	return isInMountTable(path)
-}
-
-// isDeviceDifferent and isInMountTable are implemented in platform-specific files:
-// - restore_unix.go for Linux/Unix systems
-// - restore_windows.go for Windows systems
-
-// unescapeOctal converts octal escape sequences like \040 to their character equivalents
-func unescapeOctal(s string) string {
-	var result strings.Builder
-
-	for i := 0; i < len(s); i++ {
-		if char, skip := tryParseOctal(s, i); skip > 0 {
-			result.WriteByte(char)
-			i += skip - 1 // -1 because loop will increment
-			continue
-		}
-		result.WriteByte(s[i])
-	}
-
-	return result.String()
-}
-
-// tryParseOctal attempts to parse octal sequence at position i
-// returns (char, skip) where skip > 0 if successful
-func tryParseOctal(s string, i int) (byte, int) {
-	if s[i] != '\\' || i+3 >= len(s) {
-		return 0, 0
-	}
-
-	var char byte
-	if _, err := fmt.Sscanf(s[i:i+4], "\\%03o", &char); err == nil {
-		return char, 4
-	}
-
-	return 0, 0
-}
-
-// isDeviceBusyError checks if an error is a "device or resource busy" error
-func isDeviceBusyError(err error) bool {
-	if err == nil {
-		return false
-	}
-
-	if errno, ok := err.(syscall.Errno); ok && errno == syscall.EBUSY {
-		return true
-	}
-
-	errMsg := err.Error()
-	return strings.Contains(errMsg, "device or resource busy") ||
-		strings.Contains(errMsg, "resource busy")
-}
-
-// clearDirectoryContents removes all files and subdirectories within a directory
-// but preserves the directory itself. This is useful for cleaning mount points.
-func clearDirectoryContents(dir string) error {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-
-	for _, entry := range entries {
-		path := filepath.Join(dir, entry.Name())
-
-		if err := removeOrClearPath(path, entry.IsDir()); err != nil {
-			return fmt.Errorf("clear %s: %w", path, err)
-		}
-	}
-
-	return nil
 }
 
 type stagedNginxUIRestore struct {
