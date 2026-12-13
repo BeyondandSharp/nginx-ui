@@ -172,6 +172,29 @@ func (n *nginxController) errorLogPath() string {
 	return n.buildArgs()["error-log-path"]
 }
 
+// modulesPath returns the nginx modules directory when it exists on this node,
+// and an empty string otherwise. A restore keeps absolute symlink targets
+// inside it, mirroring the full binary's GetModulesPath: modules are loaded by
+// their built prefix path, not by a path under the configuration directory.
+func (n *nginxController) modulesPath() string {
+	candidates := make([]string, 0, 2)
+	if modules := strings.TrimSpace(n.buildArgs()["modules-path"]); modules != "" {
+		candidates = append(candidates, modules)
+	}
+	candidates = append(candidates, "/usr/lib/nginx/modules")
+
+	for _, candidate := range candidates {
+		if !filepath.IsAbs(candidate) {
+			continue
+		}
+		cleaned := filepath.Clean(candidate)
+		if info, err := os.Stat(cleaned); err == nil && info.IsDir() {
+			return cleaned
+		}
+	}
+	return ""
+}
+
 // run executes a command the way the full binary does: combined output on
 // success, and the process error on failure.
 func (n *nginxController) run(command string, args ...string) (string, error) {

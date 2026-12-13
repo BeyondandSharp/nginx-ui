@@ -37,6 +37,10 @@ const (
 	// It is a write primitive used by sites and upstreams and is not mapped
 	// to a UI capability of its own.
 	CapFiles = "files"
+	// CapRestore covers the whole-tree nginx configuration restore:
+	// POST /api/agent/restore. It replaces the complete nginx configuration
+	// directory and is used by the controller's "restore to node" flow.
+	CapRestore = "restore"
 	// CapProbe covers upstream socket probing: POST /api/agent/probe.
 	CapProbe = "probe"
 	// CapCertSync covers the certificate sync records:
@@ -60,6 +64,7 @@ var capabilities = []string{
 	CapSelfCheck,
 	CapSites,
 	CapFiles,
+	CapRestore,
 	CapProbe,
 	CapCertSync,
 	CapLogs,

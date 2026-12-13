@@ -19,6 +19,7 @@ func TestCapabilitiesStableOrder(t *testing.T) {
 		CapSelfCheck,
 		CapSites,
 		CapFiles,
+		CapRestore,
 		CapProbe,
 		CapCertSync,
 		CapLogs,

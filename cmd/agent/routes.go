@@ -35,6 +35,11 @@ func (s *server) routes() http.Handler {
 	s.nodeRoute(mux, "POST /api/nginx/reload", s.handleNginxReload)
 	s.nodeRoute(mux, "POST /api/nginx/restart", s.handleNginxRestart)
 
+	// The restore endpoint replaces the whole nginx configuration tree, so it
+	// is mounted next to the nginx control endpoints behind node
+	// authentication (CONTRACT.md §3.4).
+	s.nodeRoute(mux, "POST /api/agent/restore", s.handleRestore)
+
 	s.nodeRoute(mux, "GET /api/config_base_path", s.handleConfigBasePath)
 	s.nodeRoute(mux, "GET /api/configs", s.handleConfigList)
 	s.nodeRoute(mux, "POST /api/configs", s.handleConfigAdd)

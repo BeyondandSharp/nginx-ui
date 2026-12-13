@@ -2,6 +2,7 @@ package filetree
 
 import (
 	"archive/zip"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,37 @@ import (
 )
 
 const maxArchiveSymlinkTargetSize = 16 * 1024
+
+var (
+	// ErrArchiveTooLarge reports that the uncompressed size of an archive
+	// exceeds Policy.MaxTotalUncompressedBytes.
+	ErrArchiveTooLarge = errors.New("archive exceeds the uncompressed size limit")
+	// ErrArchiveTooManyEntries reports that an archive has more entries than
+	// Policy.MaxEntries allows.
+	ErrArchiveTooManyEntries = errors.New("archive exceeds the entry count limit")
+)
+
+// InvalidArchiveError reports an archive that cannot be extracted because its
+// own structure is malformed or unsafe. Callers can use errors.As to tell it
+// apart from an I/O failure while extracting a valid archive.
+type InvalidArchiveError struct {
+	Err error
+}
+
+func (e *InvalidArchiveError) Error() string {
+	if e == nil || e.Err == nil {
+		return ""
+	}
+	return e.Err.Error()
+}
+
+// Unwrap exposes the underlying validation error.
+func (e *InvalidArchiveError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
 
 type zipEntryKind uint8
 
@@ -30,6 +62,26 @@ type Policy struct {
 	// AllowedAbsoluteLinkRoots lists roots whose absolute symlink targets are
 	// kept verbatim instead of being rejected.
 	AllowedAbsoluteLinkRoots []string
+	// MaxTotalUncompressedBytes bounds the sum of the uncompressed sizes
+	// declared by the archive entries. Zero disables the bound. The check runs
+	// before anything is written to disk and covers excluded entries too, so
+	// an exclusion cannot be used to bypass the zip-bomb guard.
+	MaxTotalUncompressedBytes uint64
+	// MaxEntries bounds the number of entries in the archive. Zero disables
+	// the bound. Like the size bound it runs before extraction and covers
+	// excluded entries.
+	MaxEntries int
+	// Exclude lists archive-relative, '/'-separated entry names to drop before
+	// extraction. The names are compared exactly after normalisation, so a
+	// missing name is not an error. Empty means nothing is excluded.
+	Exclude []string
+}
+
+// ExtractReport describes the entries an extraction dropped.
+type ExtractReport struct {
+	// Excluded lists the normalised names of the entries Policy.Exclude
+	// dropped, in archive order.
+	Excluded []string
 }
 
 type preparedZipEntry struct {
@@ -61,24 +113,37 @@ func ExtractNginxZip(zipPath, destDir, configRoot, modulesRoot string) error {
 // ExtractZipWithPolicy extracts zipPath into the empty directory destDir while
 // applying the given symlink policy.
 func ExtractZipWithPolicy(zipPath, destDir string, policy Policy) error {
+	_, err := ExtractZipWithReport(zipPath, destDir, policy)
+	return err
+}
+
+// ExtractZipWithReport is ExtractZipWithPolicy with a report of the entries
+// that Policy.Exclude dropped. The size and entry-count bounds of the policy,
+// like the exclusion list, are applied before anything is written to disk.
+func ExtractZipWithReport(zipPath, destDir string, policy Policy) (ExtractReport, error) {
 	reader, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return fmt.Errorf("open zip %q: %w", zipPath, err)
+		return ExtractReport{}, &InvalidArchiveError{Err: fmt.Errorf("open zip %q: %w", zipPath, err)}
 	}
 	defer reader.Close()
 
-	entries, err := prepareZipEntries(reader.File, policy)
+	excludeSet, err := archiveExclusionSet(policy.Exclude)
 	if err != nil {
-		return err
+		return ExtractReport{}, err
+	}
+
+	entries, report, err := prepareZipEntries(reader.File, policy, excludeSet)
+	if err != nil {
+		return ExtractReport{}, archivePreparationError(err)
 	}
 
 	if err := ensureEmptyDirectory(destDir); err != nil {
-		return err
+		return ExtractReport{}, err
 	}
 
 	root, err := os.OpenRoot(destDir)
 	if err != nil {
-		return fmt.Errorf("open extraction root %q: %w", destDir, err)
+		return ExtractReport{}, fmt.Errorf("open extraction root %q: %w", destDir, err)
 	}
 	defer root.Close()
 
@@ -87,7 +152,7 @@ func ExtractZipWithPolicy(zipPath, destDir string, policy Policy) error {
 			continue
 		}
 		if err := root.MkdirAll(filepath.FromSlash(entry.name), directoryMode(entry.file.Mode())); err != nil {
-			return fmt.Errorf("create archive directory %q: %w", entry.name, err)
+			return ExtractReport{}, fmt.Errorf("create archive directory %q: %w", entry.name, err)
 		}
 	}
 
@@ -96,7 +161,7 @@ func ExtractZipWithPolicy(zipPath, destDir string, policy Policy) error {
 			continue
 		}
 		if err := extractRegularZipEntry(root, entry); err != nil {
-			return err
+			return ExtractReport{}, err
 		}
 	}
 
@@ -109,33 +174,60 @@ func ExtractZipWithPolicy(zipPath, destDir string, policy Policy) error {
 		name := filepath.FromSlash(entry.name)
 		if parent := filepath.Dir(name); parent != "." {
 			if err := root.MkdirAll(parent, 0o755); err != nil {
-				return fmt.Errorf("create parent for archive symlink %q: %w", entry.name, err)
+				return ExtractReport{}, fmt.Errorf("create parent for archive symlink %q: %w", entry.name, err)
 			}
 		}
 		if err := root.Symlink(entry.linkTarget, name); err != nil {
-			return fmt.Errorf("create archive symlink %q: %w", entry.name, err)
+			return ExtractReport{}, fmt.Errorf("create archive symlink %q: %w", entry.name, err)
 		}
 	}
 
-	return validateExtractedEntries(root, entries)
+	if err := validateExtractedEntries(root, entries); err != nil {
+		return ExtractReport{}, err
+	}
+	return report, nil
 }
 
-func prepareZipEntries(files []*zip.File, policy Policy) ([]preparedZipEntry, error) {
+// archivePreparationError keeps the limit sentinels visible and marks every
+// other preparation failure as an invalid archive.
+func archivePreparationError(err error) error {
+	if errors.Is(err, ErrArchiveTooLarge) || errors.Is(err, ErrArchiveTooManyEntries) {
+		return err
+	}
+	return &InvalidArchiveError{Err: err}
+}
+
+// prepareZipEntries validates the archive structure, applies the policy
+// bounds and returns the entries that must be extracted. It writes nothing.
+func prepareZipEntries(files []*zip.File, policy Policy, excludeSet map[string]struct{}) ([]preparedZipEntry, ExtractReport, error) {
+	report := ExtractReport{}
+	if err := checkArchiveBudget(files, policy); err != nil {
+		return nil, report, err
+	}
+
 	entries := make([]preparedZipEntry, 0, len(files))
 	byName := make(map[string]zipEntryKind, len(files))
+	excludedSeen := make(map[string]struct{})
 
 	for _, file := range files {
 		name, err := normalizeArchiveEntryName(file.Name)
 		if err != nil {
-			return nil, err
+			return nil, report, err
+		}
+		if _, drop := excludeSet[name]; drop {
+			if _, seen := excludedSeen[name]; !seen {
+				excludedSeen[name] = struct{}{}
+				report.Excluded = append(report.Excluded, name)
+			}
+			continue
 		}
 
 		kind, err := classifyZipEntry(file)
 		if err != nil {
-			return nil, fmt.Errorf("archive entry %q: %w", file.Name, err)
+			return nil, report, fmt.Errorf("archive entry %q: %w", file.Name, err)
 		}
 		if _, exists := byName[name]; exists {
-			return nil, fmt.Errorf("duplicate archive entry %q", name)
+			return nil, report, fmt.Errorf("duplicate archive entry %q", name)
 		}
 		byName[name] = kind
 
@@ -143,11 +235,11 @@ func prepareZipEntries(files []*zip.File, policy Policy) ([]preparedZipEntry, er
 		if kind == zipEntrySymlink {
 			target, err := readZipSymlinkTarget(file)
 			if err != nil {
-				return nil, err
+				return nil, report, err
 			}
 			entry.linkTarget, err = normalizeArchiveSymlinkTarget(name, target, policy)
 			if err != nil {
-				return nil, err
+				return nil, report, err
 			}
 		}
 		entries = append(entries, entry)
@@ -156,7 +248,7 @@ func prepareZipEntries(files []*zip.File, policy Policy) ([]preparedZipEntry, er
 	for name, kind := range byName {
 		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
 			if parentKind, exists := byName[parent]; exists && parentKind != zipEntryDirectory {
-				return nil, fmt.Errorf("archive entry %q has non-directory ancestor %q", name, parent)
+				return nil, report, fmt.Errorf("archive entry %q has non-directory ancestor %q", name, parent)
 			}
 		}
 		if kind == zipEntryDirectory {
@@ -165,7 +257,7 @@ func prepareZipEntries(files []*zip.File, policy Policy) ([]preparedZipEntry, er
 		prefix := name + "/"
 		for other := range byName {
 			if strings.HasPrefix(other, prefix) {
-				return nil, fmt.Errorf("archive entry %q conflicts with child entry %q", name, other)
+				return nil, report, fmt.Errorf("archive entry %q conflicts with child entry %q", name, other)
 			}
 		}
 	}
@@ -178,7 +270,51 @@ func prepareZipEntries(files []*zip.File, policy Policy) ([]preparedZipEntry, er
 		}
 		return entries[i].name < entries[j].name
 	})
-	return entries, nil
+	return entries, report, nil
+}
+
+// checkArchiveBudget enforces the declared size and entry-count bounds before
+// any entry is decompressed.
+func checkArchiveBudget(files []*zip.File, policy Policy) error {
+	if policy.MaxEntries > 0 && len(files) > policy.MaxEntries {
+		return fmt.Errorf("%w: archive has %d entries, limit is %d",
+			ErrArchiveTooManyEntries, len(files), policy.MaxEntries)
+	}
+	if policy.MaxTotalUncompressedBytes == 0 {
+		return nil
+	}
+	var total uint64
+	for _, file := range files {
+		size := file.UncompressedSize64
+		if size > policy.MaxTotalUncompressedBytes-total {
+			return fmt.Errorf("%w: archive expands to more than %d bytes",
+				ErrArchiveTooLarge, policy.MaxTotalUncompressedBytes)
+		}
+		total += size
+	}
+	return nil
+}
+
+// archiveExclusionSet normalises the exclude list. The names must already be
+// archive-relative; an invalid name is a caller error, not an invalid archive.
+func archiveExclusionSet(excludes []string) (map[string]struct{}, error) {
+	if len(excludes) == 0 {
+		return nil, nil
+	}
+	set := make(map[string]struct{}, len(excludes))
+	for _, raw := range excludes {
+		for _, segment := range strings.Split(raw, "/") {
+			if segment == "" || segment == "." || segment == ".." {
+				return nil, fmt.Errorf("invalid exclude path %q: path contains an invalid segment", raw)
+			}
+		}
+		name, err := normalizeArchiveEntryName(raw)
+		if err != nil {
+			return nil, fmt.Errorf("invalid exclude path %q: %w", raw, err)
+		}
+		set[name] = struct{}{}
+	}
+	return set, nil
 }
 
 func normalizeArchiveEntryName(raw string) (string, error) {
