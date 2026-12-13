@@ -25,6 +25,10 @@ var (
 	clientWriteTimeout = 90 * time.Second
 	// clientProbeTimeout bounds the upstream availability probe.
 	clientProbeTimeout = 20 * time.Second
+	// clientRestoreTimeout covers pushing a whole nginx tree and the nginx -t
+	// and reload the agent runs after it. It matches the per-node timeout of
+	// the restore-to-node endpoint.
+	clientRestoreTimeout = 5 * time.Minute
 )
 
 const (
@@ -122,10 +126,6 @@ type ProbeResult struct {
 // Status the API layer can relay. body may be nil; out may be nil for calls
 // that only care about the status.
 func (c *Client) Do(ctx context.Context, method, path string, query url.Values, body any, out any) error {
-	if c == nil || c.node == nil {
-		return &Error{Status: http.StatusBadGateway, Message: "the agent node is not available"}
-	}
-
 	var payload []byte
 	if body != nil {
 		var err error
@@ -133,6 +133,21 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 		if err != nil {
 			return fmt.Errorf("encode the agent request: %w", err)
 		}
+	}
+	var reader io.Reader
+	if payload != nil {
+		reader = bytes.NewReader(payload)
+	}
+	return c.do(ctx, method, path, query, reader, int64(len(payload)), out)
+}
+
+// do performs one signed request with an already encoded body of contentLength
+// bytes; a nil body sends no body. Do uses it for a JSON payload it marshals,
+// and RestoreNginx uses it to stream a body from a temporary file instead of
+// materializing a restore of more than a hundred MiB in memory.
+func (c *Client) do(ctx context.Context, method, path string, query url.Values, body io.Reader, contentLength int64, out any) error {
+	if c == nil || c.node == nil {
+		return &Error{Status: http.StatusBadGateway, Message: "the agent node is not available"}
 	}
 
 	target, err := c.node.GetUrl(path)
@@ -149,11 +164,7 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 		return transportFailure(c.node, method, err)
 	}
 
-	var reader io.Reader
-	if payload != nil {
-		reader = bytes.NewReader(payload)
-	}
-	request, err := http.NewRequestWithContext(ctx, method, target, reader)
+	request, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
 		return transportFailure(c.node, method, err)
 	}
@@ -161,8 +172,13 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 		request.URL.RawQuery = query.Encode()
 	}
 	request.Header.Set("Accept", "application/json")
-	if payload != nil {
+	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
+		// http.NewRequest only infers ContentLength for a few in-memory
+		// readers. Signing stages and replaces the body, but a legacy node
+		// reads it directly, so a file body must announce its size rather
+		// than fall back to chunked encoding.
+		request.ContentLength = contentLength
 	}
 
 	response, err := client.Do(request)
@@ -196,6 +212,9 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 
 // timeoutFor picks the timeout of one agent operation.
 func (c *Client) timeoutFor(method, path string) time.Duration {
+	if path == restorePath {
+		return clientRestoreTimeout
+	}
 	if path == probePath {
 		return clientProbeTimeout
 	}
