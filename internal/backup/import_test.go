@@ -2,8 +2,11 @@ package backup
 
 import (
 	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
@@ -41,7 +44,8 @@ CREATE TABLE sites (
 	advanced NUMERIC,
 	sync_node_ids TEXT,
 	remote_enabled NUMERIC,
-	dns_records TEXT
+	dns_records TEXT,
+	dns_domain_id INTEGER
 );
 CREATE TABLE certs (
 	id INTEGER PRIMARY KEY,
@@ -84,6 +88,14 @@ CREATE TABLE dns_credentials (
 	config TEXT,
 	provider TEXT,
 	provider_code TEXT
+);
+CREATE TABLE dns_domains (
+	id INTEGER PRIMARY KEY,
+	created_at DATETIME,
+	updated_at DATETIME,
+	deleted_at DATETIME,
+	domain TEXT,
+	dns_credential_id INTEGER
 );
 CREATE TABLE site_configs (
 	id INTEGER PRIMARY KEY,
@@ -318,11 +330,11 @@ func TestImportChildOfSkippedParentAttachesToExistingControllerRow(t *testing.T)
 		`SELECT site_id FROM site_configs WHERE site_key = ?`, "existing.example.com"))
 }
 
-func TestImportReportsChildOfMissingParentAsFailed(t *testing.T) {
+func TestImportSetsDanglingNullableForeignKeyToNull(t *testing.T) {
 	controller := importTestControllerDatabase(t)
 	sourcePath, source := importTestSourceDatabase(t)
 
-	// The site of this configuration is not part of the backup.
+	// The site of this configuration is not part of the backup at all.
 	importTestExec(t, source,
 		`INSERT INTO site_configs (id, site_key, site_name, site_id, site_index, host, port, scheme)
 			VALUES (3, 'orphan.example.com', 'orphan.example.com', 99, 0, 'orphan.example.com:80', 80, 'http')`)
@@ -332,11 +344,78 @@ func TestImportReportsChildOfMissingParentAsFailed(t *testing.T) {
 	require.NoError(t, err)
 
 	siteConfigs := importTestTableResult(t, result, "site_configs")
-	assert.Equal(t, 0, siteConfigs.Inserted)
-	assert.Equal(t, 1, siteConfigs.Failed)
+	assert.Equal(t, 1, siteConfigs.Inserted)
+	assert.Equal(t, 0, siteConfigs.Failed)
 	require.Len(t, siteConfigs.Notes, 1)
-	assert.Contains(t, siteConfigs.Notes[0], "site_id")
-	assert.Equal(t, int64(0), importTestCount(t, controller, "site_configs"))
+	assert.Contains(t, siteConfigs.Notes[0], "site_id=99 references missing sites id 99, set to NULL")
+	assert.Equal(t, int64(1), importTestCount(t, controller, "site_configs"))
+	assert.Equal(t, int64(1), importTestReadInt(t, controller,
+		`SELECT COUNT(*) FROM site_configs WHERE site_id IS NULL`), "a dangling nullable reference must be cleared")
+}
+
+func TestImportFailsDanglingNotNullForeignKey(t *testing.T) {
+	controller := importTestControllerDatabase(t)
+	sourcePath, source := importTestSourceDatabase(t)
+
+	// dns_credentials is empty, so this NOT NULL reference is dangling.
+	importTestExec(t, source,
+		`INSERT INTO dns_domains (id, domain, dns_credential_id) VALUES (1, 'dangling.example.com', 7)`)
+	require.NoError(t, source.Close())
+
+	result, err := Import(ImportOptions{DatabasePath: sourcePath})
+	require.NoError(t, err)
+
+	domains := importTestTableResult(t, result, "dns_domains")
+	assert.Equal(t, 0, domains.Inserted)
+	assert.Equal(t, 1, domains.Failed)
+	require.Len(t, domains.Notes, 1)
+	assert.Contains(t, domains.Notes[0], "NOT NULL")
+	assert.Equal(t, int64(0), importTestCount(t, controller, "dns_domains"))
+}
+
+func TestImportFailsChildWhenParentRowFailed(t *testing.T) {
+	controller := importTestControllerDatabase(t)
+	sourcePath, source := importTestSourceDatabase(t)
+
+	// The dns_domains row fails because its own NOT NULL reference dangles, so
+	// the site that references the row must fail instead of pointing at nothing.
+	importTestExec(t, source,
+		`INSERT INTO dns_domains (id, domain, dns_credential_id) VALUES (5, 'failed.example.com', 99)`,
+		`INSERT INTO sites (id, path, dns_domain_id) VALUES (7, '/etc/nginx/sites-available/failed.example.com', 5)`)
+	require.NoError(t, source.Close())
+
+	result, err := Import(ImportOptions{DatabasePath: sourcePath})
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, importTestTableResult(t, result, "dns_domains").Failed)
+	sites := importTestTableResult(t, result, "sites")
+	assert.Equal(t, 0, sites.Inserted)
+	assert.Equal(t, 1, sites.Failed)
+	require.Len(t, sites.Notes, 1)
+	assert.Contains(t, sites.Notes[0], "which was not imported")
+	assert.Equal(t, int64(0), importTestCount(t, controller, "sites"))
+}
+
+func TestImportRemapsSiteDNSDomainID(t *testing.T) {
+	controller := importTestControllerDatabase(t)
+	sourcePath, source := importTestSourceDatabase(t)
+
+	importTestExec(t, source,
+		`INSERT INTO dns_credentials (id, name, provider_code) VALUES (9, 'DNS', 'cloudflare')`,
+		`INSERT INTO dns_domains (id, domain, dns_credential_id) VALUES (3, 'remap.example.com', 9)`,
+		`INSERT INTO sites (id, path, dns_domain_id) VALUES (7, '/etc/nginx/sites-available/dns.example.com', 3)`)
+	require.NoError(t, source.Close())
+
+	result, err := Import(ImportOptions{DatabasePath: sourcePath})
+	require.NoError(t, err)
+	assert.Equal(t, 1, importTestTableResult(t, result, "sites").Inserted)
+
+	domainID := importTestReadInt(t, controller,
+		`SELECT id FROM dns_domains WHERE domain = ?`, "remap.example.com")
+	require.NotZero(t, domainID)
+	assert.NotEqual(t, int64(3), domainID)
+	assert.Equal(t, domainID, importTestReadInt(t, controller,
+		`SELECT dns_domain_id FROM sites WHERE path = ?`, "/etc/nginx/sites-available/dns.example.com"))
 }
 
 func TestImportFailsRowWithRequiredTargetColumnMissingFromBackup(t *testing.T) {
@@ -559,6 +638,187 @@ func TestImportRejectsCertificatePathTraversal(t *testing.T) {
 	assert.True(t, os.IsNotExist(err))
 	_, err = os.Lstat(filepath.Join(confDir, "..", "outside.pem"))
 	assert.True(t, os.IsNotExist(err))
+}
+
+func TestImportRewritesCertificatePathsToControllerDirectory(t *testing.T) {
+	controller := importTestControllerDatabase(t)
+	sourcePath, source := importTestSourceDatabase(t)
+
+	nginxDir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(nginxDir, "ssl", "rewrite"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(nginxDir, "ssl", "rewrite", "fullchain.cer"), []byte("certificate"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(nginxDir, "ssl", "rewrite", "private.key"), []byte("private"), 0o600))
+
+	confDir := t.TempDir()
+	previousConfDir := settings.NginxSettings.ConfigDir
+	settings.NginxSettings.ConfigDir = confDir
+	t.Cleanup(func() {
+		settings.NginxSettings.ConfigDir = previousConfDir
+	})
+
+	importTestExec(t, source,
+		`INSERT INTO certs (id, name, ssl_certificate_path, ssl_certificate_key_path)
+			VALUES (1, 'rewrite.example.com', '/etc/nginx/ssl/rewrite/fullchain.cer', '/etc/nginx/ssl/rewrite/private.key')`)
+	require.NoError(t, source.Close())
+
+	result, err := Import(ImportOptions{DatabasePath: sourcePath, NginxDir: nginxDir})
+	require.NoError(t, err)
+	certs := importTestTableResult(t, result, "certs")
+	assert.Equal(t, 1, certs.Inserted)
+	assert.Contains(t, strings.Join(certs.Notes, " "), "rewritten")
+
+	expectedCertificate := filepath.Join(confDir, "ssl", "rewrite", "fullchain.cer")
+	expectedKey := filepath.Join(confDir, "ssl", "rewrite", "private.key")
+	assert.Equal(t, expectedCertificate, importTestReadString(t, controller,
+		`SELECT ssl_certificate_path FROM certs WHERE name = ?`, "rewrite.example.com"))
+	assert.Equal(t, expectedKey, importTestReadString(t, controller,
+		`SELECT ssl_certificate_key_path FROM certs WHERE name = ?`, "rewrite.example.com"))
+	assert.Contains(t, result.CertFiles.Copied, expectedCertificate)
+	assert.Contains(t, result.CertFiles.Copied, expectedKey)
+	content, err := os.ReadFile(expectedCertificate)
+	require.NoError(t, err)
+	assert.Equal(t, "certificate", string(content))
+}
+
+func TestImportRejectsCertificateOutsideSSLDirectory(t *testing.T) {
+	controller := importTestControllerDatabase(t)
+	sourcePath, source := importTestSourceDatabase(t)
+
+	nginxDir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(nginxDir, "conf.d"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(nginxDir, "conf.d", "x.conf"), []byte("server {}"), 0o644))
+
+	confDir := t.TempDir()
+	previousConfDir := settings.NginxSettings.ConfigDir
+	settings.NginxSettings.ConfigDir = confDir
+	t.Cleanup(func() {
+		settings.NginxSettings.ConfigDir = previousConfDir
+	})
+
+	importTestExec(t, source,
+		`INSERT INTO certs (id, name, ssl_certificate_path, ssl_certificate_key_path)
+			VALUES (1, 'outside.example.com', '/etc/nginx/conf.d/x.conf', '/etc/nginx/conf.d/x.key')`)
+	require.NoError(t, source.Close())
+
+	result, err := Import(ImportOptions{DatabasePath: sourcePath, NginxDir: nginxDir})
+	require.NoError(t, err)
+	assert.Equal(t, 1, importTestTableResult(t, result, "certs").Inserted)
+	// Unresolvable paths keep the stored value; only the file copy is refused.
+	assert.Equal(t, "/etc/nginx/conf.d/x.conf", importTestReadString(t, controller,
+		`SELECT ssl_certificate_path FROM certs WHERE name = ?`, "outside.example.com"))
+	assert.Empty(t, result.CertFiles.Copied)
+	require.Len(t, result.CertFiles.Failed, 2)
+
+	_, err = os.Lstat(filepath.Join(confDir, "conf.d"))
+	assert.True(t, os.IsNotExist(err), "nothing may be created outside the ssl directory")
+	_, err = os.Lstat(filepath.Join(confDir, "conf.d", "x.conf"))
+	assert.True(t, os.IsNotExist(err))
+}
+
+func TestImportRemapsAccessListReferences(t *testing.T) {
+	controller := importTestControllerDatabase(t)
+	sourcePath, source := importTestSourceDatabase(t)
+
+	importTestControllerExec(t, controller,
+		`INSERT INTO access_lists (id, name, slug, rules, fallback) VALUES (10, 'Controller', 'existing', '[]', 'deny')`)
+	importTestExec(t, source,
+		`CREATE TABLE access_lists (id INTEGER PRIMARY KEY, created_at DATETIME, updated_at DATETIME, deleted_at DATETIME, name TEXT, slug TEXT, rules TEXT, fallback TEXT)`,
+		`INSERT INTO access_lists (id, name, slug, rules, fallback) VALUES (101, 'A', 'a', '[]', 'deny')`,
+		`INSERT INTO access_lists (id, name, slug, rules, fallback) VALUES (102, 'B', 'b', '[{"type":"ref","ref_id":101}]', 'deny')`,
+		`INSERT INTO access_lists (id, name, slug, rules, fallback) VALUES (103, 'Existing', 'existing', '[]', 'deny')`,
+		`INSERT INTO access_lists (id, name, slug, rules, fallback) VALUES (104, 'C', 'c', '[{"type":"ref","ref_id":103}]', 'deny')`,
+		`INSERT INTO access_lists (id, name, slug, rules, fallback) VALUES (105, 'Broken', 'broken', '[{"type":"ref","ref_id":99}]', 'deny')`)
+	require.NoError(t, source.Close())
+
+	result, err := Import(ImportOptions{DatabasePath: sourcePath})
+	require.NoError(t, err)
+	accessLists := importTestTableResult(t, result, "access_lists")
+	assert.Equal(t, 3, accessLists.Inserted)
+	assert.Equal(t, 1, accessLists.Skipped)
+	assert.Equal(t, 1, accessLists.Failed)
+	assert.Contains(t, strings.Join(accessLists.Notes, " "), "ref_id=99 references missing access_lists id 99")
+
+	aID := importTestReadInt(t, controller, `SELECT id FROM access_lists WHERE slug = ?`, "a")
+	require.NotZero(t, aID)
+	assert.NotEqual(t, int64(101), aID)
+	bRules := importTestReadString(t, controller, `SELECT rules FROM access_lists WHERE slug = ?`, "b")
+	assert.Contains(t, bRules, `"ref_id":`+strconv.FormatInt(aID, 10))
+	assert.NotContains(t, bRules, `"ref_id":101`)
+	cRules := importTestReadString(t, controller, `SELECT rules FROM access_lists WHERE slug = ?`, "c")
+	assert.Contains(t, cRules, `"ref_id":10`)
+	assert.Equal(t, int64(0), importTestReadInt(t, controller,
+		`SELECT COUNT(*) FROM access_lists WHERE slug = ?`, "broken"))
+}
+
+func TestImportRemapsIngressJSONReferences(t *testing.T) {
+	controller := importTestControllerDatabase(t)
+	sourcePath, source := importTestSourceDatabase(t)
+
+	importTestExec(t, source,
+		`CREATE TABLE ingresses (id INTEGER PRIMARY KEY, created_at DATETIME, updated_at DATETIME, deleted_at DATETIME, name TEXT, owner TEXT, external_id TEXT, labels TEXT, spec TEXT, generation INTEGER, status TEXT, site_path TEXT, namespace_id INTEGER)`,
+		`INSERT INTO dns_credentials (id, name, provider_code) VALUES (9, 'DNS', 'cloudflare')`,
+		`INSERT INTO acme_users (id, name, email, ca_dir) VALUES (4, 'ACME', 'ops@example.com', 'https://acme.example/directory')`,
+		`INSERT INTO certs (id, name) VALUES (20, 'ingress.example.com')`,
+		`INSERT INTO ingresses (id, name, owner, labels, spec, generation, status, site_path, namespace_id)
+			VALUES (1, 'web', 'test', '{}',
+				'{"hosts":["web.example.com"],"backends":[],"routes":[],"tls":{"mode":"cert","cert_id":20,"dns_credential_id":9,"acme_user_id":4},"policy":{}}',
+				1, '{"phase":"Ready","cert_id":20}', '', 0)`,
+		`INSERT INTO ingresses (id, name, owner, labels, spec, generation, status, site_path, namespace_id)
+			VALUES (2, 'plain', 'test', '{}',
+				'{"hosts":[],"backends":[],"routes":[],"tls":{"mode":"none","cert_id":0},"policy":{}}',
+				1, '{"phase":"Ready","cert_id":0}', '', 0)`)
+	require.NoError(t, source.Close())
+
+	result, err := Import(ImportOptions{DatabasePath: sourcePath})
+	require.NoError(t, err)
+	assert.Equal(t, 2, importTestTableResult(t, result, "ingresses").Inserted)
+
+	certID := importTestReadInt(t, controller, `SELECT id FROM certs WHERE name = ?`, "ingress.example.com")
+	dnsID := importTestReadInt(t, controller, `SELECT id FROM dns_credentials WHERE name = ?`, "DNS")
+	acmeID := importTestReadInt(t, controller, `SELECT id FROM acme_users WHERE email = ?`, "ops@example.com")
+	require.NotZero(t, certID)
+	require.NotZero(t, dnsID)
+	require.NotZero(t, acmeID)
+
+	spec := importTestReadString(t, controller, `SELECT spec FROM ingresses WHERE name = ?`, "web")
+	var specValue map[string]any
+	require.NoError(t, json.Unmarshal([]byte(spec), &specValue))
+	tls := specValue["tls"].(map[string]any)
+	assert.Equal(t, float64(certID), tls["cert_id"])
+	assert.Equal(t, float64(dnsID), tls["dns_credential_id"])
+	assert.Equal(t, float64(acmeID), tls["acme_user_id"])
+
+	status := importTestReadString(t, controller, `SELECT status FROM ingresses WHERE name = ?`, "web")
+	var statusValue map[string]any
+	require.NoError(t, json.Unmarshal([]byte(status), &statusValue))
+	assert.Equal(t, float64(certID), statusValue["cert_id"])
+
+	plainSpec := importTestReadString(t, controller, `SELECT spec FROM ingresses WHERE name = ?`, "plain")
+	var plainValue map[string]any
+	require.NoError(t, json.Unmarshal([]byte(plainSpec), &plainValue))
+	assert.Equal(t, float64(0), plainValue["tls"].(map[string]any)["cert_id"], "zero stays zero")
+}
+
+func TestImportFailsUnresolvableIngressJSONReference(t *testing.T) {
+	controller := importTestControllerDatabase(t)
+	sourcePath, source := importTestSourceDatabase(t)
+
+	importTestExec(t, source,
+		`CREATE TABLE ingresses (id INTEGER PRIMARY KEY, created_at DATETIME, updated_at DATETIME, deleted_at DATETIME, name TEXT, owner TEXT, external_id TEXT, labels TEXT, spec TEXT, generation INTEGER, status TEXT, site_path TEXT, namespace_id INTEGER)`,
+		`INSERT INTO ingresses (id, name, owner, labels, spec, generation, status, site_path, namespace_id)
+			VALUES (1, 'broken', 'test', '{}',
+				'{"hosts":[],"backends":[],"routes":[],"tls":{"mode":"cert","cert_id":99},"policy":{}}',
+				1, '{}', '', 0)`)
+	require.NoError(t, source.Close())
+
+	result, err := Import(ImportOptions{DatabasePath: sourcePath})
+	require.NoError(t, err)
+	ingresses := importTestTableResult(t, result, "ingresses")
+	assert.Equal(t, 0, ingresses.Inserted)
+	assert.Equal(t, 1, ingresses.Failed)
+	require.Len(t, ingresses.Notes, 1)
+	assert.Contains(t, ingresses.Notes[0], "references missing certs id 99")
+	assert.Equal(t, int64(0), importTestCount(t, controller, "ingresses"), "a row with a foreign id must not be stored")
 }
 
 func TestImportRollsBackOnInfrastructureError(t *testing.T) {

@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -107,6 +108,7 @@ var importForeignKeys = []importForeignKeyDefinition{
 	{table: "certs", column: "acme_user_id", parent: "acme_users"},
 	{table: "dns_domains", column: "dns_credential_id", parent: "dns_credentials"},
 	{table: "sites", column: "namespace_id", parent: "namespaces"},
+	{table: "sites", column: "dns_domain_id", parent: "dns_domains"},
 	{table: "streams", column: "namespace_id", parent: "namespaces"},
 	{table: "ingresses", column: "namespace_id", parent: "namespaces"},
 	{table: "site_configs", column: "site_id", parent: "sites"},
@@ -160,6 +162,35 @@ var importInstanceBoundColumns = []portableCredentialColumn{
 	{table: "certs", column: "delegated_node_id"},
 }
 
+// importJSONReferenceDefinition is one JSON column that contains ids of other
+// tables. The 2.9.5 database stores ids inside serialized JSON columns, so a
+// plain column remap would leave them pointing at whatever controller row
+// happens to have the same id.
+//
+// access_lists.rules is a self reference: it is remapped in a second pass after
+// the whole table is imported, and an inserted row with an unresolvable ref is
+// deleted again. The ingress ids are remapped before the row is inserted and an
+// unresolvable reference fails that row.
+//
+// sites.dns_records ids are DNS provider record ids (strings), not row ids, so
+// they need no remap.
+var importJSONReferenceDefinitions = []importJSONReferenceDefinition{
+	{table: "access_lists", column: "rules", keys: map[string]string{"ref_id": "access_lists"}, deferred: true},
+	{table: "ingresses", column: "spec", keys: map[string]string{
+		"cert_id":           "certs",
+		"dns_credential_id": "dns_credentials",
+		"acme_user_id":      "acme_users",
+	}},
+	{table: "ingresses", column: "status", keys: map[string]string{"cert_id": "certs"}},
+}
+
+type importJSONReferenceDefinition struct {
+	table    string
+	column   string
+	keys     map[string]string // JSON key -> parent table
+	deferred bool
+}
+
 // importSyncNodeIDsColumn is emptied on every inserted row: node ids of the
 // source instance mean nothing on the controller.
 const importSyncNodeIDsColumn = "sync_node_ids"
@@ -179,9 +210,15 @@ const importSyncNodeIDsColumn = "sync_node_ids"
 // table or a failing insert that is not a constraint violation, roll the whole
 // transaction back and return an error.
 //
+// Ids embedded in serialized JSON columns are remapped too: the access list
+// refs in a second pass after their table, the ingress certificate and
+// credential ids before the inserted row. A JSON reference that cannot be
+// resolved fails the row, except an access list row, which is deleted again.
+//
 // Certificate files are copied after the transaction commits, add only. A file
 // that already exists on the controller is reported as skipped and is never
-// overwritten.
+// overwritten. Paths that resolve below the backup ssl/ directory are rewritten
+// on the inserted certs row to the controller location.
 func Import(options ImportOptions) (ImportResult, error) {
 	result := ImportResult{
 		Tables:         make([]ImportTableResult, 0),
@@ -215,8 +252,24 @@ func Import(options ImportOptions) (ImportResult, error) {
 
 	run := &importRun{
 		idMaps:         make(map[string]map[int64]uint64),
+		sourceIDs:      make(map[string]map[int64]bool),
 		clearedColumns: make(map[string]bool),
 		tableResults:   make([]ImportTableResult, 0, len(sourceSchema.tables)),
+	}
+	if len(options.NginxDir) != 0 {
+		run.recordCertificates = true
+		if root, rootErr := os.OpenRoot(options.NginxDir); rootErr == nil {
+			run.nginxRoot = root
+			defer root.Close()
+			// Only rewrite the stored paths when the controller nginx tree is
+			// usable too; otherwise the copy stage reports the failures.
+			if confDir := nginx.GetConfPath(); strings.TrimSpace(confDir) != "" {
+				if destinationRoot, destinationErr := os.OpenRoot(confDir); destinationErr == nil {
+					_ = destinationRoot.Close()
+					run.confDir = confDir
+				}
+			}
+		}
 	}
 
 	err = database.Transaction(func(tx *gorm.DB) error {
@@ -231,6 +284,7 @@ func Import(options ImportOptions) (ImportResult, error) {
 			run.processed[table] = true
 			if targetSchema[table].hasIntegerPrimaryKey() {
 				run.idMaps[table] = make(map[int64]uint64)
+				run.sourceIDs[table] = make(map[int64]bool)
 			}
 		}
 
@@ -302,9 +356,25 @@ type importRun struct {
 	tx              *gorm.DB
 	processed       map[string]bool
 	idMaps          map[string]map[int64]uint64
+	sourceIDs       map[string]map[int64]bool
 	clearedColumns  map[string]bool
 	tableResults    []ImportTableResult
 	certificateRows []importCertificateRow
+	accessLists     []importAccessListRow
+	// nginxRoot and confDir rewrite the stored certificate paths so inserted
+	// certs rows point at the controller's files.
+	nginxRoot          *os.Root
+	confDir            string
+	recordCertificates bool
+}
+
+type importAccessListRow struct {
+	oldID    int64
+	hasOldID bool
+	newID    uint64
+	rules    string
+	hasRules bool
+	failed   bool
 }
 
 type importCertificateRow struct {
@@ -536,7 +606,8 @@ func readImportTargetTable(tx *gorm.DB, tableName string) (*importTargetTable, e
 // importTableOrder returns the processed tables, parents before children. A
 // table is processed only when the backup and the controller both have it and
 // it is not excluded. The parents named by importForeignKeys also propagate
-// exclusion: a table that depends on an excluded table is excluded itself.
+// exclusion: a table that depends on an excluded table is excluded itself. The
+// parent ids inside JSON reference columns are dependencies as well.
 func importTableOrder(source *importSourceSchema, target importTargetSchema) []string {
 	excluded := make(map[string]bool, len(importExcludedTables))
 	for table := range importExcludedTables {
@@ -573,6 +644,17 @@ func importTableOrder(source *importSourceSchema, target importTargetSchema) []s
 			continue
 		}
 		parents[foreignKey.table] = append(parents[foreignKey.table], foreignKey.parent)
+	}
+	for _, reference := range importJSONReferenceDefinitions {
+		if reference.deferred || !candidates[reference.table] {
+			continue
+		}
+		for _, parent := range reference.keys {
+			if !candidates[parent] {
+				continue
+			}
+			parents[reference.table] = append(parents[reference.table], parent)
+		}
 	}
 
 	order := make([]string, 0, len(names))
@@ -627,7 +709,13 @@ func (r *importRun) importTable(source *sql.DB, sourceTable *importSourceTable, 
 			sourceValues[column] = values[i]
 		}
 
-		outcome, note, err := r.importRow(target, sourceValues)
+		if oldID, ok := importSourcePrimaryKey(target, sourceValues); ok {
+			if sourceIDs, ok := r.sourceIDs[target.name]; ok {
+				sourceIDs[oldID] = true
+			}
+		}
+
+		outcome, notes, err := r.importRow(target, sourceValues)
 		if err != nil {
 			return err
 		}
@@ -636,14 +724,21 @@ func (r *importRun) importTable(source *sql.DB, sourceTable *importSourceTable, 
 			tableResult.Inserted++
 		case importRowSkipped:
 			tableResult.Skipped++
-			importAppendNote(&tableResult, note)
 		case importRowFailed:
 			tableResult.Failed++
+		}
+		for _, note := range notes {
 			importAppendNote(&tableResult, note)
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("read backup table %s: %w", target.name, err)
+	}
+
+	if target.name == "access_lists" {
+		if err := r.remapAccessListReferences(&tableResult); err != nil {
+			return err
+		}
 	}
 
 	// The certificate paths recorded per inserted row live in
@@ -653,8 +748,10 @@ func (r *importRun) importTable(source *sql.DB, sourceTable *importSourceTable, 
 }
 
 // importRow inserts one source row as a new controller row or reports why it
-// was skipped or failed.
-func (r *importRun) importRow(target *importTargetTable, sourceValues map[string]any) (importRowOutcome, string, error) {
+// was skipped or failed. It also returns the notes of an inserted row that had
+// to be adjusted, such as a rewritten certificate path or a dangling reference
+// that was cleared.
+func (r *importRun) importRow(target *importTargetTable, sourceValues map[string]any) (importRowOutcome, []string, error) {
 	values := make(map[string]any, len(target.columns))
 	for _, column := range target.columns {
 		if value, ok := sourceValues[column.name]; ok {
@@ -674,8 +771,9 @@ func (r *importRun) importRow(target *importTargetTable, sourceValues map[string
 		}
 	}
 
-	if err := r.remapForeignKeys(target, values); err != nil {
-		return importRowFailed, err.Error(), nil
+	adjustedNotes, failure := r.remapForeignKeys(target, values)
+	if failure != "" {
+		return importRowFailed, []string{failure}, nil
 	}
 
 	clearedColumns := r.clearInstanceBoundColumns(target, values)
@@ -683,7 +781,7 @@ func (r *importRun) importRow(target *importTargetTable, sourceValues map[string
 
 	existing, err := r.findConflict(target, values)
 	if err != nil {
-		return importRowFailed, "", err
+		return importRowFailed, nil, err
 	}
 	if existing != nil {
 		if oldID, ok := importSourcePrimaryKey(target, sourceValues); ok {
@@ -691,7 +789,13 @@ func (r *importRun) importRow(target *importTargetTable, sourceValues map[string
 				idMap[oldID] = existing.id
 			}
 		}
-		return importRowSkipped, existing.note, nil
+		return importRowSkipped, []string{existing.note}, nil
+	}
+
+	if target.name == "ingresses" {
+		if failure := r.remapIngressJSON(values); failure != "" {
+			return importRowFailed, []string{failure}, nil
+		}
 	}
 
 	// A required target column without a source column fails the row, not the
@@ -705,40 +809,69 @@ func (r *importRun) importRow(target *importTargetTable, sourceValues map[string
 			continue
 		}
 		if _, ok := values[column.name]; !ok {
-			return importRowFailed, fmt.Sprintf("target column %s.%s is required but the backup has no such column", target.name, column.name), nil
+			return importRowFailed, []string{fmt.Sprintf("target column %s.%s is required but the backup has no such column", target.name, column.name)}, nil
 		}
+	}
+
+	if target.name == "certs" {
+		adjustedNotes = append(adjustedNotes, r.rewriteCertificatePaths(values)...)
 	}
 
 	newID, err := r.insertRow(target, values)
 	if err != nil {
 		var constraintErr sqlite3.Error
 		if errors.As(err, &constraintErr) && constraintErr.Code == sqlite3.ErrConstraint {
-			return importRowFailed, fmt.Sprintf("insert rejected by a controller constraint: %v", err), nil
+			return importRowFailed, []string{fmt.Sprintf("insert rejected by a controller constraint: %v", err)}, nil
 		}
-		return importRowFailed, "", err
+		return importRowFailed, nil, err
 	}
 
 	for _, column := range clearedColumns {
 		r.clearedColumns[target.name+"."+column] = true
 	}
-	if target.name == "certs" {
-		r.certificateRows = append(r.certificateRows, importCertificateRow{
-			certificatePath: importStringValue(values["ssl_certificate_path"]),
-			keyPath:         importStringValue(values["ssl_certificate_key_path"]),
+	oldID, hasOldID := importSourcePrimaryKey(target, sourceValues)
+	if target.name == "certs" && r.recordCertificates {
+		// The copy stage resolves the paths exactly as the backup stored them.
+		certificatePath := importStringValue(sourceValues["ssl_certificate_path"])
+		keyPath := importStringValue(sourceValues["ssl_certificate_key_path"])
+		if certificatePath != "" || keyPath != "" {
+			r.certificateRows = append(r.certificateRows, importCertificateRow{
+				certificatePath: certificatePath,
+				keyPath:         keyPath,
+			})
+		}
+	}
+	if target.name == "access_lists" {
+		rules, hasRules := values["rules"]
+		r.accessLists = append(r.accessLists, importAccessListRow{
+			oldID:    oldID,
+			hasOldID: hasOldID,
+			newID:    newID,
+			rules:    importStringValue(rules),
+			hasRules: hasRules,
 		})
 	}
 
-	if oldID, ok := importSourcePrimaryKey(target, sourceValues); ok {
+	if hasOldID {
 		if idMap, ok := r.idMaps[target.name]; ok && newID != 0 {
 			idMap[oldID] = newID
 		}
 	}
-	return importRowInserted, "", nil
+	return importRowInserted, adjustedNotes, nil
 }
 
 // remapForeignKeys replaces every source parent id by the id of the imported
 // (or already present) controller parent row.
-func (r *importRun) remapForeignKeys(target *importTargetTable, values map[string]any) error {
+//
+// A non-zero id is interpreted as follows:
+//   - parent processed and mapped: remap.
+//   - parent processed, the id was seen in the backup but has no mapping: the
+//     parent row failed, so this row fails as well.
+//   - the id was never seen in the backup, or the parent table is not in the
+//     backup at all: the backup itself is dangling. A nullable target column is
+//     set to NULL (the row is kept and a note is added); a NOT NULL target
+//     column fails the row.
+func (r *importRun) remapForeignKeys(target *importTargetTable, values map[string]any) (notes []string, failure string) {
 	for _, foreignKey := range importForeignKeys {
 		if foreignKey.table != target.name {
 			continue
@@ -749,22 +882,262 @@ func (r *importRun) remapForeignKeys(target *importTargetTable, values map[strin
 		}
 		oldID, ok := importIntegerValue(value)
 		if !ok {
-			return fmt.Errorf("%s.%s is not a numeric id", target.name, foreignKey.column)
+			return nil, fmt.Sprintf("%s.%s is not a numeric id", target.name, foreignKey.column)
 		}
 		if oldID == 0 {
 			continue
 		}
-		if !r.processed[foreignKey.parent] {
-			return fmt.Errorf("%s.%s references %s, a table that is not imported", target.name, foreignKey.column, foreignKey.parent)
+		if r.processed[foreignKey.parent] {
+			if newID, found := r.idMaps[foreignKey.parent][oldID]; found {
+				values[foreignKey.column] = newID
+				continue
+			}
+			if r.sourceIDs[foreignKey.parent][oldID] {
+				return nil, fmt.Sprintf("%s.%s references %s id %d, which was not imported", target.name, foreignKey.column, foreignKey.parent, oldID)
+			}
 		}
-		idMap := r.idMaps[foreignKey.parent]
-		newID, found := idMap[oldID]
-		if !found {
-			return fmt.Errorf("%s.%s references %s id %d, which was not imported", target.name, foreignKey.column, foreignKey.parent, oldID)
+		column := target.columnByName[foreignKey.column]
+		if column.notNull {
+			return nil, fmt.Sprintf("%s=%d references missing %s id %d and the column is NOT NULL", foreignKey.column, oldID, foreignKey.parent, oldID)
 		}
-		values[foreignKey.column] = newID
+		values[foreignKey.column] = nil
+		notes = append(notes, fmt.Sprintf("%s=%d references missing %s id %d, set to NULL", foreignKey.column, oldID, foreignKey.parent, oldID))
+	}
+	return notes, ""
+}
+
+// rewriteCertificatePaths resolves the stored certificate paths against the
+// backup nginx tree and stores the controller destination path on the inserted
+// row when it differs. A path that cannot be resolved keeps its stored value;
+// the copy stage reports it as failed after the transaction committed.
+func (r *importRun) rewriteCertificatePaths(values map[string]any) []string {
+	if r.nginxRoot == nil || strings.TrimSpace(r.confDir) == "" {
+		return nil
+	}
+	notes := make([]string, 0, 2)
+	for _, column := range []string{"ssl_certificate_path", "ssl_certificate_key_path"} {
+		value, ok := values[column]
+		if !ok {
+			continue
+		}
+		storedPath := importStringValue(value)
+		if strings.TrimSpace(storedPath) == "" {
+			continue
+		}
+		relativePath, err := importSourceRelativePath(r.nginxRoot, storedPath)
+		if err != nil {
+			continue
+		}
+		destination := filepath.Join(r.confDir, relativePath)
+		if destination == storedPath {
+			continue
+		}
+		values[column] = destination
+		notes = append(notes, fmt.Sprintf("%s=%s rewritten to %s", column, storedPath, destination))
+	}
+	return notes
+}
+
+// remapIngressJSON remaps the certificate and credential ids embedded in the
+// ingresses status and spec columns. A non-zero reference that cannot be
+// resolved fails the row so no foreign id is ever stored.
+func (r *importRun) remapIngressJSON(values map[string]any) string {
+	for _, definition := range importJSONReferenceDefinitions {
+		if definition.table != "ingresses" {
+			continue
+		}
+		value, ok := values[definition.column]
+		if !ok {
+			continue
+		}
+		raw := importStringValue(value)
+		if strings.TrimSpace(raw) == "" || strings.TrimSpace(raw) == "null" {
+			continue
+		}
+		root, err := importDecodeJSON(raw)
+		if err != nil {
+			return fmt.Sprintf("%s is not valid JSON: %v", definition.column, err)
+		}
+		changed, failure := importRemapJSONIDs(root, definition.keys, r.resolveJSONReference)
+		if failure != "" {
+			return definition.column + ": " + failure
+		}
+		if !changed {
+			continue
+		}
+		encoded, err := json.Marshal(root)
+		if err != nil {
+			return fmt.Sprintf("%s cannot be encoded: %v", definition.column, err)
+		}
+		values[definition.column] = string(encoded)
+	}
+	return ""
+}
+
+func (r *importRun) resolveJSONReference(parent string, oldID int64) (uint64, bool) {
+	newID, found := r.idMaps[parent][oldID]
+	return newID, found && newID != 0
+}
+
+// remapAccessListReferences resolves the self references of rules of the rows
+// this import inserted. A row with an unresolvable non-zero ref is deleted
+// again and counted as failed; only inserted rows are updated.
+func (r *importRun) remapAccessListReferences(result *ImportTableResult) error {
+	if len(r.accessLists) == 0 {
+		return nil
+	}
+	deleted := make(map[uint64]bool)
+	resolve := func(parent string, oldID int64) (uint64, bool) {
+		if parent != "access_lists" {
+			return 0, false
+		}
+		newID, found := r.idMaps["access_lists"][oldID]
+		if !found || newID == 0 || deleted[newID] {
+			return 0, false
+		}
+		return newID, true
+	}
+
+	for {
+		failedNow := false
+		for i := range r.accessLists {
+			row := &r.accessLists[i]
+			if row.failed || deleted[row.newID] {
+				continue
+			}
+			if !row.hasRules || strings.TrimSpace(row.rules) == "" {
+				continue
+			}
+			root, err := importDecodeJSON(row.rules)
+			if err != nil {
+				if deleteErr := r.failAccessListRow(result, row, deleted, fmt.Sprintf("access_lists rules are not valid JSON: %v", err)); deleteErr != nil {
+					return deleteErr
+				}
+				failedNow = true
+				continue
+			}
+			if _, failure := importRemapJSONIDs(root, map[string]string{"ref_id": "access_lists"}, resolve); failure != "" {
+				if deleteErr := r.failAccessListRow(result, row, deleted, failure); deleteErr != nil {
+					return deleteErr
+				}
+				failedNow = true
+			}
+		}
+		if !failedNow {
+			break
+		}
+	}
+
+	for i := range r.accessLists {
+		row := &r.accessLists[i]
+		if row.failed || deleted[row.newID] || !row.hasRules {
+			continue
+		}
+		root, err := importDecodeJSON(row.rules)
+		if err != nil {
+			continue
+		}
+		changed, failure := importRemapJSONIDs(root, map[string]string{"ref_id": "access_lists"}, resolve)
+		if failure != "" || !changed {
+			continue
+		}
+		encoded, err := json.Marshal(root)
+		if err != nil {
+			continue
+		}
+		if err := r.tx.Exec(
+			"UPDATE "+importQuoteIdentifier("access_lists")+" SET "+importQuoteIdentifier("rules")+" = ? WHERE "+importQuoteIdentifier("id")+" = ?",
+			string(encoded), row.newID).Error; err != nil {
+			return fmt.Errorf("remap access_lists rules of inserted row %d: %w", row.newID, err)
+		}
 	}
 	return nil
+}
+
+func (r *importRun) failAccessListRow(result *ImportTableResult, row *importAccessListRow, deleted map[uint64]bool, failure string) error {
+	if err := r.tx.Exec(
+		"DELETE FROM "+importQuoteIdentifier("access_lists")+" WHERE "+importQuoteIdentifier("id")+" = ?",
+		row.newID).Error; err != nil {
+		return fmt.Errorf("delete access_lists row %d with an unresolvable reference: %w", row.newID, err)
+	}
+	row.failed = true
+	deleted[row.newID] = true
+	if row.hasOldID {
+		delete(r.idMaps["access_lists"], row.oldID)
+	}
+	if result.Inserted > 0 {
+		result.Inserted--
+	}
+	result.Failed++
+	importAppendNote(result, failure)
+	return nil
+}
+
+// importDecodeJSON decodes a column into generic JSON values, keeping every
+// number as json.Number so ids and other numbers survive a marshal losslessly.
+func importDecodeJSON(raw string) (any, error) {
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.UseNumber()
+	var root any
+	if err := decoder.Decode(&root); err != nil {
+		return nil, err
+	}
+	return root, nil
+}
+
+// importRemapJSONIDs walks a decoded JSON value and remaps every id under one
+// of the given keys. A non-zero id that cannot be resolved is reported as a
+// failure, so a caller never stores a foreign id. Zero stays zero.
+func importRemapJSONIDs(root any, keys map[string]string, resolve func(parent string, oldID int64) (uint64, bool)) (changed bool, failure string) {
+	switch typed := root.(type) {
+	case map[string]any:
+		for key, value := range typed {
+			if parent, ok := keys[key]; ok && value != nil {
+				oldID, ok := importJSONInteger(value)
+				if !ok {
+					return changed, fmt.Sprintf("%s has a non-numeric id", key)
+				}
+				if oldID != 0 {
+					newID, found := resolve(parent, oldID)
+					if !found {
+						return changed, fmt.Sprintf("%s=%d references missing %s id %d", key, oldID, parent, oldID)
+					}
+					typed[key] = json.Number(strconv.FormatUint(newID, 10))
+					changed = true
+				}
+			}
+			nestedChanged, nestedFailure := importRemapJSONIDs(value, keys, resolve)
+			if nestedFailure != "" {
+				return changed, nestedFailure
+			}
+			changed = changed || nestedChanged
+		}
+	case []any:
+		for _, value := range typed {
+			nestedChanged, nestedFailure := importRemapJSONIDs(value, keys, resolve)
+			if nestedFailure != "" {
+				return changed, nestedFailure
+			}
+			changed = changed || nestedChanged
+		}
+	}
+	return changed, ""
+}
+
+func importJSONInteger(value any) (int64, bool) {
+	switch typed := value.(type) {
+	case json.Number:
+		parsed, err := strconv.ParseInt(typed.String(), 10, 64)
+		return parsed, err == nil
+	case float64:
+		return int64(typed), true
+	case int64:
+		return typed, true
+	case int:
+		return int64(typed), true
+	default:
+		return 0, false
+	}
 }
 
 // clearInstanceBoundColumns sets the encrypted and instance-bound columns of an
@@ -1178,11 +1551,13 @@ func importCopyCertificateFile(sourceRoot, destinationRoot *os.Root, confDir, st
 }
 
 // importSourceRelativePath maps a certificate path stored by the source
-// instance to the same path below the extracted nginx tree. The stored path is
-// usually absolute (for example /etc/nginx/ssl/example/fullchain.cer) and the
-// extracted tree starts at the source nginx configuration directory, so the
-// longest existing suffix is the relative path. Any ".." component is rejected
-// before the file system is touched.
+// instance to the same path below ssl/ in the extracted nginx tree. The stored
+// path is usually absolute (for example /etc/nginx/ssl/example/fullchain.cer)
+// and the extracted tree starts at the source nginx configuration directory, so
+// the longest existing suffix that begins with ssl is the relative path. Any
+// ".." component is rejected before the file system is touched, and a path
+// outside ssl/ is rejected so no file can be created elsewhere in the
+// controller nginx tree.
 func importSourceRelativePath(root *os.Root, storedPath string) (string, error) {
 	normalized := strings.ReplaceAll(strings.TrimSpace(storedPath), "\\", "/")
 	if normalized == "" {
@@ -1214,6 +1589,12 @@ func importSourceRelativePath(root *os.Root, storedPath string) (string, error) 
 		candidates = append(candidates, components)
 	}
 	for _, candidate := range candidates {
+		// Certificates live below ssl/ on the controller (the product stores
+		// them with nginx.GetConfPath("ssl", name)). Anything else must never
+		// be copied into the controller nginx tree.
+		if len(candidate) == 0 || candidate[0] != "ssl" {
+			continue
+		}
 		relativePath := filepath.FromSlash(strings.Join(candidate, "/"))
 		info, err := root.Stat(relativePath)
 		if err != nil {
@@ -1223,5 +1604,5 @@ func importSourceRelativePath(root *os.Root, storedPath string) (string, error) 
 			return relativePath, nil
 		}
 	}
-	return "", fmt.Errorf("certificate file not found inside the backup nginx directory: %s", storedPath)
+	return "", fmt.Errorf("certificate path is not a regular file below the ssl directory of the backup nginx tree: %s", storedPath)
 }
