@@ -1,0 +1,130 @@
+# Source-built remote-agent variant of the Nginx UI image.
+#
+# It packages the standalone agent (cmd/agent) together with the nginx it
+# manages: no UI, no database, no user accounts. The controller pushes site
+# configuration, certificates and reloads to it through the agent API, so this
+# is the image for a remote node that does not run the full Nginx UI.
+ARG NGINX_VERSION=alpine
+
+# ---------------------------------------------------------------------------
+# Agent: a static, cgo-free binary. It is compiled on BUILDPLATFORM and
+# cross-compiled for the target platform; the final stage never compiles.
+# ---------------------------------------------------------------------------
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS build
+ARG TARGETOS
+ARG TARGETARCH
+ARG VERSION=
+ARG GOPROXY=
+
+WORKDIR /src
+
+COPY go.mod go.sum ./
+RUN if [ -n "${GOPROXY}" ]; then go env -w GOPROXY="${GOPROXY}"; fi \
+    && go mod download
+
+COPY . .
+
+# The version string mirrors the one prepare.sh stamps into the release
+# assets: v<version>+agent.<UTC timestamp>. cmd/agent links nothing from the
+# UI, so the frontend build output is not needed for this image.
+RUN set -eux; \
+    version="${VERSION:-$(head -n 1 VERSION | tr -d '[:space:]' | sed 's/^v//')}"; \
+    stamp="$(date -u +%Y%m%d%H%M)"; \
+    built_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
+    commit="$(git rev-parse --short HEAD 2>/dev/null || true)"; \
+    [ -n "${commit}" ] || commit=unknown; \
+    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
+    go build -trimpath -buildvcs=false \
+        -ldflags "-s -w -X main.agentVersionValue=v${version}+agent.${stamp} -X main.agentBuildCommit=${commit} -X main.agentBuildTime=${built_at}" \
+        -o /out/nginx-ui-agent ./cmd/agent; \
+    ls -l /out/nginx-ui-agent
+
+# ---------------------------------------------------------------------------
+# Runtime image: the same nginx base and s6 supervision as the full image, with
+# an agent service instead of the UI. APK_PROXY rewrites the package sources
+# exactly like the other variants; unset keeps the image's own repositories.
+# ---------------------------------------------------------------------------
+FROM nginx:${NGINX_VERSION}
+ARG TARGETOS
+ARG TARGETARCH
+ARG TARGETVARIANT
+ARG S6_OVERLAY_VERSION=3.2.1.0
+ARG APK_PROXY
+
+EXPOSE 80 443 9000
+
+ENV NGINX_UI_OFFICIAL_DOCKER=true
+ENV NGINX_UI_WORKING_DIR=/var/run/
+
+RUN set -eux; \
+    if [ -n "${APK_PROXY:-}" ]; then \
+        root="${APK_PROXY%/}"; \
+        . /etc/os-release; \
+        major="${VERSION_ID%%.*}"; \
+        minor="${VERSION_ID#*.}"; \
+        minor="${minor%%.*}"; \
+        case "${root}" in \
+            */alpine/*/main | */alpine/*/community) \
+                printf '%s\n' "${root}" > /etc/apk/repositories ;; \
+            *) \
+                case "${major}.${minor}" in \
+                    *[!0-9.]* | . | .. | "") \
+                        echo "cannot derive the Alpine branch from VERSION_ID=${VERSION_ID:-}" >&2; exit 1 ;; \
+                esac; \
+                printf '%s\n%s\n' \
+                    "${root}/alpine/v${major}.${minor}/main" \
+                    "${root}/alpine/v${major}.${minor}/community" > /etc/apk/repositories ;; \
+        esac; \
+        cat /etc/apk/repositories; \
+    fi; \
+    apk add --no-cache wget xz tar ca-certificates
+
+# s6-overlay names its tarballs differently from Docker: "arm" is an ARMv7
+# build, and "armhf" is the ARMv6 build that runs on a Raspberry Pi 1 or Zero.
+RUN case "${TARGETARCH}/${TARGETVARIANT}" in \
+        "amd64/"*) S6_ARCH="x86_64" ;; \
+        "arm64/"*) S6_ARCH="aarch64" ;; \
+        "arm/v7"*) S6_ARCH="arm" ;; \
+        "arm/v6"*) S6_ARCH="armhf" ;; \
+        "riscv64/"*) S6_ARCH="riscv64" ;; \
+        *) echo "Unsupported arch: ${TARGETARCH}/${TARGETVARIANT}" && exit 1 ;; \
+    esac && \
+    wget -O /tmp/s6-overlay-noarch.tar.xz https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-noarch.tar.xz && \
+    tar -C / -Jxpf /tmp/s6-overlay-noarch.tar.xz && \
+    wget -O /tmp/s6-overlay-${S6_ARCH}.tar.xz https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-${S6_ARCH}.tar.xz && \
+    tar -C / -Jxpf /tmp/s6-overlay-${S6_ARCH}.tar.xz && \
+    rm -f /tmp/s6-overlay-noarch.tar.xz /tmp/s6-overlay-${S6_ARCH}.tar.xz
+
+# Register the two longrun services: nginx, and the agent that drives it. The
+# agent starts after nginx so its first `nginx -t` sees a running instance.
+COPY resources/docker/nginx.run /etc/s6-overlay/s6-rc.d/nginx/run
+RUN echo 'longrun' > /etc/s6-overlay/s6-rc.d/nginx/type && \
+    touch /etc/s6-overlay/s6-rc.d/user/contents.d/nginx
+
+COPY resources/docker/nginx-ui-agent.run /etc/s6-overlay/s6-rc.d/nginx-ui-agent/run
+RUN echo 'longrun' > /etc/s6-overlay/s6-rc.d/nginx-ui-agent/type && \
+    touch /etc/s6-overlay/s6-rc.d/user/contents.d/nginx-ui-agent && \
+    mkdir -p /etc/s6-overlay/s6-rc.d/nginx-ui-agent/dependencies.d && \
+    touch /etc/s6-overlay/s6-rc.d/nginx-ui-agent/dependencies.d/nginx
+
+# A missing app.ini is reported once instead of looping through s6 restarts.
+COPY resources/docker/agent-entrypoint.sh /agent-entrypoint.sh
+RUN chmod +x /agent-entrypoint.sh
+
+# The agent writes sites into the same layout the full image uses and keeps the
+# certificates it receives under <nginx config dir>/ssl. The template copy is
+# what agent-entrypoint.sh uses to seed an empty bind-mounted /etc/nginx.
+COPY resources/docker/nginx.conf /etc/nginx/nginx.conf
+RUN rm -f /etc/nginx/conf.d/default.conf && \
+    mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled \
+             /etc/nginx/streams-available /etc/nginx/streams-enabled \
+             /etc/nginx/ssl && \
+    mkdir -p /usr/local/etc && \
+    cp -r /etc/nginx/. /usr/local/etc/nginx/
+
+COPY --from=build /out/nginx-ui-agent /usr/local/bin/nginx-ui-agent
+
+RUN rm -f /var/log/nginx/access.log /var/log/nginx/error.log && \
+    touch /var/log/nginx/access.log /var/log/nginx/error.log
+
+ENTRYPOINT ["/agent-entrypoint.sh"]

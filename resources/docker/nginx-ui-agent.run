@@ -1,0 +1,12 @@
+#!/command/with-contenv sh
+
+if [ -n "${TZ}" ]; then
+    echo "Timezone: ${TZ}"
+    ln -sf "/usr/share/zoneinfo/${TZ}" /etc/localtime && \
+    echo "${TZ}" > /etc/timezone
+fi
+
+# exec hands the service process to the agent itself. Without it s6 supervises
+# this shell, and stopping or restarting the service only kills the shell while
+# the agent keeps the port.
+exec nginx-ui-agent --config /etc/nginx-ui/app.ini

@@ -74,7 +74,7 @@ for path in \
   go.mod go.sum Dockerfile VERSION \
   app/package.json app/src/version.json charts/nginx-ui/Chart.yaml \
   cmd/agent/main.go scripts/build-agent-release.sh \
-  Dockerfile.alpine Dockerfile.trixie \
+  Dockerfile.alpine Dockerfile.trixie Dockerfile.agent \
   .forgejo/workflows/docker-publish.yml \
   .forgejo/workflows/docker-publish-manual.yml \
   .forgejo/workflows/release.yml \

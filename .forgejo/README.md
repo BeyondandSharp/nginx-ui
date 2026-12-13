@@ -32,7 +32,7 @@ trigger list of the promote entries (see `RELEASE_BRANCHES`).
 
 | Name | Value | Note |
 |---|---|---|
-| `DOCKER_VARIANTS` | the two lines below | **required**: the built-in default table looks for `Dockerfile.trixie-slim`, which does not exist |
+| `DOCKER_VARIANTS` | the three lines below | **required**: the built-in default table looks for `Dockerfile.trixie-slim`, which does not exist |
 | `RELEASE_BRANCHES` | `dev` | tags on `dev` are skipped unless `dev` is allowed; the two promote entries also need `dev` in their `branches:` list |
 | `RELEASE_TO_GITHUB`, `RELEASE_ASSETS_TO_GITHUB` | `false` | publish on Forgejo only |
 | `RELEASE_JOB_PACKAGES` | `zip gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 gcc-mingw-w64-i686 g++-mingw-w64-i686` | Windows cross compilers; `prepare.sh` installs them through `ensure-tools` when they are missing |
@@ -42,11 +42,36 @@ trigger list of the promote entries (see `RELEASE_BRANCHES`).
 DOCKER_VARIANTS: |
   alpine|Dockerfile.alpine||-alpine|false||linux/amd64,linux/arm64,linux/arm/v7,linux/arm/v6,linux/riscv64
   trixie|Dockerfile.trixie||-trixie|true||linux/amd64,linux/arm64,linux/arm/v7,linux/riscv64
+  agent|Dockerfile.agent||-agent|false||linux/amd64,linux/arm64,linux/arm/v7,linux/arm/v6,linux/riscv64
 ```
 
 The platform list mirrors the upstream image (`linux/amd64`, `linux/arm64`,
 `linux/arm/v7`, `linux/arm/v6`, `linux/riscv64`). `nginx:trixie` has no
 `arm/v6` manifest, so the Debian variant drops it.
+
+`Dockerfile.agent` builds the remote-agent variant (tags like
+`0.1.0-dev-agent`): the standalone agent from `cmd/agent` plus the nginx it
+manages, with no UI, no database and no user accounts. The controller pushes
+sites, certificates and reloads to it over the agent API. It exposes 80, 443
+and 9000 (the agent), keeps `/etc/nginx` (sites and the certificates it
+receives under `ssl/`), `/etc/nginx-ui` (the node's `app.ini`) and
+`/var/log/nginx`, and refuses to start until `app.ini` with the node name and
+secret from the controller is mounted:
+
+```yaml
+services:
+  agent:
+    image: beyondandsharp/nginx-ui:0.1.0-dev-agent
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "9000:9000"]
+    volumes:
+      - ./nginx:/etc/nginx
+      - ./nginx-ui:/etc/nginx-ui
+      - ./logs/nginx:/var/log/nginx
+```
+
+An empty `/etc/nginx` volume is seeded from the image template on first start.
+The agent has no UI and does not serve the controller's web interface.
 
 `Dockerfile.alpine` and `Dockerfile.trixie` build the image from source: the
 frontend, a statically linked `nginx-ui` cross-compiled for the target
