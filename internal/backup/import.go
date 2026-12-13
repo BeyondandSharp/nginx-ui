@@ -159,7 +159,18 @@ var importNaturalKeys = map[string][][]string{
 // them is set to NULL on inserted rows, whatever the trust level of the backup,
 // because the value cannot be interpreted on the controller.
 var importInstanceBoundColumns = []portableCredentialColumn{
+	// Delegated certificate state: it names the source node and files there.
 	{table: "certs", column: "delegated_node_id"},
+	{table: "certs", column: "delegated_config_name"},
+	{table: "certs", column: "remote_ssl_certificate_path"},
+	{table: "certs", column: "remote_ssl_certificate_key_path"},
+	// Encrypted at rest with the source instance key, like the portable
+	// credentials. The excluded auto_backups.storage_config and
+	// plugins.settings are never imported.
+	{table: "blocklist_sources", column: "config"},
+	{table: "cert_deploy_targets", column: "config"},
+	{table: "site_configs", column: "probe_config"},
+	{table: "upstream_discoveries", column: "config"},
 }
 
 // importJSONReferenceDefinition is one JSON column that contains ids of other
@@ -820,6 +831,9 @@ func (r *importRun) importRow(target *importTargetTable, sourceValues map[string
 			return importRowFailed, []string{failure}, nil
 		}
 		adjustedNotes = append(adjustedNotes, notes...)
+		if note := r.siteConfigClientCertificateNote(values); note != "" {
+			adjustedNotes = append(adjustedNotes, note)
+		}
 	}
 	if target.name == "namespaces" {
 		notes, failure := r.clearNamespaceLegacyMemberNames(values)
@@ -827,6 +841,9 @@ func (r *importRun) importRow(target *importTargetTable, sourceValues map[string
 			return importRowFailed, []string{failure}, nil
 		}
 		adjustedNotes = append(adjustedNotes, notes...)
+		if note := r.clearNamespaceReplicaSource(values); note != "" {
+			adjustedNotes = append(adjustedNotes, note)
+		}
 	}
 
 	// A required target column without a source column fails the row, not the
@@ -1075,6 +1092,53 @@ func (r *importRun) remapSiteConfigAlerts(values map[string]any) ([]string, stri
 		return nil, ""
 	}
 	return []string{fmt.Sprintf("health_check_alert.external_notify_ids: dropped %d unresolvable id(s)", dropped)}, ""
+}
+
+// clearNamespaceReplicaSource clears the marker that binds a namespace to the
+// controller instance it was replicated from. An imported namespace is a plain
+// local namespace, and keeping the marker could also violate the partial unique
+// index against an unrelated controller namespace.
+func (r *importRun) clearNamespaceReplicaSource(values map[string]any) string {
+	value, ok := values["replica_source"]
+	if !ok || value == nil {
+		return ""
+	}
+	source := importStringValue(value)
+	if strings.TrimSpace(source) == "" {
+		return ""
+	}
+	values["replica_source"] = nil
+	return fmt.Sprintf("replica_source cleared (%s)", source)
+}
+
+// siteConfigClientCertificateNote reports the client certificate paths of a
+// health check configuration. The files are never copied into the controller,
+// so the note warns that the stored paths refer to the source instance. The
+// decode is lenient: invalid or unexpected JSON only means no note.
+func (r *importRun) siteConfigClientCertificateNote(values map[string]any) string {
+	value, ok := values["health_check_config"]
+	if !ok || value == nil {
+		return ""
+	}
+	raw := importStringValue(value)
+	if strings.TrimSpace(raw) == "" || strings.TrimSpace(raw) == "null" {
+		return ""
+	}
+	root, err := importDecodeJSON(raw)
+	if err != nil {
+		return ""
+	}
+	config, ok := root.(map[string]any)
+	if !ok {
+		return ""
+	}
+	for _, key := range []string{"client_cert", "client_key"} {
+		path, ok := config[key].(string)
+		if ok && strings.TrimSpace(path) != "" {
+			return "health_check_config.client_cert/client_key reference files that were not imported"
+		}
+	}
+	return ""
 }
 
 // clearNamespaceLegacyMemberNames clears the legacy member names of a namespace.
