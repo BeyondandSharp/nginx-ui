@@ -78,7 +78,7 @@ const standaloneAgentInfoJSON = `{
 	"agent_mode": true,
 	"agent_protocol": 2,
 	"version": "v-test",
-	"capabilities": ["analytic","nginx","config","files","sites","probe","cert_sync","self_check","logs","upgrade"],
+	"capabilities": ["analytic","nginx","config","files","sites","probe","cert_sync","self_check","logs","upgrade","restore"],
 	"conf_dir": "/srv/nginx",
 	"log_defaults": {"access": "/var/log/nginx/access.log", "error": "/var/log/nginx/error.log", "prefix": "/srv/nginx"}
 }`
@@ -107,7 +107,7 @@ func TestControllerAgentInfoMapsStandaloneCapabilities(t *testing.T) {
 	var info agentapi.Info
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &info))
 	assert.Equal(t, []string{
-		"analytic", "nginx", "config", "sites", "upstream", "self_check", "acme", "logs", "upgrade",
+		"analytic", "nginx", "config", "sites", "upstream", "self_check", "acme", "logs", "restore", "upgrade",
 	}, info.Capabilities)
 	assert.Equal(t, "v-test", info.Version)
 	assert.Equal(t, "/srv/nginx", info.ConfDir)

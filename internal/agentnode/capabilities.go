@@ -26,6 +26,10 @@ const (
 	UICapTerminal  = "terminal"
 	UICapIngress   = "ingress"
 	UICapBackup    = "backup"
+	// UICapRestore marks a node whose agent serves the restore primitive, so
+	// the backup page may offer it as a restore-to-node target. Agents older
+	// than the restore endpoint do not report it.
+	UICapRestore   = "restore"
 	UICapPlugins   = "plugins"
 	UICapAccess    = "access_lists"
 	UICapNamespace = "namespaces"
@@ -63,6 +67,7 @@ var allUICapabilities = []string{
 	UICapTerminal,
 	UICapIngress,
 	UICapBackup,
+	UICapRestore,
 	UICapPlugins,
 	UICapAccess,
 	UICapNamespace,
@@ -143,6 +148,12 @@ func UICapabilities(info *Info) []string {
 	// primitives, so the page is exposed exactly when the agent reports them.
 	if has(agentproto.CapUpgrade) {
 		add(UICapUpgrade)
+	}
+	// The restore page is served by the controller itself and pushes a whole
+	// nginx tree to the node, so the node is a valid target exactly when its
+	// agent reports the restore primitive.
+	if has(agentproto.CapRestore) {
+		add(UICapRestore)
 	}
 
 	out := make([]string, 0, len(mapped))

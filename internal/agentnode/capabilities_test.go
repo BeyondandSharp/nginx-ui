@@ -106,6 +106,7 @@ func TestUICapabilitiesMapping(t *testing.T) {
 		UICapSelfCheck,
 		UICapAcme,
 		UICapLogs,
+		UICapRestore,
 		UICapUpgrade,
 	}, UICapabilities(full))
 
