@@ -155,6 +155,13 @@ func GetSite(ctx context.Context, node *model.Node, name string) (*site.Site, er
 	if err != nil {
 		return nil, err
 	}
+	// The site editor keeps the name of the tokenized configuration and uses it
+	// for the next save and for the file it re-reads after a failed one. A
+	// content-only parse has no file name and would leave "." there, so the
+	// editor would save to "sites-available/." instead of this site. Name it
+	// exactly like the local handler does.
+	ngxConfig.Name = entry.Name
+	ngxConfig.FileName = entry.AvailablePath
 	detail.Config = ngxConfig.FmtCode()
 	detail.Tokenized = ngxConfig
 	return detail, nil

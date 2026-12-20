@@ -430,6 +430,10 @@ func TestGetSiteBasicAndAdvanced(t *testing.T) {
 	assert.Equal(t, "basic", detail.Name)
 	assert.Equal(t, "/etc/nginx/sites-available/basic", detail.Filepath)
 	require.NotNil(t, detail.Tokenized)
+	// The editor saves and re-reads by the tokenized name, so it must be the
+	// site name and not the "." a content-only parse produces.
+	assert.Equal(t, "basic", detail.Tokenized.Name)
+	assert.Equal(t, "/etc/nginx/sites-available/basic", detail.Tokenized.FileName)
 	assert.NotEmpty(t, detail.Config)
 	assert.Equal(t, site.StatusEnabled, detail.Status)
 	require.NotNil(t, detail.Site)
