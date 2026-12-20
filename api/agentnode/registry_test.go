@@ -76,4 +76,17 @@ func TestRegisteredRoutesCorrespondToProxiedRoutes(t *testing.T) {
 	require.NotNil(t, eventBus, "GET /api/events must be dispatched to the controller")
 	assert.Empty(t, eventBus.Capability)
 	assert.Contains(t, mounted, "GET /api/events")
+
+	// The configuration editor loads this controller's directive catalog; the
+	// standalone agent has no such route.
+	var directiveCatalog *agentnode.Registration
+	for i := range registrations {
+		registration := registrations[i]
+		if registration.Method == http.MethodGet && registration.Route == "/api/nginx/directives" {
+			directiveCatalog = &registration
+		}
+	}
+	require.NotNil(t, directiveCatalog, "GET /api/nginx/directives must be dispatched to the controller")
+	assert.Empty(t, directiveCatalog.Capability)
+	assert.Contains(t, mounted, "GET /api/nginx/directives")
 }

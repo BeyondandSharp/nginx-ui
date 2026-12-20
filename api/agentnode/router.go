@@ -13,6 +13,7 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/api/cluster"
 	eventapi "github.com/0xJacky/Nginx-UI/api/event"
+	nginxapi "github.com/0xJacky/Nginx-UI/api/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/agentnode"
 	"github.com/0xJacky/Nginx-UI/internal/agentproto"
 	"github.com/gin-gonic/gin"
@@ -37,6 +38,11 @@ func Register() {
 	// no event bus of its own, so the browser must reach this controller's bus
 	// even while an agent node is selected.
 	agentnode.Register(http.MethodGet, "/api/events", "", eventapi.Bus)
+	// The nginx directive catalog is static data of this controller (the
+	// configuration editor's autocomplete). The standalone agent has no such
+	// route, so the editor would otherwise see a 404 while an agent node is
+	// selected.
+	agentnode.Register(http.MethodGet, "/api/nginx/directives", "", nginxapi.GetDirectives)
 }
 
 // EnsureCapability aborts the request with 501 unless the selected agent
