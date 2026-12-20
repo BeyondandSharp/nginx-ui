@@ -107,6 +107,11 @@ func registerCertRoutes() {
 	// forwarded to an agent that has no plugin runtime. A full instance and a
 	// legacy agent keep the proxied plugin list.
 	agentnode.Register(http.MethodGet, "/api/plugins", "", pluginapi.GetPluginList)
+	// The plugin loader asks for the browser bundles of the enabled plugins on
+	// every page load. Those bundles belong to this controller as well, so a
+	// standalone agent selection must not send the request to the agent (which
+	// has no plugins and would answer 404).
+	agentnode.Register(http.MethodGet, "/api/plugins/webapp", "", pluginapi.GetWebappEntries)
 }
 
 // handleCertCreate adds the selected node to sync_node_ids when the caller did

@@ -12,6 +12,7 @@ import (
 	"net/http"
 
 	"github.com/0xJacky/Nginx-UI/api/cluster"
+	eventapi "github.com/0xJacky/Nginx-UI/api/event"
 	"github.com/0xJacky/Nginx-UI/internal/agentnode"
 	"github.com/0xJacky/Nginx-UI/internal/agentproto"
 	"github.com/gin-gonic/gin"
@@ -32,6 +33,10 @@ func Register() {
 	// agent has no database of nodes. Empty capability means the route needs no
 	// agent primitive.
 	agentnode.Register(http.MethodGet, "/api/nodes", "", cluster.GetNodeList)
+	// The live event bus belongs to the controller: the standalone agent has
+	// no event bus of its own, so the browser must reach this controller's bus
+	// even while an agent node is selected.
+	agentnode.Register(http.MethodGet, "/api/events", "", eventapi.Bus)
 }
 
 // EnsureCapability aborts the request with 501 unless the selected agent

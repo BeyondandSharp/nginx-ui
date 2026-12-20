@@ -82,6 +82,7 @@ var certProxiedRoutes = []string{
 // DNS-01 plugin would otherwise make the form request a route the agent 404s).
 var certControllerRoutes = []string{
 	"GET /api/plugins",
+	"GET /api/plugins/webapp",
 }
 
 // TestCertDispatchRegistryCoversCertificatePage pins the certificate dispatch

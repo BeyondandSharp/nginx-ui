@@ -62,4 +62,18 @@ func TestRegisteredRoutesCorrespondToProxiedRoutes(t *testing.T) {
 	require.NotNil(t, nodeList, "GET /api/nodes must be dispatched to the controller")
 	assert.Empty(t, nodeList.Capability)
 	assert.Contains(t, mounted, "GET /api/nodes")
+
+	// The event bus is a controller feature. A standalone agent has none, so
+	// the browser must reach this controller's bus while an agent node is
+	// selected instead of a proxied route that answers 404.
+	var eventBus *agentnode.Registration
+	for i := range registrations {
+		registration := registrations[i]
+		if registration.Method == http.MethodGet && registration.Route == "/api/events" {
+			eventBus = &registration
+		}
+	}
+	require.NotNil(t, eventBus, "GET /api/events must be dispatched to the controller")
+	assert.Empty(t, eventBus.Capability)
+	assert.Contains(t, mounted, "GET /api/events")
 }
