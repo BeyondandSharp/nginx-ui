@@ -17,7 +17,7 @@ export default {
   55016: () => $gettext('Plugin call timed out'),
   55017: () => $gettext('Plugin rpc error: {0}'),
   55018: () => $gettext('Plugin setting {0} is invalid'),
-  55019: () => $gettext('Plugin needs nginx-ui {0} or newer, this node runs {1}'),
+  55019: () => $gettext('Plugin needs nginx-ui {0} or newer, this node is based on nginx-ui {1}'),
   55020: () => $gettext('Plugin package declares another id'),
   55021: () => $gettext('Plugin content {0} is invalid: {1}'),
   55022: () => $gettext('Plugin package declares version {0}, {1} was expected'),

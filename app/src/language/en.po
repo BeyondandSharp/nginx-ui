@@ -3086,7 +3086,7 @@ msgstr ""
 msgid "Plugin setting {0} is invalid"
 msgstr ""
 
-msgid "Plugin needs nginx-ui {0} or newer, this node runs {1}"
+msgid "Plugin needs nginx-ui {0} or newer, this node is based on nginx-ui {1}"
 msgstr ""
 
 msgid "Plugin package declares another id"

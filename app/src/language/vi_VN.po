@@ -3283,8 +3283,8 @@ msgstr "Lỗi RPC của plugin: {0}"
 msgid "Plugin setting {0} is invalid"
 msgstr "Cài đặt plugin {0} không hợp lệ"
 
-msgid "Plugin needs nginx-ui {0} or newer, this node runs {1}"
-msgstr "Plugin cần nginx-ui {0} trở lên, nút này đang chạy {1}"
+msgid "Plugin needs nginx-ui {0} or newer, this node is based on nginx-ui {1}"
+msgstr "Plugin cần nginx-ui {0} trở lên, nút này dựa trên nginx-ui {1}"
 
 msgid "Plugin package declares another id"
 msgstr "Gói plugin khai báo id khác"

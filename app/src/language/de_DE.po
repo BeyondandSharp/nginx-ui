@@ -3396,7 +3396,7 @@ msgstr "Plugin-RPC-Fehler: {0}"
 msgid "Plugin setting {0} is invalid"
 msgstr "Die Plugin-Einstellung {0} ist ungültig"
 
-msgid "Plugin needs nginx-ui {0} or newer, this node runs {1}"
+msgid "Plugin needs nginx-ui {0} or newer, this node is based on nginx-ui {1}"
 msgstr ""
 "Das Plugin benötigt nginx-ui {0} oder neuer, dieser Knoten verwendet {1}"
 

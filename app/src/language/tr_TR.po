@@ -3328,7 +3328,7 @@ msgstr "Eklenti RPC hatası: {0}"
 msgid "Plugin setting {0} is invalid"
 msgstr "{0} eklenti ayarı geçersiz"
 
-msgid "Plugin needs nginx-ui {0} or newer, this node runs {1}"
+msgid "Plugin needs nginx-ui {0} or newer, this node is based on nginx-ui {1}"
 msgstr ""
 "Eklenti nginx-ui {0} veya daha yenisini gerektiriyor, bu düğümde {1} "
 "çalışıyor"

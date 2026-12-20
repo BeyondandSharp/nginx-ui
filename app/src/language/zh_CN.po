@@ -3152,8 +3152,8 @@ msgstr "插件 RPC 错误：{0}"
 msgid "Plugin setting {0} is invalid"
 msgstr "插件设置 {0} 无效"
 
-msgid "Plugin needs nginx-ui {0} or newer, this node runs {1}"
-msgstr "插件需要 nginx-ui {0} 或更高版本，而该节点运行的是 {1}"
+msgid "Plugin needs nginx-ui {0} or newer, this node is based on nginx-ui {1}"
+msgstr "插件需要 nginx-ui {0} 或更高版本，而该节点基于 nginx-ui {1}"
 
 msgid "Plugin package declares another id"
 msgstr "插件包声明了另一个 ID"

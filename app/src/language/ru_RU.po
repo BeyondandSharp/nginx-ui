@@ -3335,8 +3335,8 @@ msgstr "Ошибка RPC плагина: {0}"
 msgid "Plugin setting {0} is invalid"
 msgstr "Настройка плагина {0} недопустима"
 
-msgid "Plugin needs nginx-ui {0} or newer, this node runs {1}"
-msgstr "Плагину нужен nginx-ui {0} или новее, на этом узле установлен {1}"
+msgid "Plugin needs nginx-ui {0} or newer, this node is based on nginx-ui {1}"
+msgstr "Плагину нужен nginx-ui {0} или новее, этот узел основан на nginx-ui {1}"
 
 msgid "Plugin package declares another id"
 msgstr "Пакет плагина объявляет другой id"

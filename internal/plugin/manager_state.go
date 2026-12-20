@@ -11,7 +11,6 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/plugin/jsonrpc"
 	"github.com/0xJacky/Nginx-UI/internal/plugin/protocol"
-	"github.com/0xJacky/Nginx-UI/internal/version"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/0xJacky/Nginx-UI/settings"
@@ -187,7 +186,7 @@ func (m *Manager) ensureSupervisor(item *entry) (*Supervisor, error) {
 		DataDir:          dataDir,
 		Manifest:         manifest,
 		Argv:             argv,
-		HostVersion:      version.GetVersionInfo().Version,
+		HostVersion:      hostVersion(),
 		Locale:           backend.Locale(),
 		Settings:         mergedSettings(manifest, row),
 		Permissions:      permissions,
@@ -449,17 +448,14 @@ func (m *Manager) missingRequirements(manifest *protocol.Manifest) []protocol.Ma
 	return missing
 }
 
-// checkHostVersion enforces min_nginx_ui_version. A development build reports
-// an empty version and is never rejected.
+// checkHostVersion enforces min_nginx_ui_version against the official release
+// this build is based on, not against the Lite version it reports.
 func checkHostVersion(manifest *protocol.Manifest) error {
 	required := manifest.MinNginxUIVersion
 	if required == "" {
 		return nil
 	}
-	current := version.GetVersionInfo().Version
-	if current == "" {
-		return nil
-	}
+	current := hostVersion()
 	if !HostVersionSatisfies(current, required) {
 		return cosy.WrapErrorWithParams(ErrHostVersionTooOld, required, current)
 	}

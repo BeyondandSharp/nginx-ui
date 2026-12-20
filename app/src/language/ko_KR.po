@@ -3255,7 +3255,7 @@ msgstr "플러그인 RPC 오류: {0}"
 msgid "Plugin setting {0} is invalid"
 msgstr "플러그인 설정 {0}이(가) 잘못되었습니다"
 
-msgid "Plugin needs nginx-ui {0} or newer, this node runs {1}"
+msgid "Plugin needs nginx-ui {0} or newer, this node is based on nginx-ui {1}"
 msgstr ""
 "플러그인에 nginx-ui {0} 이상이 필요하지만 이 노드는 {1}에서 실행 중입니다"
 

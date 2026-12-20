@@ -1482,12 +1482,8 @@ func releaseRunsOn(release *CatalogRelease, platform string) bool {
 	if release.APIVersion != protocol.APIVersion {
 		return false
 	}
-	if release.MinNginxUIVersion != "" {
-		current := version.GetVersionInfo().Version
-		// A development build carries no version, do not block it.
-		if current != "" && !HostVersionSatisfies(current, release.MinNginxUIVersion) {
-			return false
-		}
+	if release.MinNginxUIVersion != "" && !HostVersionSatisfies(hostVersion(), release.MinNginxUIVersion) {
+		return false
 	}
 	_, _, ok := release.DownloadFor(platform)
 	return ok

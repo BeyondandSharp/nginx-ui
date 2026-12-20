@@ -3156,8 +3156,8 @@ msgstr "外掛 RPC 錯誤：{0}"
 msgid "Plugin setting {0} is invalid"
 msgstr "外掛設定 {0} 無效"
 
-msgid "Plugin needs nginx-ui {0} or newer, this node runs {1}"
-msgstr "外掛需要 nginx-ui {0} 或更新版本，而此節點執行的是 {1}"
+msgid "Plugin needs nginx-ui {0} or newer, this node is based on nginx-ui {1}"
+msgstr "外掛需要 nginx-ui {0} 或更新版本，而此節點基於 nginx-ui {1}"
 
 msgid "Plugin package declares another id"
 msgstr "外掛套件宣告了另一個 ID"

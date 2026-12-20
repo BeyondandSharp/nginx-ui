@@ -3241,8 +3241,8 @@ msgstr "خطأ RPC في الإضافة: {0}"
 msgid "Plugin setting {0} is invalid"
 msgstr "إعداد الإضافة {0} غير صالح"
 
-msgid "Plugin needs nginx-ui {0} or newer, this node runs {1}"
-msgstr "تحتاج الإضافة إلى nginx-ui {0} أو أحدث، وتعمل هذه العقدة بالإصدار {1}"
+msgid "Plugin needs nginx-ui {0} or newer, this node is based on nginx-ui {1}"
+msgstr "تحتاج الإضافة إلى nginx-ui {0} أو أحدث، وتعتمد هذه العقدة على nginx-ui {1}"
 
 msgid "Plugin package declares another id"
 msgstr "تحمل حزمة الإضافة معرّفًا مختلفًا"

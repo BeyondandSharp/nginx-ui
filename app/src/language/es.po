@@ -3384,8 +3384,8 @@ msgstr "Error de rpc del plugin: {0}"
 msgid "Plugin setting {0} is invalid"
 msgstr "El ajuste {0} del plugin no es válido"
 
-msgid "Plugin needs nginx-ui {0} or newer, this node runs {1}"
-msgstr "El plugin necesita nginx-ui {0} o posterior, este nodo ejecuta {1}"
+msgid "Plugin needs nginx-ui {0} or newer, this node is based on nginx-ui {1}"
+msgstr "El plugin necesita nginx-ui {0} o posterior, este nodo está basado en nginx-ui {1}"
 
 msgid "Plugin package declares another id"
 msgstr "El paquete del plugin declara otro id"

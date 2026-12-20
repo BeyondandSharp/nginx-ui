@@ -3318,7 +3318,7 @@ msgstr "プラグインの RPC エラー: {0}"
 msgid "Plugin setting {0} is invalid"
 msgstr "プラグイン設定 {0} が無効です"
 
-msgid "Plugin needs nginx-ui {0} or newer, this node runs {1}"
+msgid "Plugin needs nginx-ui {0} or newer, this node is based on nginx-ui {1}"
 msgstr ""
 "プラグインには nginx-ui {0} 以降が必要ですが、このノードでは {1} が実行されて"
 "います"

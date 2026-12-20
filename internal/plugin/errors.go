@@ -28,7 +28,7 @@ var (
 	ErrCallTimeout                = e.New(55016, "plugin call timed out")
 	ErrRPC                        = e.New(55017, "plugin rpc error: {0}")
 	ErrSettingsInvalid            = e.New(55018, "plugin setting {0} is invalid")
-	ErrHostVersionTooOld          = e.New(55019, "plugin needs nginx-ui {0} or newer, this node runs {1}")
+	ErrHostVersionTooOld          = e.New(55019, "plugin needs nginx-ui {0} or newer, this node is based on nginx-ui {1}")
 	ErrPluginIDMismatch           = e.New(55020, "plugin package declares another id")
 	ErrContentInvalid             = e.New(55021, "plugin content {0} is invalid: {1}")
 	ErrPluginVersionMismatch      = e.New(55022, "plugin package declares version {0}, {1} was expected")

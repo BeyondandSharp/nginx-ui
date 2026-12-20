@@ -3,6 +3,8 @@ package plugin
 import (
 	"strconv"
 	"strings"
+
+	"github.com/0xJacky/Nginx-UI/internal/version"
 )
 
 // The repo carries no semver dependency, so the plugin manager implements the
@@ -62,6 +64,15 @@ func HostVersionSatisfies(current, required string) bool {
 		}
 	}
 	return CompareVersions(current, required) >= 0
+}
+
+// hostVersion is the version the plugin system answers with. Plugins are
+// written against official Nginx UI releases: they declare
+// min_nginx_ui_version, read NGINX_UI_VERSION and receive the host version in
+// their handshake. A Lite build carries its own, lower version, so every
+// answer about the host is the official release the build is based on.
+func hostVersion() string {
+	return version.UpstreamVersion
 }
 
 // CompareVersions orders two semantic versions, returning -1, 0 or 1. An
