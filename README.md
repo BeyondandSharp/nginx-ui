@@ -2,437 +2,305 @@
       <img src="resources/logo.png" alt="Nginx UI Logo">
 </div>
 
-# Nginx UI
-Yet another Nginx Web UI, developed by [0xJacky](https://jackyu.cn/), [Hintay](https://blog.kugeek.com/) and [Akino](https://github.com/akinoccc).
+# Nginx UI Lite
 
-<div align="center">
+**Nginx UI Lite** is a fork of [Nginx UI](https://github.com/0xJacky/nginx-ui), a web interface for
+managing NGINX configurations, certificates, logs, upstreams and nodes. It keeps the upstream web
+UI, API, plugins and feature set, and adds a lightweight agent for managing NGINX on remote nodes
+together with its own versioning, release and container workflows.
 
-[![DeepWiki](https://img.shields.io/badge/DeepWiki-0xJacky%2Fnginx--ui-blue.svg?logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACwAAAAyCAYAAAAnWDnqAAAAAXNSR0IArs4c6QAAA05JREFUaEPtmUtyEzEQhtWTQyQLHNak2AB7ZnyXZMEjXMGeK/AIi+QuHrMnbChYY7MIh8g01fJoopFb0uhhEqqcbWTp06/uv1saEDv4O3n3dV60RfP947Mm9/SQc0ICFQgzfc4CYZoTPAswgSJCCUJUnAAoRHOAUOcATwbmVLWdGoH//PB8mnKqScAhsD0kYP3j/Yt5LPQe2KvcXmGvRHcDnpxfL2zOYJ1mFwrryWTz0advv1Ut4CJgf5uhDuDj5eUcAUoahrdY/56ebRWeraTjMt/00Sh3UDtjgHtQNHwcRGOC98BJEAEymycmYcWwOprTgcB6VZ5JK5TAJ+fXGLBm3FDAmn6oPPjR4rKCAoJCal2eAiQp2x0vxTPB3ALO2CRkwmDy5WohzBDwSEFKRwPbknEggCPB/imwrycgxX2NzoMCHhPkDwqYMr9tRcP5qNrMZHkVnOjRMWwLCcr8ohBVb1OMjxLwGCvjTikrsBOiA6fNyCrm8V1rP93iVPpwaE+gO0SsWmPiXB+jikdf6SizrT5qKasx5j8ABbHpFTx+vFXp9EnYQmLx02h1QTTrl6eDqxLnGjporxl3NL3agEvXdT0WmEost648sQOYAeJS9Q7bfUVoMGnjo4AZdUMQku50McDcMWcBPvr0SzbTAFDfvJqwLzgxwATnCgnp4wDl6Aa+Ax283gghmj+vj7feE2KBBRMW3FzOpLOADl0Isb5587h/U4gGvkt5v60Z1VLG8BhYjbzRwyQZemwAd6cCR5/XFWLYZRIMpX39AR0tjaGGiGzLVyhse5C9RKC6ai42ppWPKiBagOvaYk8lO7DajerabOZP46Lby5wKjw1HCRx7p9sVMOWGzb/vA1hwiWc6jm3MvQDTogQkiqIhJV0nBQBTU+3okKCFDy9WwferkHjtxib7t3xIUQtHxnIwtx4mpg26/HfwVNVDb4oI9RHmx5WGelRVlrtiw43zboCLaxv46AZeB3IlTkwouebTr1y2NjSpHz68WNFjHvupy3q8TFn3Hos2IAk4Ju5dCo8B3wP7VPr/FGaKiG+T+v+TQqIrOqMTL1VdWV1DdmcbO8KXBz6esmYWYKPwDL5b5FA1a0hwapHiom0r/cKaoqr+27/XcrS5UwSMbQAAAABJRU5ErkJggg==)](https://deepwiki.com/0xJacky/nginx-ui) [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/0xJacky/nginx-ui) [![Documentation](https://img.shields.io/badge/Documentation-nginxui.com-1f6feb?logo=readthedocs&logoColor=white)](https://nginxui.com)
+| | |
+|---|---|
+| Upstream base | Nginx UI **v3.3.0** (`internal/version/upstream.go`) |
+| Version | **0.3.0** (`VERSION`) |
+| License | AGPL-3.0 (`LICENSE`) |
 
-<p align="center">
-  <a href="https://atomgit.com/uozi/nginx-ui" target="_blank" title="This project is part of the AtomGit G-Star program"><img src="resources/atomgit-logo.svg" alt="AtomGit" height="20" align="middle" style="vertical-align: middle;"></a>
-  &nbsp;Proudly hosted on <a href="https://atomgit.com/uozi/nginx-ui">AtomGit</a> — a part of the <b>G-Star</b> program.
-</p>
+General documentation of the Nginx UI interface — sites, streams, upstreams, certificates, plugins,
+MCP, CLI and configuration reference — is the upstream documentation at
+[nginxui.com](https://nginxui.com) (its sources live in `docs/`). This README covers what is
+specific to this fork.
 
-[![AtomGit Stars](https://atomgit.com/uozi/nginx-ui/star/badge.svg)](https://atomgit.com/uozi/nginx-ui)
+## Table of contents
 
-[![Build and Publish](https://github.com/0xJacky/nginx-ui/actions/workflows/build.yml/badge.svg)](https://github.com/0xJacky/nginx-ui/actions/workflows/build.yml) [![GitHub license](https://img.shields.io/github/license/0xJacky/nginx-ui?label=License&logo=github)](https://github.com/0xJacky/nginx-ui "Click to view the repo on GitHub") [![Release Version](https://img.shields.io/github/release/0xJacky/nginx-ui?include_prereleases&label=Release&logo=github)](https://github.com/0xJacky/nginx-ui/releases/latest "Click to view the repo on GitHub") [![GitHub Stars](https://img.shields.io/github/stars/0xJacky/nginx-ui?label=Stars&logo=github)](https://github.com/0xJacky/nginx-ui "Click to view the repo on GitHub") [![GitHub Forks](https://img.shields.io/github/forks/0xJacky/nginx-ui?label=Forks&logo=github)](https://github.com/0xJacky/nginx-ui "Click to view the repo on GitHub") [![Repo Size](https://img.shields.io/github/repo-size/0xJacky/nginx-ui?label=Size&logo=github)](https://github.com/0xJacky/nginx-ui "Click to view the repo on GitHub") [![Closed Issues](https://img.shields.io/github/issues-closed-raw/0xJacky/nginx-ui?label=Closed%20Issues&logo=github)](https://github.com/0xJacky/nginx-ui/issues "View issues on GitHub")
+- [What is different from upstream](#what-is-different-from-upstream)
+- [Build from source](#build-from-source)
+- [Run controller and agent](#run-controller-and-agent)
+- [Agent upgrades](#agent-upgrades)
+- [Versioning, release and CI](#versioning-release-and-ci)
+- [Development and tests](#development-and-tests)
+- [Syncing with upstream](#syncing-with-upstream)
+- [Repository layout](#repository-layout)
+- [License and credits](#license-and-credits)
 
-[![Docker Stars](https://img.shields.io/docker/stars/uozi/nginx-ui?label=Stars&logo=docker)](https://hub.docker.com/r/uozi/nginx-ui "Click to view the image on Docker Hub") [![Docker Pulls](https://img.shields.io/docker/pulls/uozi/nginx-ui?label=Pulls&logo=docker)](https://hub.docker.com/r/uozi/nginx-ui "Click to view the image on Docker Hub") [![Image Size](https://img.shields.io/docker/image-size/uozi/nginx-ui/latest?label=Image%20Size&logo=docker)](https://hub.docker.com/r/uozi/nginx-ui "Click to view the image on Docker Hub")
+## What is different from upstream
 
-[![Featured｜HelloGitHub](https://abroad.hellogithub.com/v1/widgets/recommend.svg?rid=86f3a8f779934748a34fe6f1b5cd442f&claim_uid=MOFqadzAShCBeQj&theme=small)](https://hellogithub.com/repository/86f3a8f779934748a34fe6f1b5cd442f) [![Plumber Score](https://score.getplumber.io/github.com/0xJacky/nginx-ui.svg)](https://score.getplumber.io/github.com/0xJacky/nginx-ui)
+### Standalone lightweight agent
 
-[![Deploy on RainYun](https://rainyun-apps.cn-nb1.rains3.com/materials/deploy-on-rainyun-en.svg)](https://app.rainyun.com/apps/rca/store/8035/nginxui_)
-[![Deploy to ZopDay](https://zop.dev/deploytozopday-inkhard.svg)](https://zop.dev/zopday/app/deploy?image=uozi/nginx-ui:latest&port=9000&name=nginx-ui&utm_source=github&utm_medium=one_click&utm_content=nginx-ui)
-[![Self-host on Simafri](https://www.simafri.com/assets/img/self-host-on-simafri.svg)](https://www.simafri.com/en/guides/self-host-nginx-ui/)
+- `cmd/agent` builds `nginx-ui-agent`, a small static binary that keeps no database, no user
+  accounts and no web UI. It only exposes the primitives a controller needs to manage NGINX on that
+  host: nginx status and control (`nginx -t`, reload, restart), configuration read and validation,
+  site facts, atomic file transactions with test/reload/rollback, certificate sync records,
+  upstream probing, raw NGINX logs, whole-tree configuration restore, self-upgrade and agent info.
+- It speaks agent protocol 2 (`internal/agentproto`) and authenticates controller requests with
+  signed HTTP messages (`internal/nodeauth`): the shared Node Secret first, then paired Ed25519 keys
+  that the controller assigns through the node's pairing endpoint.
+- The full `nginx-ui` binary can still run in agent mode: `nginx-ui agent serve` (protocol 1,
+  `internal/agentmode`). The controller recognizes both protocols and maps the agent primitives to
+  the UI capabilities the web interface uses.
 
-</div>
+### Controller-side dispatch and node-aware UI
 
-## Documentation
-To check out docs, visit [nginxui.com](https://nginxui.com).
+- With a standalone agent node selected, a request is forwarded to the agent only when the agent
+  serves that primitive. Everything that belongs to the controller — certificates and their
+  issuance/renewal, backups, plugins and the plugin webapp bundles, the live event bus, the NGINX
+  directive catalog, settings and templates — is answered locally by the controller, so those pages
+  keep working while an agent node is selected (`api/agentnode/`, `internal/agentnode`).
+- The web interface reads the node capabilities and hides what the selected node cannot serve: log
+  indexing and log analysis, site navigation and health checks, maintenance mode, one-click HTTPS
+  onboarding, streams, access lists and password files where the node has no endpoint, and the
+  feature differences of the agent upgrade page.
+- Read-only users may read the controller-owned endpoints the node pages call
+  (`GET /api/agent/info`, `GET /api/agent/cert_sync/status`); the demo-mode and write-access rules
+  are enforced against the original caller before anything is forwarded.
 
-## Sponsor
+### Backup restore to a node
 
-If you find this project helpful, please consider sponsoring us to support ongoing development and maintenance.
+- The Backup page can push a backup to standalone agent nodes (`POST /api/backup/restore_node`,
+  `app/src/views/backup/components/RestoreToNode.vue`). The node needs the `restore` capability;
+  the controller replaces the node's whole NGINX configuration tree through
+  `POST /api/agent/restore` (leaving out `conf.d/nginx-ui.conf` so an agent never starts serving
+  the controller's own reverse-proxy configuration), runs `nginx -t` and reloads. Up to four nodes
+  are handled at once, each with its own result so partial failures are visible.
+- The same dialog can import records from the backup database into the controller without
+  overwriting existing rows. Replica, encrypted and delegated cross-instance references are cleared,
+  certificate files are copied inside the controller, and the result lists the inserted, skipped
+  and failed counts per table.
 
-[![GitHub Sponsors](https://img.shields.io/badge/GitHub-Sponsors-ea4aaa?style=for-the-badge&logo=github-sponsors&logoColor=white)](https://github.com/sponsors/nginxui)
-[![Afdian](https://img.shields.io/badge/爱发电-Support-946ce6?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTEyIDJMMTMuMDkgOC4yNkwyMCA5TDEzLjA5IDE1Ljc0TDEyIDIyTDEwLjkxIDE1Ljc0TDQgOUwxMC45MSA4LjI2TDEyIDJaIiBmaWxsPSJ3aGl0ZSIvPgo8L3N2Zz4K)](https://afdian.com/a/nginxui)
+### Plugins use the upstream version
 
-### Official Community Group
+- The Lite version is what the operator sees (`nginx-ui -v`, the web interface), but the plugin
+  system answers with the upstream release this build is based on:
+  `internal/version/upstream.go` `UpstreamVersion`. It is used for the `min_nginx_ui_version` gate,
+  the catalog releases offered for a plugin, `NGINX_UI_VERSION` and the host version in the plugin
+  handshake (`internal/plugin/semver.go`).
+- Bump `UpstreamVersion` when a newer upstream release is merged; see
+  [Syncing with upstream](#syncing-with-upstream).
 
-Join the official Nginx UI WeChat community group to discuss usage, deployment ideas, and troubleshooting with other community members.
+### Fork tooling and packaging
 
-Scan the QR code below to add us on WeChat, and include `Nginx UI Community Group` in your request. The administrator will invite you to the official community group.
+- CI/CD runs on Forgejo Actions in `.forgejo/` (release, container publish, promote and delete
+  workflows; see `.forgejo/README.md`). The upstream `.github` directory is intentionally absent.
+- `Dockerfile.agent` builds the remote-agent image: the standalone agent and the NGINX it manages,
+  with no UI, no database and no user accounts (ports 80, 443 and 9000). `Dockerfile.alpine` and
+  `Dockerfile.trixie` build the controller image from source (frontend, static backend and the
+  bundled DNS-01 plugin); `Dockerfile` remains the prepared-context image definition.
+- `install-central.sh` installs the controller and/or an agent on Linux (systemd, OpenRC or SysV
+  init): `-c` controller only, `-a` agent only, both by default. It configures the controller on
+  `--controller-port` (default 9000) and the agent on `--agent-port` (default 9001) as
+  `nginx-ui --config .../app.ini agent serve`, and when both are installed on one host it registers
+  the agent in the controller. `-l FILE` installs from a local Linux tarball (for example a release
+  archive built by this repository); otherwise the archive of the selected channel is downloaded.
+- `scripts/sync-version.sh` propagates `VERSION` to `app/package.json` and the Helm chart
+  (`charts/nginx-ui/Chart.yaml`); `--check` verifies they agree.
 
-<p align="center">
-  <img src="docs/public/assets/wechat-community-qr.png" alt="Nginx UI WeChat Community QR Code" width="320">
-</p>
+## Build from source
 
-Your support helps us:
-- 🚀 Accelerate the development of new features
-- 🐛 Fix bugs and improve stability
-- 📚 Enhance documentation and tutorials
-- 🌐 Provide better community support
-- 💻 Maintain infrastructure and demo servers
+Prerequisites:
 
-### Tooling Support
-
-<a href="https://www.jetbrains.com/?from=nginx-ui" target="_blank">
-  <img src="https://resources.jetbrains.com/storage/products/company/brand/logos/jb_beam.svg" alt="JetBrains Logo" width="200px">
-</a>
-
-Thanks to [JetBrains](https://www.jetbrains.com/?from=nginx-ui) for supporting us with free open source licenses.
-
-### Also by the Author
-
-[uTerm](https://uterm.uozi.com/en/) puts servers, coding agents and your Mac in one app for Mac, iPhone and iPad:
-
-- **Servers**: Ghostty-based SSH terminal, SFTP, commands on several hosts, and port forwarding on Mac.
-- **Coding agents**: continue Claude Code, Codex and Antigravity sessions, and approve Claude's plans in the console.
-- **Remote Mac**: use your Mac's terminals, its desktop or a single window from iPhone or iPad.
-
-Open source under AGPL-3.0. Connecting to hosts and controlling a Mac from iPhone or iPad requires uTerm Pro.
-
-
-## Stargazers over time
-
-[![Stargazers over time](https://cloud.nginxui.com/stars/0xJacky/nginx-ui.svg)](https://cloud.nginxui.com/stars/0xJacky/nginx-ui.svg)
-
-English | [Español](resources/readme/README-es.md) | [简体中文](resources/readme/README-zh_CN.md) | [繁體中文](resources/readme/README-zh_TW.md) | [Tiếng Việt](resources/readme/README-vi_VN.md) | [日本語](resources/readme/README-ja_JP.md)
-
-<details>
-  <summary>Table of Contents</summary>
-  <ol>
-    <li>
-      <a href="#about-the-project">About The Project</a>
-      <ul>
-        <li><a href="#demo">Demo</a></li>
-        <li><a href="#features">Features</a></li>
-        <li><a href="#internationalization">Internationalization</a></li>
-      </ul>
-    </li>
-    <li>
-      <a href="#getting-started">Getting Started</a>
-      <ul>
-        <li><a href="#before-use">Before Use</a></li>
-        <li><a href="#installation">Installation</a></li>
-        <li>
-          <a href="#usage">Usage</a>
-          <ul>
-            <li><a href="#from-executable">From Executable</a></li>
-            <li><a href="#with-systemd">With Systemd</a></li>
-            <li><a href="#with-docker">With Docker</a></li>
-          </ul>
-        </li>
-      </ul>
-    </li>
-    <li>
-      <a href="#manual-build">Manual Build</a>
-      <ul>
-        <li><a href="#prerequisites">Prerequisites</a></li>
-        <li><a href="#build-app">Build Frontend</a></li>
-        <li><a href="#build-backend">Build Backend</a></li>
-      </ul>
-    </li>
-    <li>
-      <a href="#script-for-linux">Script for Linux</a>
-      <ul>
-        <li><a href="#basic-usage">Basic Usage</a></li>
-        <li><a href="#more-usage">More Usage</a></li>
-      </ul>
-    </li>
-    <li><a href="#example-of-nginx-reverse-proxy-configuration">Example of Nginx Reverse Proxy Configuration</a></li>
-    <li><a href="#contributing">Contributing</a></li>
-    <li><a href="#license">License</a></li>
-  </ol>
-</details>
-
-## About The Project
-
-![Dashboard](resources/screenshots/dashboard_en.png)
-
-### Demo
-URL：[https://demo.nginxui.com](https://demo.nginxui.com)
-- Username：admin
-- Password：admin
-
-### Features
-
-- Online statistics for server indicators such as CPU usage, memory usage, load average, and disk usage.
-- Automatic configuration backup after changes, with version comparison and restore capabilities
-- Cluster management supporting mirroring operations to multiple nodes, making multi-server environments easy to manage
-- Export encrypted Nginx / Nginx UI configurations for quick deployment and recovery to new environments
-- Enhanced online **ChatGPT** assistant supporting multiple models, including Deepseek-R1's chain-of-thought display to help you better understand and optimize configurations
-- **MCP** (Model Context Protocol) provides special interfaces for AI agents to interact with Nginx UI, enabling automated configuration management and service control.
-- One-click deployment and automatic renewal Let's Encrypt certificates.
-- Online editing websites configurations with our self-designed **NgxConfigEditor** which is a user-friendly block editor for nginx configurations or **Ace Code Editor** which supports **LLM Code Completion** and highlighting nginx configuration syntax.
-- View Nginx logs online, with indexed search, a traffic dashboard and visitor maps
-- Plugin system: install signed plugins from the marketplace, an uploaded file or an offline directory, for example the official DNS-01 plugin with the DNS providers for certificates
-- Written in Go and Vue, distribution is a single executable binary.
-- Automatically test configuration file and reload nginx after saving configuration.
-- Web Terminal
-- Dark Mode
-- Responsive Web Design
-
-### Internationalization
-
-We proudly offer official support for:
-
-- English
-- Simplified Chinese
-- Traditional Chinese
-
-As non-native English speakers, we strive for accuracy, but we know there's always room for improvement. If you spot any issues, we'd love your feedback!
-
-Thanks to our amazing community, additional languages are also available! To contribute translations, see the [translation guide](https://nginxui.com/guide/dev-translate.html).
-
-
-## Getting Started
-
-### Before Use
-
-The Nginx UI follows the Debian web server configuration file standard. Created site configuration files will be placed in the `sites-available` folder that under the Nginx configuration folder (auto-detected). The configuration files for an enabled site will create a soft link to the `sites-enabled` folder. You may need to adjust the way the configuration files are organised.
-
-For non-Debian (and Ubuntu) systems, you may need to change the contents of the `nginx.conf` configuration file to the Debian style as shown below.
-
-```nginx
-http {
-	# ...
-	include /etc/nginx/conf.d/*.conf;
-	include /etc/nginx/sites-enabled/*;
-}
-```
-
-For more information: [debian/conf/nginx.conf](https://salsa.debian.org/nginx-team/nginx/-/blob/debian/latest/debian/conf/nginx.conf#L60-L61)
-
-### Installation
-
-Nginx UI is available on the following platforms:
-
-- macOS 11 Big Sur and later (amd64 / arm64)
-- Windows 10 and later (amd64 / arm64)
-- Linux 2.6.23 and later (x86 / amd64 / arm64 / armv5 / armv6 / armv7 / mips32 / mips64 / riscv64 / loongarch64)
-  - Including but not limited to Debian 7 / 8, Ubuntu 12.04 / 14.04 and later, CentOS 6 / 7, Arch Linux
-- FreeBSD
-- OpenBSD
-- Dragonfly BSD
-- Openwrt
-
-You can visit [latest release](https://github.com/0xJacky/nginx-ui/releases/latest) to download the latest distribution, or just use [installation scripts for Linux](#script-for-linux).
-
-### Usage
-
-In the first runtime of Nginx UI, please visit `http://<your_server_ip>:<listen_port>`
-in your browser to complete the follow-up configurations.
-
-#### From Executable
-**Run Nginx UI in Terminal**
+- Go **1.27.5** or newer, as required by `go.mod`
+- [Bun](https://bun.sh) — see the `packageManager` field of `package.json` (Bun 1.5.0)
+- `musl-gcc` only for a fully static Linux build
 
 ```shell
-nginx-ui -config app.ini
-```
-Press `Control+C` in the terminal to exit Nginx UI.
-
-**Run Nginx UI in Background**
-
-```shell
-nohup ./nginx-ui -config app.ini -pidfile nginx-ui.pid &
-```
-Stop Nginx UI gracefully with the following command.
-
-```shell
-kill -TERM "$(cat nginx-ui.pid)"
-```
-
-#### With Systemd
-If you are using the [installation script for Linux](#script-for-linux), the Nginx UI will be installed as `nginx-ui` service in systemd. Please use the `systemctl` command to control it.
-
-**Start Nginx UI**
-
-```shell
-systemctl start nginx-ui
-```
-**Stop Nginx UI**
-
-```shell
-systemctl stop nginx-ui
-```
-**Restart Nginx UI**
-
-```shell
-systemctl restart nginx-ui
-```
-
-#### With Docker
-Our docker image [uozi/nginx-ui:latest](https://hub.docker.com/r/uozi/nginx-ui) is based on the latest nginx image and
-can be used to replace the Nginx on the host. By publishing the container's port 80 and 443 to the host,
-you can easily make the switch.
-
-##### Note
-1. When using this container for the first time, ensure that the volume mapped to /etc/nginx is empty.
-2. If you want to host static files, you can map directories to container.
-3. If you are upgrading from an older image, see the [Docker WebSocket fix guide](https://nginxui.com/guide/docker-websocket-fix.html) for required `conf.d/nginx-ui.conf` updates.
-4. The image bundles the official DNS-01 plugin and installs it on the first start. Installed plugins are kept in `/etc/nginx-ui/plugins`, so keep `/etc/nginx-ui` on a volume. When upgrading from v2, see [Upgrading to v3](https://nginxui.com/guide/upgrade-v3.html).
-
-<details>
-<summary><b>Deploy with Docker</b></summary>
-
-1. [Install Docker.](https://docs.docker.com/install/)
-
-2. Then deploy nginx-ui like this:
-
-```bash
-docker run -dit \
-  --name=nginx-ui \
-  --restart=always \
-  -e TZ=Asia/Shanghai \
-  -v /mnt/user/appdata/nginx:/etc/nginx \
-  -v /mnt/user/appdata/nginx-ui:/etc/nginx-ui \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  -p 8080:80 -p 8443:443 \
-  uozi/nginx-ui:latest
-```
-
-3. When your docker container is running, Log in to nginx-ui panel with `http://<your_server_ip>:8080/install`.
-   If you change the port mapping, access Nginx UI through the host port mapped to container port `80` instead.
-</details>
-
-<details>
-<summary><b>Deploy with Docker-Compose</b></summary>
-
-1. [Install Docker-Compose.](https://docs.docker.com/compose/install/)
-
-2. Create a docker-compose.yml file like this:
-
-```yml
-services:
-    nginx-ui:
-        stdin_open: true
-        tty: true
-        container_name: nginx-ui
-        restart: always
-        environment:
-            - TZ=Asia/Shanghai
-        volumes:
-            - '/mnt/user/appdata/nginx:/etc/nginx'
-            - '/mnt/user/appdata/nginx-ui:/etc/nginx-ui'
-            - '/var/www:/var/www'
-            - '/var/run/docker.sock:/var/run/docker.sock'
-        ports:
-            - 8080:80
-            - 8443:443
-        image: 'uozi/nginx-ui:latest'
-```
-
-3. Then creat your container by:
-```bash
-docker compose up -d
-```
-
-4. When your docker container is running, Log in to nginx-ui panel with `http://<your_server_ip>:8080/install`.
-   If you change the port mapping, access Nginx UI through the host port mapped to container port `80` instead.
-
-</details>
-
-## Manual Build
-
-On platforms that do not have an official build version, they can be built manually.
-
-### Prerequisites
-
-- Make
-
-- Golang 1.27.2+
-
-- Bun 1.4.3 (the version pinned by this repository's package manifest and CI)
-
-- node.js 21+
-
-  ```shell
-  npx browserslist@latest --update-db
-  ```
-
-### Build Frontend
-
-Please execute the following command in `app` directory.
-
-```shell
+# 1. Frontend (embedded into the Go binary from app/dist)
 bun install
 bun run build
+
+# 2. Version stamping: derived files and internal/version/version.gen.go
+sh scripts/sync-version.sh
+go generate ./cmd/version/
+
+# 3. Backend
+go build -tags=jsoniter \
+  -ldflags "-s -w -X 'github.com/0xJacky/Nginx-UI/settings.buildTime=$(date +%s)'" \
+  -o nginx-ui main.go
 ```
 
-### Build Backend
-
-Please build the app first, and then execute the following command in the project root directory.
+Static Linux binary (fully linked, as used in production):
 
 ```shell
-go generate
-go build -tags=jsoniter -ldflags "$LD_FLAGS -X 'github.com/0xJacky/Nginx-UI/settings.buildTime=$(date +%s)'" -o nginx-ui -v main.go
+CGO_ENABLED=1 CC=musl-gcc go build -trimpath -tags=jsoniter \
+  -ldflags "-s -w --extldflags '-static' -X 'github.com/0xJacky/Nginx-UI/settings.buildTime=$(date +%s)'" \
+  -o nginx-ui main.go
 ```
 
-## Script for Linux
-
-### Basic Usage
-
-**Install and Upgrade**
+Standalone agent:
 
 ```shell
-bash -c "$(curl -L https://cloud.nginxui.com/install.sh)" @ install
+scripts/build-agent.sh --version "v$(cat VERSION)+agent.$(date -u +%Y%m%d%H%M)" --os linux --arch amd64
+# → dist/nginx-ui-agent-linux-amd64 (use --out <path> to choose the output file)
 ```
-The default listening port is `9000`, and the default HTTP Challenge port is `9180`.
-If there is a port conflict, please modify `/usr/local/etc/nginx-ui/app.ini` manually,
-then use `systemctl restart nginx-ui` to reload the Nginx UI service.
 
-**Remove Nginx UI, except configuration and database files**
+`go build -tags=unembed ./...` builds the backend without the embedded frontend, which is enough
+for running the Go tests before a frontend build exists.
+
+## Run controller and agent
+
+Controller:
 
 ```shell
-bash -c "$(curl -L https://cloud.nginxui.com/install.sh)" @ remove
+nginx-ui --config /usr/local/etc/nginx-ui/app.ini
 ```
 
-### More Usage
+The first visit to `http://<host>:9000` (the default `[server] Port`) opens the installation wizard
+to create the administrator account. `app.example.ini` documents all settings.
 
-````shell
-bash -c "$(curl -L https://cloud.nginxui.com/install.sh)" @ help
-````
+Standalone agent (protocol 2): prepare `app.ini` on the node,
 
-## Example of Nginx Reverse Proxy Configuration
+```ini
+[server]
+Port = 9000
 
-```nginx
-server {
-    listen          80;
-    listen          [::]:80;
-
-    server_name     <your_server_name>;
-    rewrite ^(.*)$  https://$host$1 permanent;
-}
-
-map $http_upgrade $connection_upgrade {
-    default upgrade;
-    ''      close;
-}
-
-# Keep query strings out of the access log
-log_format nginx_ui '$remote_addr - $remote_user [$time_local] '
-                    '"$request_method $uri $server_protocol" '
-                    '$status $body_bytes_sent "-" "$http_user_agent"';
-
-server {
-    listen  443       ssl;
-    listen  [::]:443  ssl;
-    http2   on;
-
-    server_name         <your_server_name>;
-
-    ssl_certificate     /path/to/ssl_cert;
-    ssl_certificate_key /path/to/ssl_cert_key;
-
-    access_log  /var/log/nginx/nginx-ui.access.log  nginx_ui;
-
-    location / {
-        proxy_set_header    Host                $host;
-        proxy_set_header    X-Real-IP           $remote_addr;
-        proxy_set_header    X-Forwarded-For     $proxy_add_x_forwarded_for;
-        proxy_set_header    X-Forwarded-Proto   $scheme;
-        proxy_http_version  1.1;
-        proxy_set_header    Upgrade             $http_upgrade;
-        proxy_set_header    Connection          $connection_upgrade;
-        proxy_pass          http://127.0.0.1:9000/;
-    }
-}
+[node]
+Name = <node name>
+Secret = <node secret>
 ```
 
-## Contributing
+and start:
 
-Contributions are what make the open source community such an amazing place to learn, inspire, and create. Any contributions you  make are **greatly appreciated**.
+```shell
+nginx-ui-agent --config /etc/nginx-ui/app.ini
+```
 
-If you have a suggestion that would make this better, please fork the repo and create a pull request. You can also simply open an issue with the tag "enhancement". Don't forget to give the project a star! Thanks again!
+Then add the node in the controller under Preferences → Nodes with the same URL
+(`http://<host>:9000`), name and Node Secret.
 
-1. Fork the Project
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the Branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
+Legacy agent mode (protocol 1) of the full binary:
 
-## License
+```shell
+nginx-ui --config /etc/nginx-ui/app.ini agent serve
+```
 
-This project is provided under a GNU Affero General Public License v3.0 license that can be found in the [LICENSE](LICENSE) file. By using, distributing, or contributing to this project, you agree to the terms and conditions of this license.
+The node secret of this mode is generated on the node at first start; read it with
+`nginx-ui agent info --secret` and paste it into the controller's Add Node form. The
+"Connect an Agent" guide in the node settings panel shows this flow.
+
+Container images: the controller image variants expose the usual NGINX and nginx-ui ports (80, 443,
+9000). The remote-agent image needs an `app.ini` with the node name and secret mounted at
+`/etc/nginx-ui`, and keeps `/etc/nginx` (sites and `ssl/`), `/etc/nginx-ui` and `/var/log/nginx`
+on volumes:
+
+```yaml
+services:
+  agent:
+    image: beyondandsharp/nginx-ui:<tag>-agent
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "9000:9000"]
+    volumes:
+      - ./nginx:/etc/nginx
+      - ./nginx-ui:/etc/nginx-ui
+      - ./logs/nginx:/var/log/nginx
+```
+
+An empty `/etc/nginx` volume is seeded from the image on first start. The `-agent` image has no web
+interface.
+
+## Agent upgrades
+
+The controller never downloads agent releases from the internet. It serves standalone-agent upgrades
+from a local release directory: `[node] AgentReleaseDir`, default
+`/usr/local/share/nginx-ui/agent-releases`, holding `manifest.json` and the binaries. Build and
+record a release with:
+
+```shell
+# into the controller's release directory (default <repo>/dist/agent-releases for local use;
+# override with OUT_DIR)
+OUT_DIR=/usr/local/share/nginx-ui/agent-releases \
+  scripts/build-agent-release.sh "v$(cat VERSION)+agent.$(date -u +%Y%m%d%H%M)" amd64 stable
+```
+
+`scripts/build-agent-release.sh` builds `cmd/agent` and updates the manifest through
+`scripts/agent-manifest.py`. Agent versions have the form `v<version>+agent.<YYYYMMDDHHMM>` and
+carry a channel (`stable`, `prerelease` or `dev`).
+
+On the Upgrade page of an agent node the controller lists the releases from that manifest, saves the
+channel and pushes the chosen binary. The agent replaces itself, and a watchdog rolls the binary
+back if the new version does not report the target version in time
+(`[node] AgentUpgradeDeadlineSeconds`, default 120 seconds, range 30–600). Upgrades require a paired
+node; `[node] AgentUpgradeAllowLegacy` is a development-only switch.
+
+## Versioning, release and CI
+
+- `VERSION` is the only place the version is set. `./version.sh bump <version>` writes it, syncs the
+  derived files (`scripts/sync-version.sh`), builds the frontend and runs `go generate`.
+  `scripts/sync-version.sh --check` reports derived files that are out of date.
+- Release tags must be `v<version>` (or `<version>`) and agree with `VERSION`. The Forgejo release
+  workflow (`.forgejo/workflows/release.yml`) runs `.forgejo/release/preflight.sh` before
+  publishing and `.forgejo/release/prepare.sh` to build the assets: `nginx-ui-<NAME>.tar.gz` static
+  binaries, `app-dist.tar.gz`, `nginx-ui-agent-linux-amd64` and `nginx-ui-agent-linux-arm64` (raw
+  standalone agent binaries), and `SHA256SUMS`.
+- Container images are built by `.forgejo/workflows/docker-publish.yml` from `Dockerfile.alpine`,
+  `Dockerfile.trixie` and `Dockerfile.agent`. Repository settings, variables and tag rules are
+  described in `.forgejo/README.md`.
+
+## Development and tests
+
+- Go tests (CI-equivalent command, see `AGENTS.md`):
+  `GOWORK=off go test -tags=unembed -race -cover -count=1 ./...`
+- Frontend: `bun run typecheck`, `bun run lint`, and
+  `cd app && bun test --isolate --define import.meta.env.DEV=false tests`. `bun run dev` starts the
+  Vite dev server (it proxies `/api` to `VITE_PROXY_TARGET`, default `http://localhost:9001`).
+- Code style and project conventions are described in `AGENTS.md`.
+- `nginx-ui ctl` manages a running instance through its API from the command line — tokens, nodes,
+  certificates, users, nginx control and generic API requests. See `docs/guide/cli.md`.
+
+## Syncing with upstream
+
+Remotes:
+
+- `upstream` → `https://github.com/0xJacky/nginx-ui.git`
+- `origin` → this fork
+
+```shell
+git fetch upstream --tags
+git merge upstream/dev      # or a release tag, e.g. v3.3.0
+```
+
+When resolving conflicts, keep the Lite behavior and take upstream's new work:
+
+- agent-mode gating in `internal/kernel/boot.go`, the standalone-agent dispatch registry
+  (`api/agentnode/`, `internal/agentnode/`) and the exported controller-side handlers used by
+  dispatch (for example `api/cert_deploy/cert_deploy.go`)
+- hijacked-connection tracking and the capped graceful drain in `main.go`
+- `VERSION` as the single version source (`app/package.json`, `charts/nginx-ui/Chart.yaml` follow it)
+  and the plugin host version in `internal/version/upstream.go`
+- after the merge, set `UpstreamVersion` in `internal/version/upstream.go` to the merged upstream
+  release and run the Go and frontend test suites above
+
+## Repository layout
+
+| Path | Description |
+|---|---|
+| `main.go`, `api/`, `internal/`, `model/`, `router/`, `settings/`, `template/` | Go backend (Nginx UI plus the Lite additions) |
+| `cmd/agent/` | Standalone lightweight agent (`nginx-ui-agent`, protocol 2) |
+| `internal/agentmode/`, `internal/agentproto/`, `internal/agentnode/`, `internal/agentupgrade/`, `internal/nodeauth/`, `api/agentnode/` | Agent protocols, controller-side dispatch, pairing and upgrades |
+| `api/backup/restore_node.go`, `internal/backup/`, `internal/backup/filetree/`, `cmd/agent/restore.go` | Backup import and restore-to-node |
+| `internal/version/upstream.go` | Upstream release the plugin system reports |
+| `app/` | Vue 3 + TypeScript frontend, embedded into the binary (`app/dist`) |
+| `scripts/` | `sync-version.sh`, standalone agent build and manifest scripts |
+| `.forgejo/` | Forgejo Actions workflows and release hooks |
+| `Dockerfile`, `Dockerfile.alpine`, `Dockerfile.trixie`, `Dockerfile.agent` | Controller and remote-agent images |
+| `charts/nginx-ui/` | Helm chart (version synced from `VERSION`) |
+| `docs/`, `resources/` | Documentation sources and assets |
+| `install-central.sh`, `install.sh` | Linux installer for controller/agent (Lite) and the upstream installer |
+| `VERSION`, `version.sh` | Version source and maintenance script |
+
+## License and credits
+
+Nginx UI Lite is licensed under the GNU Affero General Public License v3.0 — see [LICENSE](LICENSE).
+Nginx UI was created by [0xJacky](https://jackyu.cn/), [Hintay](https://blog.kugeek.com/) and
+[Akino](https://github.com/akinoccc), and is developed with its contributors at
+[0xJacky/nginx-ui](https://github.com/0xJacky/nginx-ui); this fork is maintained by BeyondandSharp.
+Upstream documentation is available at [nginxui.com](https://nginxui.com). Translations of the
+upstream README are kept under `resources/readme/`, and the upstream documentation sources under
+`docs/` (including `docs/zh_CN` and other locales).
