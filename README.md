@@ -4,7 +4,7 @@
 
 # Nginx UI Lite
 
-English | [简体中文](README-zh_CN.md)
+English | [简体中文](README.zh-CN.md)
 
 **Nginx UI Lite** is a fork of [Nginx UI](https://github.com/0xJacky/nginx-ui), a web interface for
 managing NGINX configurations, certificates, logs, upstreams and nodes. It keeps the upstream web
@@ -304,6 +304,6 @@ Nginx UI was created by [0xJacky](https://jackyu.cn/), [Hintay](https://blog.kug
 [Akino](https://github.com/akinoccc), and is developed with its contributors at
 [0xJacky/nginx-ui](https://github.com/0xJacky/nginx-ui); this fork is maintained by BeyondandSharp.
 Upstream documentation is available at [nginxui.com](https://nginxui.com). The Chinese translation
-of this README is [README-zh_CN.md](README-zh_CN.md); translations of the upstream README are kept
+of this README is [README.zh-CN.md](README.zh-CN.md); translations of the upstream README are kept
 under `resources/readme/`, and the upstream documentation sources under `docs/` (including
 `docs/zh_CN` and other locales).
