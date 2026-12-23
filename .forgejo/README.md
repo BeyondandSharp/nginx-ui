@@ -73,6 +73,11 @@ services:
 An empty `/etc/nginx` volume is seeded from the image template on first start.
 The agent has no UI and does not serve the controller's web interface.
 
+It runs on `nginx:alpine-slim`. Only the njs and image-filter dynamic modules are
+kept, copied from `nginx:alpine`; geoip, xslt and acme are not in the image. As
+on the full image none of them is loaded until a configuration adds a
+`load_module` line.
+
 `Dockerfile.alpine` and `Dockerfile.trixie` build the image from source: the
 frontend, a statically linked `nginx-ui` cross-compiled for the target
 platform, and the bundled DNS-01 plugin. The repository `Dockerfile` stays the

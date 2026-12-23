@@ -4,7 +4,17 @@
 # manages: no UI, no database, no user accounts. The controller pushes site
 # configuration, certificates and reloads to it through the agent API, so this
 # is the image for a remote node that does not run the full Nginx UI.
-ARG NGINX_VERSION=alpine
+ARG NGINX_VERSION=alpine-slim
+
+# ---------------------------------------------------------------------------
+# Modules: njs and image-filter, which the slim base does not ship. The slim
+# image is the same nginx.org build as the full one, minus the dynamic module
+# packages, so the modules are copied from the full image of the same tag
+# instead of being compiled here. geoip, xslt, acme and the debug builds stay
+# out. The runtime stage loads all three with `nginx -t` and fails the build
+# if the nginx versions of the two images ever drift apart.
+# ---------------------------------------------------------------------------
+FROM nginx:alpine AS modules
 
 # ---------------------------------------------------------------------------
 # Agent: a static, cgo-free binary. It is compiled on BUILDPLATFORM and
@@ -78,6 +88,29 @@ RUN set -eux; \
         cat /etc/apk/repositories; \
     fi; \
     apk add --no-cache wget xz tar ca-certificates
+
+# njs and image-filter are on disk but not loaded, exactly like on the full
+# image: a site that needs one adds `load_module modules/ngx_http_js_module.so;`
+# to its nginx.conf. libgd, libedit and libxml2 are the libraries the two
+# modules link against beyond the base.
+COPY --from=modules \
+    /usr/lib/nginx/modules/ngx_http_js_module.so \
+    /usr/lib/nginx/modules/ngx_http_image_filter_module.so \
+    /usr/lib/nginx/modules/ngx_stream_js_module.so \
+    /usr/lib/nginx/modules/
+
+RUN set -eux; \
+    apk add --no-cache libgd libedit libxml2; \
+    printf '%s\n' \
+        'load_module modules/ngx_http_js_module.so;' \
+        'load_module modules/ngx_http_image_filter_module.so;' \
+        'load_module modules/ngx_stream_js_module.so;' \
+        'events {}' \
+        'http { server { listen 8080; location / { image_filter resize 10 10; } } }' \
+        'stream { server { listen 8081; return "x"; } }' \
+        > /tmp/modules-check.conf; \
+    nginx -t -c /tmp/modules-check.conf; \
+    rm -f /tmp/modules-check.conf
 
 # s6-overlay names its tarballs differently from Docker: "arm" is an ARMv7
 # build, and "armhf" is the ARMv6 build that runs on a Raspberry Pi 1 or Zero.
