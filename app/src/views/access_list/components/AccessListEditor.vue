@@ -11,9 +11,11 @@ import type {
 } from '@/api/access_list'
 import { DeleteOutlined, HolderOutlined, PlusOutlined } from '@antdv-next/icons'
 import { watchDebounced } from '@vueuse/core'
+import { message } from 'antdv-next'
 import Draggable from 'vuedraggable'
 import accessList from '@/api/access_list'
 import CodeEditor from '@/components/CodeEditor'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { translateError } from '@/lib/http/error'
 import { normalizeHttpError } from '@/lib/http/normalizeError'
 import { warningText } from '../warnings'
@@ -29,9 +31,10 @@ const emit = defineEmits<{
   saved: [list: AccessList]
 }>()
 
+const { isReadOnly } = useReadOnly()
+
 const open = defineModel<boolean>('open', { default: false })
 
-const { message } = App.useApp()
 const router = useRouter()
 
 interface RuleRow {
@@ -191,7 +194,8 @@ watch(open, value => {
 }, { immediate: true })
 
 async function refreshPreview() {
-  if (!open.value || isLoading.value)
+  // The server refuses a read-only user the preview.
+  if (!open.value || isLoading.value || isReadOnly.value)
     return
   const payload = toPayload()
   if (!payload.name) {
@@ -275,7 +279,7 @@ async function save() {
     data-testid="access-list-editor"
   >
     <ASpin :spinning="isLoading">
-      <AForm layout="vertical">
+      <AForm layout="vertical" :disabled="isReadOnly">
         <AFlex gap="middle" wrap>
           <AFormItem :label="$gettext('Name')" required class="min-w-60 flex-1">
             <AInput
@@ -464,6 +468,7 @@ async function save() {
           {{ $gettext('Cancel') }}
         </AButton>
         <AButton
+          v-if="!isReadOnly"
           type="primary"
           :loading="isSaving"
           data-testid="access-list-save"

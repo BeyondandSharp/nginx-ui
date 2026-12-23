@@ -6,6 +6,7 @@ import { siteNavigationApi } from '@/api/site_navigation'
 import { useWebSocket } from '@/lib/websocket'
 import SiteCard from './components/SiteCard.vue'
 import SiteHealthCheckModal from './components/SiteHealthCheckModal.vue'
+import SiteMonitorModal from './components/SiteMonitorModal.vue'
 import SiteNavigationToolbar from './components/SiteNavigationToolbar.vue'
 
 const sites = ref<SiteInfo[]>([])
@@ -16,6 +17,8 @@ const settingsMode = ref(false)
 const draggableSites = ref<SiteInfo[]>([])
 const configModalVisible = ref(false)
 const configTarget = ref<SiteInfo>()
+const monitorModalVisible = ref(false)
+const bulkSites = ref<Map<number, string>>()
 const healthCheckEnabled = ref(true)
 
 watch(sites, newSites => {
@@ -133,7 +136,14 @@ function cancelSettingsMode() {
 }
 
 function openConfigModal(site: SiteInfo) {
+  bulkSites.value = undefined
   configTarget.value = site
+  configModalVisible.value = true
+}
+
+function openBulkAlerts() {
+  bulkSites.value = new Map(draggableSites.value.map(site => [site.id, site.name || site.host]))
+  configTarget.value = undefined
   configModalVisible.value = true
 }
 
@@ -154,10 +164,13 @@ onUnmounted(() => {
       :health-check-enabled="healthCheckEnabled"
       :refreshing="refreshing"
       :settings-mode="settingsMode"
+      :has-sites="draggableSites.length > 0"
+      @bulk-alerts="openBulkAlerts"
       @refresh="handleRefresh"
       @toggle-settings="toggleSettingsMode"
       @save-order="saveOrder"
       @cancel-settings="cancelSettingsMode"
+      @add-monitor="monitorModalVisible = true"
     />
 
     <div v-if="loading" class="flex items-center justify-center py-12">
@@ -171,6 +184,7 @@ onUnmounted(() => {
       </h3>
       <p class="text-gray-600 dark:text-gray-400 text-center max-w-md">
         {{ $gettext('Sites will appear here once you configure nginx server blocks with valid server_name (localhost excluded) directives.') }}
+        {{ $gettext('You can also add a monitor for any other URL.') }}
       </p>
     </div>
 
@@ -197,7 +211,13 @@ onUnmounted(() => {
     <SiteHealthCheckModal
       v-model:open="configModalVisible"
       :site="configTarget"
+      :bulk-sites="bulkSites"
       @refresh="loadSites"
+    />
+
+    <SiteMonitorModal
+      v-model:open="monitorModalVisible"
+      @created="loadSites"
     />
   </div>
 </template>

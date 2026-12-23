@@ -36,14 +36,6 @@ Nếu bạn thấy dự án này hữu ích, hãy cân nhắc tài trợ để h
 [![GitHub Sponsors](https://img.shields.io/badge/GitHub-Sponsors-ea4aaa?style=for-the-badge&logo=github-sponsors&logoColor=white)](https://github.com/sponsors/nginxui)
 [![Afdian](https://img.shields.io/badge/爱发电-Support-946ce6?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTEyIDJMMTMuMDkgOC4yNkwyMCA5TDEzLjA5IDE1Ljc0TDEyIDIyTDEwLjkxIDE1Ljc0TDQgOUwxMC45MSA4LjI2TDEyIDJaIiBmaWxsPSJ3aGl0ZSIvPgo8L3N2Zz4K)](https://afdian.com/a/nginxui)
 
-### Nhà tài trợ
-
-<a href="https://www.axisnow.io/" target="_blank">
-  <img src="../axisnow-logo.png" alt="AxisNow" width="220px">
-</a>
-
-Bảo vệ và tăng tốc website cùng API với hiệu năng truy cập ổn định tại Trung Quốc đại lục và toàn cầu, đồng thời mở rộng tăng tốc và bảo mật tới ứng dụng native/mobile qua SDK phía client — **CDN riêng tự triển khai｜CDN chống DDoS theo thuê bao｜Mạng CDN tự chủ, linh hoạt kết hợp.**
-
 ### Nhóm cộng đồng chính thức
 
 Hãy tham gia nhóm cộng đồng WeChat chính thức của Nginx UI để trao đổi với người dùng khác về cách sử dụng, triển khai và xử lý sự cố.
@@ -159,7 +151,7 @@ Chúng tôi chính thức hỗ trợ:
 
 Vì không phải người bản ngữ tiếng Anh, chúng tôi cố gắng đảm bảo độ chính xác nhưng vẫn có thể cải thiện. Nếu phát hiện vấn đề, rất mong nhận được phản hồi của bạn!
 
-Nhờ cộng đồng, nhiều ngôn ngữ khác cũng đã sẵn sàng. Khám phá và đóng góp bản dịch trên [Weblate](https://weblate.nginxui.com).
+Nhờ cộng đồng, nhiều ngôn ngữ khác cũng đã sẵn sàng. Để đóng góp bản dịch, vui lòng xem [hướng dẫn dịch](https://nginxui.com/guide/dev-translate.html).
 
 
 ## Bắt đầu
@@ -380,6 +372,11 @@ map $http_upgrade $connection_upgrade {
     ''      close;
 }
 
+# Keep query strings out of the access log
+log_format nginx_ui '$remote_addr - $remote_user [$time_local] '
+                    '"$request_method $uri $server_protocol" '
+                    '$status $body_bytes_sent "-" "$http_user_agent"';
+
 server {
     listen  443       ssl;
     listen  [::]:443  ssl;
@@ -389,6 +386,8 @@ server {
 
     ssl_certificate     /path/to/ssl_cert;
     ssl_certificate_key /path/to/ssl_cert_key;
+
+    access_log  /var/log/nginx/nginx-ui.access.log  nginx_ui;
 
     location / {
         proxy_set_header    Host                $host;

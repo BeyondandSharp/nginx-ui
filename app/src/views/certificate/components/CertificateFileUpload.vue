@@ -1,10 +1,7 @@
 <script setup lang="ts">
 import { UploadOutlined } from '@antdv-next/icons'
-
-interface Props {
-  type: 'certificate' | 'key'
-  disabled?: boolean
-}
+import { message } from 'antdv-next'
+import { useReadOnly } from '@/composables/useReadOnly'
 
 const props = withDefaults(defineProps<Props>(), {
   disabled: false,
@@ -14,7 +11,12 @@ const emit = defineEmits<{
   upload: [content: string, fileName: string]
 }>()
 
-const { message } = App.useApp()
+const { isReadOnly } = useReadOnly()
+
+interface Props {
+  type: 'certificate' | 'key'
+  disabled?: boolean
+}
 
 // File upload state
 const fileInput = ref<HTMLInputElement>()
@@ -147,7 +149,7 @@ const uploadText = computed(() => {
     <AButton
       size="small"
       type="dashed"
-      :disabled="disabled"
+      :disabled="isReadOnly || disabled"
       @click="fileInput?.click()"
     >
       <template #icon>

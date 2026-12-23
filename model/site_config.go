@@ -77,6 +77,10 @@ type SiteConfig struct {
 	// ProbeConfig holds the form values of a plugin probe kind. They may
 	// contain credentials, so they are encrypted at rest.
 	ProbeConfig map[string]string `gorm:"serializer:json[aes]" json:"probe_config,omitempty" cosy:"all:omitempty"`
+	// External marks a monitor the user added for a URL this instance does not
+	// serve. SiteName is its display name, and it belongs to no site, so the
+	// upkeep of the entries of indexed sites never touches it.
+	External bool `gorm:"index;not null;default:false" json:"external,omitempty"`
 }
 
 // GetURL returns the computed URL for this site config
@@ -85,6 +89,16 @@ func (sc *SiteConfig) GetURL() string {
 		return sc.DisplayURL
 	}
 	return sc.Scheme + "://" + sc.Host
+}
+
+// CheckedURLs returns the stored URLs a check of this site may request. The
+// texts a check produces can quote them.
+func (sc *SiteConfig) CheckedURLs() []string {
+	urls := []string{sc.DisplayURL}
+	if sc.HealthCheckConfig != nil {
+		urls = append(urls, sc.HealthCheckConfig.TargetURL)
+	}
+	return urls
 }
 
 // SetFromURL parses a URL and sets the Host, Port, and Scheme fields

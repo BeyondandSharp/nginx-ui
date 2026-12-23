@@ -19,6 +19,8 @@
 | EnableHTTPS | NGINX_UI_SERVER_ENABLE_HTTPS |
 | EnableH2  | NGINX_UI_SERVER_ENABLE_H2    |
 | EnableH3  | NGINX_UI_SERVER_ENABLE_H3    |
+| ReadHeaderTimeoutSeconds | NGINX_UI_SERVER_READ_HEADER_TIMEOUT_SECONDS |
+| IdleTimeoutSeconds | NGINX_UI_SERVER_IDLE_TIMEOUT_SECONDS |
 
 ## Database
 
@@ -33,6 +35,12 @@
 | IPWhiteList         | NGINX_UI_AUTH_IP_WHITE_LIST         |
 | BanThresholdMinutes | NGINX_UI_AUTH_BAN_THRESHOLD_MINUTES |
 | MaxAttempts         | NGINX_UI_AUTH_MAX_ATTEMPTS          |
+| MFARequired         | NGINX_UI_AUTH_MFA_REQUIRED          |
+| MFARequiredForSSO   | NGINX_UI_AUTH_MFA_REQUIRED_FOR_SSO  |
+
+新安裝的實例預設開啟「要求所有使用者啟用 MFA」。如需關閉，請在首次啟動前設定
+`NGINX_UI_AUTH_MFA_REQUIRED=false`。與其他環境變數一樣，它在每次啟動時都會覆寫 `app.ini`，
+如果之後想在偏好設定中管理此政策，請移除此變數。詳見 [MFA 政策與復原](/guide/mfa#new-installations)（英文）。
 
 ## Casdoor
 
@@ -114,6 +122,8 @@
 | ContainerName   | NGINX_UI_NGINX_CONTAINER_NAME     |
 | MaintenanceDir  | NGINX_UI_NGINX_MAINTENANCE_DIR    |
 | MaintenanceTemplate | NGINX_UI_NGINX_MAINTENANCE_TEMPLATE |
+| ListenIPv4 | NGINX_UI_NGINX_LISTEN_IPV4 |
+| ListenIPv6 | NGINX_UI_NGINX_LISTEN_IPV6 |
 
 ## Nginx Log
 
@@ -152,6 +162,7 @@
 | [BundledDir](./config-plugin.md#bundleddir) | NGINX_UI_PLUGIN_BUNDLED_DIR |
 | [DefaultSyncPolicy](./config-plugin.md#defaultsyncpolicy) | NGINX_UI_PLUGIN_DEFAULT_SYNC_POLICY |
 | [MarketplaceEnabled](./config-plugin.md#marketplaceenabled) | NGINX_UI_PLUGIN_MARKETPLACE_ENABLED |
+| [MarketplaceConsent](./config-plugin.md#marketplaceconsent) | NGINX_UI_PLUGIN_MARKETPLACE_CONSENT |
 | [MarketplaceSources](./config-plugin.md#marketplacesources) | NGINX_UI_PLUGIN_MARKETPLACE_SOURCES |
 | [TrustedPublicKeys](./config-plugin.md#trustedpublickeys) | NGINX_UI_PLUGIN_TRUSTED_PUBLIC_KEYS |
 | [AllowCommunityPlugins](./config-plugin.md#allowcommunityplugins) | NGINX_UI_PLUGIN_ALLOW_COMMUNITY_PLUGINS |
@@ -183,6 +194,9 @@
 
 - NGINX_UI_PREDEFINED_USER_NAME
 - NGINX_UI_PREDEFINED_USER_PASSWORD
+
+新安裝的實例（尚未使用過的資料庫）在首次啟動建立此使用者時，Nginx UI 會同時開啟「要求所有使用者啟用 MFA」，
+首次登入時需要先綁定第二因素。設定 `NGINX_UI_AUTH_MFA_REQUIRED=false` 可以關閉。之後的啟動以及既有資料庫不會修改此設定。
 
 ## 透過 SSH 控制宿主機
 

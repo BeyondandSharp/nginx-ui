@@ -26,6 +26,7 @@ export const backupRoutes: RouteRecordRaw[] = [
         name: 'BackupAndRestore',
         component: () => import('@/views/backup/index.vue'),
         meta: {
+          adminOnly: true,
           name: () => $gettext('Backup'),
           // Creating and restoring a full archive reads and replaces the
           // whole instance, which an agent does not serve.

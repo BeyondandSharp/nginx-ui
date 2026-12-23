@@ -2,9 +2,12 @@
 import type { PluginChannel, PluginInfo, PluginUsage } from '@/api/plugin'
 import type { PluginUpdateInfo } from '@/api/plugin_marketplace'
 import { ArrowUpOutlined, CloudSyncOutlined, DeleteOutlined, DownOutlined, LinkOutlined, RightOutlined } from '@antdv-next/icons'
+import { message } from 'antdv-next'
 import pluginApi, { localizedPluginDescription } from '@/api/plugin'
+import { useReadOnly } from '@/composables/useReadOnly'
 import gettext from '@/gettext'
 import { formatDateTime } from '@/lib/helper'
+import { webLink } from '@/lib/helper/webLink'
 import { getErrorMessage } from '@/lib/http'
 import { capabilityLabel, capabilityPreset } from './capabilities'
 import { channelDescription, channelLabel, effectiveChannel, followedChannel, heldByReleaseText, isHeldByRelease, PLUGIN_CHANNELS, pluginChannel } from './channel'
@@ -32,7 +35,7 @@ const emit = defineEmits<{
   updated: []
 }>()
 
-const { message } = App.useApp()
+const { isReadOnly } = useReadOnly()
 
 /** Addresses shown before the list is expanded. */
 const collapsedHostCount = 3
@@ -40,6 +43,7 @@ const collapsedHostCount = 3
 const usageNameCount = 3
 
 const description = computed(() => localizedPluginDescription(props.plugin, gettext.current))
+const homepage = computed(() => webLink(props.plugin.homepage_url))
 const reasons = computed(() => permissionReasons(props.plugin, gettext.current))
 
 // Trust notice
@@ -319,13 +323,13 @@ function formatCount(value: number) {
       </div>
     </div>
 
-    <div v-if="description || plugin.homepage_url" class="flex flex-col gap-2">
+    <div v-if="description || homepage" class="flex flex-col gap-2">
       <p v-if="description" class="overview-description">
         {{ description }}
       </p>
       <a
-        v-if="plugin.homepage_url"
-        :href="plugin.homepage_url"
+        v-if="homepage"
+        :href="homepage"
         target="_blank"
         rel="noopener noreferrer"
         class="detail-link"
@@ -464,7 +468,7 @@ function formatCount(value: number) {
           :value="followed"
           :options="channelOptions"
           :loading="savingChannel"
-          :disabled="savingChannel"
+          :disabled="isReadOnly || savingChannel"
           @change="changeChannel"
         />
       </div>

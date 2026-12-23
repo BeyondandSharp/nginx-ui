@@ -6,6 +6,12 @@ outline: [2, 3]
 
 带有 `http` 能力的插件可以在 Nginx UI 之后提供 HTTP API、页面或 WebSocket。Nginx UI 先验证用户身份，再把 `/api/plugins/<插件 ID>/http/` 下的请求转发给插件。插件的浏览器包通过 `registry.http` 和 `registry.wsUrl` 访问这些接口，参见[浏览器包](./webapp.md#registry)。
 
+插件的接口只能重定向到自己 HTTP 接口前缀 `/api/plugins/<插件 ID>/http/` 之内。Nginx UI 会检查 3xx 响应中的每一个 `Location` 值，包括同一响应头下的多个值以及以不同大小写名称出现的值。只要有一个值离开该前缀、是绝对地址或协议相对地址，整个响应都会被拒绝：浏览器会带着宿主的请求头跟随重定向，可能到达 REST API 或其他插件。这类响应会变成不带上游响应体的 503 错误。每个 `Location` 都按浏览器实际收到的值判断：Nginx UI 先按 net/http 写出请求头的方式，把 CR 和 LF 替换为空格并去掉首尾的空格和制表符，再检查前缀。`Location` 的原始路径（在任何查询字符串或片段之前）只要以任意大小写包含 `%2f`、`%5c` 或 `%2e`，即使解码后仍在前缀之内也会被拒绝：nginx 与浏览器在路由前会解码转义并解析点段，而 Go 解析的是尚未解码的路径，因此像 `%2e/../` 这样的编码点段对它们可能离开前缀，在这里却会被抵消；查询字符串或片段中的转义不会被检查。
+
+桥接还会在两种传输方式下从插件响应中移除任意大小写的 `X-Accel-Redirect`，同时保留 `X-Accel-Buffering`：nginx 会在不改变浏览器地址的情况下跟随内部重定向，绕过上述检查；缓冲只影响流式传输。
+
+插件可以设置自己的 Cookie，但不能设置 Nginx UI 的 Cookie。没有有效名称的 `Set-Cookie`，以及名称为 `_nginx_ui_secure_session`、`_nginx_ui_secure_session_http`、`oidc_state`、`casdoor_state` 或 `secure_session_id` 的 `Set-Cookie` 会被删除。`Clear-Site-Data` 也会被删除，因为它会清除 Nginx UI 的 Cookie 和存储。转发给插件的请求不带 Cookie；插件运行在集群的其他节点上时，它设置的 Cookie 都不会到达浏览器。请把状态保存在插件一侧或浏览器包中。
+
 ```json [plugin.json]
 "capabilities": ["http"],
 "http": { "listen": "unix" }
@@ -85,6 +91,8 @@ Nginx UI 会删除所有发给它自己的凭据，例如 `Authorization`、`Coo
 | `Nginx-UI-User` | 已登录用户的名称。 |
 
 校验密钥之后，插件就可以信任这些请求头。每个用户可以做什么，仍由插件自己决定。
+
+请求使用服务令牌发出时，这两个请求头都为空。Nginx UI 在转发前检查令牌的范围：`api:read` 允许 `GET`、`HEAD` 和 `OPTIONS`，其他方法需要 `api:write`。WebSocket 升级同样需要 `api:write`，因为消息是双向传递的。插件不会得知令牌的范围，因此 `GET` 接口不得修改任何内容。
 
 ### 关闭 {#shutting-down}
 

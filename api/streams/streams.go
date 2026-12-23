@@ -1,6 +1,7 @@
 package streams
 
 import (
+	"cmp"
 	"net/http"
 	"strconv"
 	"time"
@@ -9,7 +10,9 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/clustersync"
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
+	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
+	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/internal/stream"
 	"github.com/0xJacky/Nginx-UI/internal/upstream"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -33,6 +36,8 @@ type Stream struct {
 	Namespace    *model.Namespace     `json:"namespace,omitempty"`
 	SyncNodeIDs  []uint64             `json:"sync_node_ids" gorm:"serializer:json"`
 	ProxyTargets []config.ProxyTarget `json:"proxy_targets,omitempty"`
+	// ApplyState is only set in the response of a save.
+	ApplyState config.ApplyState `json:"apply_state,omitempty"`
 }
 
 // buildProxyTargets processes stream proxy targets similar to list.go logic
@@ -68,14 +73,18 @@ func buildStreamProxyTargets(fileName string) []config.ProxyTarget {
 }
 
 func GetStreams(c *gin.Context) {
-	// Parse query parameters
+	// Parse query parameters. The list table sends sort_by and order. order_by
+	// and sort are the former names, still accepted from existing API clients.
 	options := &stream.ListOptions{
 		Search:      c.Query("search"),
 		Name:        c.Query("name"),
 		Status:      c.Query("status"),
-		OrderBy:     c.Query("order_by"),
-		Sort:        c.DefaultQuery("sort", "desc"),
+		OrderBy:     cmp.Or(c.Query("sort_by"), c.Query("order_by")),
+		Sort:        cmp.Or(c.Query("order"), c.Query("sort"), "desc"),
 		NamespaceID: cast.ToUint64(c.Query("namespace_id")),
+		// The search matches file content, which read-only service tokens
+		// may not read for secret files.
+		WithholdSecretFiles: middleware.WithholdSecretFiles(c),
 	}
 
 	// Get streams from database
@@ -129,10 +138,22 @@ func GetStreams(c *gin.Context) {
 }
 
 func GetStream(c *gin.Context) {
+	respondStream(c, "")
+}
+
+// respondStream answers with the stream named in the path. A save passes what
+// became of the file in the running Nginx.
+func respondStream(c *gin.Context, applyState config.ApplyState) {
 	name := helper.UnescapeURL(c.Param("name"))
 
-	// Get stream information using internal logic
-	info, err := stream.GetStreamInfo(name)
+	// streams-available can hold the secret files a stream uses, such as its
+	// key passphrases. A caller that may not read them through GET
+	// /api/config may not read them here either.
+	guard := config.SecretFileGuard(middleware.WithholdSecretFiles(c))
+	info, err := stream.GetStreamInfo(name, guard)
+	if api.RespondSecretFileRefusal(c, err) {
+		return
+	}
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -149,6 +170,7 @@ func GetStream(c *gin.Context) {
 		Namespace:    info.Model.Namespace,
 		SyncNodeIDs:  info.Model.SyncNodeIDs,
 		ProxyTargets: buildStreamProxyTargets(name),
+		ApplyState:   applyState,
 	}
 
 	if info.Model.Advanced {
@@ -165,7 +187,7 @@ func SaveStream(c *gin.Context) {
 	name := helper.UnescapeURL(c.Param("name"))
 
 	var json struct {
-		Content     string   `json:"content" binding:"required"`
+		Content     string   `json:"content" binding:"required,notrim"`
 		NamespaceID uint64   `json:"namespace_id"`
 		Namespace   string   `json:"namespace"`
 		SyncNodeIDs []uint64 `json:"sync_node_ids"`
@@ -200,8 +222,15 @@ func SaveStream(c *gin.Context) {
 
 	allowRestricted := api.AllowRestrictedDirectives(c, json.AllowRestrictedDirectives)
 
+	// A replicated save changes this node's own sync targets only when the
+	// sender sent some. The namespace is kept in the same way, because
+	// SaveStreamConfig ignores a zero id.
+	keepSyncNodes := nodeauth.IsReplicated(c.Request.Context()) && json.SyncNodeIDs == nil
+
+	var applyState config.ApplyState
 	err = stream.SaveStreamConfig(c.Request.Context(), name, json.Content, namespaceID, json.SyncNodeIDs, json.Overwrite, json.PostAction,
-		stream.AllowRestrictedDirectives(allowRestricted))
+		stream.AllowRestrictedDirectives(allowRestricted), stream.KeepSyncNodes(keepSyncNodes),
+		stream.ReportApplyState(&applyState))
 	if err != nil {
 		api.ConfigSaveError(c, path, json.Content, err)
 		return
@@ -210,7 +239,7 @@ func SaveStream(c *gin.Context) {
 	api.RecordRestrictedDirectiveSave(c, path, json.Content, allowRestricted)
 
 	// Return the updated stream
-	GetStream(c)
+	respondStream(c, applyState)
 }
 
 func EnableStream(c *gin.Context) {
@@ -278,10 +307,14 @@ func BatchUpdateStreams(c *gin.Context) {
 	cosy.Core[model.Stream](c).SetValidRules(gin.H{
 		"namespace_id": "required",
 	}).
-		BeforeExecuteHook(func(ctx *cosy.Ctx[model.Stream]) {
-			effectedPath := make([]string, len(ctx.BatchEffectedIDs))
+		// The client picks streams by name, but cosy only takes primary keys as ids
+		// and refuses others when it decodes the payload, so the names are
+		// replaced by the ids of the rows before that.
+		BeforeDecodeHook(func(ctx *cosy.Ctx[model.Stream]) {
+			names := api.BatchIDs(ctx.Payload)
+			effectedPath := make([]string, len(names))
 			var streams []*model.Stream
-			for i, name := range ctx.BatchEffectedIDs {
+			for i, name := range names {
 				path, err := stream.ResolveAvailablePath(name)
 				if err != nil {
 					ctx.AbortWithError(err)
@@ -302,9 +335,6 @@ func BatchUpdateStreams(c *gin.Context) {
 				return
 			}
 
-			// The client picks streams by name, but cosy casts every batch id to
-			// the numeric primary key before building "WHERE <key> IN ?", so a
-			// path item key matches no row. Hand it the row ids instead.
 			rows, err := s.Select(s.ID).Where(s.Path.In(effectedPath...)).Find()
 			if err != nil {
 				ctx.AbortWithError(err)
@@ -314,6 +344,6 @@ func BatchUpdateStreams(c *gin.Context) {
 			for i, row := range rows {
 				ids[i] = strconv.FormatUint(row.ID, 10)
 			}
-			ctx.BatchEffectedIDs = ids
+			ctx.Payload["ids"] = ids
 		}).BatchModify()
 }

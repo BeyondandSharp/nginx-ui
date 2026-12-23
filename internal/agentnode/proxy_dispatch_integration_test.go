@@ -296,9 +296,9 @@ func TestProxyDispatchRequiresCallerAuthorization(t *testing.T) {
 				Scopes: []string{model.APITokenScopeRead},
 			})
 		case "two-factor-user":
-			c.Set("user", &model.User{EnabledTwoFA: true})
+			c.Set("user", &model.User{Role: model.UserRoleAdmin, EnabledTwoFA: true})
 		default:
-			c.Set("user", &model.User{})
+			c.Set("user", &model.User{Role: model.UserRoleAdmin})
 		}
 	}
 	group := router.Group("/api", principal, middleware.Proxy())

@@ -2,15 +2,17 @@
 import type { Dayjs } from 'dayjs'
 import type { ServiceToken, ServiceTokenScope } from '@/api/service_token'
 import { CopyOutlined, DeleteOutlined, KeyOutlined, PlusOutlined, SyncOutlined } from '@antdv-next/icons'
+import { message } from 'antdv-next'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import serviceToken from '@/api/service_token'
 import { SettingPanel } from '@/components/SettingPanel'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { copyText, formatDateTime } from '@/lib/helper'
 
-dayjs.extend(relativeTime)
+const { isReadOnly } = useReadOnly()
 
-const { message } = App.useApp()
+dayjs.extend(relativeTime)
 
 const isLoading = ref(false)
 const isCreating = ref(false)
@@ -22,7 +24,7 @@ const selectedScopes = ref<ServiceTokenScope[]>(['api:read'])
 const expiresAt = ref<Dayjs>()
 const oneTimeToken = ref('')
 
-const scopeOptions: Array<{ value: ServiceTokenScope, label: string, description: string }> = [
+const allScopeOptions: Array<{ value: ServiceTokenScope, label: string, description: string }> = [
   {
     value: 'api:read',
     label: $gettext('Management API: Read'),
@@ -44,6 +46,11 @@ const scopeOptions: Array<{ value: ServiceTokenScope, label: string, description
     description: $gettext('Use mutating Nginx UI MCP tools. Includes MCP read access.'),
   },
 ]
+
+// The server refuses a read-only user a token with a write scope.
+const scopeOptions = computed(() => isReadOnly.value
+  ? allScopeOptions.filter(option => option.value.endsWith(':read'))
+  : allScopeOptions)
 
 const columns = [
   {
@@ -180,7 +187,7 @@ function tokenStatus(record: Record<string, unknown>) {
 }
 
 function scopeLabel(scope: ServiceTokenScope) {
-  return scopeOptions.find(option => option.value === scope)?.label ?? scope
+  return allScopeOptions.find(option => option.value === scope)?.label ?? scope
 }
 
 onMounted(loadTokens)

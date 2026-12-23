@@ -61,6 +61,21 @@ func TestParseLuaBlocksWithCommentsAndLongStrings(t *testing.T) {
 	assert.Equal(t, []string{"set", "access_by_lua_block", "listen"}, names)
 }
 
+// A quote that does not close on its line is an ordinary character to
+// ngx_lua, so the brace after it closes the block.
+func TestParseLuaBlockWithUnclosedQuote(t *testing.T) {
+	src := "server {\n    access_by_lua_block { local a = \" }\n    listen 80;\n    content_by_lua_block { local b = \" } \" }\n    root /srv;\n}\n"
+	roots, err := Parse(src)
+	require.NoError(t, err)
+	require.Len(t, roots, 1)
+
+	names := make([]string, 0, len(roots[0].Children))
+	for _, st := range roots[0].Children {
+		names = append(names, st.Name)
+	}
+	assert.Equal(t, []string{"access_by_lua_block", "listen", "content_by_lua_block", "root"}, names)
+}
+
 func TestParseErrors(t *testing.T) {
 	for _, src := range []string{"server {", "server }", "listen 80", "a \"unterminated;", "}", "server { content_by_lua_block { local x = 1 }"} {
 		_, err := Parse(src)
@@ -78,6 +93,58 @@ func TestRemoveSpansKeepsSurroundingText(t *testing.T) {
 	src := "a;\n    b;\nc; d;\n"
 	assert.Equal(t, "a;\nc; d;\n", RemoveSpans(src, []Span{{Start: 7, End: 9}}))
 	assert.Equal(t, "a;\n    b;\nc;\n", RemoveSpans(src, []Span{{Start: 13, End: 15}}))
+}
+
+func TestRemoveSpansRemovesAllAdjacentDirectivesOnSameLine(t *testing.T) {
+	src := "server {\n    a; b;\n}\n"
+	roots, err := Parse(src)
+	require.NoError(t, err)
+	children := roots[0].Children
+	require.Len(t, children, 2)
+
+	got := RemoveSpans(src, []Span{
+		{Start: children[0].Start, End: children[0].End},
+		{Start: children[1].Start, End: children[1].End},
+	})
+	assert.Equal(t, "server {\n}\n", got)
+}
+
+func TestRemoveSpansNestedSpansRemoveOuter(t *testing.T) {
+	src := "server {\n    a; b; c;\n}\n"
+	got := RemoveSpans(src, []Span{
+		{Start: 13, End: 18}, // "a; b;"
+		{Start: 16, End: 18}, // "b;" nested inside
+	})
+	assert.Equal(t, "server {\n    c;\n}\n", got)
+}
+
+func TestInsertLinesCommentInSingleLineBlockPreservesValidSyntax(t *testing.T) {
+	src := "server {\n    location ^~ /.well-known/acme-challenge/ { root /var/www/html; }\n}\n"
+	roots, err := Parse(src)
+	require.NoError(t, err)
+	loc := roots[0].Children[0]
+
+	out := InsertLines(src, loc, false, nil, []string{"# keep reachable", "allow all;"})
+	parsed, err := Parse(out)
+	require.NoError(t, err, "output must remain valid Nginx syntax:\n%s", out)
+	require.Len(t, parsed[0].Children[0].Children, 2)
+	assert.Equal(t, "allow", parsed[0].Children[0].Children[0].Name)
+	assert.Equal(t, "root", parsed[0].Children[0].Children[1].Name)
+}
+
+func TestInsertBeforeCommentOnSameLinePreservesValidSyntax(t *testing.T) {
+	src := "server { listen 80; deny all; }\n"
+	roots, err := Parse(src)
+	require.NoError(t, err)
+	target := roots[0].Children[1]
+
+	out := InsertBefore(src, target, []string{"# office", "allow 10.0.0.0/8;"})
+	parsed, err := Parse(out)
+	require.NoError(t, err, "output must remain valid Nginx syntax:\n%s", out)
+	require.Len(t, parsed[0].Children, 3)
+	assert.Equal(t, "listen", parsed[0].Children[0].Name)
+	assert.Equal(t, "allow", parsed[0].Children[1].Name)
+	assert.Equal(t, "deny", parsed[0].Children[2].Name)
 }
 
 func TestInsertAndRemovePreserveCRLF(t *testing.T) {

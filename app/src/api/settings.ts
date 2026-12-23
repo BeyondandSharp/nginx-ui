@@ -1,4 +1,5 @@
 import type { AxiosRequestConfig } from 'axios'
+import type { MarketplaceConsentState } from '@/api/plugin_marketplace'
 import { http } from '@uozi-admin/request'
 
 export const PROTECTED_VALUE_PLACEHOLDER = '__NGINX_UI_REDACTED__'
@@ -97,6 +98,8 @@ export interface NginxSettings {
   maintenance_template?: string
   maintenance_host?: string
   maintenance_bypass_ip?: string
+  listen_ipv4?: string
+  listen_ipv6?: string
   host_mode?: string
 
   // Host-via-SSH mode fields
@@ -114,6 +117,19 @@ export interface NginxSettings {
   host_launchctl_path?: string
   host_config_dir?: string
   host_log_dir?: string
+}
+
+export interface ListenCandidate {
+  address: string
+  interface: string
+  family: 'ipv4' | 'ipv6'
+}
+
+export interface ListenCandidates {
+  /** False when Nginx runs on another machine, so no address is offered. */
+  detected: boolean
+  in_container: boolean
+  addresses: ListenCandidate[]
 }
 
 export type NginxControlMode = 'local' | 'external_container' | 'host_via_ssh'
@@ -199,6 +215,10 @@ export interface OIDCSettings {
   scopes: string
   identifier: string
   trust_unverified_email: boolean
+  auto_create_user: boolean
+  groups_claim: string
+  allowed_groups: string[]
+  admin_groups: string[]
 }
 
 export interface PluginSettings {
@@ -206,6 +226,8 @@ export interface PluginSettings {
   dir: string
   default_sync_policy: string
   marketplace_enabled: boolean
+  /** Answer to the marketplace disclosure, read only: the settings save never writes it. */
+  marketplace_consent?: MarketplaceConsentState
   marketplace_sources: string[]
   trusted_public_keys: string[]
   allow_community_plugins: boolean
@@ -267,8 +289,8 @@ export const SAVABLE_SETTINGS_SECTIONS = [
 export type SavableSettingsSection = typeof SAVABLE_SETTINGS_SECTIONS[number]
 
 const settings = {
-  get(): Promise<Settings> {
-    return http.get('/settings')
+  get(config?: AxiosRequestConfig): Promise<Settings> {
+    return http.get('/settings', config)
   },
   get_protected_value<T = string>(path: string): Promise<{ value: T }> {
     return http.get('/settings/protected', {
@@ -294,6 +316,10 @@ const settings = {
     }, {
       skipErrHandling: true,
     })
+  },
+  /** Interface addresses offered for the listen address settings. */
+  get_listen_candidates(): Promise<ListenCandidates> {
+    return http.get('/settings/nginx/listen_candidates')
   },
   /** Name of this server, even while a remote node is selected. */
   get_server_name(): Promise<{ name: string }> {

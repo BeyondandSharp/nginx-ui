@@ -10,8 +10,12 @@ loader.ts    fetches GET /plugins/webapp, injects bundles, calls setup()
 chunks.ts    on-demand chunk loading and the queue every plugin script runs through
 slots.ts     helpers that list slot registrations, also by name prefix
 registry.ts  builds the object a bundle receives in setup()
+pluginHttp.ts  axios instance a bundle uses for its own HTTP endpoints
+pageBridge.ts  message validation and URL resolution for sandboxed static pages
 store.ts     everything bundles contributed (routes, slots, settings panels)
 semver.ts    range matcher for the shared runtime compatibility check
+echarts.ts   loadEcharts: the host ECharts, loaded on demand
+echartsModules.ts  the charts and components loadEcharts hands out
 types.ts     public types, also the source of the SDK type definitions
 ```
 
@@ -26,9 +30,11 @@ window.NginxUI = {
   shared: {
     vue, vueRouter, pinia, antdvNext, antdvIcons, vueuse,
     gettext,        // the host vue3-gettext instance
-    http,           // deprecated host API client, warns on first use; gone
-                    // once ENFORCE_CORE_API is on (see coreHttp.ts)
-    versions,       // { vue, 'vue-router', pinia, 'antdv-next', '@vueuse/core' }
+    versions,       // { vue, 'vue-router', pinia, 'antdv-next', '@vueuse/core',
+                    //   echarts, 'vue-echarts' }
+    loadEcharts,    // () => Promise<{ core, charts, components, renderers, vueEcharts }>,
+                    // the host ECharts, imported on first call (see echarts.ts)
+    echarts,        // what loadEcharts resolved with, set once it resolved
     ui: {
       // Opens the host DNS credential form in a modal. Resolves with
       // { id, name, code, provider?, provider_code? } or undefined on cancel.
@@ -48,9 +54,18 @@ window.NginxUI = {
 ```
 
 `versions` comes from the `__NGINX_UI_SHARED_VERSIONS__` define, which
-`vite.config.ts` computes from the dependency ranges in `app/package.json`
-with the `^` / `~` prefix stripped. The same values are reported by
-`GET /plugins/spec`.
+`shared-versions.ts` computes from the installed packages, falling back to the
+dependency ranges in `app/package.json` with the `^` / `~` prefix stripped.
+
+`loadEcharts` shares the charts, components and renderers the host registers
+itself, plus `PieChart` for plugins (`echartsModules.ts`). `echarts/charts`
+and `echarts/components` re-export the whole library, so a module shared from
+them that the host does not use puts the code it shares with the host charts
+into the chunks of the host pages with a chart (PieChart: about 0.7 KiB gzip
+there, 6 KiB in the chunk loadEcharts imports). A test keeps the list equal to the host imports plus the
+plugin-only charts it names; measure before adding another one.
+Like the rest of `window.NginxUI`, it reaches bundles and their chunks only:
+static pages run in an opaque-origin sandbox and cannot reach `window.NginxUI`.
 
 A bundle registers itself synchronously while its `<script>` executes:
 
@@ -73,12 +88,12 @@ marked `failed` and the other plugins keep loading.
 | --- | --- |
 | `registerRoute(route, { parent?, order? })` | Adds a child route under the `Home` layout with `router.addRoute('Home', route)` and records it in the store. `meta.pluginId` is set automatically, and a route without `meta.name` falls back to the plugin name. `parent` names an existing top level sidebar entry (for example `System`) to nest the item under; `order` sorts it inside that group. |
 | `registerSlot(slot, component, { order?, when?, label?, sortValue?, filters? })` | Mounts a component into a host slot. `order` ascending, `when(ctx)` may skip the component for a given context. `label`, `sortValue` and `filters` are read only by the `nginx_log.view:{key}` and `nginx_log.list.column:{key}` slots, see below. |
-| `registerTranslations(locale, messages)` | Merges messages into the host gettext translations reactively. Keys are the English source strings. |
+| `registerTranslations(locale, messages)` | Keeps messages in a per-plugin layer merged with the host gettext translations, and applies it again after a language switch. The host UI strings win over plugin translations, and among plugins the lowest plugin id wins. English is the source language and used as-is, so register only non-English locales, keyed by the English msgid; empty strings are ignored. |
 | `registerSettingsPanel(component)` | Replaces the schema-driven form on the plugin settings drawer. The component receives `{ settings, save, test? }`; `save` rejects when the save fails, and `test` is set only when the manifest declares `settings_schema.test`. |
 | `loadChunk(name)` | Loads an on-demand chunk declared in `webapp.chunks` and resolves with the exports the chunk handed to `registerChunk`. See Chunks. |
 | `http` | Axios instance with `baseURL: ./api/plugins/{id}/http`, carrying the same `Authorization`, `X-Node-ID` and `X-Secure-Session-ID` headers as the core client. Plain axios semantics: it resolves with an `AxiosResponse`. |
 | `wsUrl(path)` | Absolute `ws:` or `wss:` URL of a path under the plugin `http` route, built like the host's own WebSocket URLs: the short WebSocket token (never the session token) and the selected node id travel in the query string, because a browser WebSocket cannot send headers. Before the short token is available the URL carries no credential and the upgrade is rejected, so read it when opening the socket rather than caching it. The plugin route accepts those query credentials for upgrade requests only, and strips them before the request reaches the plugin. A plugin must not build such a URL itself. |
-| `coreHttp` | The host API client (`./api`). Built by `coreHttpFor` in `coreHttp.ts`. A plugin whose approved permissions lack `core_api` gets a wrapper whose first call logs a deprecation warning while `ENFORCE_CORE_API` is off; once it is on, every call of such a plugin rejects. Turning it on also removes the deprecated `window.NginxUI.shared.http`. Once enforced, `get('/dns_credentials')` of such a plugin is still answered from `listDnsCredentials` (no secrets, no pagination), so DNS-01 releases from before that helper keep their credential picker. Bundles run in the host page, so this keeps honest plugins to what they declared; it is not a security boundary. |
+| `coreHttp` | The host API client (`./api`). Built by `coreHttpFor` in `coreHttp.ts`. Only a plugin whose approved permissions include `core_api` receives it; any other plugin gets a client whose every call rejects, and `window.NginxUI.shared.http` no longer exists. `get('/dns_credentials')` of such a plugin is still answered from `listDnsCredentials` (no secrets, no pagination), so DNS-01 releases from before that helper keep their credential picker. Bundles run in the host page, so this keeps honest plugins to what they declared; it is not a security boundary. Static pages are isolated instead: they run in a sandboxed frame and use the `nginx-ui:http` bridge, see `docs/plugin/pages.md`. |
 | `manifest` | The plugin manifest. |
 | `host` | Read-only reactive `{ theme, locale, nodeId, username }`. Stores are never exposed. |
 
@@ -219,17 +234,37 @@ A manifest may declare pages instead of a bundle:
 ```
 
 The loader registers one route per page at `plugins/{id}/pages/{path}` rendering
-`views/plugin/IframePage.vue`, which embeds a same-origin iframe pointing at the
-static file. The page talks to the host over `postMessage`:
+`views/plugin/IframePage.vue`, which embeds the static file in an iframe with
+`sandbox="allow-scripts"`. The static route also sends
+`Content-Security-Policy: sandbox allow-scripts`, so the page has an opaque
+origin even when the HTML file is opened directly: it cannot read host
+storage, cookies or the REST API. It talks to the host over `postMessage`,
+always with target origin `*` (there is no origin to target):
 
 ```js
-parent.postMessage({ type: 'nginx-ui:token' }, location.origin)
-parent.postMessage({ type: 'nginx-ui:theme' }, location.origin)
-// replies: { type: 'nginx-ui:token', token } / { type: 'nginx-ui:theme', theme: 'light' | 'dark' }
+parent.postMessage({ type: 'nginx-ui:theme' }, '*')
+// reply: { type: 'nginx-ui:theme', theme: 'light' | 'dark' }
+
+parent.postMessage({ type: 'nginx-ui:http', id: 1, method: 'GET', path: '/status?x=1' }, '*')
+// reply: { type: 'nginx-ui:http', id: 1, ok: true, status: 200, data }
+// failure: { type: 'nginx-ui:http', id: 1, ok: false, status, data, error }
 ```
 
-The host answers only messages whose source is that iframe, and pushes a new
-`nginx-ui:theme` message whenever the host theme changes.
+`pageBridge.ts` validates the request and resolves the path under
+`./api/plugins/{id}/http/` of the owning plugin; it can never address another
+plugin or the REST API. The bridge refuses percent-encoded separators, encoded
+dot segments and nested encodings at every decoding layer, because nginx and
+Go consume the decoded form. `IframePage.vue` forwards the call through the
+`createPluginHttp` instance, which adds the host authentication headers and
+replies with plain response fields only, never the axios error. The host
+answers only messages whose source is that iframe, refuses calls while the
+plugin is not loaded, and pushes a new `nginx-ui:theme` message whenever the
+host theme changes.
+
+The old `nginx-ui:token` channel is removed: the host logs a warning and sends
+nothing. A page that needs data uses the `nginx-ui:http` bridge instead, see
+`docs/plugin/pages.md`. Both changes are breaking: a page no longer shares the
+host origin and no longer receives a session token.
 
 ## Developing a plugin
 

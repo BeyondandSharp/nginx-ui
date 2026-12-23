@@ -13,22 +13,28 @@ import type {
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@antdv-next/icons'
 import { breakpointsAntDesign, createReusableTemplate, useBreakpoints, watchDebounced } from '@vueuse/core'
 import { useRouteQuery } from '@vueuse/router'
+import { message } from 'antdv-next'
 import upstream from '@/api/upstream'
 import ConvertUpstreamModal from '@/components/NgxConfigEditor/ConvertUpstreamModal.vue'
 import { useProxyAvailability } from '@/composables/useProxyAvailability'
+import { useReadOnly } from '@/composables/useReadOnly'
 import UpstreamEditor from './components/UpstreamEditor.vue'
 import UpstreamServerLine from './components/UpstreamServerLine.vue'
 import { refusingIngress, upstreamIngressName } from './ingressOwner'
 import { disablesLastPrimary, filterUpstreams, normalizeKeyword } from './serverFilter'
 import { serverHealth } from './serverHealth'
 
-const { message, modal } = App.useApp()
+const { isReadOnly } = useReadOnly()
+
+const { modal } = App.useApp()
 
 const router = useRouter()
 
 const upstreams = ref<ManagedUpstreamDetail[]>([])
 const externalUpstreams = ref<ExternalUpstream[]>([])
 const managedDir = ref('')
+const inheritedSyncNodeIds = ref<number[]>([])
+const isStickySupported = ref(false)
 const isLoading = ref(false)
 
 const isEditorOpen = ref(false)
@@ -148,6 +154,8 @@ async function loadData() {
     upstreams.value = res.data ?? []
     externalUpstreams.value = res.external ?? []
     managedDir.value = res.dir
+    inheritedSyncNodeIds.value = res.inherited_sync_node_ids ?? []
+    isStickySupported.value = res.sticky_supported ?? false
   }
   finally {
     isLoading.value = false
@@ -206,13 +214,17 @@ function serverStatus(isDown: boolean, socket: string | undefined): ServerStatus
 
 function serverTitle(isDown: boolean, socket: string | undefined) {
   const health = serverHealth(isDown, socket, proxyAvailabilityStore.availabilityResults)
+  // What a plugin probe reported, if one checks the server.
+  const detail = health.result?.message
+    ? ` · ${health.result.message}`
+    : ''
   switch (health.state) {
     case 'disabled':
       return $gettext('Disabled')
     case 'online':
-      return `${$gettext('Online')} · ${health.result!.latency.toFixed(2)}ms`
+      return `${$gettext('Online')} · ${health.result!.latency.toFixed(2)}ms${detail}`
     case 'offline':
-      return $gettext('Offline')
+      return `${$gettext('Offline')}${detail}`
     default:
       return $gettext('No Data')
   }
@@ -285,8 +297,10 @@ function applyState(target: ServerTarget, state: UpstreamGroupState) {
   if (managedGroup) {
     for (const server of managedGroup.servers) {
       const updated = state.servers.find(item => item.address === server.address)
-      if (updated)
+      if (updated) {
         server.down = updated.down
+        server.drain = updated.drain
+      }
     }
     return
   }
@@ -392,11 +406,13 @@ function confirmDelete(record: ManagedUpstreamDetail) {
           :key="server.address"
           :address="server.address"
           :is-down="server.down"
+          :is-draining="server.drain"
           :is-backup="server.backup"
           :weight="server.weight"
           :status="serverStatus(server.down, server.socket)"
           :status-title="serverTitle(server.down, server.socket)"
           :locked-reason="ingressLockReason(record)"
+          :is-read-only="isReadOnly"
           :is-toggling="isToggling({ upstream: record.name, configPath: record.path }, server.address)"
           @toggle="isEnabled => requestToggle({ upstream: record.name, configPath: record.path }, server.address, isEnabled)"
         />
@@ -432,10 +448,10 @@ function confirmDelete(record: ManagedUpstreamDetail) {
             :data-testid="`upstream-edit-${record.name}`"
             @click="openEdit(record.name)"
           >
-            {{ ingressLockReason(record) ? $gettext('View') : $gettext('Edit') }}
+            {{ ingressLockReason(record) || isReadOnly ? $gettext('View') : $gettext('Edit') }}
           </AButton>
         </ATooltip>
-        <ATooltip :title="ingressLockReason(record)">
+        <ATooltip v-if="!isReadOnly" :title="ingressLockReason(record)">
           <span class="inline-flex">
             <AButton
               type="link"
@@ -459,11 +475,12 @@ function confirmDelete(record: ManagedUpstreamDetail) {
           :key="server.address"
           :address="server.address"
           :is-down="server.down"
+          :is-draining="server.drain"
           :is-backup="server.backup"
           :weight="server.weight"
           :status="serverStatus(server.down, server.socket)"
           :status-title="serverTitle(server.down, server.socket)"
-          :is-read-only="record.read_only"
+          :is-read-only="record.read_only || isReadOnly"
           :is-toggling="isToggling({ upstream: record.name, configPath: record.config_path }, server.address)"
           @toggle="isEnabled => requestToggle({ upstream: record.name, configPath: record.config_path }, server.address, isEnabled)"
         />
@@ -492,7 +509,7 @@ function confirmDelete(record: ManagedUpstreamDetail) {
           {{ record.config_path }}
         </span>
         <AButton
-          v-if="canConvert(record)"
+          v-if="!isReadOnly && canConvert(record)"
           type="link"
           size="small"
           :data-testid="`upstream-convert-${record.name}`"
@@ -515,6 +532,7 @@ function confirmDelete(record: ManagedUpstreamDetail) {
           </template>
         </AButton>
         <AButton
+          v-if="!isReadOnly"
           type="primary"
           data-testid="upstream-create"
           @click="openCreate"
@@ -686,6 +704,8 @@ function confirmDelete(record: ManagedUpstreamDetail) {
     <UpstreamEditor
       v-model:open="isEditorOpen"
       :name="editingName"
+      :inherited-sync-node-ids="inheritedSyncNodeIds"
+      :is-sticky-supported="isStickySupported"
       @saved="loadData"
     />
 

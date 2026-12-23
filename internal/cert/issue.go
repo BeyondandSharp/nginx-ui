@@ -5,7 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"runtime"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -37,6 +37,9 @@ const (
 	// envDisableCNAMESupport tells lego not to follow the CNAME of the
 	// challenge record while deriving the challenge name.
 	envDisableCNAMESupport = "LEGO_DISABLE_CNAME_SUPPORT"
+
+	// envNotFoundRetry tells lego to retry ACME requests answered with 404.
+	envNotFoundRetry = "LEGO_EXPERIMENTAL_NOT_FOUND_RETRY"
 )
 
 // InitChallengeEnv pins the lego challenge environment for the whole process.
@@ -46,23 +49,52 @@ const (
 // must not resolve it a second time while deriving the challenge name.
 // dns01.GetChallengeInfo reads the variable on every call, and the plugin
 // supervisor strips it from the environment plugin processes inherit.
+//
+// Let's Encrypt may answer the download of a certificate it has just issued
+// with 404, because the replica that serves the request does not have it yet.
+// Without a retry the renewal fails although the certificate exists, and it
+// still counts towards the rate limit. A value set by the user is kept.
 func InitChallengeEnv() {
 	if err := os.Setenv(envDisableCNAMESupport, "true"); err != nil {
 		logger.Error(err)
 	}
+	if _, ok := os.LookupEnv(envNotFoundRetry); ok {
+		return
+	}
+	if err := os.Setenv(envNotFoundRetry, "true"); err != nil {
+		logger.Error(err)
+	}
 }
 
-func IssueCert(payload *ConfigPayload, certLogger *Logger) error {
+// IssueCert issues or renews the certificate described by payload and writes
+// its files. A panic is logged and returned as ErrIssueInterrupted, or as
+// ErrIssueInterruptedAfterWrite when the new files are already in place.
+func IssueCert(payload *ConfigPayload, certLogger *Logger) (err error) {
 	lock()
 	defer unlock()
-	ctx := context.Background()
 	defer func() {
-		if err := recover(); err != nil {
-			buf := make([]byte, 1024)
-			runtime.Stack(buf, false)
-			logger.Errorf("%s\n%s", err, buf)
+		if r := recover(); r != nil {
+			logger.Errorf("Issuing a certificate panicked: %v\n%s", r, debug.Stack())
+			err = ErrIssueInterrupted
+			if payload != nil && payload.filesWritten {
+				err = ErrIssueInterruptedAfterWrite
+			}
 		}
 	}()
+	payload.filesWritten = false
+	return runIssue(payload, certLogger)
+}
+
+// isIssueInterrupted reports whether err stands for a panic in IssueCert.
+func isIssueInterrupted(err error) bool {
+	return errors.Is(err, ErrIssueInterrupted) || errors.Is(err, ErrIssueInterruptedAfterWrite)
+}
+
+// runIssue is a seam for tests.
+var runIssue = issue
+
+func issue(payload *ConfigPayload, certLogger *Logger) error {
+	ctx := context.Background()
 	payload.KeyType = payload.GetKeyType()
 	if err := NormalizeAndValidateIdentifiers(payload); err != nil {
 		return err
@@ -110,8 +142,7 @@ func IssueCert(payload *ConfigPayload, certLogger *Logger) error {
 
 	// Skip TLS check
 	if config.HTTPClient != nil {
-		t, err := transport.NewTransport(
-			transport.WithProxy(user.Proxy))
+		t, err := transport.NewACMETransport(user.Proxy)
 		if err != nil {
 			return cosy.WrapErrorWithParams(ErrNewTransport, err.Error())
 		}
@@ -135,7 +166,7 @@ func IssueCert(payload *ConfigPayload, certLogger *Logger) error {
 		certLogger.Info(translation.C("[Nginx UI] Setting HTTP01 challenge provider"))
 		err = client.Challenge.SetHTTP01Provider(
 			http01.NewProviderServer("",
-				settings.CertSettings.HTTPChallengePort,
+				settings.CertSettings.GetHTTPChallengePort(),
 			),
 		)
 	case DNS01:
@@ -200,14 +231,9 @@ func IssueCert(payload *ConfigPayload, certLogger *Logger) error {
 
 	certLogger.Info(translation.C("[Nginx UI] Reloading nginx"))
 
-	reloadAfterIssue()
+	loadIssuedFiles(payload.GetCertificatePath(), payload.GetCertificateKeyPath())
 
 	certLogger.Info(translation.C("[Nginx UI] Finished"))
-
-	if payload.GetCertificatePath() == cSettings.ServerSettings.SSLCert &&
-		payload.GetCertificateKeyPath() == cSettings.ServerSettings.SSLKey {
-		ReloadServerTLSCertificate()
-	}
 
 	// Revoke old certificate if requested and we have a backup
 	if payload.RevokeOld && oldResource != nil && len(oldResource.Certificate) > 0 {
@@ -323,11 +349,11 @@ func renewKeepsIdentifiers(payload *ConfigPayload) bool {
 	if err != nil {
 		return false
 	}
-	return sameIdentifiers(issued.Values, wanted.Values)
+	return SameIdentifiers(issued.Values, wanted.Values)
 }
 
-// sameIdentifiers compares two identifier lists as case-insensitive sets.
-func sameIdentifiers(a, b []string) bool {
+// SameIdentifiers compares two identifier lists as case-insensitive sets.
+func SameIdentifiers(a, b []string) bool {
 	set := make(map[string]bool, len(a))
 	for _, value := range a {
 		set[strings.ToLower(value)] = false
@@ -355,6 +381,19 @@ func canUseLegoRenew(payload *ConfigPayload) bool {
 	// lego.RenewOptions does not expose EnableCommonName or ReplacesCertID,
 	// so use the obtain flow when either option is required.
 	return !payload.EnableCommonName && payload.ReplacesCertID == ""
+}
+
+// loadIssuedFiles makes nginx, and Nginx UI itself when it serves the
+// certificate, load files that were just written.
+func loadIssuedFiles(certificatePath, keyPath string) {
+	reloadAfterIssue()
+
+	if certificatePath == cSettings.ServerSettings.SSLCert &&
+		keyPath == cSettings.ServerSettings.SSLKey {
+		if err := ReloadServerTLSCertificate(); err != nil {
+			logger.Error(err)
+		}
+	}
 }
 
 // reloadAfterIssue reloads nginx under the configuration apply lock. A

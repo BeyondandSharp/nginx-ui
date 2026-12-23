@@ -18,8 +18,8 @@ import (
 )
 
 // The controller asks the child to classify secret files only for a
-// read-only caller and only on the routes that read configuration files, and
-// a client can neither add the marker nor keep one it supplied.
+// read-only caller and only on the routes that read or search configuration
+// files, and a client can neither add the marker nor keep one it supplied.
 // (GHSA-x49v-g3gc-3w78)
 func TestSetProxyReadOnlyServiceTokenIsTheControllersDecision(t *testing.T) {
 	for _, tt := range []struct {
@@ -30,8 +30,20 @@ func TestSetProxyReadOnlyServiceTokenIsTheControllersDecision(t *testing.T) {
 	}{
 		{"read-only file read", "/api/config", true, true},
 		{"read-only history", "/api/config_histories", true, true},
+		{"read-only config list", "/api/configs", true, true},
+		{"read-only site list", "/api/sites", true, true},
+		{"read-only stream list", "/api/streams", true, true},
+		{"read-only site read", "/api/sites/:name", true, true},
+		{"read-only stream read", "/api/streams/:name", true, true},
+		{"read-only snippet read", "/api/snippets/:file", true, true},
+		{"read-only snippet list", "/api/snippets", true, true},
+		{"read-only template read", "/api/templates/block/:name", true, true},
+		{"read-only template list", "/api/templates/blocks", true, true},
+		{"management snippet read", "/api/snippets/:file", false, false},
 		{"management file read", "/api/config", false, false},
-		{"read-only other route", "/api/sites", true, false},
+		{"management site read", "/api/sites/:name", false, false},
+		{"management config list", "/api/configs", false, false},
+		{"read-only other route", "/api/certs", true, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet,

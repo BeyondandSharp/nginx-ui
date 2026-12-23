@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/testdb"
 	internalUpstream "github.com/0xJacky/Nginx-UI/internal/upstream"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -113,6 +114,26 @@ func TestPreviewManagedUpstream(t *testing.T) {
 		`{"name":"bad name","servers":[{"address":"127.0.0.1:8081"}]}`)
 	assert.Equal(t, http.StatusInternalServerError, status)
 	requireCosyError(t, resp, 40001)
+}
+
+// The editor may not drain the last server that takes new clients. Whether
+// nginx itself is recent enough depends on the machine, which only changes the
+// reason.
+func TestDrainingEveryServerIsRefusedOverHTTP(t *testing.T) {
+	router, confDir := managedAPI(t)
+	body := `{"name":"pool","servers":[{"address":"127.0.0.1:8081","drain":true}]}`
+
+	for _, target := range []string{"/upstream/preview", "/upstreams"} {
+		status, resp := doJSON(t, router, http.MethodPost, target, body)
+		assert.Equal(t, http.StatusInternalServerError, status, target)
+		assert.Contains(t, []any{float64(40040), float64(40048)}, resp["code"], target)
+	}
+	assert.NoFileExists(t, filepath.Join(confDir, "conf.d", "upstream-pool.conf"))
+
+	status, resp := doJSON(t, router, http.MethodPost, "/upstreams", `{"name":"pool","servers":[{"address":"127.0.0.1:8081"}]}`)
+	require.Equal(t, http.StatusOK, status, resp)
+	status, _ = doJSON(t, router, http.MethodPost, "/upstreams/pool", body)
+	assert.Equal(t, http.StatusInternalServerError, status)
 }
 
 func TestManagedUpstreamLifecycleOverHTTP(t *testing.T) {
@@ -278,4 +299,39 @@ func TestManagedUpstreamAPIGuardsIngressUpstreams(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, resp)
 	_, err = os.Stat(path)
 	assert.True(t, os.IsNotExist(err))
+}
+
+// The upstream page chooses the nodes a group syncs to. No node with these ids
+// exists, so nothing is sent.
+func TestManagedUpstreamSyncTargetsOverHTTP(t *testing.T) {
+	router, confDir := managedAPI(t)
+	require.NoError(t, config.SaveDirectorySyncTargets(filepath.Join(confDir, "conf.d"), []uint64{5}, true))
+
+	status, resp := doJSON(t, router, http.MethodGet, "/upstreams", "")
+	require.Equal(t, http.StatusOK, status, resp)
+	assert.Equal(t, []any{5.0}, resp["inherited_sync_node_ids"])
+
+	status, resp = doJSON(t, router, http.MethodPost, "/upstreams",
+		`{"name":"app","servers":[{"address":"127.0.0.1:8081"}],"sync_node_ids":[7,8],"sync_overwrite":true}`)
+	require.Equal(t, http.StatusOK, status, resp)
+	assert.Equal(t, []any{7.0, 8.0}, resp["sync_node_ids"])
+	assert.Equal(t, true, resp["sync_overwrite"])
+	assert.Equal(t, []any{5.0}, resp["inherited_sync_node_ids"])
+
+	// A client that does not send the targets leaves them alone.
+	status, resp = doJSON(t, router, http.MethodPost, "/upstreams/app",
+		`{"servers":[{"address":"127.0.0.1:8082"}]}`)
+	require.Equal(t, http.StatusOK, status, resp)
+	assert.Equal(t, []any{7.0, 8.0}, resp["sync_node_ids"])
+
+	status, resp = doJSON(t, router, http.MethodPost, "/upstreams/app",
+		`{"servers":[{"address":"127.0.0.1:8082"}],"sync_node_ids":[]}`)
+	require.Equal(t, http.StatusOK, status, resp)
+	assert.Equal(t, []any{}, resp["sync_node_ids"])
+	assert.Equal(t, []any{5.0}, resp["inherited_sync_node_ids"])
+
+	status, resp = doJSON(t, router, http.MethodGet, "/upstreams/app", "")
+	require.Equal(t, http.StatusOK, status, resp)
+	assert.Equal(t, []any{}, resp["sync_node_ids"])
+	assert.Equal(t, false, resp["sync_overwrite"])
 }

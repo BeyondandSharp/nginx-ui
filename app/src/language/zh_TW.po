@@ -333,6 +333,45 @@ msgstr "選擇認證"
 msgid "Manage"
 msgstr "管理"
 
+msgid "No password"
+msgstr "無密碼"
+
+msgid ""
+"This server has auth_basic directives that were not written by Nginx UI. "
+"Remove them to choose a password file here."
+msgstr ""
+"此伺服器存在不由 Nginx UI 編寫的 auth_basic 指令。請先移除它們，再在此處選擇"
+"密碼檔案。"
+
+msgid "Visitors are not asked for a password."
+msgstr "訪客無需輸入密碼。"
+
+msgid ""
+"Visitors have to sign in as a user of %{name}. Locations can inherit it, "
+"open up or use another file."
+msgstr ""
+"訪客必須以 %{name} 中的使用者身分登入。位置可以繼承它、開放存取或使用其他檔"
+"案。"
+
+msgid "Password Protection"
+msgstr "密碼保護"
+
+msgid "Manage password files"
+msgstr "管理密碼檔案"
+
+msgid ""
+"This location has auth_basic directives that were not written by Nginx UI."
+msgstr "此位置存在不由 Nginx UI 編寫的 auth_basic 指令。"
+
+msgid "Kept open so certificate renewals can reach the ACME challenge."
+msgstr "保持開放，以便憑證續簽時能存取 ACME 驗證檔案。"
+
+msgid "Visitors have to sign in as a user of %{name}."
+msgstr "訪客必須以 %{name} 中的使用者身分登入。"
+
+msgid "Same as the server."
+msgstr "與伺服器相同。"
+
 msgid "Local"
 msgstr "本機"
 
@@ -662,6 +701,15 @@ msgstr "設定檔案測試成功"
 msgid "Warning"
 msgstr "警告"
 
+msgid "Drag to reorder"
+msgstr "拖曳以調整順序"
+
+msgid "Remove"
+msgstr "移除"
+
+msgid "Add"
+msgstr "新增"
+
 msgid "Assistant"
 msgstr "助理"
 
@@ -730,6 +778,201 @@ msgstr "複製"
 
 msgid "Delete"
 msgstr "刪除"
+
+msgid "Plugin marketplace requests"
+msgstr "外掛市集請求"
+
+msgid "Allow plugin marketplace requests?"
+msgstr "允許外掛市集請求嗎？"
+
+msgid "Marketplace requests are allowed"
+msgstr "已允許市集請求"
+
+msgid "Marketplace requests are turned off"
+msgstr "已關閉市集請求"
+
+msgid "Failed to save your choice"
+msgstr "儲存您的選擇失敗"
+
+msgid "Failed to dismiss the notice"
+msgstr "關閉提示失敗"
+
+msgid "Nginx UI contacts the plugin marketplace"
+msgstr "Nginx UI 會連線到外掛市集"
+
+msgid ""
+"This installation contacts the plugin marketplace at plugins.nginxui.com "
+"once a day and when you open the Plugins page, and downloads the DNS-01 "
+"plugin when a certificate needs it and it is missing. Installations that "
+"existed before this notice was added keep doing so unless you turn it off. "
+"The requests carry no instance ID or account, but the servers see your "
+"public IP address."
+msgstr ""
+"此實例每天一次以及在您開啟外掛頁面時連線到 plugins.nginxui.com 上的外掛市集；"
+"當憑證需要 DNS-01 外掛而它尚未安裝時，還會下載該外掛。在加入這則提示之前就已"
+"存在的實例會繼續這樣做，除非您將其關閉。這些請求不帶實例 ID 或帳號，但伺服器"
+"能看到您的公用 IP 位址。"
+
+msgid "Got it"
+msgstr "知道了"
+
+msgid "Details"
+msgstr "細節"
+
+msgid "Plugin settings"
+msgstr "外掛設定"
+
+msgid "This choice is for the node %{name}."
+msgstr "此選擇套用於節點 %{name}。"
+
+msgid "Nothing is sent to the marketplace until you choose."
+msgstr "在您做出選擇之前，不會向市集送出任何請求。"
+
+msgid "Turn off marketplace requests"
+msgstr "關閉市集請求"
+
+msgid "Don't allow"
+msgstr "不允許"
+
+msgid "Allow"
+msgstr "允許"
+
+msgid ""
+"The plugin marketplace is an online catalog. Using it means Nginx UI sends "
+"requests to the internet, also in the background. This is what they are."
+msgstr ""
+"外掛市集是一個線上目錄。使用它代表 Nginx UI 會向網際網路送出請求，包括在背景"
+"送出。以下是這些請求的說明。"
+
+msgid "What is contacted"
+msgstr "連線到哪些位址"
+
+msgid ""
+"The plugin catalogs: %{hosts}. The official catalog also serves the list of "
+"partner signing keys."
+msgstr "外掛目錄：%{hosts}。官方目錄還提供合作夥伴簽署金鑰清單。"
+
+msgid ""
+"The addresses a catalog lists for plugin descriptions and packages. For the "
+"official catalog they are on GitHub. Nginx UI fetches GitHub files through "
+"the GitHub proxy set in Preferences, which is cloud.nginxui.com unless you "
+"changed it, and directly from GitHub when the proxy refuses."
+msgstr ""
+"目錄中列出的外掛說明和安裝套件位址。官方目錄的這些檔案託管在 GitHub 上。"
+"Nginx UI 透過偏好設定中的 GitHub 代理取得 GitHub 上的檔案，未修改時為 "
+"cloud.nginxui.com；代理拒絕請求時則直接連線到 GitHub。"
+
+msgid ""
+"While the marketplace is open, your browser loads plugin icons and "
+"screenshots directly from the catalog hosts, plugin-media.nginxui.com, the "
+"hosts of the plugin packages and GitHub. The description and the release "
+"notes of a plugin can also show images from any host its author chose. These "
+"loads come from your browser, so they show its IP address and, as the "
+"referrer, the address of this Nginx UI."
+msgstr ""
+"開啟市集時，您的瀏覽器會直接從目錄所在的主機、plugin-media.nginxui.com、外掛"
+"安裝套件所在的主機和 GitHub 載入外掛圖示和螢幕截圖。外掛的說明和版本說明還可"
+"能顯示來自作者所選任意主機的圖片。這些載入由您的瀏覽器發起，因此對方能看到瀏"
+"覽器的 IP 位址，並透過 Referer 看到此 Nginx UI 的位址。"
+
+msgid "When requests are sent"
+msgstr "何時送出請求"
+
+msgid ""
+"About 5 minutes after Nginx UI starts and then once a day: to refresh the "
+"catalog, check the installed plugins for updates and, if automatic updates "
+"are on, install them."
+msgstr ""
+"Nginx UI 啟動約 5 分鐘後，以及此後每天一次：重新整理目錄、檢查已安裝外掛的更"
+"新；開啟自動更新時還會安裝這些更新。"
+
+msgid ""
+"When Nginx UI starts and once a day: to refresh the partner key list, to "
+"install the DNS-01 plugin when a certificate uses DNS-01 and the plugin is "
+"missing, and to update an official plugin that stopped working after an "
+"Nginx UI upgrade."
+msgstr ""
+"Nginx UI 啟動時以及每天一次：重新整理合作夥伴金鑰清單；有憑證使用 DNS-01 而缺"
+"少 DNS-01 外掛時安裝該外掛；更新在 Nginx UI 升級後無法執行的官方外掛。"
+
+msgid ""
+"When you open the Plugins page or the marketplace, view a plugin, install or "
+"update one, test a catalog address, or sync plugins to cluster nodes."
+msgstr ""
+"當您開啟外掛頁面或市集、檢視外掛、安裝或更新外掛、測試目錄位址，或把外掛同步"
+"到叢集節點時。"
+
+msgid ""
+"With automatic cluster sync on for a plugin: whenever a node is behind, "
+"which is checked every 10 minutes."
+msgstr "外掛開啟自動叢集同步時：每當有節點落後時送出，每 10 分鐘檢查一次。"
+
+msgid "What the requests carry"
+msgstr "請求帶有什麼"
+
+msgid ""
+"They are plain downloads of files (GET requests) over HTTPS. Plain HTTP is "
+"only used for a catalog or proxy address you set with http://, or for "
+"downloads after you allowed insecure download addresses."
+msgstr ""
+"這些請求只是透過 HTTPS 進行的一般檔案下載（GET 請求）。只有當您用 http:// 設"
+"定了目錄或代理位址，或允許了不安全的下載位址後下載時，才會使用明文 HTTP。"
+
+msgid ""
+"Nginx UI adds no instance ID, no account and no list of your installed "
+"plugins."
+msgstr "Nginx UI 不會附加實例 ID、帳號或已安裝外掛的清單。"
+
+msgid ""
+"Like any request, they show the server your public IP address, and a "
+"download shows which plugin and version was requested."
+msgstr ""
+"與任何請求一樣，伺服器能看到您的公用 IP 位址；下載時，伺服器還能看到請求的是"
+"哪個外掛的哪個版本。"
+
+msgid "Your choice"
+msgstr "您的選擇"
+
+msgid "If you allow them, the marketplace works as described above."
+msgstr "如果允許，市集將依照上面的說明運作。"
+
+msgid ""
+"If you do not, Nginx UI sends none of these requests. Plugins still install "
+"from uploaded files and from the offline packages directory. Certificates "
+"that use DNS-01 need the DNS-01 plugin, which the official Docker image "
+"includes and other installations then have to install from a file."
+msgstr ""
+"如果不允許，Nginx UI 不會送出上述任何請求。仍然可以透過上傳的檔案和離線 "
+"packages 目錄安裝外掛。使用 DNS-01 的憑證需要 DNS-01 外掛：官方 Docker 映像檔"
+"已內建該外掛，其他安裝方式則需要透過檔案安裝。"
+
+msgid ""
+"You can change this at any time in Preferences > Plugins > Marketplace "
+"Requests."
+msgstr "您可以隨時在「偏好設定 > 外掛 > 市集請求」中變更此選擇。"
+
+msgid "Read more in the documentation"
+msgstr "在文件中瞭解更多"
+
+msgid "Your account has no second factor"
+msgstr "您的帳戶沒有第二重驗證"
+
+msgid "Set up an authenticator app or a passkey to protect your sign-in."
+msgstr "請設定驗證器應用程式或通行金鑰，保護您的登入。"
+
+msgid ""
+"Sensitive actions are only confirmed with step-up verification for accounts "
+"that have an authenticator app or a passkey. Set one up, then consider "
+"turning on 'Require MFA for all users' so every account must enroll."
+msgstr ""
+"只有設定了驗證器應用程式或通行金鑰的帳戶，執行敏感操作時才會進行二次驗證。請"
+"先完成設定，再考慮開啟「要求所有使用者啟用 MFA」，讓每個帳戶都必須設定。"
+
+msgid "Set up 2FA"
+msgstr "設定 2FA"
+
+msgid "Require MFA for all users"
+msgstr "要求所有使用者啟用 MFA"
 
 msgid "Post-sync Action"
 msgstr "同步後動作"
@@ -981,9 +1224,6 @@ msgstr "未配置伺服器"
 msgid "Add Server"
 msgstr "新增伺服器"
 
-msgid "Add"
-msgstr "新增"
-
 msgid "Do you want to remove this upstream?"
 msgstr "您要移除這個 Upstream 嗎？"
 
@@ -1101,6 +1341,16 @@ msgstr "您確定要清除所有通知嗎？"
 msgid "View all notifications"
 msgstr "檢視所有通知"
 
+msgid "Password File Usage Unknown"
+msgstr "密碼檔案使用情況未知"
+
+msgid ""
+"Some configuration files could not be read, so nodes that use password file %"
+"{file} may not have received its latest change: %{error}"
+msgstr ""
+"部分設定檔無法讀取，使用密碼檔案 %{file} 的節點可能沒有收到最新的變更：%"
+"{error}"
+
 msgid "Reload Remote Nginx Error"
 msgstr "重新載入遠端 Nginx 錯誤"
 
@@ -1124,6 +1374,14 @@ msgstr "遠端 Nginx 重啟成功"
 
 msgid "Restart Nginx on %{node} successfully"
 msgstr "在 %{node} 上成功重啟 Nginx"
+
+msgid "Access List Reload Failed"
+msgstr "存取清單重新載入失敗"
+
+msgid ""
+"Access lists %{lists} are stored but not applied, because Nginx could not be "
+"reloaded: %{error}"
+msgstr "存取清單 %{lists} 已儲存但未生效，因為 Nginx 重新載入失敗：%{error}"
 
 msgid "Auto Backup Configuration Error"
 msgstr "自動備份配置錯誤"
@@ -1227,6 +1485,71 @@ msgstr "同步憑證成功"
 
 msgid "Sync Certificate %{cert_name} to %{node_name} successfully"
 msgstr "證書 %{cert_name} 已成功同步至 %{node_name}"
+
+msgid "Certificate Cannot Renew"
+msgstr "憑證無法續期"
+
+msgid ""
+"Certificate %{name} requests OCSP Must-Staple, which Let's Encrypt no longer "
+"issues"
+msgstr "憑證 %{name} 要求 OCSP 強制裝訂，Let's Encrypt 已不再簽發此類憑證"
+
+msgid "Certificate Authority Discontinued"
+msgstr "憑證頒發機構已停止服務"
+
+msgid "Certificate %{name} uses Buypass, which no longer issues certificates"
+msgstr "憑證 %{name} 使用 Buypass，該機構已不再簽發憑證"
+
+msgid "Certificate Auto Renewal Disabled"
+msgstr "憑證自動續期已關閉"
+
+msgid "Automatic renewal of certificate %{name} is turned off"
+msgstr "憑證 %{name} 的自動續期已關閉"
+
+msgid "Client Certificate Usage Removed"
+msgstr "用戶端憑證用途已移除"
+
+msgid ""
+"Certificate %{name} is an upstream client certificate, but its CA no longer "
+"issues client authentication"
+msgstr "憑證 %{name} 用作上游用戶端憑證，但其 CA 已不再簽發用戶端身分驗證用途"
+
+msgid "Certificate Validation Unavailable"
+msgstr "憑證無法驗證"
+
+msgid ""
+"No enabled plugin provides the DNS provider %{provider} of certificate %"
+"{name}"
+msgstr "沒有已啟用的外掛提供憑證 %{name} 的 DNS 服務商 %{provider}"
+
+msgid "The DNS credential of certificate %{name} is missing"
+msgstr "憑證 %{name} 的 DNS 認證不存在"
+
+msgid "Certificate Renewal Interval Too Long"
+msgstr "憑證續簽門檻過長"
+
+msgid ""
+"The renewal interval of %{days} days is too long for the %{validity} day "
+"certificates Let's Encrypt issues from %{date}"
+msgstr ""
+"自 %{date} 起 Let's Encrypt 簽發的憑證有效期為 %{validity} 天，%{days} 天的續"
+"簽門檻過長"
+
+msgid "Sync Password File Success"
+msgstr "同步密碼檔案成功"
+
+msgid "Password file %{file} is up to date on %{node} again"
+msgstr "密碼檔案 %{file} 在 %{node} 上已恢復為最新"
+
+msgid "Sync Password File Error"
+msgstr "同步密碼檔案錯誤"
+
+msgid ""
+"Password file %{file} could not be updated on %{node}. Removed users and old "
+"passwords may still work there until a retry succeeds: %{error}"
+msgstr ""
+"無法在 %{node} 上更新密碼檔案 %{file}。在重試成功之前，已刪除的使用者和舊密碼"
+"可能仍可在該節點登入：%{error}"
 
 msgid "Sync Config Error"
 msgstr "同步設定錯誤"
@@ -1400,6 +1723,17 @@ msgstr "將網站 %{name} 儲存至 %{node} 失敗"
 msgid "Save Remote Site Success"
 msgstr "儲存遠端站點成功"
 
+msgid "Site %{name} is saved to %{node} and applied"
+msgstr "網站 %{name} 已儲存到 %{node} 並生效"
+
+msgid "Remote Site Reload Pending"
+msgstr "遠端網站等待重新載入"
+
+msgid ""
+"Site %{name} is saved to %{node} but not live yet, reload Nginx on the node "
+"to apply it"
+msgstr "網站 %{name} 已儲存到 %{node}，但尚未生效，請在該節點上重新載入 Nginx"
+
 msgid "Save site %{name} to %{node} successfully"
 msgstr "網站 %{name} 成功儲存至 %{node}"
 
@@ -1475,6 +1809,17 @@ msgstr "儲存串流 %{name} 至 %{node} 失敗"
 msgid "Save Remote Stream Success"
 msgstr "遠端串流儲存成功"
 
+msgid "Stream %{name} is saved to %{node} and applied"
+msgstr "串流 %{name} 已儲存到 %{node} 並生效"
+
+msgid "Remote Stream Reload Pending"
+msgstr "遠端串流等待重新載入"
+
+msgid ""
+"Stream %{name} is saved to %{node} but not live yet, reload Nginx on the "
+"node to apply it"
+msgstr "串流 %{name} 已儲存到 %{node}，但尚未生效，請在該節點上重新載入 Nginx"
+
 msgid "Save stream %{name} to %{node} successfully"
 msgstr "串流 %{name} 成功儲存至 %{node}"
 
@@ -1500,6 +1845,9 @@ msgstr "請立即在偏好設定中產生新的恢復碼，以免無法存取您
 
 msgid "Digit %{position} of the one-time code"
 msgstr "一次性驗證碼的第 %{position} 位數字"
+
+msgid "Please enter"
+msgstr "請輸入"
 
 msgid "Unknown error"
 msgstr "未知錯誤"
@@ -1616,6 +1964,9 @@ msgstr ""
 msgid "Support communication with the backend through the WebSocket protocol. "
 msgstr "支援透過 WebSocket 協定與後端通訊。"
 
+msgid "Not copied: the value changed before it was revealed"
+msgstr "未複製：顯示之前該值已變更"
+
 msgid "Copied"
 msgstr "已複製"
 
@@ -1642,9 +1993,6 @@ msgstr "設定檔"
 
 msgid "Not set"
 msgstr "未設定"
-
-msgid "Remove"
-msgstr "移除"
 
 msgid "Add Item"
 msgstr "新增項目"
@@ -1939,6 +2287,13 @@ msgid ""
 "certificate itself."
 msgstr "本節點使用自己的 DNS 憑證驗證網域，並自行續期憑證。"
 
+msgid ""
+"Let's Encrypt has rejected certificate requests that ask for OCSP Must "
+"Staple since %{date}, so the option is off."
+msgstr ""
+"自 %{date} 起，Let's Encrypt 拒絕要求 OCSP 強制裝訂的憑證請求，因此該選項已關"
+"閉。"
+
 msgid "Failed to get performance data"
 msgstr "無法取得效能資料"
 
@@ -2107,6 +2462,9 @@ msgstr "寫入存取清單檔案失敗：{0}"
 
 msgid "Node analytics failed: {0}"
 msgstr "節點分析失敗: {0}"
+
+msgid "Unknown time range"
+msgstr "未知的時間範圍"
 
 msgid "Failed to create temporary directory"
 msgstr "無法建立臨時目錄"
@@ -2357,6 +2715,79 @@ msgstr "建立儲存目錄失敗 {0}：{1}"
 msgid "Cannot access storage path {0}: {1}"
 msgstr "無法存取儲存路徑 {0}：{1}"
 
+msgid "Password file name is required and must be a single line"
+msgstr "密碼檔案名稱為必填項，且必須為單行"
+
+msgid "Identifier {0} is already used by another password file"
+msgstr "識別碼 {0} 已被其他密碼檔案使用"
+
+msgid ""
+"{0} already exists and was not created by Nginx UI; choose another identifier"
+msgstr "{0} 已存在且不是由 Nginx UI 建立的，請換一個識別碼"
+
+msgid "This hash format is not supported by the Nginx on this system"
+msgstr "此系統上的 Nginx 不支援該雜湊格式"
+
+msgid ""
+"Username must use letters, digits and . _ @ + -, start with a letter or "
+"digit, and have at most 64 characters"
+msgstr ""
+"使用者名稱只能包含字母、數字和 . _ @ + -，必須以字母或數字開頭，且不超過 64 "
+"個字元"
+
+msgid "Password must have 1 to {0} bytes and no control characters"
+msgstr "密碼長度必須為 1 到 {0} 位元組，且不能包含控制字元"
+
+msgid "User {0} already exists in this password file"
+msgstr "此密碼檔案中已存在使用者 {0}"
+
+msgid "Password file is still used by {0}"
+msgstr "密碼檔案仍被 {0} 使用"
+
+msgid "Password file {0} does not exist"
+msgstr "密碼檔案 {0} 不存在"
+
+msgid ""
+"{0} contains auth_basic directives that were not written by Nginx UI; remove "
+"them first"
+msgstr "{0} 中存在不由 Nginx UI 編寫的 auth_basic 指令，請先移除"
+
+msgid "Unknown basic auth mode {0}"
+msgstr "未知的基本驗證模式 {0}"
+
+msgid "Password file not found"
+msgstr "找不到密碼檔案"
+
+msgid "User {0} does not exist in this password file"
+msgstr "此密碼檔案中不存在使用者 {0}"
+
+msgid "Failed to read password file: {0}"
+msgstr "讀取密碼檔案失敗：{0}"
+
+msgid "Failed to write password file: {0}"
+msgstr "寫入密碼檔案失敗：{0}"
+
+msgid "Could not check where the password file is used: {0}"
+msgstr "無法檢查密碼檔案的使用位置：{0}"
+
+msgid "Unknown certificate advisory: {0}"
+msgstr "未知的憑證提示：{0}"
+
+msgid "Ignoring every advisory needs a certificate"
+msgstr "忽略全部提示時必須指定憑證"
+
+msgid "{0} applies to the node, ignore it without a certificate"
+msgstr "{0} 作用於節點，請在不指定憑證的情況下忽略"
+
+msgid "{0} has no automatic fix"
+msgstr "{0} 沒有自動修復"
+
+msgid "The certificate has no {0} advisory"
+msgstr "該憑證沒有 {0} 提示"
+
+msgid "Database is not initialized"
+msgstr "資料庫未初始化"
+
 msgid "Filename is empty"
 msgstr "檔名空白"
 
@@ -2437,9 +2868,6 @@ msgstr "憑證不是自行簽署的憑證"
 
 msgid "Certificate name is required"
 msgstr "憑證名稱為必填項"
-
-msgid "Database is not initialized"
-msgstr "資料庫未初始化"
 
 msgid "Invalid key type: {0}"
 msgstr "無效的金鑰類型: {0}"
@@ -2548,6 +2976,23 @@ msgstr "憑證已簽發，但傳送到節點 {0} 失敗：{1}"
 msgid "Node {0} cannot be reached: {1}"
 msgstr "無法連線節點 {0}：{1}"
 
+msgid ""
+"The challenge options contain masked values, reload the certificate and try "
+"again"
+msgstr "驗證選項中包含已隱藏的值，請重新載入憑證後再試一次"
+
+msgid ""
+"The issuance stopped because of an internal error, see the log of Nginx UI; "
+"check the certificate before trying again, the CA may have counted the order"
+msgstr ""
+"簽發因內部錯誤而中斷，請查看 Nginx UI 的日誌；重試前請先檢查憑證，CA 可能已將"
+"本次訂單計入限額"
+
+msgid ""
+"The certificate was issued and saved, but an internal error stopped the "
+"steps after that, see the log of Nginx UI"
+msgstr "憑證已簽發並儲存，但內部錯誤中斷了後續步驟，請查看 Nginx UI 的日誌"
+
 msgid "Path is not under the nginx conf dir"
 msgstr "路徑不在 Nginx 設定目錄下"
 
@@ -2595,6 +3040,24 @@ msgid ""
 "your account: {0} in {1}"
 msgstr "儲存受限的 nginx 指令需要為您的帳戶啟用多重要素驗證：{1} 中的 {0}"
 
+msgid "Destination file: {0} already exists"
+msgstr "目標檔案: {0} 已存在"
+
+msgid "Nginx reload failed: {0}"
+msgstr "Nginx 重新載入失敗: {0}"
+
+msgid "Cannot delete protected path"
+msgstr "無法刪除受保護的路徑"
+
+msgid "File or directory not found: {0}"
+msgstr "找不到檔案或目錄：{0}"
+
+msgid "You are not allowed to delete a file outside of the nginx config path"
+msgstr "不允許刪除 nginx 設定路徑之外的檔案"
+
+msgid "Cannot delete the nginx config directory"
+msgstr "無法刪除 nginx 配置目錄"
+
 msgid "Path is inside the nginx modules directory: {0}"
 msgstr "路徑位於 nginx 模組目錄內：{0}"
 
@@ -2616,24 +3079,6 @@ msgstr "包含的檔案超出驗證限制，位置：{0}"
 msgid ""
 "Nginx directive {0} writes outside the nginx log and temp directories: {1}"
 msgstr "nginx 指令 {0} 寫入的位置在 nginx 記錄和暫存目錄之外：{1}"
-
-msgid "Destination file: {0} already exists"
-msgstr "目標檔案: {0} 已存在"
-
-msgid "Nginx reload failed: {0}"
-msgstr "Nginx 重新載入失敗: {0}"
-
-msgid "Cannot delete protected path"
-msgstr "無法刪除受保護的路徑"
-
-msgid "File or directory not found: {0}"
-msgstr "找不到檔案或目錄：{0}"
-
-msgid "You are not allowed to delete a file outside of the nginx config path"
-msgstr "不允許刪除 nginx 設定路徑之外的檔案"
-
-msgid "Cannot delete the nginx config directory"
-msgstr "無法刪除 nginx 配置目錄"
 
 msgid "Plain text is empty"
 msgstr "純文字為空"
@@ -2718,6 +3163,27 @@ msgstr "讀取壓縮資料失敗: {0}"
 
 msgid "Decompression succeeded but failed to delete compressed file: {0}"
 msgstr "解壓成功但刪除壓縮檔案失敗: {0}"
+
+msgid "Container name is required for external container mode"
+msgstr "外部容器模式必須填寫容器名稱"
+
+msgid "Container name contains invalid characters"
+msgstr "容器名稱包含無效字元"
+
+msgid "Host address and user are required for SSH mode"
+msgstr "SSH 模式必須填寫主機位址和使用者"
+
+msgid "SSH mode requires a valid private key source"
+msgstr "SSH 模式需要有效的私鑰來源"
+
+msgid "Private key and known hosts paths are required for SSH mode"
+msgstr "SSH 模式必須填寫私鑰路徑和 known hosts 路徑"
+
+msgid "SSH mode requires a supported service manager"
+msgstr "SSH 模式需要受支援的服務管理器"
+
+msgid "Invalid nginx control mode"
+msgstr "無效的 Nginx 控制模式"
 
 msgid ""
 "{0} contains characters that are unsafe to paste into the generated host "
@@ -2940,6 +3406,9 @@ msgid ""
 "disabled"
 msgstr "該遠端節點已停用，無法轉發此請求"
 
+msgid "Your account is read-only"
+msgstr "您的帳戶為唯讀"
+
 msgid ""
 "Configuration files on this remote node are hidden from read-only service "
 "tokens until the node is upgraded"
@@ -2990,17 +3459,23 @@ msgstr ""
 "Settings.NginxLogSettings.AccessLogPath 為空，請參考 https://nginxui.com/"
 "guide/config-nginx.html 了解更多資訊"
 
-msgid "Log indexer not available"
-msgstr "日誌索引器不可用"
-
-msgid "Analytics service not available"
-msgstr "分析服務不可用"
-
 msgid "Log file does not exist"
 msgstr "日誌文件不存在"
 
 msgid "Log path is not under whitelist"
 msgstr "日誌路徑不在白名單中"
+
+msgid "Log file is not a regular file"
+msgstr "日誌檔案不是常規檔案"
+
+msgid "Invalid websocket message type"
+msgstr "無效的 WebSocket 消息類型"
+
+msgid "Log indexer not available"
+msgstr "日誌索引器不可用"
+
+msgid "Analytics service not available"
+msgstr "分析服務不可用"
 
 msgid "Cannot access log file"
 msgstr "無法存取日誌檔案"
@@ -3028,12 +3503,6 @@ msgstr "獲取索引狀態失敗"
 
 msgid "Failed to get persistence stats"
 msgstr "獲取持久化統計資訊失敗"
-
-msgid "Log file is not a regular file"
-msgstr "日誌檔案不是常規檔案"
-
-msgid "Invalid websocket message type"
-msgstr "無效的 WebSocket 消息類型"
 
 msgid "Modern searcher service not available"
 msgstr "現代搜尋服務不可用"
@@ -3205,16 +3674,16 @@ msgid ""
 msgstr "服務權杖不能核准外掛權限，需由管理員核准"
 
 msgid "This plugin cannot test its settings"
-msgstr ""
+msgstr "此外掛不支援測試設定"
 
 msgid "Enter {0} again to use it with a changed {1}"
-msgstr ""
+msgstr "{1} 已變更，請重新輸入 {0}"
 
 msgid "A settings test of this plugin is still running"
-msgstr ""
+msgstr "此外掛的設定測試仍在進行"
 
 msgid "The settings are too large to test"
-msgstr ""
+msgstr "設定內容過大，無法測試"
 
 msgid "Storage backend {0} is not available"
 msgstr "儲存後端 {0} 不可用"
@@ -3254,6 +3723,26 @@ msgstr "額外指令不得包含大括號"
 
 msgid "{0} is still included by the nginx configuration: {1}"
 msgstr "{0} 仍被 nginx 設定包含：{1}"
+
+msgid ""
+"Deploy target field {0} holds a stored value; type a new value or clear it "
+"explicitly"
+msgstr "部署目標設定欄位 {0} 已有儲存值；請輸入新值或明確清空"
+
+msgid "Deploy target field {0} cannot use the redaction placeholder"
+msgstr "部署目標設定欄位 {0} 無法使用脫敏佔位符"
+
+msgid "Deploy target field {0} is not declared by the target kind"
+msgstr "部署目標設定欄位 {0} 未由目標類型宣告"
+
+msgid "Changing the target kind requires entering every value of the new kind"
+msgstr "變更目標類型需要重新輸入新類型的所有值"
+
+msgid "Deploy target field {0} is required"
+msgstr "部署目標欄位 {0} 為必填"
+
+msgid "Plugin http redirect leaves its own http route"
+msgstr "外掛的 HTTP 重新導向超出了其自身的 HTTP 路由"
 
 msgid "Plugin marketplace is disabled"
 msgstr "外掛市集已停用"
@@ -3298,7 +3787,13 @@ msgid "The marketplace has no more trusted package of this plugin"
 msgstr "市集中已沒有此外掛的其他可信套件"
 
 msgid "The marketplace source list is missing from the request"
-msgstr ""
+msgstr "請求中缺少市集來源清單"
+
+msgid "Plugin marketplace requests wait for an administrator to allow them"
+msgstr "外掛市集請求需要等待管理員允許"
+
+msgid "The marketplace consent decision is invalid"
+msgstr "對市集請求的答覆無效"
 
 msgid "Task not found"
 msgstr "找不到任務"
@@ -3408,16 +3903,19 @@ msgid "A trusted publisher is not in the expected format or is listed twice"
 msgstr "有可信發布者的格式不正確或重複新增。"
 
 msgid ""
+"Only an administrator can change which plugins this node trusts or where it "
+"installs them from"
+msgstr "只有管理員可以變更此節點信任哪些外掛以及從何處安裝外掛"
+
+msgid "The HTTP challenge port must be a number between 1 and 65535"
+msgstr "HTTP 驗證連接埠必須是 1 到 65535 之間的數字"
+
+msgid ""
 "The value of {0} cannot be stored in app.ini. Remove a trailing backslash, "
 "triple quotes next to a line break, or a %(name)s reference from it"
 msgstr ""
 "{0} 的值無法儲存至 app.ini。請移除其中結尾的反斜線、緊鄰換行的三引號或 %"
 "(name)s 參照"
-
-msgid ""
-"Only an administrator can change which plugins this node trusts or where it "
-"installs them from"
-msgstr "只有管理員可以變更此節點信任哪些外掛以及從何處安裝外掛"
 
 msgid "Site not found"
 msgstr "站點未找到"
@@ -3438,6 +3936,15 @@ msgid ""
 "Site is managed by ingress {0}; change the ingress instead or force the "
 "change"
 msgstr "網站由 Ingress {0} 管理；請修改該 Ingress，或強制執行此變更"
+
+msgid "Invalid monitor URL: {0}"
+msgstr "無效的監控 URL：{0}"
+
+msgid "The monitor name must be a single line of at most 100 characters"
+msgstr "監控名稱必須為單行，且不超過 100 個字元"
+
+msgid "Monitor not found"
+msgstr "找不到監控"
 
 msgid ""
 "The file name must end in .conf and use only letters, digits, dots, dashes "
@@ -3587,6 +4094,20 @@ msgstr "名為 {0} 的 upstream 組已存在；請在轉換之前重新命名此
 
 msgid "Upstream {0} is defined more than once in {1}"
 msgstr "Upstream {0} 在 {1} 中被多次定義"
+
+msgid "Invalid probe kind: {0}"
+msgstr "無效的探測類型：{0}"
+
+msgid "The check interval must be between {0} and {1} seconds"
+msgstr "檢查間隔必須在 {0} 到 {1} 秒之間"
+
+msgid "The check timeout must be between {0} and {1} seconds"
+msgstr "檢查逾時時間必須在 {0} 到 {1} 秒之間"
+
+msgid ""
+"The check settings contain the redaction placeholder; send every value or "
+"leave the settings out"
+msgstr "檢查設定中包含脫敏佔位符；請提交所有值，或不提交設定"
 
 msgid ""
 "Invalid upstream name: use letters, digits, underscores and hyphens, "
@@ -3738,6 +4259,12 @@ msgstr "需要進行 MFA 驗證"
 
 msgid "Cannot remove the last required MFA method"
 msgstr "無法移除最後一個必要的 MFA 方法"
+
+msgid "This account can only sign in through single sign-on"
+msgstr "此帳戶只能透過單一登入來登入"
+
+msgid "At least one enabled administrator must remain"
+msgstr "必須至少保留一個已啟用的管理員"
 
 msgid "Too many failed attempts, please try again later"
 msgstr "失敗次數過多，請稍後再試"
@@ -3896,6 +4423,12 @@ msgstr "選擇提供商"
 msgid "Select Credential"
 msgstr "選擇憑證"
 
+msgid "Authorization failed"
+msgstr "認證失敗"
+
+msgid "Session binding cookie required"
+msgstr "需要工作階段繫結 Cookie"
+
 msgid "Total"
 msgstr "總計"
 
@@ -4008,9 +4541,6 @@ msgstr "列設置"
 
 msgid "Confirm Delete"
 msgstr "確認刪除"
-
-msgid "Please enter"
-msgstr "請輸入"
 
 msgid "to confirm deletion"
 msgstr "確認刪除"
@@ -4933,6 +5463,9 @@ msgstr "網頁與 API"
 msgid "unknown"
 msgstr "未知"
 
+msgid "Your account is read-only. Ask an administrator to make changes."
+msgstr "您的帳戶為唯讀。如需變更，請聯絡管理員。"
+
 msgid "Logout successful"
 msgstr "登出成功"
 
@@ -4976,6 +5509,9 @@ msgstr ""
 "即時連線授權失敗。在授權成功之前，即時更新、終端和記錄串流均無法使用。切換到"
 "下一個頁面或重新連線時會自動重試；如需立即重試，請重新整理頁面。"
 
+msgid "%{kind} (unavailable)"
+msgstr "%{kind}（不可用）"
+
 msgid "Home"
 msgstr "首頁"
 
@@ -4996,6 +5532,9 @@ msgstr "備份"
 
 msgid "Auto Backup"
 msgstr "自動備份"
+
+msgid "Password Files"
+msgstr "密碼檔案"
 
 msgid "ACME User"
 msgstr "ACME 使用者"
@@ -5123,6 +5662,9 @@ msgstr "Upstream 群組"
 msgid "Upstream Sockets"
 msgstr "上游套接字"
 
+msgid "Upstream Traffic"
+msgstr "上游流量"
+
 msgid "Manage Users"
 msgstr "管理使用者"
 
@@ -5146,6 +5688,16 @@ msgstr "操作"
 
 msgid "List %{name}"
 msgstr "清單 %{name}"
+
+msgid ""
+"The rules are stored and tested. Nginx uses them from the reload at %{time}."
+msgstr "規則已儲存並通過測試。Nginx 將在 %{time} 重新載入後使用它們。"
+
+msgid "The rules are stored and tested. Nginx uses them from the next reload."
+msgstr "規則已儲存並通過測試。Nginx 將在下次重新載入後使用它們。"
+
+msgid "The last reload failed: %{error}"
+msgstr "上次重新載入失敗：%{error}"
 
 msgid "Access list %{name} is still in use"
 msgstr "存取清單 %{name} 仍在使用中"
@@ -5176,11 +5728,11 @@ msgstr ""
 "存取清單將 IP 位址集中管理。可在網站編輯器中為伺服器或位置選擇存取清單；在此"
 "處修改清單會同步更新所有使用該清單的網站。"
 
+msgid "Reload pending"
+msgstr "等待重新載入"
+
 msgid "Deny"
 msgstr "拒絕"
-
-msgid "Allow"
-msgstr "允許"
 
 msgid "Use list"
 msgstr "使用清單"
@@ -5529,6 +6081,133 @@ msgid ""
 "make sure to save it in a secure location."
 msgstr "此令牌僅顯示一次且無法後續找回，請務必將其儲存在安全的地方。"
 
+msgid "Users"
+msgstr "使用者"
+
+msgid "Password file %{name} is still in use"
+msgstr "密碼檔案 %{name} 仍在使用中"
+
+msgid ""
+"Used by %{sites}. Turn off the password protection there or choose another "
+"file first."
+msgstr "正被 %{sites} 使用。請先在那裡關閉密碼保護或選擇其他檔案。"
+
+msgid "Delete password file %{name}?"
+msgstr "刪除密碼檔案 %{name}？"
+
+msgid "%{path} and its users will be removed."
+msgstr "%{path} 及其中的使用者將被刪除。"
+
+msgid "Password file %{name} deleted"
+msgstr "密碼檔案 %{name} 已刪除"
+
+msgid "Create Password File"
+msgstr "建立密碼檔案"
+
+msgid ""
+"A password file holds the users that may sign in to a site with basic "
+"authentication. Choose it for a server or a location in the site editor. "
+"Password files you created yourself are not listed and never changed."
+msgstr ""
+"密碼檔案儲存可以透過基本驗證登入網站的使用者。可在網站編輯器中為伺服器或位置"
+"選擇密碼檔案。您自己建立的密碼檔案不會列在這裡，也不會被變更。"
+
+msgid ""
+"The file is missing, so Nginx denies every visitor of the sites that use it. "
+"Adding a user creates it again."
+msgstr ""
+"該檔案遺失，因此 Nginx 會拒絕使用它的網站的所有訪客。新增使用者會重新建立該檔"
+"案。"
+
+msgid "Missing"
+msgstr "缺失"
+
+msgid "No users, nobody can sign in"
+msgstr "沒有使用者，任何人都無法登入"
+
+msgid "Password file created. Add its users now."
+msgstr "密碼檔案已建立。現在請新增使用者。"
+
+msgid "Password of %{name} changed"
+msgstr "%{name} 的密碼已變更"
+
+msgid "User %{name} added"
+msgstr "使用者 %{name} 已新增"
+
+msgid "User %{name} deleted"
+msgstr "使用者 %{name} 已刪除"
+
+msgid "Edit Password File %{name}"
+msgstr "編輯密碼檔案 %{name}"
+
+msgid "Staff"
+msgstr "員工"
+
+msgid "Fixed after creation, so sites keep working when the file is renamed."
+msgstr "建立後不可變更，這樣重新命名檔案後網站仍能正常運作。"
+
+msgid "Password Hash"
+msgstr "密碼雜湊"
+
+msgid ""
+"Automatic picks the strongest format the Nginx of this system can check. "
+"Choose Apache MD5 when the sites are also deployed to a node on Windows, "
+"macOS or OpenWrt. Existing passwords keep their format until they are "
+"changed."
+msgstr ""
+"「自動」會選用此系統的 Nginx 能夠校驗的最強格式。如果網站還會部署到 Windows、"
+"macOS 或 OpenWrt 節點，請選擇 Apache MD5。現有密碼在變更之前保持原有格式。"
+
+msgid "Create"
+msgstr "建立"
+
+msgid "Changes apply at once, without a reload of Nginx."
+msgstr "變更立即生效，無需重新載入 Nginx。"
+
+msgid ""
+"The nodes of the sites that use this file are updated in the background. You "
+"get a notification when that fails."
+msgstr "使用此檔案的網站所在節點會在背景更新，更新失敗時會通知你。"
+
+msgid "Change Password"
+msgstr "更改密碼"
+
+msgid "Delete user %{name}?"
+msgstr "刪除使用者 %{name}？"
+
+msgid "Username"
+msgstr "使用者名稱"
+
+msgid "New Password"
+msgstr "新密碼"
+
+msgid "Password"
+msgstr "密碼"
+
+msgid "Add User"
+msgstr "新增使用者"
+
+msgid "Register successfully"
+msgstr "註冊成功"
+
+msgid "Register failed"
+msgstr "註冊失敗"
+
+msgid "Registration Status"
+msgstr "註冊狀態"
+
+msgid "Invalid"
+msgstr "無效"
+
+msgid "Register"
+msgstr "註冊"
+
+msgid "Leave blank for no change"
+msgstr "留空表示不修改"
+
+msgid "Leave blank if not required by your ACME provider"
+msgstr "如果您的 ACME 提供商不需要，請留空"
+
 msgid "Email"
 msgstr "電子郵件"
 
@@ -5554,14 +6233,8 @@ msgstr "註冊一個使用者或使用此帳戶透過 HTTP 代理發行憑證。
 msgid "Leave blank if you don't need this."
 msgstr "留空表示不需要此項目。"
 
-msgid "Invalid"
-msgstr "無效"
-
 msgid "EAB Key ID"
 msgstr "EAB 密鑰 ID"
-
-msgid "Leave blank if not required by your ACME provider"
-msgstr "如果您的 ACME 提供商不需要，請留空"
 
 msgid ""
 "External Account Binding Key ID (optional). Required for some ACME providers "
@@ -5584,17 +6257,154 @@ msgid ""
 "When Enabled, Nginx UI will automatically re-register users upon startup. "
 msgstr "啟用後， Nginx UI 將在啟動時自動重新註冊使用者。"
 
-msgid "Register successfully"
-msgstr "註冊成功"
+msgid "Other certificate authority"
+msgstr "其他憑證頒發機構"
 
-msgid "Register failed"
-msgstr "註冊失敗"
+msgid "OCSP Must Staple is no longer issued"
+msgstr "OCSP 強制裝訂已不再簽發"
 
-msgid "Registration Status"
-msgstr "註冊狀態"
+msgid "Buypass no longer issues certificates"
+msgstr "Buypass 已不再簽發憑證"
 
-msgid "Register"
-msgstr "註冊"
+msgid "Automatic renewal is off"
+msgstr "自動續期已關閉"
+
+msgid "Client authentication usage is no longer issued"
+msgstr "用戶端身分驗證用途已不再簽發"
+
+msgid "DNS-01 validation is unavailable"
+msgstr "DNS-01 驗證無法使用"
+
+msgid "Renewal threshold is too long for shorter lifetimes"
+msgstr "續簽門檻相對更短的有效期過長"
+
+msgid ""
+"Let's Encrypt has rejected certificate requests that ask for OCSP Must "
+"Staple since %{date}, so renewing such a certificate fails."
+msgstr ""
+"自 %{date} 起，Let's Encrypt 拒絕要求 OCSP 強制裝訂的憑證請求，此類憑證續期會"
+"失敗。"
+
+msgid ""
+"Let's Encrypt rejects certificate requests that ask for OCSP Must Staple, so "
+"renewing such a certificate fails."
+msgstr "Let's Encrypt 拒絕要求 OCSP 強制裝訂的憑證請求，此類憑證續期會失敗。"
+
+msgid ""
+"Buypass stopped issuing certificates on %{date}, so renewing a certificate "
+"through it fails."
+msgstr "Buypass 已於 %{date} 停止簽發憑證，透過它續期憑證會失敗。"
+
+msgid ""
+"Buypass stopped issuing certificates, so renewing a certificate through it "
+"fails."
+msgstr "Buypass 已停止簽發憑證，透過它續期憑證會失敗。"
+
+msgid ""
+"Nginx UI does not renew the certificate, so it expires unless it is renewed "
+"another way."
+msgstr "Nginx UI 不會續期此憑證，除非透過其他方式續期，否則它會過期。"
+
+msgid ""
+"Public certificate authorities stop including TLS client authentication in "
+"the certificates they issue. Upstream servers that check it may reject the "
+"certificate after its next renewal."
+msgstr ""
+"公共憑證頒發機構簽發的憑證將不再包含 TLS 用戶端身分驗證。檢查該用途的上游伺服"
+"器可能會在憑證下次續期後拒絕它。"
+
+msgid ""
+"The certificate is validated through DNS, but its DNS credential is missing "
+"or no enabled plugin provides its DNS provider, so the next renewal fails."
+msgstr ""
+"此憑證透過 DNS 驗證，但其 DNS 認證不存在，或沒有已啟用的外掛提供其 DNS 服務"
+"商，下次續期會失敗。"
+
+msgid ""
+"Let's Encrypt certificates issued from %{date} are valid for %{days} days. A "
+"renewal threshold above half of that renews them far earlier than needed."
+msgstr ""
+"自 %{date} 起簽發的 Let's Encrypt 憑證有效期為 %{days} 天。續簽門檻超過其一半"
+"時，憑證會遠早於需要的時間續期。"
+
+msgid ""
+"Let's Encrypt is shortening certificate lifetimes. A renewal threshold above "
+"half of the lifetime renews certificates far earlier than needed."
+msgstr ""
+"Let's Encrypt 正在縮短憑證有效期。續簽門檻超過有效期一半時，憑證會遠早於需要"
+"的時間續期。"
+
+msgid "Turn off OCSP Must Staple and issue the certificate again."
+msgstr "關閉 OCSP 強制裝訂，然後重新簽發憑證。"
+
+msgid ""
+"Choose an ACME user of another certificate authority for the certificate, "
+"then issue it again."
+msgstr "為憑證選擇其他憑證頒發機構的 ACME 使用者，然後重新簽發。"
+
+msgid ""
+"Turn automatic renewal back on, or ignore this advisory if the certificate "
+"is renewed elsewhere."
+msgstr "重新開啟自動續期；如果憑證在其他地方續期，可以忽略此提示。"
+
+msgid ""
+"Make the upstream servers accept a certificate without client "
+"authentication, or use a client certificate from a private CA in these "
+"configurations."
+msgstr ""
+"讓上游伺服器接受不含用戶端身分驗證的憑證，或在這些設定中改用私有 CA 簽發的用"
+"戶端憑證。"
+
+msgid ""
+"Add the DNS credential again and select it in the certificate, or enable the "
+"plugin that provides the DNS provider."
+msgstr "重新新增 DNS 認證並在憑證中選擇它，或啟用提供該 DNS 服務商的外掛。"
+
+msgid ""
+"Set the certificate renewal threshold in Preferences to %{days} days or less."
+msgstr "在偏好設定中將憑證續簽門檻設為 %{days} 天或更少。"
+
+msgid "Lower the certificate renewal threshold in Preferences."
+msgstr "在偏好設定中調低憑證續簽門檻。"
+
+msgid "Takes effect on %{date}"
+msgstr "將於 %{date} 生效"
+
+msgid "Upcoming"
+msgstr "即將生效"
+
+msgid "Active since %{date}"
+msgstr "自 %{date} 起已生效"
+
+msgid "Active"
+msgstr "生效中"
+
+msgid "Turn off and reissue"
+msgstr "關閉並重新簽發"
+
+msgid "Turn on automatic renewal"
+msgstr "開啟自動續期"
+
+msgid "Change ACME user"
+msgstr "更換 ACME 使用者"
+
+msgid "Open plugins"
+msgstr "開啟外掛"
+
+msgid "Open DNS credentials"
+msgstr "開啟 DNS 認證"
+
+msgid "Open certificate settings"
+msgstr "開啟憑證設定"
+
+msgid "This advisory for this certificate"
+msgstr "此憑證的這條提示"
+
+msgid "Every advisory for this certificate"
+msgstr "此憑證的全部提示"
+
+msgid "This advisory for all certificates"
+msgstr "所有憑證的這條提示"
 
 msgid "Advanced options"
 msgstr "進階選項"
@@ -5646,6 +6456,9 @@ msgstr "本實例負責驗證網域與續期憑證，每次續期後都會傳送
 msgid "Files on the node:"
 msgstr "節點上的檔案："
 
+msgid "SAN Aliases"
+msgstr "SAN 別名"
+
 msgid "Sync Certificate"
 msgstr "同步憑證"
 
@@ -5685,11 +6498,14 @@ msgstr "尚未簽發"
 msgid "Not After"
 msgstr "不晚於"
 
-msgid "Expiring within 30 days"
-msgstr "30 天內到期"
+msgid "Expiring soon"
+msgstr "即將到期"
 
 msgid "Renewal failed"
 msgstr "續期失敗"
+
+msgid "Needs action"
+msgstr "需要處理"
 
 msgid "Failed to scan certificates"
 msgstr "掃描憑證失敗"
@@ -5714,6 +6530,9 @@ msgstr "簽發證書"
 
 msgid "Search by name or domain"
 msgstr "依名稱或網域搜尋"
+
+msgid "Migration guide"
+msgstr "遷移指南"
 
 msgid "Discover Certificates"
 msgstr "探索憑證"
@@ -5787,6 +6606,9 @@ msgstr "%{days} 天後到期"
 msgid "Managed manually"
 msgstr "手動管理"
 
+msgid "Managed manually · %{days} days left"
+msgstr "手動管理 · 剩餘 %{days} 天"
+
 msgid "DNS validation · %{provider}"
 msgstr "DNS 驗證 · %{provider}"
 
@@ -5811,6 +6633,114 @@ msgstr[0] "被 %{count} 個配置使用"
 
 msgid "System Initial User"
 msgstr "系統初始使用者"
+
+msgid "Certificate issued successfully"
+msgstr "憑證簽發成功"
+
+msgid "OCSP Must Staple turned off, issuing the certificate again"
+msgstr "已關閉 OCSP 強制裝訂，正在重新簽發憑證"
+
+msgid "Advisory fixed"
+msgstr "提示已修復"
+
+msgid "Ignore"
+msgstr "忽略"
+
+msgid "Issue Certificate Again"
+msgstr "重新簽發憑證"
+
+msgid "Used as a client certificate by %{count} configuration"
+msgid_plural "Used as a client certificate by %{count} configurations"
+msgstr[0] "有 %{count} 個設定將其用作用戶端憑證"
+
+msgid ""
+"The renewal threshold is %{threshold} days. It applies to %{count} Let's "
+"Encrypt certificate."
+msgid_plural ""
+"The renewal threshold is %{threshold} days. It applies to %{count} Let's "
+"Encrypt certificates."
+msgstr[0] "續簽門檻為 %{threshold} 天，影響 %{count} 個 Let's Encrypt 憑證。"
+
+msgid ""
+"The current certificate still includes client authentication; renewed ones "
+"will not."
+msgstr "目前憑證仍包含用戶端身分驗證，續期後的憑證將不再包含。"
+
+msgid "The current certificate already has no client authentication."
+msgstr "目前憑證已不包含用戶端身分驗證。"
+
+msgid "No enabled plugin provides the DNS provider %{provider}."
+msgstr "沒有已啟用的外掛提供 DNS 服務商 %{provider}。"
+
+msgid "The DNS credential of this certificate no longer exists."
+msgstr "此憑證的 DNS 認證已不存在。"
+
+msgid "Advisory ignored"
+msgstr "已忽略提示"
+
+msgid "Ignore advisory"
+msgstr "忽略提示"
+
+msgid "Scope"
+msgstr "範圍"
+
+msgid "Reason"
+msgstr "原因"
+
+msgid ""
+"Ignored advisories no longer count as needing action and send no "
+"notifications. They can be restored in the migration guide."
+msgstr "已忽略的提示不再計入需要處理，也不會發送通知。可在遷移指南中恢復。"
+
+msgid "Optional, e.g. renewed outside Nginx UI"
+msgstr "選填，例如：在 Nginx UI 之外續期"
+
+msgid "What to do:"
+msgstr "處理方法："
+
+msgid "Learn more"
+msgstr "了解更多"
+
+msgid "Advisory restored"
+msgstr "已恢復提示"
+
+msgid "Certificate migration guide"
+msgstr "憑證遷移指南"
+
+msgid ""
+"Certificate authorities change their rules from time to time. The "
+"certificates below are affected; follow the steps so they keep renewing."
+msgstr ""
+"憑證頒發機構會不時調整規則。以下憑證受到影響，請按步驟處理，確保它們能繼續續"
+"期。"
+
+msgid "Showing the advisories of %{name}"
+msgstr "僅顯示 %{name} 的提示"
+
+msgid "Show all"
+msgstr "顯示全部"
+
+msgid "This node"
+msgstr "本節點"
+
+msgid "This certificate needs no action"
+msgstr "此憑證無需處理"
+
+msgid "No certificate needs action"
+msgstr "沒有需要處理的憑證"
+
+msgid "Ignored (%{count})"
+msgstr "已忽略（%{count}）"
+
+msgid "Every advisory"
+msgstr "全部提示"
+
+msgid "Ignored on %{date}"
+msgstr "忽略於 %{date}"
+
+msgid "Hides %{count} advisory"
+msgid_plural "Hides %{count} advisories"
+msgstr[0] "隱藏了 %{count} 條提示"
 
 msgid "This Auto Cert item is invalid, please remove it."
 msgstr "此自動憑證項目無效，請將其移除。"
@@ -6182,9 +7112,6 @@ msgstr "更換憑證"
 
 msgid "Renew"
 msgstr "更換"
-
-msgid "Certificate issued successfully"
-msgstr "憑證簽發成功"
 
 msgid "Retry"
 msgstr "重試"
@@ -6715,14 +7642,14 @@ msgstr "無效的健康檢查請求"
 msgid "%{days}d"
 msgstr "%{days}天"
 
+msgid "Monitor"
+msgstr "監控"
+
 msgid "Paused"
 msgstr "已暫停"
 
 msgid "Built-in HTTP / gRPC check"
 msgstr "內建 HTTP / gRPC 檢查"
-
-msgid "%{kind} (unavailable)"
-msgstr "%{kind}（不可用）"
 
 msgid "Informational Responses (1xx)"
 msgstr "資訊回應 (1xx)"
@@ -6739,8 +7666,26 @@ msgstr "客戶端錯誤回應 (4xx)"
 msgid "Server Error Responses (5xx)"
 msgstr "伺服器錯誤回應 (5xx)"
 
+msgid "Failed to load notification channels"
+msgstr "載入通知管道失敗"
+
+msgid "Failure notifications for all sites"
+msgstr "所有網站的失敗通知"
+
 msgid "Health Check Configuration"
 msgstr "健康檢查配置"
+
+msgid "Could not update notifications for these sites"
+msgstr "無法更新以下網站的通知"
+
+msgid "Saved locally, but some nodes failed to synchronize"
+msgstr "已儲存到本機，但部分節點同步失敗"
+
+msgid "Failure notification settings applied to all sites"
+msgstr "失敗通知設定已套用到所有網站"
+
+msgid "Failed to save health check configuration"
+msgstr "儲存健康檢查設定失敗"
 
 msgid "Health check configuration saved successfully"
 msgstr "健康檢查配置保存成功"
@@ -6748,8 +7693,8 @@ msgstr "健康檢查配置保存成功"
 msgid "Saved locally, but failed to synchronize %{count} node(s)"
 msgstr "已儲存到本機，但有 %{count} 個節點同步失敗"
 
-msgid "Failed to save health check configuration"
-msgstr "儲存健康檢查設定失敗"
+msgid "Monitor deleted"
+msgstr "監控已刪除"
 
 msgid "Test successful! Response time: %{response_time}ms"
 msgstr "測試成功！回應時間：%{response_time} 毫秒"
@@ -6759,6 +7704,18 @@ msgstr "測試失敗: %{error}"
 
 msgid "Test failed: Unable to perform health check"
 msgstr "測試失敗：無法執行健康檢查"
+
+msgid "Apply once to %{count} dashboard site"
+msgid_plural "Apply once to %{count} dashboard sites"
+msgstr[0] "一次性套用到儀表板中的 %{count} 個網站"
+
+msgid ""
+"Enabling replaces the alert rules and channels for each site. Disabling "
+"keeps each site’s rules and channels. Health checks and future sites are "
+"unaffected."
+msgstr ""
+"啟用會取代每個網站的警示規則和管道；停用會保留每個網站的規則和管道。健康檢查"
+"和以後新增的網站不受影響。"
 
 msgid "Server Name"
 msgstr "伺服器名稱"
@@ -6892,6 +7849,12 @@ msgstr "客戶端金鑰"
 msgid "Failure Notifications"
 msgstr "失敗通知"
 
+msgid "Enable"
+msgstr "啟用"
+
+msgid "Disable"
+msgstr "停用"
+
 msgid "Notifications are enabled"
 msgstr "通知已啟用"
 
@@ -6922,8 +7885,37 @@ msgstr "通知管道"
 msgid "Select notification channels"
 msgstr "選擇通知管道"
 
+msgid "Delete this monitor and its alert settings?"
+msgstr "刪除此監控及其警示設定？"
+
 msgid "Test"
 msgstr "測試"
+
+msgid "Monitor Name"
+msgstr "監控名稱"
+
+msgid "Defaults to the host of the URL"
+msgstr "預設為 URL 中的主機名稱"
+
+msgid "Monitor URL"
+msgstr "監控 URL"
+
+msgid ""
+"Absolute http, https, grpc or grpcs URL, without user information or a "
+"fragment."
+msgstr "完整的 http、https、grpc 或 grpcs URL，不含使用者資訊和片段。"
+
+msgid "Monitor added"
+msgstr "監控已新增"
+
+msgid "Add Monitor"
+msgstr "新增監控"
+
+msgid ""
+"Watch a URL that this Nginx UI does not serve. Alerts and check settings can "
+"be changed on its card."
+msgstr ""
+"監控一個不由此 Nginx UI 提供服務的 URL。警示和檢查設定可在其卡片上變更。"
 
 msgid "Disconnected"
 msgstr "已斷開連接"
@@ -6992,6 +7984,21 @@ msgstr "寫入"
 msgid "Reads"
 msgstr "讀取"
 
+msgid "Live"
+msgstr "即時"
+
+msgid "1 hour"
+msgstr "1 小時"
+
+msgid "12 hours"
+msgstr "12 小時"
+
+msgid "1 day"
+msgstr "1 天"
+
+msgid "7 days"
+msgstr "7 天"
+
 msgid "Server Info"
 msgstr "伺服器資訊"
 
@@ -7034,6 +8041,9 @@ msgstr "總接收量"
 msgid "Total Send"
 msgstr "總發送"
 
+msgid "Time range of the charts"
+msgstr "圖表的時間範圍"
+
 msgid "CPU Status"
 msgstr "中央處理器狀態"
 
@@ -7061,6 +8071,9 @@ msgid ""
 msgstr ""
 "配置帶有有效 server_name 指令（不包括 localhost）的 nginx 伺服器區塊後，站點"
 "將顯示在此處。"
+
+msgid "You can also add a monitor for any other URL."
+msgstr "您也可以為任何其他 URL 新增監控。"
 
 msgid ""
 "Select a DNS provider to see whether it supports DNS record management in "
@@ -7098,9 +8111,6 @@ msgstr "無需填寫，伺服器將使用自身的憑證。"
 
 msgid "Optional"
 msgstr "選填"
-
-msgid "Details"
-msgstr "細節"
 
 msgid "%{count} changed"
 msgstr "已修改 %{count} 項"
@@ -7459,9 +8469,6 @@ msgstr "華為雲不支援變更現有記錄的解析線路"
 
 msgid "Record already matches"
 msgstr "記錄已匹配"
-
-msgid "Create"
-msgstr "建立"
 
 msgid "Update"
 msgstr "更新"
@@ -7942,9 +8949,6 @@ msgstr ""
 "Ingress 轉譯為受管網站和上游，簽發憑證，並在這裡回報狀態。請在控制器中修改它"
 "們；在此處所做的修改會被下一次調和覆寫。"
 
-msgid "Learn more"
-msgstr "了解更多"
-
 msgid "No ingresses yet"
 msgstr "尚無 Ingress"
 
@@ -7998,6 +9002,26 @@ msgstr "使用者名稱 (*)"
 
 msgid "Password (*)"
 msgstr "密碼 (*)"
+
+msgid "Require MFA for all users (recommended)"
+msgstr "要求所有使用者啟用 MFA（建議）"
+
+msgid "This is set by the NGINX_UI_AUTH_MFA_REQUIRED environment variable."
+msgstr "此項由環境變數 NGINX_UI_AUTH_MFA_REQUIRED 設定。"
+
+msgid ""
+"After installation, every account sets up an authenticator app at its first "
+"sign-in and gets recovery codes. You can change this later in Preference."
+msgstr ""
+"安裝完成後，每個帳戶首次登入時都需要設定驗證器應用程式，並取得恢復代碼。您可"
+"以稍後在偏好設定中變更。"
+
+msgid ""
+"Accounts without a second factor sign in with a password only, and sensitive "
+"actions are not confirmed for them. You can turn this on later in Preference."
+msgstr ""
+"沒有第二重驗證的帳戶只需密碼即可登入，執行敏感操作時也不會再次確認。您可以稍"
+"後在偏好設定中開啟。"
 
 msgid "System restored successfully."
 msgstr "系統已成功恢復。"
@@ -8472,9 +9496,6 @@ msgstr ""
 "進階記錄索引將會停止，結構化記錄分析將無法使用。現有的索引檔案不會被刪除。是"
 "否繼續？"
 
-msgid "Disable"
-msgstr "停用"
-
 msgid "Advanced indexing disabled successfully"
 msgstr "進階索引已成功停用"
 
@@ -8492,6 +9513,9 @@ msgstr "篩選"
 
 msgid "Filter log content"
 msgstr "過濾日誌內容"
+
+msgid "A read-only account sees the lines written while this page is open."
+msgstr "唯讀帳戶只能看到此頁面開啟期間寫入的日誌行。"
 
 msgid ""
 "Words match anywhere in the line; all of them must match. Quotes keep a "
@@ -8909,9 +9933,6 @@ msgstr "節點連線失敗"
 msgid "Node Secret"
 msgstr "節點金鑰"
 
-msgid "Leave blank for no change"
-msgstr "留空表示不修改"
-
 msgid "Version"
 msgstr "版本"
 
@@ -8956,12 +9977,6 @@ msgstr "登入成功"
 
 msgid "Authenticating..."
 msgstr "正在驗證..."
-
-msgid "Username"
-msgstr "使用者名稱"
-
-msgid "Password"
-msgstr "密碼"
 
 msgid "SSO Login"
 msgstr "SSO 登入"
@@ -9137,6 +10152,20 @@ msgstr "套用於新安裝的外掛。自動會讓外掛始終安裝在子節點
 msgid "Enable Marketplace"
 msgstr "啟用市集"
 
+msgid ""
+"The marketplace sends requests to the internet, also in the background. "
+"Turning it off stops them right away. To turn it on, review the requests "
+"below and allow them."
+msgstr ""
+"市集會向網際網路送出請求，包括在背景送出。關閉後立即停止這些請求。如需開啟，"
+"請在下方檢視這些請求並允許。"
+
+msgid "Marketplace Requests"
+msgstr "市集請求"
+
+msgid "What the marketplace sends to the internet, and when."
+msgstr "市集向網際網路送出什麼請求，以及何時送出。"
+
 msgid "Sources"
 msgstr "來源"
 
@@ -9205,6 +10234,26 @@ msgstr "存根狀態端口"
 
 msgid "Local port used to read Nginx connection statistics."
 msgstr "用於讀取 Nginx 連線統計的本機連接埠。"
+
+msgid "Listen IPv4 address"
+msgstr "監聽 IPv4 位址"
+
+msgid ""
+"IPv4 address that the listen directives of newly generated servers bind to. "
+"Leave empty to listen on all interfaces. Existing sites are not changed."
+msgstr ""
+"新產生的伺服器的 listen 指令所綁定的 IPv4 位址。留空則監聽所有介面。現有網站"
+"不會變更。"
+
+msgid "Listen IPv6 address"
+msgstr "監聽 IPv6 位址"
+
+msgid ""
+"IPv6 address that the listen directives of newly generated servers bind to. "
+"Leave empty to listen on all interfaces. Existing sites are not changed."
+msgstr ""
+"新產生的伺服器的 listen 指令所綁定的 IPv6 位址。留空則監聽所有介面。現有網站"
+"不會變更。"
 
 msgid "Maintenance host"
 msgstr "維護主機"
@@ -10920,9 +11969,6 @@ msgstr "存取權杖已複製到剪貼簿"
 msgid "Failed to copy access token"
 msgstr "複製存取權杖失敗"
 
-msgid "Active"
-msgstr "生效中"
-
 msgid "Tokens"
 msgstr "權杖"
 
@@ -10990,9 +12036,6 @@ msgid ""
 msgstr ""
 "要求下次登入時使用 MFA。使用者必須註冊自己的 Authenticator 或 Passkey。"
 
-msgid "Require MFA for all users"
-msgstr "要求所有使用者啟用 MFA"
-
 msgid "Require local MFA for SSO sign-in"
 msgstr "要求 SSO 登入時使用本機 MFA"
 
@@ -11019,6 +12062,9 @@ msgstr "您確定要刪除這個被停用的 IP 嗎？"
 
 msgid "The url is invalid"
 msgstr "網址無效"
+
+msgid "Enter a port number between 1 and 65535"
+msgstr "請輸入 1 到 65535 之間的連接埠號"
 
 msgid "Renewal"
 msgstr "續期"
@@ -11079,8 +12125,36 @@ msgstr ""
 msgid "Minutes"
 msgstr "分鐘"
 
+msgid "Listen Address"
+msgstr "監聽位址"
+
+msgid "Enter a valid IPv4 address"
+msgstr "請輸入有效的 IPv4 位址"
+
+msgid "All interfaces"
+msgstr "所有網路介面"
+
+msgid "Enter a valid IPv6 address"
+msgstr "請輸入有效的 IPv6 位址"
+
+msgid ""
+"Nginx runs on another machine, so its addresses cannot be detected here. "
+"Enter them manually."
+msgstr "Nginx 執行在另一台機器上，無法在此偵測其位址，請手動輸入。"
+
+msgid ""
+"Nginx UI runs in a container. The suggested addresses belong to the server "
+"only when the container uses host networking."
+msgstr ""
+"Nginx UI 執行在容器中。只有容器使用 host 網路時，建議的位址才屬於該伺服器。"
+
 msgid "Maintenance Page"
 msgstr "維護頁面"
+
+msgid ""
+"Enter an HTTP or HTTPS origin with a host name or IP address and an optional "
+"port"
+msgstr "請輸入 HTTP 或 HTTPS 來源，由主機名稱或 IP 位址和選填的連接埠組成"
 
 msgid "http://127.0.0.1:9000"
 msgstr "http://127.0.0.1:9000"
@@ -11263,8 +12337,44 @@ msgstr "與聊天模型相同"
 msgid "Advanced"
 msgstr "進階"
 
+msgid "Allowed"
+msgstr "已允許"
+
+msgid "Waiting for an answer"
+msgstr "等待答覆"
+
+msgid "The requests the marketplace sends to the internet are allowed."
+msgstr "已允許市集向網際網路送出請求。"
+
+msgid ""
+"Allowed because this installation existed before Nginx UI started asking."
+msgstr "已允許，因為在 Nginx UI 開始詢問之前，此實例就已存在。"
+
+msgid ""
+"Nothing is sent to the marketplace until an administrator has reviewed its "
+"requests and allowed them."
+msgstr "在管理員檢視並允許這些請求之前，不會向市集送出任何請求。"
+
+msgid ""
+"Nothing is sent to the marketplace. To turn it on, review the requests and "
+"allow them."
+msgstr "不會向市集送出任何請求。如需開啟，請檢視這些請求並允許。"
+
 msgid "Marketplace"
 msgstr "市集"
+
+msgid ""
+"The marketplace sends requests to the internet, also in the background. "
+"Turning it on allows them, turning it off stops them all."
+msgstr ""
+"市集會向網際網路送出請求，包括在背景送出。開啟即允許這些請求，關閉則全部停"
+"止。"
+
+msgid "Review"
+msgstr "檢視"
+
+msgid "Review and decide"
+msgstr "檢視並決定"
 
 msgid "Official catalog"
 msgstr "官方目錄"
@@ -11287,12 +12397,6 @@ msgstr "這些選項會降低外掛安裝的安全性，僅在需要時開啟。
 
 msgid "Less safe"
 msgstr "安全性降低"
-
-msgid "Listen Address"
-msgstr "監聽位址"
-
-msgid "All interfaces"
-msgstr "所有網路介面"
 
 msgid "HTTPS"
 msgstr "HTTPS"
@@ -12165,9 +13269,6 @@ msgstr "以下站點將被停用："
 msgid "The following sites will be switched to maintenance mode:"
 msgstr "以下站點將切換到維護模式："
 
-msgid "Enable"
-msgstr "啟用"
-
 msgid "Set maintenance information for selected sites"
 msgstr "為選取的站點設定維護資訊"
 
@@ -12814,9 +13915,6 @@ msgstr "已同步"
 msgid "Failed to load the plugin list"
 msgstr "載入外掛清單失敗"
 
-msgid "Drag to reorder"
-msgstr "拖曳以調整順序"
-
 msgid "Failed to load the plugin logs"
 msgstr "載入外掛日誌失敗"
 
@@ -12861,6 +13959,24 @@ msgstr "所有分類"
 
 msgid "All sources"
 msgstr "所有來源"
+
+msgid "The marketplace waits for your permission"
+msgstr "市集正在等待您的許可"
+
+msgid ""
+"Loading the catalog sends requests to the internet. Nothing is sent until an "
+"administrator has read what they are and allowed them."
+msgstr ""
+"載入目錄會向網際網路送出請求。在管理員閱讀說明並允許之前，不會送出任何請求。"
+
+msgid "The marketplace is turned off"
+msgstr "市集已關閉"
+
+msgid ""
+"No request is sent to the plugin catalogs. Plugins install from uploaded "
+"files and from the offline packages directory."
+msgstr ""
+"不會向外掛目錄送出任何請求。可以透過上傳的檔案和離線 packages 目錄安裝外掛。"
 
 msgid "The marketplace is unavailable"
 msgstr "市集暫時無法使用"
@@ -13277,9 +14393,6 @@ msgstr "外掛可以為 Nginx UI 擴充額外功能，請僅安裝您信任的�
 msgid "Starting"
 msgstr "啟動中"
 
-msgid "Missing"
-msgstr "缺失"
-
 msgid "Incompatible"
 msgstr "不相容"
 
@@ -13314,7 +14427,7 @@ msgid_plural "%{count} unsaved"
 msgstr[0] "%{count} 項未儲存"
 
 msgid "Enter this secret again to use it with the changed %{field}"
-msgstr ""
+msgstr "%{field} 已變更，請重新輸入此密鑰"
 
 msgid "Failed to load the plugin settings"
 msgstr "載入外掛設定失敗"
@@ -13326,16 +14439,16 @@ msgid "Failed to save the plugin settings"
 msgstr "儲存外掛設定失敗"
 
 msgid "Failed to test the plugin settings"
-msgstr ""
+msgstr "測試外掛設定失敗"
 
 msgid "This plugin has no settings."
 msgstr "該外掛沒有可設定的項目。"
 
 msgid "Settings test passed"
-msgstr ""
+msgstr "設定測試通過"
 
 msgid "Settings test failed"
-msgstr ""
+msgstr "設定測試未通過"
 
 msgid "Sync %{name} to nodes"
 msgstr "將 %{name} 同步至節點"
@@ -13441,6 +14554,20 @@ msgid ""
 msgstr ""
 "您正在透過非本地主機域上的不安全 HTTP 連線存取此終端機。這可能會暴露敏感資"
 "訊。"
+
+msgid "Built-in TCP / TLS connect"
+msgstr "內建 TCP / TLS 連線"
+
+msgid ""
+"The check only reports the status. Nginx keeps sending traffic to the "
+"server, and its configuration is not changed."
+msgstr "此檢查僅回報狀態。Nginx 會繼續向該伺服器傳送流量，其設定不會變更。"
+
+msgid ""
+"The plugin that provides this check is not enabled. The check fails until it "
+"is enabled again or another check method is selected."
+msgstr ""
+"提供此檢查的外掛未啟用。在重新啟用外掛或選擇其他檢查方式之前，檢查都會失敗。"
 
 msgid ""
 "The name nginx knows the upstream by: letters, digits, dots, hyphens and "
@@ -13558,6 +14685,19 @@ msgid ""
 "One directive per line, for example keepalive_timeout or keepalive_requests."
 msgstr "每行一條指令，例如 keepalive_timeout 或 keepalive_requests。"
 
+msgid ""
+"Later changes to this group, including switching a server off, follow to "
+"these nodes. Removing a node here leaves the file on it."
+msgstr ""
+"以後對此群組的變更（包括停用某個伺服器）都會同步到這些節點。在此移除節點不會"
+"刪除該節點上的檔案。"
+
+msgid "Overwrite the file if it already exists on the node"
+msgstr "如果節點上已存在該檔案，則覆寫"
+
+msgid "Inherited from a directory deploy:"
+msgstr "繼承自目錄部署："
+
 msgid "Referenced By"
 msgstr "被引用"
 
@@ -13581,6 +14721,10 @@ msgstr "建立帶有負載均衡的共享 Upstream 組，並在多個站點間�
 msgid "Monitor the health of every proxy target and toggle its health check."
 msgstr "監控每個代理目標的健康狀態，並切換其健康檢查。"
 
+msgid ""
+"Compare requests, errors, traffic and response times of the upstream servers."
+msgstr "比較各上游伺服器的請求數、錯誤數、流量和回應時間。"
+
 msgid "Socket"
 msgstr "套接字"
 
@@ -13592,6 +14736,9 @@ msgstr "健康狀態"
 
 msgid "Last Check"
 msgstr "最後檢查"
+
+msgid "Check failed"
+msgstr "檢查失敗"
 
 msgid "Upstream health checks are globally paused"
 msgstr "上游健康檢查已全域暫停"
@@ -13685,8 +14832,92 @@ msgstr ""
 "這些 upstream 區塊位於站點或其他設定檔內。請在各自的檔案中編輯其設定；伺服器"
 "可以在此處啟停。站點內的區塊可以轉換為共享組，供其他站點使用。"
 
+msgid "30 days"
+msgstr "30 天"
+
+msgid "All access logs"
+msgstr "所有存取日誌"
+
+msgid "Requests"
+msgstr "請求數"
+
+msgid "5xx Errors"
+msgstr "5xx 錯誤"
+
+msgid "4xx Errors"
+msgstr "4xx 錯誤"
+
+msgid "Average Response Time"
+msgstr "平均回應時間"
+
+msgid "Longest Response Time"
+msgstr "最長回應時間"
+
+msgid "Log indexing is turned off"
+msgstr "日誌索引已關閉"
+
+msgid ""
+"The figures come from the indexed access logs. Enable advanced indexing in "
+"the log list first."
+msgstr "這些資料來自已索引的存取日誌。請先在日誌列表中啟用進階索引。"
+
+msgid "Open log list"
+msgstr "開啟日誌列表"
+
+msgid "Access log"
+msgstr "存取日誌"
+
+msgid "Time range"
+msgstr "時間範圍"
+
+msgid "Logs that do not record upstream servers: %{count}"
+msgstr "未記錄上游伺服器的日誌：%{count}"
+
+msgid ""
+"The default log format does not say which server answered a request. Add "
+"this format to the http block of nginx.conf:"
+msgstr ""
+"預設日誌格式不會記錄由哪個伺服器回應請求。請將以下格式加入 nginx.conf 的 "
+"http 區塊中："
+
+msgid "Then name it in the access_log directives of the sites, for example:"
+msgstr "然後在網站的 access_log 指令中引用它，例如："
+
+msgid ""
+"Formats of your own that contain $upstream_addr are recognized as well. Only "
+"requests logged after the change are counted."
+msgstr "包含 $upstream_addr 的自訂格式同樣可以識別。僅統計變更之後記錄的請求。"
+
+msgid ""
+"A request that nginx passed on to another server counts for every server it "
+"tried. Servers that could not be reached count as 502, and those that did "
+"not answer in time as 504."
+msgstr ""
+"如果 nginx 將請求轉交給了另一台伺服器，則嘗試過的每台伺服器都會計入。無法連線"
+"的伺服器計為 502，未及時回應的計為 504。"
+
+msgid "Administrator"
+msgstr "管理員"
+
+msgid "Read-only"
+msgstr "唯讀"
+
 msgid "MFA Settings"
 msgstr "MFA 設定"
+
+msgid "Role"
+msgstr "角色"
+
+msgid "Set by the groups at the identity provider"
+msgstr "由身分提供者的使用者群組決定"
+
+msgid ""
+"A read-only user sees the configuration without stored secrets and changes "
+"only their own account. For a user created by single sign-on with admin "
+"groups, the next login sets the role again."
+msgstr ""
+"唯讀使用者可以檢視設定（不含已儲存的密鑰），並且只能變更自己的帳戶。如果使用"
+"者由單一登入建立且設定了管理員群組，下次登入時會重新設定角色。"
 
 msgid "Require MFA for this user"
 msgstr "要求此使用者啟用 MFA"
@@ -13759,12 +14990,6 @@ msgstr "您的帳戶需要 MFA。您無法移除最後的 MFA 方法。"
 msgid "Security Settings"
 msgstr "安全設定"
 
-msgid "Change Password"
-msgstr "更改密碼"
-
-msgid "New Password"
-msgstr "新密碼"
-
 msgid "Confirm New Password"
 msgstr "確認新密碼"
 
@@ -13785,6 +15010,63 @@ msgstr "單窗格"
 
 msgid "Split view"
 msgstr "分割檢視"
+
+#~ msgid ""
+#~ "You can change this at any time in Preferences > Plugins > Enable "
+#~ "Marketplace."
+#~ msgstr "您可以隨時在 偏好設定 > 外掛 > 啟用市集 中變更。"
+
+#~ msgid "Nothing is sent to the marketplace."
+#~ msgstr "不會向市集送出任何請求。"
+
+#~ msgid ""
+#~ "While the marketplace is open, your browser loads plugin icons and "
+#~ "screenshots directly from the catalog hosts, plugin-media.nginxui.com, "
+#~ "the hosts of the plugin packages and GitHub. The description and the "
+#~ "release notes of a plugin can also show images from any host its author "
+#~ "chose."
+#~ msgstr ""
+#~ "開啟市集時，您的瀏覽器會直接從目錄所在的主機、plugin-media.nginxui.com、外"
+#~ "掛安裝套件所在的主機和 GitHub 載入外掛圖示和螢幕截圖。外掛的說明和版本說明"
+#~ "還可能顯示來自作者所選任意主機的圖片。"
+
+#~ msgid ""
+#~ "An administrator allowed the requests the marketplace sends to the "
+#~ "internet."
+#~ msgstr "管理員已允許市集向網際網路送出請求。"
+
+#~ msgid ""
+#~ "This installation contacts the plugin marketplace at plugins.nginxui.com "
+#~ "once a day and when you open the Plugins page, and downloads the DNS-01 "
+#~ "plugin when a certificate needs it and it is missing. It did so before "
+#~ "this notice existed, and nothing changes unless you turn it off. The "
+#~ "requests carry no instance ID or account, but the servers see your public "
+#~ "IP address."
+#~ msgstr ""
+#~ "此實例每天一次以及在您開啟外掛頁面時連線到 plugins.nginxui.com 上的外掛市"
+#~ "集；當憑證需要 DNS-01 外掛而它尚未安裝時，還會下載該外掛。在有這則提示之前"
+#~ "就是如此，除非您將其關閉，否則一切照舊。這些請求不帶實例 ID 或帳號，但伺服"
+#~ "器能看到您的公用 IP 位址。"
+
+#~ msgid ""
+#~ "While the marketplace is open, your browser loads plugin icons and "
+#~ "screenshots directly from the catalog hosts, plugin-media.nginxui.com and "
+#~ "GitHub."
+#~ msgstr ""
+#~ "開啟市集時，您的瀏覽器會直接從目錄所在的主機、plugin-media.nginxui.com 和 "
+#~ "GitHub 載入外掛圖示和螢幕截圖。"
+
+#~ msgid ""
+#~ "They are plain downloads of files over HTTPS (GET requests), or over HTTP "
+#~ "only if you allowed insecure download addresses."
+#~ msgstr ""
+#~ "這些請求只是透過 HTTPS 進行的一般檔案下載（GET 請求）；只有在您允許了不安"
+#~ "全的下載位址時才會使用 HTTP。"
+
+#~ msgid ""
+#~ "Allowed because this installation already used the marketplace before "
+#~ "Nginx UI started asking."
+#~ msgstr "已允許，因為在 Nginx UI 開始詢問之前，此實例就已在使用市集。"
 
 #~ msgid "Keep Latest Backups"
 #~ msgstr "保留最新備份數"

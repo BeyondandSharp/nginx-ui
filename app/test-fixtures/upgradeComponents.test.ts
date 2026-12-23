@@ -5,6 +5,7 @@ import { compileScript, parse } from '@vue/compiler-sfc'
 import { Transpiler } from 'bun'
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
 import { computed, effectScope, nextTick, ref, watch } from 'vue'
+import version from '../src/version.json'
 
 interface UpgradeRequest {
   nodeId: number
@@ -262,7 +263,8 @@ describe('full instance regression', () => {
   test('keeps showing the frontend build version and comparing it with the release', async () => {
     const h = await setupSystem()
     expect(h.state.isAgent.value).toBe(false)
-    expect(h.state.currentVersionLabel.value).toBe('v3.0.9')
+    // The Lite build reports its own version, taken from app/src/version.json.
+    expect(h.state.currentVersionLabel.value).toBe(`v${version.version}`)
     expect(h.state.isLatestVer.value).toBe(false)
     h.scope.stop()
   })

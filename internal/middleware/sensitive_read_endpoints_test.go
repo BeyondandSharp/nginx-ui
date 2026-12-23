@@ -214,19 +214,6 @@ func TestAPIReadServiceTokenRedactsStoredCredentials(t *testing.T) {
 			secretFragments: []string{dnsCredentialSecret},
 		},
 		{
-			name:            "ACME user list",
-			path:            "/api/acme_users",
-			isList:          true,
-			redactedFields:  []string{"eab_key_id", "eab_hmac_key"},
-			secretFragments: []string{eabKeyIDSecret, eabHMACSecret},
-		},
-		{
-			name:            "ACME user detail",
-			path:            "/api/acme_users/" + strconv.FormatUint(state.acmeUserID, 10),
-			redactedFields:  []string{"eab_key_id", "eab_hmac_key"},
-			secretFragments: []string{eabKeyIDSecret, eabHMACSecret},
-		},
-		{
 			name:            "auto backup list",
 			path:            "/api/auto_backup",
 			isList:          true,
@@ -281,19 +268,6 @@ func TestInteractiveAdministratorKeepsStoredCredentialResponses(t *testing.T) {
 			secretFragments: []string{dnsCredentialSecret},
 		},
 		{
-			name:            "ACME user list",
-			path:            "/api/acme_users",
-			isList:          true,
-			expectedFields:  []string{"eab_key_id", "eab_hmac_key"},
-			secretFragments: []string{eabKeyIDSecret, eabHMACSecret},
-		},
-		{
-			name:            "ACME user detail",
-			path:            "/api/acme_users/" + strconv.FormatUint(state.acmeUserID, 10),
-			expectedFields:  []string{"eab_key_id", "eab_hmac_key"},
-			secretFragments: []string{eabKeyIDSecret, eabHMACSecret},
-		},
-		{
 			name:            "auto backup list",
 			path:            "/api/auto_backup",
 			isList:          true,
@@ -321,6 +295,51 @@ func TestInteractiveAdministratorKeepsStoredCredentialResponses(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The EAB credentials of an ACME user are answered as the redaction
+// placeholder to every caller, an interactive administrator included. Only
+// the reveal endpoint, behind a verified secure session, hands them back.
+func TestEveryCallerReadsACMEUserEABCredentialsAsThePlaceholder(t *testing.T) {
+	state := setupSensitiveReadEndpoints(t)
+
+	callers := []struct {
+		name  string
+		token string
+	}{
+		{"api:read", state.serviceToken},
+		{"interactive administrator", state.interactiveToken},
+	}
+	endpoints := []struct {
+		name   string
+		path   string
+		isList bool
+	}{
+		{"list", "/api/acme_users", true},
+		{"detail", "/api/acme_users/" + strconv.FormatUint(state.acmeUserID, 10), false},
+	}
+	for _, caller := range callers {
+		for _, endpoint := range endpoints {
+			t.Run(caller.name+" "+endpoint.name, func(t *testing.T) {
+				recorder := getSensitiveReadEndpoint(t, state.router, endpoint.path, caller.token)
+				item := responseItem(t, recorder, endpoint.isList)
+				require.Equal(t, "ACME account", item["name"])
+				require.Equal(t, appsettings.RedactedSensitiveValue, item["eab_key_id"], recorder.Body.String())
+				require.Equal(t, appsettings.RedactedSensitiveValue, item["eab_hmac_key"], recorder.Body.String())
+				require.NotContains(t, recorder.Body.String(), eabKeyIDSecret)
+				require.NotContains(t, recorder.Body.String(), eabHMACSecret)
+			})
+		}
+	}
+
+	// A service token is refused the reveal when it authenticates, before
+	// any handler or node proxy runs.
+	request := httptest.NewRequest(http.MethodGet, "/api/acme_users/"+strconv.FormatUint(state.acmeUserID, 10)+"/eab", nil)
+	request.Header.Set("Authorization", "Bearer "+state.serviceToken)
+	recorder := httptest.NewRecorder()
+	state.router.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusForbidden, recorder.Code, recorder.Body.String())
+	require.NotContains(t, recorder.Body.String(), eabHMACSecret)
 }
 
 const (
@@ -787,27 +806,36 @@ func TestManagementTokensAndAdministratorsKeepStoredSecrets(t *testing.T) {
 	}
 }
 
-// The site navigation feed streams health check headers, and WebSocket frames
-// cannot be rewritten while the controller relays them, so a read-only token
-// may not open a child node's feed through the controller.
-func TestAPIReadServiceTokenCannotRelayRemoteSiteNavigationFeed(t *testing.T) {
+// The site navigation feed streams health check headers, and the log feed
+// follows a file the caller names, which on the child can be a private key.
+// WebSocket frames cannot be rewritten while the controller relays them, so a
+// read-only token may not open either feed of a child node through the
+// controller.
+func TestAPIReadServiceTokenCannotRelayRemoteSecretFeeds(t *testing.T) {
 	state := setupStoredSecretReadEndpoints(t)
 	router := gin.New()
 	ws := router.Group("/api", middleware.AuthRequiredWS(), middleware.ProxyWs())
-	ws.GET("site_navigation_ws", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	for _, feed := range []string{"site_navigation_ws", "nginx_log"} {
+		ws.GET(feed, func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	}
 
-	recorder := storedSecretRequest(router, "/api/site_navigation_ws", state.readToken, state.nodeID)
-	require.Equal(t, http.StatusForbidden, recorder.Code, recorder.Body.String())
-	body := decodeJSONBody(t, recorder)
-	require.Equal(t, "middleware", body["scope"])
-	require.EqualValues(t, 40301, body["code"])
+	for _, path := range []string{"/api/site_navigation_ws", "/api/nginx_log"} {
+		t.Run(path, func(t *testing.T) {
+			recorder := storedSecretRequest(router, path, state.readToken, state.nodeID)
+			require.Equal(t, http.StatusForbidden, recorder.Code, recorder.Body.String())
+			body := decodeJSONBody(t, recorder)
+			require.Equal(t, "middleware", body["scope"])
+			require.EqualValues(t, 40301, body["code"])
 
-	// The controller's own feed redacts in the handler, so it stays available.
-	recorder = storedSecretRequest(router, "/api/site_navigation_ws", state.readToken, 0)
-	require.Equal(t, http.StatusNoContent, recorder.Code, recorder.Body.String())
+			// The controller's own feed applies the rule in the handler, so
+			// it stays available.
+			recorder = storedSecretRequest(router, path, state.readToken, 0)
+			require.Equal(t, http.StatusNoContent, recorder.Code, recorder.Body.String())
 
-	for _, token := range []string{state.writeToken, state.adminToken} {
-		recorder = storedSecretRequest(router, "/api/site_navigation_ws", token, state.nodeID)
-		require.NotEqual(t, http.StatusForbidden, recorder.Code, recorder.Body.String())
+			for _, token := range []string{state.writeToken, state.adminToken} {
+				recorder = storedSecretRequest(router, path, token, state.nodeID)
+				require.NotEqual(t, http.StatusForbidden, recorder.Code, recorder.Body.String())
+			}
+		})
 	}
 }

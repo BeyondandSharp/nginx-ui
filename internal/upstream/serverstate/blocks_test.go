@@ -158,3 +158,46 @@ func TestParseBlocksReportsDirectivesCommentsAndOffsets(t *testing.T) {
 	assert.True(t, strings.HasPrefix(content[block.Start:], "upstream pool {"))
 	assert.True(t, strings.HasSuffix(content[:block.End], "interval 3; }\n    }"))
 }
+
+func TestParseBlocksIgnoresLuaBlockBodies(t *testing.T) {
+	content := `server {
+    location / {
+        content_by_lua_block {
+            local s = "}"
+            local fake = "upstream evil { server 10.0.0.9:80; }"
+        }
+    }
+}
+
+upstream pool {
+    server 127.0.0.1:8081;
+    balancer_by_lua_block {
+        local s = "}"
+        local fake = "server 10.0.0.1:80;"
+    }
+    server 127.0.0.1:8082;
+}
+`
+	blocks := ParseBlocks(content)
+	require.Len(t, blocks, 1)
+
+	block := blocks[0]
+	assert.Equal(t, "pool", block.Name)
+	assert.Equal(t, []string{"balancer_by_lua_block"}, block.NestedBlocks)
+	require.Len(t, block.Servers, 2)
+	assert.Equal(t, "127.0.0.1:8081", block.Servers[0].Address)
+	assert.Equal(t, "127.0.0.1:8082", block.Servers[1].Address)
+}
+
+func TestParseBlocksReportsDrain(t *testing.T) {
+	content := "upstream a {\n    server 10.0.0.1:80 drain max_fails=2;\n    server 10.0.0.2:80;\n}\n"
+	servers := ParseBlocks(content)[0].Servers
+	assert.True(t, servers[0].Drain())
+	assert.Equal(t, "max_fails=2", servers[0].OtherParams())
+	assert.False(t, servers[1].Drain())
+
+	// Switching the server off and on again leaves the parameter alone.
+	off, _, _ := SetDown(content, "a", "10.0.0.1:80", true)
+	on, _, _ := SetDown(off, "a", "10.0.0.1:80", false)
+	assert.Equal(t, content, on)
+}

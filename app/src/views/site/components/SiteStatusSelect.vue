@@ -4,6 +4,7 @@ import type { MaintenancePayload, SiteStatus } from '@/api/site'
 import { Modal } from 'antdv-next'
 import site from '@/api/site'
 import { configStatusColors, configStatusLabel } from '@/components/ConfigStatusTag'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { ConfigStatus } from '@/constants'
 import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import MaintenanceConfigModal from '@/views/site/components/MaintenanceConfigModal.vue'
@@ -23,6 +24,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   statusChanged: [{ status: SiteStatus }]
 }>()
+
+const { isReadOnly } = useReadOnly()
 
 const { message } = useGlobalApp()
 const [modal, ContextHolder] = Modal.useModal()
@@ -230,7 +233,7 @@ function onMaintenanceModalOpenChange(open: boolean) {
       }"
       :style="selectStyle"
       :options="statusOptions"
-      :disabled
+      :disabled="disabled || isReadOnly"
       @change="onChangeStatus"
     />
   </div>

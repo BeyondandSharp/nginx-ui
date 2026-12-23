@@ -25,12 +25,16 @@ func InitCertificateRouter(r *gin.RouterGroup) {
 	r.GET("certificate/dns_providers", GetDNSProvidersList)
 	r.GET("certificate/dns_provider/:code", GetDNSProvider)
 	r.GET("certificate/challenge_methods", GetChallengeMethods)
+	r.GET("cert_advisories", GetCertAdvisories)
 	o := r.Group("", middleware.RequireSecureSession())
 	{
 		o.POST("certs", AddCert)
 		o.POST("certs/:id", ModifyCert)
 		o.DELETE("certs/:id", RemoveCert)
 		o.POST("certs/:id/auto_renewal", SetCertAutoRenewal)
+		o.POST("certs/:id/advisories/:rule_id/fix", FixCertAdvisory)
+		o.POST("cert_advisories/ignores", AddCertAdvisoryIgnore)
+		o.DELETE("cert_advisories/ignores/:id", RemoveCertAdvisoryIgnore)
 		o.POST("cert_import", ImportExistingCert)
 		o.POST("cert_discover_new", DiscoverNewCerts)
 		o.POST("cert_parse_archive", ParseCertificateArchive)
@@ -55,6 +59,9 @@ func InitCertificateWebSocketRouter(r *gin.RouterGroup) {
 func InitAcmeUserRouter(r *gin.RouterGroup) {
 	r.GET("acme_users", GetAcmeUserList)
 	r.GET("acme_users/:id", GetAcmeUser)
+	// The stored EAB credentials are revealed on the same terms as a node's
+	// secret: to an interactive administrator with a verified secure session.
+	r.GET("acme_users/:id/eab", middleware.RequireInteractiveUser(), middleware.RequireSecureSession(), RevealAcmeUserEAB)
 	o := r.Group("", middleware.RequireSecureSession())
 	{
 		o.POST("acme_users", CreateAcmeUser)

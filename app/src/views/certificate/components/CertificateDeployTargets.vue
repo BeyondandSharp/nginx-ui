@@ -2,7 +2,9 @@
 import type { CertificateDeployTarget } from '@/api/cert_deploy'
 import { CloudUploadOutlined } from '@antdv-next/icons'
 import { deployCertificate, listCertificateDeployTargets } from '@/api/cert_deploy'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { formatDateTime } from '@/lib/helper'
+import { translatePluginText } from '@/plugin/text'
 import { summarizeResults } from '../deployTargets'
 
 // The deploy targets a certificate is pushed to, with the last outcome of
@@ -10,6 +12,8 @@ import { summarizeResults } from '../deployTargets'
 const props = defineProps<{
   certId: number
 }>()
+
+const { isReadOnly } = useReadOnly()
 
 const { message } = useGlobalApp()
 
@@ -75,7 +79,7 @@ defineExpose({ reload: load })
           v-if="targets.length"
           type="primary"
           size="small"
-          :disabled="!hasEnabledTarget"
+          :disabled="isReadOnly || !hasEnabledTarget"
           :loading="deploying"
           @click="handleDeploy"
         >
@@ -100,7 +104,7 @@ defineExpose({ reload: load })
         <AFlex justify="space-between" align="center" wrap="wrap" :gap="8">
           <span class="font-500">
             {{ item.target.name }}
-            <span class="text-gray-500 font-normal">· {{ item.kind_name || item.target.kind }}</span>
+            <span class="text-gray-500 font-normal">· {{ translatePluginText(item.kind_name) || item.target.kind }}</span>
           </span>
           <AFlex :gap="4" align="center">
             <ATag v-if="!item.target.enabled">

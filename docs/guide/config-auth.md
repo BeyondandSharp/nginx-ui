@@ -3,19 +3,23 @@ From v2.0.0-beta.26, you can authorization settings in the `auth` section of the
 
 ## IPWhiteList
 - Type: `string`
-- Example: `10.0.0.1`
+- Example: `10.0.0.1` or `192.168.1.0/24`
 
 ```ini
 [auth]
 IPWhiteList = 10.0.0.1
-IPWhiteList = 10.0.0.2
-IPWhiteList = 2001:0000:130F:0000:0000:09C0:876A:130B
+IPWhiteList = 192.168.1.0/24
+IPWhiteList = 2001:db8:1234::/48
 ```
 
 By default, if you do not set the `IPWhiteList`, all IP addresses are allowed to access the Nginx UI.
 
 Once you set the `IPWhiteList`, only the users from IP addresses in the list and `127.0.0.1` can access the Nginx UI,
 others will receive a `403 Forbidden` error.
+
+Each entry is an IPv4 or IPv6 address or a CIDR network. To limit who can reach
+the sign in page at all, see
+[Restrict access to Nginx UI](./nginx-proxy-example.md#restrict-access-to-nginx-ui).
 
 ## TrustedProxies
 - Type: `string`
@@ -33,7 +37,8 @@ TrustedProxies = 10.0.0.0/8
 reverse proxy. The official Docker image automatically trusts only its bundled
 loopback Nginx proxy. Custom reverse proxies must be listed explicitly, and the
 application must be restarted after changing this setting. Never use
-`0.0.0.0/0` or `::/0`.
+`0.0.0.0/0` or `::/0`. Entries under `TrustedProxies` in the `[server]` section
+count as well.
 
 ## BanThresholdMinutes
 - Type: `int`
@@ -58,11 +63,20 @@ lifetime. Values must be positive; missing, zero, and negative values use the
 
 ## MFARequired
 - Type: `bool`
-- Default: `false`
+- Default: `false`, but new installations save `true`
+- Environment variable: `NGINX_UI_AUTH_MFA_REQUIRED`
 
 Requires TOTP or a usable passkey for every account at its next sign-in.
 Existing sessions remain active. Individual account requirements remain in
 effect when this global setting is disabled.
+
+The install wizard, and a skip installation deployment that creates its
+[predefined user](./env#predefined-user) in an unused database, turn this on
+unless `NGINX_UI_AUTH_MFA_REQUIRED=false` is set or the wizard switch is turned
+off. Writing `MFARequired = false` into a pre-seeded `app.ini` does not opt out,
+because Nginx UI saves every key on its first start; use the environment
+variable. Existing installations keep their value when they upgrade. See
+[MFA policy and recovery](./mfa#new-installations).
 
 ## MFARequiredForSSO
 - Type: `bool`

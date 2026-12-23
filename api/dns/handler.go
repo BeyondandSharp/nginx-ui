@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/0xJacky/Nginx-UI/api"
 	certdns "github.com/0xJacky/Nginx-UI/internal/cert/dns"
 	"github.com/0xJacky/Nginx-UI/internal/cron"
 	dnsService "github.com/0xJacky/Nginx-UI/internal/dns"
@@ -22,13 +23,14 @@ import (
 
 func ListDomains(c *gin.Context) {
 	core := cosy.Core[model.DnsDomain](c).
+		AllowTrash().
 		SetPreloads("DnsCredential").
 		SetFussy("description").
 		GormScope(domainSearchScope(c))
 	if internalmcp.IsReadOnlyServiceTokenRequest(c) {
 		core.SetTransformer(redactDomainCredential)
 	}
-	core.PagingList()
+	api.SortableColumns(core, "domain", "created_at", "updated_at").PagingList()
 }
 
 // redactDomainCredential hides the preloaded provider credential values from
@@ -148,7 +150,7 @@ func UpdateDomain(c *gin.Context) {
 }
 
 func DeleteDomain(c *gin.Context) {
-	cosy.Core[model.DnsDomain](c).Destroy()
+	cosy.Core[model.DnsDomain](c).AllowPermanentDelete().Destroy()
 }
 
 // RecoverDomain restores a domain from the trash. The unique index on domain

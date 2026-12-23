@@ -52,3 +52,70 @@ SSL 证书和密钥的路径替换为 `/path/to/ssl_cert` 和 `/path/to/ssl_cert
 在第二个服务器块中，`location /` 部分包含代理设置，将请求转发到本地端口 `9000`
 。代理设置还包括一些用于正确处理转发请求的标头，如 `Host`、`X-Real-IP`、`X-Forwarded-For`、`X-Forwarded-Proto`、`X-Forwarded-Host`、`Upgrade`
 和 `Connection`。
+
+## 限制对 Nginx UI 的访问
+
+如果不想让陌生人看到登录页，请使用下面的方法，而不是设置一个隐藏路径。路径会留在浏览器历史、日志和书签里，
+Nginx UI 也没有提供这样的设置。
+
+- **只允许自己的网络访问。** 在 [`IPWhiteList`](./config-auth.md#ipwhitelist) 中填写 IP 地址或 CIDR 网段，
+  或者给 Nginx UI 所在的站点应用访问控制列表，由 Nginx 直接拒绝其他客户端。
+- **通过 VPN 访问**，不对外发布这个站点。
+- **要求客户端证书**，适合没有固定地址的用户。没有您的 CA 所签证书的浏览器只会看到 Nginx 的错误页：
+
+```nginx
+server {
+    # ...
+    ssl_client_certificate /etc/nginx/ssl/admin-ca.crt;
+    ssl_verify_client      on;
+}
+```
+
+::: warning 注意
+不要在 Nginx UI 前面加 HTTP Basic 认证。两者都使用 `Authorization` 请求头：Nginx UI 用它发送会话，
+Nginx 会把它当成错误的 Basic 密码并返回 `401`。
+:::
+
+## 访问日志
+
+浏览器无法为 WebSocket 连接设置请求头，因此部分发往 `/api/` 的请求会在查询字符串中携带凭据。默认的 `combined` 格式会把查询字符串写入访问日志。建议为 Nginx UI 站点使用不含查询字符串的日志格式：
+
+```nginx
+# 与 server 块同级
+log_format nginx_ui '$remote_addr - $remote_user [$time_local] '
+                    '"$request_method $uri $server_protocol" '
+                    '$status $body_bytes_sent "-" "$http_user_agent"';
+
+# 在 Nginx UI 的 server 块中
+access_log /var/log/nginx/nginx-ui.access.log nginx_ui;
+```
+
+`$uri` 是不含查询字符串的路径。Referer 也可能包含查询字符串，因此不记录。如果不需要 Nginx UI 的访问日志，可以改用 `access_log off;`。
+
+站点编辑器中内置的“Nginx UI”模板会自动添加这样的日志格式，使用唯一的名称，并写入 Nginx 的默认访问日志。如果复制该站点，请在副本中重命名日志格式。
+
+已有的访问日志如果包含查询字符串，请按机密数据处理，包括其备份以及发送到其他系统的副本。请求失败时，错误日志仍可能记录完整的请求行。
+
+### 官方 Docker 镜像
+
+从 v3.3.1 起，官方 Docker 镜像中的 `conf.d/nginx-ui.conf` 以同样的方式不再把查询字符串写入访问日志。日志仍写入 `/var/log/nginx/access.log`。
+
+如果您在更早的版本中挂载了 `/etc/nginx`，则以您目录中的文件为准：
+
+- 如果它是 v1.4.2 或更高版本自带且未修改过的 `conf.d/nginx-ui.conf`，使用新镜像启动容器时会替换该文件，旧文件以 `.bak.<时间>` 为扩展名保留在同一目录。设置了 `NGINX_UI_PRESERVE_BUNDLED_CONF=true` 时不会替换。
+- 如果修改过该文件，它会保持不变。除非您已自行设置该站点的访问日志，否则它会继续记录查询字符串。
+
+要确认是否已更新，请在 `conf.d/nginx-ui.conf` 中查找 `nginx_ui_docker`。如果没有，且 server 块中没有自己的 `access_log`，请自行添加日志格式，然后测试并重载 Nginx：
+
+```nginx
+# 在 server 块上方
+log_format nginx_ui_docker '$remote_addr - $remote_user [$time_local] '
+                           '"$request_method $uri $server_protocol" '
+                           '$status $body_bytes_sent "-" '
+                           '"$http_user_agent" "$http_x_forwarded_for"';
+
+# 在 server 块中
+access_log /var/log/nginx/access.log nginx_ui_docker;
+```
+
+新文件会为该站点单独设置日志。如果您的 `nginx.conf` 关闭了访问日志、将其写入其他位置或使用了其他格式，请在 server 块中设置，并使用不含查询字符串的格式。此后该文件视为已修改，不会再被替换。如果复制该文件用于其他站点，请在副本中重命名日志格式，因为 Nginx 不允许两个同名的格式。

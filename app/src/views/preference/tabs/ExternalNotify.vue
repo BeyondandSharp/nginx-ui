@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import type { ExternalNotify } from '@/api/external_notify'
 import { StdCurd } from '@uozi-admin/curd'
+import { message } from 'antdv-next'
 import externalNotify, { createExternalNotify, testMessage } from '@/api/external_notify'
+import { useReadOnly } from '@/composables/useReadOnly'
 import columns from '../components/ExternalNotify/columns'
 import { loadPluginChannels, sanitizeConfig } from '../components/ExternalNotify/pluginChannels'
 
-const { message } = App.useApp()
+const { curdProps } = useReadOnly()
+
 const table = useTemplateRef('table')
 
 const loadingStates = ref<Record<number, boolean>>({})
@@ -75,6 +78,7 @@ async function handleCopy(record: ExternalNotify) {
 
 <template>
   <StdCurd
+    v-bind="curdProps"
     ref="table"
     hide-title
     :columns="columns"

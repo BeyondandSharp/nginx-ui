@@ -71,7 +71,9 @@ var sensitiveRoutes = map[string]routeRedaction{
 	"POST /api/llm/models":                 redactRequest,
 	"POST /api/host/setup/keypair":         redactResponse,
 
-	// Certificates: key material is accepted on write and returned on read.
+	// Certificates: key material is accepted on write and returned on read. The
+	// list and the detail also hold challenge options, whose names a plugin picks.
+	"GET /api/certs":                 redactResponse,
 	"GET /api/certs/:id":             redactResponse,
 	"POST /api/certs":                redactBoth,
 	"POST /api/certs/:id":            redactBoth,
@@ -81,6 +83,15 @@ var sensitiveRoutes = map[string]routeRedaction{
 	"PUT /api/cert_sync":             redactBoth,
 	"POST /api/self_signed_cert":     redactResponse,
 	"POST /api/self_signed_cert/:id": redactResponse,
+	// These accept or answer the certificate record with the same options.
+	"POST /api/auto_cert/:name":        redactBoth,
+	"POST /api/certs/:id/auto_renewal": redactResponse,
+	"POST /api/cert_recommendation":    redactResponse,
+
+	// Site alerts stored by an earlier version can hold the full URL of a
+	// monitor, including its query and user information.
+	"GET /api/notifications":     redactResponse,
+	"GET /api/notifications/:id": redactResponse,
 
 	// DNS provider credentials.
 	"GET /api/dns_credentials":      redactResponse,
@@ -92,13 +103,15 @@ var sensitiveRoutes = map[string]routeRedaction{
 	"GET /api/dns/domains":     redactResponse,
 	"GET /api/dns/domains/:id": redactResponse,
 
-	// ACME accounts carry the EAB HMAC key.
+	// ACME accounts carry the EAB HMAC key. Reads answer it as the redaction
+	// placeholder; the reveal answers it in full.
 	"GET /api/acme_users":               redactResponse,
 	"GET /api/acme_users/:id":           redactResponse,
 	"POST /api/acme_users":              redactBoth,
 	"POST /api/acme_users/:id":          redactBoth,
 	"PATCH /api/acme_users/:id":         redactResponse,
 	"POST /api/acme_users/:id/register": redactResponse,
+	"GET /api/acme_users/:id/eab":       redactResponse,
 
 	// External notifier configs hold bot tokens, webhook secrets and passwords.
 	"GET /api/external_notifies":       redactResponse,
@@ -107,6 +120,10 @@ var sensitiveRoutes = map[string]routeRedaction{
 	"POST /api/external_notifies/:id":  redactBoth,
 	"PATCH /api/external_notifies/:id": redactResponse,
 	"POST /api/external_notifies/test": redactRequest,
+
+	// Basic auth passwords, which are only ever sent in a request.
+	"POST /api/basic_auth_files/:id/users":          redactRequest,
+	"PUT /api/basic_auth_files/:id/users/:username": redactRequest,
 
 	// Backups: S3 keys, the backup archive and its decryption token.
 	"GET /api/auto_backup":               redactResponse,
@@ -156,12 +173,18 @@ var sensitiveRoutes = map[string]routeRedaction{
 	// request headers (often Authorization), the probe request body and URLs
 	// that may embed credentials. The web UI reads them back in full to edit
 	// them, and the site list returns all but the plugin form values; node to
-	// node sync sends the same payload to every node.
+	// node sync sends the same payload to every node. The answer to a test names
+	// the URL that failed.
 	"GET /api/site_navigation":                        redactResponse,
 	"GET /api/site_navigation/health_check/:id":       redactResponse,
 	"POST /api/site_navigation/health_check/:id":      redactRequest,
 	"PUT /api/site_navigation/health_check/sync":      redactRequest,
-	"POST /api/site_navigation/test_health_check/:id": redactRequest,
+	"POST /api/site_navigation/monitors":              redactBoth,
+	"POST /api/site_navigation/test_health_check/:id": redactBoth,
+
+	// The same form values, for the check of an upstream server.
+	"GET /api/upstream/socket/:socket": redactResponse,
+	"PUT /api/upstream/socket/:socket": redactRequest,
 }
 
 // SensitiveRoutes lists the "METHOD /route/template" keys whose bodies are

@@ -1,14 +1,19 @@
 package middleware
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/0xJacky/Nginx-UI/internal/cert"
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
+	"github.com/0xJacky/Nginx-UI/internal/nginx_log/utils"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
+	"github.com/0xJacky/Nginx-UI/internal/template"
 	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/gin-gonic/gin"
 )
@@ -25,15 +30,24 @@ var errProxyRedactionShape = errors.New("response shape is invalid")
 // handler applies, keeping the response shape and replacing values with the
 // shared placeholder.
 var readOnlyServiceTokenProxyRedactions = map[string]proxyJSONRedactor{
-	"/api/certs/:id":                        redactJSONString("ssl_certificate_key"),
+	"/api/certs":                            redactJSONListItems(redactJSONChallengeConfig),
+	"/api/certs/:id":                        redactJSONCertificate,
 	"/api/config":                           refuseJSONPrivateKeyFile,
 	"/api/config_histories":                 redactJSONListItems(redactJSONPrivateKeyBackup),
 	"/api/dns/domains":                      redactJSONListItems(redactJSONDomainCredential),
 	"/api/dns/domains/:id":                  redactJSONDomainCredential,
 	"/api/external_notifies":                redactJSONListItems(redactJSONValues("config")),
 	"/api/external_notifies/:id":            redactJSONValues("config"),
+	"/api/notifications":                    redactJSONListItems(redactJSONNotification),
+	"/api/notifications/:id":                redactJSONNotification,
 	"/api/site_navigation":                  redactJSONListItems(redactJSONHealthCheck),
 	"/api/site_navigation/health_check/:id": redactJSONHealthCheck,
+	"/api/sites/:name":                      refuseJSONSecretConfig,
+	"/api/snippets":                         redactJSONListItems(redactJSONSecretSnippetHeader),
+	snippetProxyRoute:                       refuseJSONPrivateKey,
+	"/api/streams/:name":                    refuseJSONSecretConfig,
+	templateBlockProxyRoute:                 onlySnippetTemplates(refuseJSONPrivateKey),
+	"/api/templates/blocks":                 redactJSONListItems(onlySnippetTemplates(redactJSONSecretSnippetHeader)),
 }
 
 // A file can be secret on a child node only because the child's own
@@ -47,10 +61,81 @@ var readOnlyServiceTokenProxyRedactions = map[string]proxyJSONRedactor{
 // A child that does not answer predates this exchange and has applied nothing,
 // so the controller cannot tell its secret files from the others. It then
 // withholds every file instead, with the redaction listed here: a refused file
-// read and history entries without content.
+// read and history entries without content. Site, stream and snippet reads and
+// templates rendered from a snippet return a file of the child as well, so they
+// are refused like a file read. Lists name every snippet, but without what they
+// read from its header.
 var readOnlyServiceTokenUnconfirmedProxyRedactions = map[string]proxyJSONRedactor{
 	"/api/config":           refuseJSONUnconfirmedFile,
 	"/api/config_histories": redactJSONListItems(redactJSONBackupContent),
+	"/api/sites/:name":      refuseJSONUnconfirmedFile,
+	"/api/snippets":         redactJSONListItems(redactJSONSnippetHeader),
+	snippetProxyRoute:       refuseJSONUnconfirmedFile,
+	"/api/streams/:name":    refuseJSONUnconfirmedFile,
+	templateBlockProxyRoute: onlySnippetTemplates(refuseJSONUnconfirmedFile),
+	"/api/templates/blocks": redactJSONListItems(onlySnippetTemplates(redactJSONSnippetHeader)),
+}
+
+// templateBlockProxyRoute renders a template that is built in, comes from a
+// plugin or, when the request asks for it, is a snippet of the node.
+const templateBlockProxyRoute = "/api/templates/block/:name"
+
+// snippetProxyRoute returns one snippet of the node.
+const snippetProxyRoute = "/api/snippets/:file"
+
+// refusesUnconfirmedSnippet reports whether a child's answer to a read-only
+// service token opened one of its snippets, so that it is refused when the
+// child does not confirm. Errors count as well, since they can quote the header
+// or the content that does not parse. Only a refused credential and a rate
+// limit are relayed as they are; a gateway error in front of the child cannot
+// be told from an error of its handler.
+func refusesUnconfirmedSnippet(route string, request *http.Request, upstreamStatus int) bool {
+	switch upstreamStatus {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
+		return false
+	}
+	return route == snippetProxyRoute ||
+		route == templateBlockProxyRoute && proxyRequestRendersSnippet(request)
+}
+
+// proxyRequestRendersSnippet reports whether a relayed template request asks
+// for a snippet. Like proxyRequestSearches it assumes so without a request.
+func proxyRequestRendersSnippet(request *http.Request) bool {
+	if request == nil || request.URL == nil {
+		return true
+	}
+	return slices.Contains(request.URL.Query()["origin"], template.OriginCustom)
+}
+
+// readOnlyServiceTokenSearchedLists are the lists whose search parameter also
+// matches file content. The controller asks the child to leave out the
+// content of its secret files, as for the routes above. A child that does not
+// confirm may have matched it, so the controller refuses a searched list from
+// it. A list without a search matches no content and is relayed as it is.
+var readOnlyServiceTokenSearchedLists = map[string]struct{}{
+	"/api/configs": {},
+	"/api/sites":   {},
+	"/api/streams": {},
+}
+
+// childClassifiesSecretFiles reports whether the controller asks the child
+// to withhold its own secret files on route.
+func childClassifiesSecretFiles(route string) bool {
+	_, reads := readOnlyServiceTokenUnconfirmedProxyRedactions[route]
+	_, searches := readOnlyServiceTokenSearchedLists[route]
+	return reads || searches
+}
+
+// proxyRequestSearches reports whether a relayed request carries a search. A
+// response without its request cannot show that it does not, so it counts as
+// searched.
+func proxyRequestSearches(request *http.Request) bool {
+	if request == nil || request.URL == nil {
+		return true
+	}
+	return slices.ContainsFunc(request.URL.Query()["search"], func(value string) bool {
+		return value != ""
+	})
 }
 
 // proxyReadOnlyServiceTokenQuery marks a request relayed for a read-only
@@ -87,7 +172,7 @@ func WithholdSecretFiles(c *gin.Context) bool {
 func setProxyReadOnlyServiceToken(request *http.Request, route string, readOnly bool) {
 	values := request.URL.Query()
 	values.Del(proxyReadOnlyServiceTokenQuery)
-	if _, classifiedByChild := readOnlyServiceTokenUnconfirmedProxyRedactions[route]; readOnly && classifiedByChild {
+	if readOnly && childClassifiesSecretFiles(route) {
 		values.Set(proxyReadOnlyServiceTokenQuery, "true")
 	}
 	request.URL.RawQuery = values.Encode()
@@ -104,8 +189,8 @@ func takeSecretFilesWithheld(response *http.Response) bool {
 // relayChildSecretFileRefusal keeps the 403 a child returns when it refuses a
 // secret file to a relayed read-only caller, which the proxy would otherwise
 // turn into a 503. It applies only to a refusal the child confirmed. The 403
-// reaches only read-only service tokens, the only callers this runs for, never
-// the web UI's login token, so it cannot sign the web UI out.
+// reaches only read-only service tokens and read-only users. It carries a cosy
+// error, on which the web UI does not sign out.
 func relayChildSecretFileRefusal(response *http.Response, route string, upstreamStatus int, childWithheld bool) {
 	if _, classifiedByChild := readOnlyServiceTokenUnconfirmedProxyRedactions[route]; !classifiedByChild ||
 		!childWithheld || upstreamStatus != http.StatusForbidden {
@@ -116,11 +201,17 @@ func relayChildSecretFileRefusal(response *http.Response, route string, upstream
 	response.Header.Del(proxyUpstreamStatusHeader)
 }
 
-// readOnlyServiceTokenRefusedProxyWebSockets lists child node feeds that stream
-// stored secrets. WebSocket frames are relayed without being decoded, so the
-// controller cannot redact them and refuses to relay them for read-only tokens.
-// The controller's own feeds redact in their handlers and stay available.
+// readOnlyServiceTokenRefusedProxyWebSockets lists child node feeds that can
+// stream stored secrets. WebSocket frames are relayed without being decoded,
+// so the controller cannot redact them and refuses to relay them for read-only
+// tokens. The controller's own feeds redact in their handlers and stay
+// available.
+//
+// The log feed follows a file the caller names. Only the child can tell which
+// of its files are secret, and a child that predates the rule follows any of
+// them, so the feed is refused rather than relayed.
 var readOnlyServiceTokenRefusedProxyWebSockets = map[string]struct{}{
+	"/api/nginx_log":          {},
 	"/api/site_navigation_ws": {},
 }
 
@@ -179,13 +270,35 @@ func redactJSONValues(path ...string) proxyJSONRedactor {
 	}
 }
 
-func redactJSONString(field string) proxyJSONRedactor {
-	return func(payload map[string]any) error {
-		if value, ok := payload[field].(string); ok && value != "" {
-			payload[field] = settings.RedactedSensitiveValue
+// redactJSONCertificate leaves a relayed certificate as the local handler
+// answers it: the certificates of the certificate file, a placeholder for the
+// private key and masked challenge options. The controller judges the content
+// itself, so this works with every version of the child. No other field should
+// hold a private key; an answer that shows a PEM private key in one is refused.
+func redactJSONCertificate(payload map[string]any) error {
+	if value := payload["ssl_certificate"]; value != nil {
+		content, ok := value.(string)
+		if !ok {
+			return errProxyRedactionShape
 		}
-		return nil
+		payload["ssl_certificate"] = cert.CertificatesOnly(content)
 	}
+	if value := payload["ssl_certificate_key"]; value != nil && value != "" {
+		payload["ssl_certificate_key"] = settings.RedactedSensitiveValue
+	}
+	if err := redactJSONChallengeConfig(payload); err != nil {
+		return err
+	}
+	return refuseJSONPrivateKey(payload)
+}
+
+func redactJSONChallengeConfig(payload map[string]any) error {
+	options, err := jsonObjectAt(payload, "challenge_config")
+	if err != nil || options == nil {
+		return err
+	}
+	payload["challenge_config"] = cert.MaskChallengeConfig(options)
+	return nil
 }
 
 func redactJSONDomainCredential(payload map[string]any) error {
@@ -198,25 +311,58 @@ func redactJSONDomainCredential(payload map[string]any) error {
 	return nil
 }
 
+// redactJSONNotification mirrors the local notification redaction. Details that
+// are no object hold no URL of a site alert.
+func redactJSONNotification(payload map[string]any) error {
+	if details, ok := payload["details"].(map[string]any); ok {
+		internalmcp.RedactNotificationDetails(details)
+	}
+	return nil
+}
+
 // redactJSONHealthCheck mirrors the local health check redaction for
-// read-only tokens: header values, the request body and credentials embedded
-// in the probe and click URLs. The form values of a plugin probe kind are
-// hidden from every service token by serviceTokenProxyRedactions.
+// read-only tokens: header values, the request body, and credentials embedded
+// in the URL of a monitor, in the probe, click and favicon URLs, in the request
+// path, and in the title and the error that quote one of them. The form values
+// of a plugin probe kind are hidden from every service token by
+// serviceTokenProxyRedactions.
 func redactJSONHealthCheck(payload map[string]any) error {
 	if err := redactJSONValues("health_check_config", "headers")(payload); err != nil {
 		return err
 	}
 	healthCheck, err := jsonObjectAt(payload, "health_check_config")
-	if err != nil || healthCheck == nil {
+	if err != nil {
 		return err
+	}
+	displayURL, _ := payload["display_url"].(string)
+	targetURL, _ := healthCheck["target_url"].(string)
+	if text, ok := payload["error"].(string); ok {
+		payload["error"] = internalmcp.RedactURLsInText(text, displayURL, targetURL)
+	}
+	if favicon, ok := payload["favicon_url"].(string); ok {
+		payload["favicon_url"] = internalmcp.RedactURLCredentials(favicon)
+	}
+	if external, _ := payload["external"].(bool); external {
+		if title, ok := payload["title"].(string); ok {
+			payload["title"] = internalmcp.RedactURLsInText(title, displayURL, targetURL)
+		}
+		if displayURL != "" {
+			payload["display_url"] = internalmcp.RedactURLCredentials(displayURL)
+		}
+	}
+	if healthCheck == nil {
+		return nil
 	}
 	if body, ok := healthCheck["body"].(string); ok && body != "" {
 		healthCheck["body"] = settings.RedactedSensitiveValue
 	}
 	for _, field := range []string{"target_url", "click_url"} {
 		if rawURL, ok := healthCheck[field].(string); ok {
-			healthCheck[field] = internalmcp.RedactURLCredentials(rawURL)
+			healthCheck[field] = internalmcp.RedactURLCredentials(strings.TrimSpace(rawURL))
 		}
+	}
+	if path, ok := healthCheck["path"].(string); ok {
+		healthCheck["path"] = internalmcp.RedactRequestPath(path)
 	}
 	return nil
 }
@@ -225,10 +371,13 @@ func redactJSONHealthCheck(payload map[string]any) error {
 // references a child's own configuration makes are not visible here, so files
 // that are secret only because a directive names them depend on the child
 // applying the rule itself.
+//
+// A file with the name of a log is withheld too, as the local handlers do. A
+// child that predates that rule confirms only the older one.
 func jsonSecretFile(payload map[string]any) bool {
 	path, _ := payload["filepath"].(string)
 	content, _ := payload["content"].(string)
-	return config.IsSecretFileContent(path, []byte(content))
+	return utils.HasLogFileName(path) || config.IsSecretFileContent(path, []byte(content))
 }
 
 func redactJSONPrivateKeyBackup(payload map[string]any) error {
@@ -241,6 +390,74 @@ func redactJSONPrivateKeyBackup(payload map[string]any) error {
 func refuseJSONPrivateKeyFile(payload map[string]any) error {
 	if jsonSecretFile(payload) {
 		return config.ErrSecretFileHiddenFromReadOnly
+	}
+	return nil
+}
+
+// refuseJSONSecretConfig refuses a relayed site or stream whose path or
+// configuration text marks it as secret. Like jsonSecretFile it does not see
+// the references the child's own configuration makes.
+func refuseJSONSecretConfig(payload map[string]any) error {
+	path, _ := payload["filepath"].(string)
+	content, _ := payload["config"].(string)
+	if utils.HasLogFileName(path) || config.IsSecretFileContent(path, []byte(content)) {
+		return config.ErrSecretFileHiddenFromReadOnly
+	}
+	return nil
+}
+
+// jsonHoldsPrivateKey judges a relayed answer by everything it shows. A
+// rendered snippet, for one, is spread over several fields, and its header is
+// part of the file as well.
+func jsonHoldsPrivateKey(payload map[string]any) (bool, error) {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return false, err
+	}
+	return config.IsSecretFileContent("", encoded), nil
+}
+
+func refuseJSONPrivateKey(payload map[string]any) error {
+	secret, err := jsonHoldsPrivateKey(payload)
+	if err != nil {
+		return err
+	}
+	if secret {
+		return config.ErrSecretFileHiddenFromReadOnly
+	}
+	return nil
+}
+
+// onlySnippetTemplates applies redact to the templates that are a snippet of
+// the child. Built-in and plugin templates are no file of its configuration.
+func onlySnippetTemplates(redact proxyJSONRedactor) proxyJSONRedactor {
+	return func(payload map[string]any) error {
+		if payload["origin"] != template.OriginCustom {
+			return nil
+		}
+		return redact(payload)
+	}
+}
+
+func redactJSONSecretSnippetHeader(payload map[string]any) error {
+	secret, err := jsonHoldsPrivateKey(payload)
+	if err != nil || !secret {
+		return err
+	}
+	return redactJSONSnippetHeader(payload)
+}
+
+// redactJSONSnippetHeader leaves a listed snippet as the local lists show one
+// the caller may not read: under its file name, without its header.
+func redactJSONSnippetHeader(payload map[string]any) error {
+	file, ok := payload["file"].(string)
+	if !ok {
+		file, _ = payload["filename"].(string)
+	}
+	payload["name"] = strings.TrimSuffix(file, ".conf")
+	payload["author"] = ""
+	for _, field := range []string{"name_i18n", "description", "variables"} {
+		payload[field] = map[string]any{}
 	}
 	return nil
 }

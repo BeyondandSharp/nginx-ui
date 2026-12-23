@@ -3,15 +3,22 @@ package nginx
 import (
 	"bufio"
 	"fmt"
-	"github.com/tufanbarisyildirim/gonginx/dumper"
-	"github.com/tufanbarisyildirim/gonginx/parser"
 	"strings"
+
+	"github.com/0xJacky/Nginx-UI/internal/ngxconf/dumper"
+	"github.com/0xJacky/Nginx-UI/internal/ngxconf/parser"
 )
 
 func buildComments(orig string, indent int) (content string) {
 	scanner := bufio.NewScanner(strings.NewReader(orig))
+	prefix := strings.Repeat("\t", indent)
 	for scanner.Scan() {
-		content += strings.Repeat("\t", indent) + "# " + strings.TrimSpace(scanner.Text()) + "\n"
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			content += prefix + "#\n"
+		} else {
+			content += prefix + "# " + line + "\n"
+		}
 	}
 	content = strings.TrimLeft(content, "\n")
 	return
@@ -23,49 +30,32 @@ func wrapRootBlock(name, content string) string {
 		return fmt.Sprintf("%s {\n}\n", name)
 	}
 
-	var builder strings.Builder
-	builder.WriteString(name)
-	builder.WriteString(" {\n")
-
-	scanner := bufio.NewScanner(strings.NewReader(strings.TrimRight(content, "\n")))
-	for scanner.Scan() {
-		line := scanner.Text()
-		if line == "" {
-			builder.WriteByte('\n')
-			continue
-		}
-		builder.WriteByte('\t')
-		builder.WriteString(line)
-		builder.WriteByte('\n')
-	}
-
-	builder.WriteString("}\n")
-	return builder.String()
+	return fmt.Sprintf("%s {\n%s\n}\n", name, strings.TrimRight(content, "\n"))
 }
 
+// BuildConfig writes the config back. The dumper indents the result, so the
+// bodies are inserted as they are: indenting them here would also change the
+// lines of a quoted parameter that spans more than one line.
 func (c *NgxConfig) BuildConfig() (content string, err error) {
 	// Custom
 	if c.Custom != "" {
-		content += c.Custom
-		content += "\n\n"
+		content += strings.TrimRight(c.Custom, "\n") + "\n"
 	}
 
 	// Upstreams
 	for _, u := range c.Upstreams {
-
 		upstream := ""
 		for _, directive := range u.Directives {
-			// Scope the comment to a single directive. Hoisting it out of the
-			// loop would re-emit the previous directive's comment on every
-			// following directive that has none.
-			var comments string
-			if directive.Comments != "" {
-				comments = buildComments(directive.Comments, 1)
-			}
-			upstream += fmt.Sprintf("%s\t%s;\n", comments, directive.Orig())
+			upstream += buildDirective(directive)
 		}
-		comments := buildComments(u.Comments, 1)
-		content += fmt.Sprintf("upstream %s {\n%s%s}\n\n", u.Name, comments, upstream)
+		if u.TrailingComments != "" {
+			upstream += buildComments(u.TrailingComments, 1)
+		}
+		var comments string
+		if u.Comments != "" {
+			comments = buildComments(u.Comments, 0)
+		}
+		content += fmt.Sprintf("%supstream %s {\n%s}\n\n", comments, u.Name, upstream)
 	}
 
 	// Servers
@@ -74,16 +64,9 @@ func (c *NgxConfig) BuildConfig() (content string, err error) {
 
 		// directives
 		for _, directive := range s.Directives {
-			var comments string
-			if directive.Comments != "" {
-				comments = buildComments(directive.Comments, 1)
-			}
-			if directive.Raw != "" {
-				server += comments + indentRawDirective(directive.Raw, 1) + "\n"
-				continue
-			}
-			if directive.Params != "" {
-				server += fmt.Sprintf("%s\t%s;\n", comments, directive.Orig())
+			// A directive without a value is a field that is not filled in.
+			if directive.Raw != "" || directive.Params != "" {
+				server += buildDirective(directive)
 			}
 		}
 
@@ -94,34 +77,42 @@ func (c *NgxConfig) BuildConfig() (content string, err error) {
 		// locations
 		locations := ""
 		for _, location := range s.Locations {
-			locationContent := ""
-			scanner := bufio.NewScanner(strings.NewReader(location.Content))
-			for scanner.Scan() {
-				locationContent += "\t\t" + scanner.Text() + "\n"
-			}
 			var comments string
 			if location.Comments != "" {
 				comments = buildComments(location.Comments, 1)
 			}
-			locations += fmt.Sprintf("%s\tlocation %s {\n%s\t}\n\n", comments, location.Path, locationContent)
+			locations += fmt.Sprintf("%s\tlocation %s {\n%s\n\t}\n\n", comments, location.Path, location.Content)
 		}
 
 		server += locations
 
+		if s.TrailingComments != "" {
+			server += buildComments(s.TrailingComments, 1)
+		}
+
 		var comments string
 		if s.Comments != "" {
-			comments = buildComments(s.Comments, 0) + "\n"
+			comments = buildComments(s.Comments, 0)
 		}
 
 		content += fmt.Sprintf("%sserver {\n%s}\n\n", comments, server)
 	}
 
-	if c.RootBlock != "" {
-		content = wrapRootBlock(c.RootBlock, content)
+	if c.TrailingComments != "" {
+		content += buildComments(c.TrailingComments, 0)
 	}
 
-	p := parser.NewStringParser(content, parser.WithSkipValidDirectivesErr())
-	cfg, err := p.Parse()
+	if c.RootBlock != "" {
+		content = wrapRootBlock(c.RootBlock, content)
+		if c.RootBlockComments != "" {
+			content = buildComments(c.RootBlockComments, 0) + content
+		}
+		if c.OuterTrailingComments != "" {
+			content += buildComments(c.OuterTrailingComments, 0)
+		}
+	}
+
+	cfg, err := parser.ParseString(content)
 	if err != nil {
 		return
 	}
@@ -130,18 +121,32 @@ func (c *NgxConfig) BuildConfig() (content string, err error) {
 	return
 }
 
-func indentRawDirective(raw string, indent int) string {
-	indentation := strings.Repeat("\t", indent)
-	var builder strings.Builder
-
-	// Use strings.Split rather than bufio.Scanner: the latter caps a single line
-	// at MaxScanTokenSize (64 KiB) and would silently drop content for very long
-	// embedded blocks (e.g. lua blocks with long single lines).
-	for _, line := range strings.Split(strings.TrimRight(raw, "\n"), "\n") {
-		builder.WriteString(indentation)
-		builder.WriteString(line)
-		builder.WriteByte('\n')
+// buildDirective writes a directive of a server or an upstream with its
+// comments.
+func buildDirective(d *NgxDirective) string {
+	var comments string
+	if d.Comments != "" {
+		comments = buildComments(d.Comments, 1)
 	}
+	if d.Raw != "" {
+		return comments + d.Raw + "\n"
+	}
+	// Not trimmed: the last argument may end in an escaped space.
+	text := d.Orig()
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+	if !isCompleteStatement(text) {
+		// On its own line, because the text may end in a comment.
+		text += "\n;"
+	}
+	return comments + text + "\n"
+}
 
-	return strings.TrimRight(builder.String(), "\n")
+// isCompleteStatement reports whether text needs no ";" after it. That is the
+// case for a block directive, and for text typed into the editor that ends its
+// last statement itself or holds several blocks.
+func isCompleteStatement(text string) bool {
+	_, err := parser.ParseString(text)
+	return err == nil
 }

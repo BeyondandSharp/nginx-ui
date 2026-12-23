@@ -88,7 +88,8 @@ location ~* \.(?:css|js|png|jpe?g|gif|svg|webp)$ {
   `# Nginx UI Custom Start` and `# Nginx UI Custom End` is rendered the same
   way and added to the server's custom directives.
 - The template data is every variable under its key, plus `HTTPPORT` and
-  `HTTP01PORT`, the ports Nginx UI listens on.
+  `HTTP01PORT`, the ports Nginx UI listens on, `ACCESSLOG`, the default access
+  log of Nginx, and `UNIQUEID`, which differs each time the template is rendered.
 
 ::: v-pre
 Templates may use `{{.name}}`, `if`, `else` and `with`, and the functions
@@ -129,7 +130,10 @@ refuses a package with a file that does not parse.
 While the plugin is enabled, its entries join the translations Nginx UI
 serves for that language, so text the plugin shows through the gettext of
 Nginx UI (its browser bundle, the names in its templates) is translated
-without further work. A plugin cannot change a translation of Nginx UI
+without further work. Capability entry names, such as a notify channel or a
+probe kind, and the `display_name` and `help_text` of their configuration
+form fields are English source strings translated the same way.
+A plugin cannot change a translation of Nginx UI
 itself: when Nginx UI already translates a text, its translation wins. When
 several plugins translate the same text, the plugin with the lowest id wins.
 

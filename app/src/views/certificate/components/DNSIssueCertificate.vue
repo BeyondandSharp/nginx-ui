@@ -3,9 +3,11 @@ import type { SelectProps } from 'antdv-next'
 import type { Ref } from 'vue'
 import type { AutoCertOptions } from '@/api/auto_cert'
 import type { SelfSignedCertPayload } from '@/api/cert'
+import { message } from 'antdv-next'
 import cert from '@/api/cert'
 import AutoCertForm from '@/components/AutoCertForm'
 import StringListInput from '@/components/StringListInput'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { DefaultAutoCertKeyType, PrivateKeyTypeEnum } from '@/constants'
 import ObtainCertLive from '@/views/site/site_edit/components/Cert/ObtainCertLive.vue'
 import SelfSignedCertFields from './SelfSignedCertFields.vue'
@@ -14,7 +16,7 @@ const emit = defineEmits<{
   issued: [void]
 }>()
 
-const { message } = App.useApp()
+const { isReadOnly } = useReadOnly()
 
 type CertType = 'wildcard' | 'custom' | 'self_signed'
 
@@ -244,7 +246,7 @@ async function submitSelfSigned() {
           <div class="mt-4 flex justify-end">
             <AButton
               type="primary"
-              :disabled="refAutoCertForm?.dns01Blocked"
+              :disabled="isReadOnly || refAutoCertForm?.dns01Blocked"
               @click="issueCert"
             >
               {{ $gettext('Next') }}

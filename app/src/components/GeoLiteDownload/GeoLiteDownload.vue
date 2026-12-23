@@ -2,12 +2,9 @@
 import type { Ref } from 'vue'
 import { CheckCircleOutlined, DownloadOutlined, InfoCircleOutlined } from '@antdv-next/icons'
 import geolite from '@/api/geolite'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { formatDateTime } from '@/lib/helper'
-import { useWebSocket } from '@/lib/websocket'
-
-interface Emits {
-  (e: 'downloadComplete'): void
-}
+import { openSecureWebSocket } from '@/lib/websocket'
 
 const props = withDefaults(defineProps<{
   hideRedownload?: boolean
@@ -16,6 +13,12 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<Emits>()
+
+const { isReadOnly } = useReadOnly()
+
+interface Emits {
+  (e: 'downloadComplete'): void
+}
 
 // GeoLite database state
 const geoLiteStatus = ref({
@@ -55,14 +58,23 @@ async function checkGeoLiteStatus() {
 }
 
 // Download GeoLite database
-function downloadGeoLiteDB() {
+async function downloadGeoLiteDB() {
   downloading.value = true
   downloadStatus.value = 'active'
   downloadProgress.value = 0
   downloadMessage.value = $gettext('Starting download...')
 
-  const { ws } = useWebSocket('/api/geolite/download', false)
-  const socket = ws.value!
+  let socket: WebSocket
+  try {
+    const { ws } = await openSecureWebSocket('/api/geolite/download', '')
+    socket = ws.value!
+  }
+  catch {
+    downloading.value = false
+    downloadStatus.value = 'exception'
+    downloadMessage.value = $gettext('Download failed')
+    return
+  }
 
   let isFailed = false
   let currentPhase = 'download' // 'download' or 'decompress'
@@ -190,7 +202,7 @@ defineExpose({
           v-if="!geoLiteStatus.exists"
           type="primary"
           :loading="geoLiteLoading"
-          :disabled="downloading"
+          :disabled="isReadOnly || downloading"
           @click="downloadGeoLiteDB"
         >
           <DownloadOutlined />
@@ -199,7 +211,7 @@ defineExpose({
         <AButton
           v-else-if="!props.hideRedownload"
           :loading="geoLiteLoading"
-          :disabled="downloading"
+          :disabled="isReadOnly || downloading"
           @click="downloadGeoLiteDB"
         >
           <DownloadOutlined />

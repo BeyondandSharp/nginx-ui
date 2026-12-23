@@ -2,15 +2,17 @@ import type { RouteRecordRaw } from 'vue-router'
 import type { PluginInfo, PluginManifest, PluginManifestI18n, WebappEntry, WebappEntryPage } from '@/api/plugin'
 import pluginApi from '@/api/plugin'
 import gettext from '@/gettext'
+import { useUserStore } from '@/pinia/moudule/user'
 import router, { NOT_FOUND_ROUTE_NAME } from '@/routes'
 import { createBundleSource } from './bundles'
 import { injectScript, scriptQueue, withVersion } from './chunks'
 import { isLoopbackUrl } from './loopback'
 import { createRegistry } from './registry'
 import { removePluginRoutes, trackPluginRoute } from './routeRemovers'
-import { satisfies } from './semver'
+import { unmetSharedRange } from './semver'
 import { takePendingPlugin } from './shared'
 import { usePluginStore } from './store'
+import { unregisterPluginTranslations } from './translations'
 
 const IFRAME_PAGE_COMPONENT = () => import('@/views/plugin/IframePage.vue')
 
@@ -54,19 +56,7 @@ function injectStyle(url: string): Promise<void> {
 
 /** Compares the ranges a bundle was built against with the shared runtime. */
 function checkSharedRuntime(entry: WebappEntry): string {
-  const versions = window.NginxUI?.shared?.versions ?? {}
-
-  for (const [name, range] of Object.entries(entry.shared ?? {})) {
-    const current = versions[name]
-
-    if (!current)
-      return `${name} is not part of the shared runtime`
-
-    if (!satisfies(current, range))
-      return `${name}@${current} does not satisfy ${range}`
-  }
-
-  return ''
+  return unmetSharedRange(entry.shared, window.NginxUI?.shared?.versions ?? {})
 }
 
 /** Rebuilds the manifest i18n block from the flat maps of the plugin list. */
@@ -282,6 +272,11 @@ export function usePluginLoader() {
     store.loading = true
 
     try {
+      // The server refuses read-only users every request to a plugin, so its
+      // pages would only show errors.
+      if (useUserStore().isReadOnly)
+        return
+
       const entries = await pluginApi.getWebapp().catch(error => {
         console.error('[plugin] failed to list plugin bundles', error)
         return [] as WebappEntry[]
@@ -386,6 +381,7 @@ export function usePluginLoader() {
     }
 
     removePluginRoutes(pluginId)
+    unregisterPluginTranslations(pluginId)
     store.removePlugin(pluginId)
 
     if (options.forget)

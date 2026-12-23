@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/api"
 	"github.com/0xJacky/Nginx-UI/api/audit"
 	"github.com/0xJacky/Nginx-UI/internal/agentnode"
 	"github.com/0xJacky/Nginx-UI/internal/analytic"
@@ -140,7 +141,7 @@ func GetNode(c *gin.Context) {
 }
 
 func GetNodeList(c *gin.Context) {
-	core := cosy.Core[model.Node](c).SetFussy("name")
+	core := cosy.Core[model.Node](c).AllowTrash().SetFussy("name")
 	if c.Query("enabled") != "" {
 		core.GormScope(func(tx *gorm.DB) *gorm.DB {
 			return tx.Where("enabled = ?", cast.ToInt(cast.ToBool(c.Query("enabled"))))
@@ -149,7 +150,7 @@ func GetNodeList(c *gin.Context) {
 	core.SetTransformer(func(node *model.Node) any {
 		return newNodeResponse(node)
 	})
-	core.List()
+	api.SortableColumns(core, "name", "url", "enabled", "created_at", "updated_at").List()
 }
 
 func AddNode(c *gin.Context) {

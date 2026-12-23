@@ -16,7 +16,9 @@ import {
 } from '@antdv-next/icons'
 import { PluginIcon } from '@nginxui/plugin-market-ui'
 import { localizedPluginDescription, localizedPluginName } from '@/api/plugin'
+import { useReadOnly } from '@/composables/useReadOnly'
 import gettext from '@/gettext'
+import { webLink } from '@/lib/helper/webLink'
 import { capabilityIcon, capabilityLabel } from './capabilities'
 import { channelHint, channelLabel, pluginChannel } from './channel'
 import { conflictNote } from './conflicts'
@@ -48,8 +50,11 @@ const emit = defineEmits<{
   updated: []
 }>()
 
+const { isReadOnly } = useReadOnly()
+
 const name = computed(() => localizedPluginName(props.plugin, gettext.current))
 const description = computed(() => localizedPluginDescription(props.plugin, gettext.current))
+const homepage = computed(() => webLink(props.plugin.homepage_url))
 const status = computed(() => statusOf(props.plugin))
 const attention = computed(() => needsAttention(props.plugin, props.withdrawn))
 const systemMb = useSystemMemory()
@@ -90,7 +95,7 @@ const menuItems = computed<MenuProps['items']>(() => {
       icon: h(CloudSyncOutlined),
     })
   }
-  if (props.plugin.homepage_url) {
+  if (homepage.value) {
     items.push({
       key: 'homepage',
       label: $gettext('Homepage'),
@@ -117,7 +122,8 @@ function onMenuClick({ key }: { key: string | number }) {
       emit('sync')
       break
     case 'homepage':
-      window.open(props.plugin.homepage_url, '_blank', 'noopener,noreferrer')
+      if (homepage.value)
+        window.open(homepage.value, '_blank', 'noopener,noreferrer')
       break
     case 'uninstall':
       emit('uninstall')
@@ -167,7 +173,7 @@ function onMenuClick({ key }: { key: string | number }) {
         <ATooltip :title="toggleHint">
           <ASwitch
             :checked="plugin.enabled"
-            :disabled="toggleDisabled"
+            :disabled="isReadOnly || toggleDisabled"
             :loading="toggling"
             @change="checked => emit('toggle', Boolean(checked))"
           />

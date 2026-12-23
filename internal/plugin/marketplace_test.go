@@ -161,11 +161,22 @@ func marketplaceManifest(id, pluginVersion string) *protocol.Manifest {
 	}
 }
 
-// newSigningKey returns a throwaway minisign key pair.
+// newSigningKey returns a throwaway Ed25519 minisign key pair, the kind of
+// key the official, partner and plugin keys are.
 func newSigningKey(t *testing.T) (minisign.PublicKey, minisign.PrivateKey) {
+	t.Helper()
+	public, private, err := minisign.GenerateEdDSAKey(rand.Reader)
+	require.NoError(t, err)
+	return public, private
+}
+
+// newSLHDSAKey returns a throwaway SLH-DSA minisign key pair, the default key
+// of minisign 2.0, which minisign v0.4 reads.
+func newSLHDSAKey(t *testing.T) (minisign.PublicKey, minisign.PrivateKey) {
 	t.Helper()
 	public, private, err := minisign.GenerateKey(rand.Reader)
 	require.NoError(t, err)
+	require.Equal(t, minisign.SLHDSA, private.Algorithm())
 	return public, private
 }
 
@@ -179,6 +190,9 @@ func useMarketplace(t *testing.T, sources ...string) {
 
 	settings.PluginSettings.Enabled = true
 	settings.PluginSettings.MarketplaceEnabled = true
+	// An administrator allowed the marketplace requests; the consent tests
+	// cover every other answer.
+	settings.PluginSettings.MarketplaceConsent = settings.MarketplaceConsentAccepted
 	settings.PluginSettings.MarketplaceSources = sources
 	settings.PluginSettings.AllowCommunityPlugins = true
 	// httptest only speaks plain http.
@@ -1044,6 +1058,8 @@ func TestGithubProxyRefusalFallsBackToDirect(t *testing.T) {
 	}))
 	t.Cleanup(proxy.Close)
 
+	// The requests only leave once the marketplace is allowed.
+	useMarketplace(t)
 	previousProxy := settings.HTTPSettings.GithubProxy
 	settings.HTTPSettings.GithubProxy = proxy.URL
 	previousHosts := githubHosts

@@ -21,9 +21,14 @@ The API scopes are:
 `api:read` is a read-only role and never receives stored secrets. Responses
 keep their shape and every non-secret field, but secret values are replaced by
 `__NGINX_UI_REDACTED__`. This covers notifier configuration values, site health
-check header values, request bodies and the passwords and query values of
-their probe and click URLs, DNS provider credentials attached to DNS domains, and
-the private key in certificate details. The DNS credential, ACME account and
+check header values, request bodies, the user information and query values of
+monitor, probe and click URLs and of the request path, also where a check error,
+a title or a notification quotes such a URL, DNS provider credentials attached to DNS domains, and
+the private key in certificate details. The certificate in those details holds
+only the certificates of its file, without a private key or other content kept
+in the same file. Of the challenge options of a certificate
+(`challenge_config`), only `credential_id` and boolean values are shown. The
+DNS credential, ACME account and
 auto-backup endpoints omit their credential fields for every service token,
 including the S3 keys and the form values of a plugin storage backend
 (`storage_config`). The form values of a plugin probe kind on a site health
@@ -36,22 +41,46 @@ target URL stay the same. To change the kind, the target or any value, send
 every value; the placeholder mixed with other values is refused. This keeps the
 values out of API answers; it does not limit what else an `api:write` token may
 do, such as exporting a backup. Reading a
-secret file through `GET /api/config` is refused with `403` and error code
+secret file through `GET /api/config`, `GET /api/sites/:name`,
+`GET /api/streams/:name` or `GET /api/snippets/:file`, or rendering it with
+`GET /api/templates/block/:name?origin=custom`, is refused with `403` and error code
 `40019`: a `.key` or `.htpasswd` file, any file containing a PEM or PGP private
 key block, and any file that the Nginx configuration names in
 `ssl_certificate_key`, `ssl_password_file` or `ssl_key_log` (including the
 `proxy_`, `grpc_`, `uwsgi_` and other module variants), `ssl_session_ticket_key`,
 `ssl_ech_file`, `quic_host_key`, `auth_basic_user_file` or `auth_jwt_key_file`.
 The configuration is read the way Nginx reads it, following every `include`.
-Revisions of those files in configuration history are redacted.
-Certificates and other configuration files stay readable. The site navigation
+Revisions of those files in configuration history are redacted, and snippet and
+template lists show such a snippet under its file name, without the details from its
+header.
+A log below the configuration directory is refused in the same way, and a search
+of the configuration list does not match its content unless a remote node runs an
+older version.
+Certificates and other configuration files stay readable. When a remote node
+(`X-Node-ID`) runs a version that does not confirm it applies this rule, reading
+any file, site, stream or snippet of that node, and searching its configuration, site or
+stream list, is refused with `403` and error code `40304` until the node is
+upgraded; its snippet and template lists show every snippet under its file name,
+without the details from its header. The site navigation
 WebSocket feed of a remote node (`X-Node-ID`) is refused with `403` and error
 code `40301`, because the controller cannot redact relayed frames. Use
-`GET /api/site_navigation` instead. Use an `api:write` token when automation
-needs to export keys or read the other stored credentials.
+`GET /api/site_navigation` instead. Reading assistant conversations
+(`GET /api/llm_sessions`, `GET /api/llm_sessions/:session_id` and
+`GET /api/llm_messages`) is refused with `403`, because a conversation is free
+text that may quote configuration and credentials. Older log lines
+(`GET /api/nginx_log/entries`) are refused with `403` as well. The live log feed
+(`GET /api/nginx_log`) replaces the values of credential parameters, such as
+`token` or `X-Secure-Session-ID`, with `[REDACTED]` for every service token, and
+leaves out the rest of a line whose beginning it did not read. An older version on
+a remote node does not replace them for an `api:write` token. Use an `api:write` token
+when automation needs to export keys or read the other stored credentials.
 
 MCP scopes are independent of API scopes. Granting `mcp:write` does not grant
 management API access, and granting `api:write` does not grant MCP access.
+
+A WebSocket opened with a service token is closed when the token is revoked,
+rotated or expires, and when its creator is disabled, deleted or gets another
+role.
 
 Service tokens cannot access interactive account security operations, create or
 modify interactive users, reveal protected settings, manage other service
@@ -68,14 +97,17 @@ signed by a trusted publisher included), name a signing key in
 `author_public_key`, approve the permissions a plugin asks for (a plugin whose
 permissions are not approved yet stays disabled until an administrator approves
 them), push a `community` plugin to cluster nodes or make it sync automatically,
-change the marketplace sources, or change the settings that decide what can be
+change the marketplace sources, answer the
+[marketplace requests](./config-plugin.md#marketplace-requests) question or
+dismiss its notice, or change the settings that decide what can be
 installed: `developer_mode`, `allow_community_plugins`,
 `allow_insecure_download_url`, `allow_uploads`, `trusted_public_keys`,
 `marketplace_enabled`, `marketplace_sources` and `default_sync_policy` in the
 plugin section, and `github_proxy` in the http section, which serves the
 catalogs and packages hosted on GitHub. Through `X-Node-ID`, a token cannot
 install, update, enable or sync plugins on a remote node, change its marketplace
-sources, or save its plugin settings or GitHub proxy; disabling, uninstalling
+sources, answer its marketplace requests question or dismiss its notice, or save
+its plugin settings or GitHub proxy; disabling, uninstalling
 and the other plugin routes are still relayed.
 
 ## Configure the client
@@ -131,6 +163,25 @@ nginx-ui ctl --token-file /run/secrets/nginx-ui-token certificates import \
 
 The dedicated certificate commands omit certificate and private-key PEM data
 from their output so CI logs do not capture key material.
+
+Check certificates for [advisories](./cert-migration.md), such as settings a
+certificate authority no longer issues, and ignore or fix them:
+
+```bash
+nginx-ui ctl --token-file /run/secrets/nginx-ui-token certificates audit --include-ignored
+nginx-ui ctl --token-file /run/secrets/nginx-ui-token certificates ignore \
+  --cert 7 --rule ca_discontinued --reason "moving to another CA"
+nginx-ui ctl --token-file /run/secrets/nginx-ui-token certificates unignore --id 3
+nginx-ui ctl --token-file /run/secrets/nginx-ui-token certificates fix \
+  --cert 7 --rule must_staple_unsupported
+```
+
+`certificates audit` exits with status `3` when at least one advisory needs
+action, so it can gate a pipeline. `--cert` takes a certificate ID, and
+`--all-certs` ignores a rule for every certificate. On the node itself,
+`nginx-ui cert audit`, `cert ignore`, `cert unignore` and `cert fix` do the same
+without a running server or a token; see
+[Command Line](./cert-migration.md#command-line) in the migration guide.
 
 Inspect and control Nginx:
 

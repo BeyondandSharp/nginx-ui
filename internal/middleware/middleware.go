@@ -68,6 +68,10 @@ var serviceTokenWriteGETPaths = map[string]struct{}{
 	"/api/backup":            {},
 	"/api/certs/:id/revoke":  {},
 	"/api/domain/:name/cert": {},
+	"/api/geolite/download":  {},
+	// Changes nothing, but returns older log lines. The other routes that do
+	// are POST requests and need the same scope.
+	"/api/nginx_log/entries": {},
 	"/api/system/restart":    {},
 	"/api/upgrade/perform":   {},
 }
@@ -101,6 +105,7 @@ var serviceTokenInteractivePaths = map[string]struct{}{
 }
 
 var serviceTokenInteractiveRoutes = map[string]struct{}{
+	http.MethodGet + " /api/acme_users/:id/eab":                 {},
 	http.MethodDelete + " /api/node/credentials/:credential_id": {},
 	http.MethodDelete + " /api/nodes/:id":                       {},
 	http.MethodDelete + " /api/users/:id":                       {},
@@ -116,13 +121,21 @@ var serviceTokenInteractiveRoutes = map[string]struct{}{
 	http.MethodPatch + " /api/users/:id":                        {},
 }
 
+// pluginHTTPRoutePath is the route that forwards requests to a plugin.
+const pluginHTTPRoutePath = "/api/plugins/:id/http/*path"
+
 func apiScopeForRequest(c *gin.Context) string {
 	switch c.Request.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
-		if _, requiresWrite := serviceTokenWriteGETPaths[c.FullPath()]; !requiresWrite {
-			return model.APITokenScopeRead
+		if _, requiresWrite := serviceTokenWriteGETPaths[c.FullPath()]; requiresWrite {
+			return model.APITokenScopeWrite
 		}
-		return model.APITokenScopeWrite
+		// A WebSocket carries messages both ways and the plugin is not told
+		// the scope of the caller, so the handshake counts as a write.
+		if c.FullPath() == pluginHTTPRoutePath && IsWebSocketUpgrade(c.Request) {
+			return model.APITokenScopeWrite
+		}
+		return model.APITokenScopeRead
 	default:
 		return model.APITokenScopeWrite
 	}
@@ -149,6 +162,9 @@ func authenticateServiceTokenRequest(c *gin.Context, token, requiredScope string
 	}
 	if serviceTokenRequiresInteractiveUser(c) {
 		return true, fmt.Errorf("service tokens cannot access interactive administrator operations")
+	}
+	if principal.ReadOnlyCreator && !readableByReadOnlyUser(c) {
+		return true, fmt.Errorf("the creator of the service token is a read-only user")
 	}
 	c.Set(internalmcp.ServiceTokenPrincipalKey, principal)
 	return true, nil
@@ -292,6 +308,9 @@ func AuthRequired() gin.HandlerFunc {
 		}
 
 		c.Set("user", u)
+		if !authorizeUserRole(c, u) {
+			return
+		}
 		c.Next()
 	}
 }
@@ -332,6 +351,9 @@ func AuthRequiredWS() gin.HandlerFunc {
 				abortWithAuthFailure()
 				return
 			}
+			if principal, ok := c.Value(internalmcp.ServiceTokenPrincipalKey).(*internalmcp.ServiceTokenPrincipal); ok {
+				c.Writer = &serviceTokenResponseWriter{ResponseWriter: c.Writer, principal: principal}
+			}
 			c.Next()
 			return
 		}
@@ -342,10 +364,14 @@ func AuthRequiredWS() gin.HandlerFunc {
 		)
 
 		if len(token) <= 16 {
-			u, ok = user.GetTokenUserByShortToken(token)
+			var secureSessionID string
+			u, secureSessionID, ok = user.GetHandshakeUser(token, handshakeCookies(c)...)
 			if !ok {
 				abortWithAuthFailure()
 				return
+			}
+			if secureSessionID != "" {
+				c.Set(handshakeSecureSessionKey, secureSessionID)
 			}
 		} else {
 			u, ok = user.GetTokenUser(token)
@@ -356,6 +382,9 @@ func AuthRequiredWS() gin.HandlerFunc {
 		}
 
 		c.Set("user", u)
+		if !authorizeUserRole(c, u) {
+			return
+		}
 		c.Writer = &mfaResponseWriter{ResponseWriter: c.Writer, user: u}
 		c.Next()
 	}

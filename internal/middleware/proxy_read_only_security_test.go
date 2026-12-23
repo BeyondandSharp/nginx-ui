@@ -58,6 +58,20 @@ var readOnlyProxyRedactionCases = []struct {
 		keep:    []string{`"bot_token"`},
 	},
 	{
+		name:    "certificate list",
+		route:   "/api/certs",
+		body:    `{"data":[{"id":1,"challenge_config":{"credential_id":"7","disable_cname":true,"pin":"option-secret","list":[{"x":"option-secret"}]}},{"id":2,"challenge_config":null}]}`,
+		secrets: []string{"option-secret"},
+		keep:    []string{`"credential_id":"7"`, `"disable_cname":true`, `"pin"`, `"challenge_config":null`},
+	},
+	{
+		name:    "certificate detail",
+		route:   "/api/certs/:id",
+		body:    `{"id":1,"challenge_config":{"credential_id":"7","disable_cname":true,"key":"` + proxyTestPrivateKey + `"}}`,
+		secrets: []string{"PRIVATE KEY"},
+		keep:    []string{`"credential_id":"7"`, `"disable_cname":true`, `"key"`},
+	},
+	{
 		name:    "site navigation",
 		route:   "/api/site_navigation",
 		body:    `{"data":[{"id":1,"name":"example.com","health_check_config":{"path":"/health","headers":{"Authorization":"Bearer probe-secret"}}}]}`,
@@ -79,6 +93,38 @@ var readOnlyProxyRedactionCases = []struct {
 		keep:    []string{`"POST"`, "example.com/health", "example.com/status", `token=`, `key=`},
 	},
 	{
+		name:  "monitor URL in the list",
+		route: "/api/site_navigation",
+		body: `{"data":[{"id":1,"external":true,"display_url":"https://status.example.com/up?token=url-secret","title":"https://status.example.com/up?token=url-secret","favicon_url":"https://status.example.com/icon?t=url-secret",` +
+			`"error":"Get \"https://status.example.com/up?token=url-secret\": connection refused"},` +
+			`{"id":2,"display_url":"https://example.com","title":"Example? = yes","error":"Get \"https://probe.example.com/?key=target-secret\": EOF",` +
+			`"health_check_config":{"path":"/health?sig=path-secret","target_url":"https://probe.example.com/?key=target-secret"}}]}`,
+		secrets: []string{"url-secret", "target-secret", "path-secret"},
+		keep:    []string{"status.example.com/up?token=", "connection refused", `"https://example.com"`, `"Example? = yes"`, ": EOF", "/health?sig="},
+	},
+	{
+		name:    "monitor URL",
+		route:   "/api/site_navigation/health_check/:id",
+		body:    `{"id":1,"external":true,"display_url":"https://status.example.com/up?token=url-secret","health_check_config":null}`,
+		secrets: []string{"url-secret"},
+		keep:    []string{"status.example.com/up?token="},
+	},
+	{
+		name:  "notification list",
+		route: "/api/notifications",
+		body: `{"data":[{"id":1,"title":"Site Health Check Failed","details":{"site":"Status","target":"https://status.example.com/up?token=url-secret",` +
+			`"error":"Get \"https://status.example.com/up?token=url-secret\": EOF"}},{"id":2,"title":"Other","details":null},{"id":3,"title":"Text","details":"plain"}]}`,
+		secrets: []string{"url-secret"},
+		keep:    []string{"status.example.com/up?token=", ": EOF", `"Status"`, `"plain"`},
+	},
+	{
+		name:    "notification",
+		route:   "/api/notifications/:id",
+		body:    `{"id":1,"title":"Site Health Check Recovered","details":{"target":"https://status.example.com/up?token=url-secret","error":""}}`,
+		secrets: []string{"url-secret"},
+		keep:    []string{"status.example.com/up?token="},
+	},
+	{
 		name:    "config history password file",
 		route:   "/api/config_histories",
 		body:    `{"data":[{"id":1,"name":".htpasswd","filepath":"/etc/nginx/auth/.htpasswd","content":"admin:htpasswd-secret"},{"id":2,"name":"signing.asc","filepath":"/etc/nginx/signing.asc","content":"-----BEGIN PGP PRIVATE KEY BLOCK-----\\npgp-secret"},{"id":3,"name":"nginx.conf","filepath":"/etc/nginx/nginx.conf","content":"events {}"}]}`,
@@ -88,9 +134,9 @@ var readOnlyProxyRedactionCases = []struct {
 	{
 		name:    "certificate detail",
 		route:   "/api/certs/:id",
-		body:    `{"id":1,"name":"example","ssl_certificate":"-----BEGIN CERTIFICATE-----","ssl_certificate_key":"` + proxyTestPrivateKey + `","ssl_certificate_key_path":"/etc/nginx/ssl/example.key"}`,
+		body:    `{"id":1,"name":"example","ssl_certificate":"` + proxyTestPrivateKey + `","ssl_certificate_key":"` + proxyTestPrivateKey + `","ssl_certificate_key_path":"/etc/nginx/ssl/example.key"}`,
 		secrets: []string{"PRIVATE KEY"},
-		keep:    []string{`"ssl_certificate_key_path"`, "BEGIN CERTIFICATE"},
+		keep:    []string{`"ssl_certificate_key_path"`},
 	},
 	{
 		name:    "config history",
@@ -164,6 +210,38 @@ var serviceTokenProxyPlaceholderCases = []struct {
 		secrets: []string{"probe-form-secret"},
 		keep:    []string{`"password"`, `"plugin:redis"`},
 	},
+}
+
+// A relayed certificate whose private key shows up in a field the controller
+// does not know is refused, and so is one it cannot read.
+func TestConfigureProxyResponseRefusesUnexpectedCertificateAnswers(t *testing.T) {
+	newProxy := func() *httputil.ReverseProxy {
+		proxy := &httputil.ReverseProxy{}
+		configureProxyResponse(proxy, 42, "/api/certs/:id", true, true, nil)
+		return proxy
+	}
+
+	for _, body := range []string{
+		`{"id":1,"bundle":"` + proxyTestPrivateKey + `"}`,
+		`{"id":1,"resource":{"files":["` + proxyTestPrivateKey + `"]}}`,
+	} {
+		response := newProxyTestResponse(body)
+		require.NoError(t, newProxy().ModifyResponse(response))
+		relayed, err := io.ReadAll(response.Body)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusForbidden, response.StatusCode)
+		assert.NotContains(t, string(relayed), "PRIVATE KEY")
+		assert.Contains(t, string(relayed), "40019")
+	}
+
+	response := newProxyTestResponse(`{"id":1,"ssl_certificate":["` + proxyTestPrivateKey + `"]}`)
+	require.ErrorIs(t, newProxy().ModifyResponse(response), errProxyRedactionShape)
+
+	key := newProxyTestResponse(`{"id":1,"ssl_certificate_key":["key-text"]}`)
+	require.NoError(t, newProxy().ModifyResponse(key))
+	relayed, err := io.ReadAll(key.Body)
+	require.NoError(t, err)
+	assert.NotContains(t, string(relayed), "key-text")
 }
 
 func TestConfigureProxyResponseRedactsProbeConfigForEveryServiceToken(t *testing.T) {
@@ -241,6 +319,7 @@ func TestConfigureProxyResponseRefusesPrivateKeyFilesForReadOnlyTokens(t *testin
 		body string
 	}{
 		{"key extension", `{"name":"example.key","filepath":"/etc/nginx/ssl/example.key","content":"not-pem"}`},
+		{"log of a child that predates the rule for logs", `{"name":"access.log","filepath":"/etc/nginx/logs/access.log","content":"not-pem"}`},
 		{"PEM private key content", `{"name":"bundle.pem","filepath":"/etc/nginx/ssl/bundle.pem","content":"` + proxyTestPrivateKey + `"}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

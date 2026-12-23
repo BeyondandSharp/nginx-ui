@@ -77,6 +77,7 @@ describe('agent capability names', () => {
       'terminal',
       'ingress',
       'backup',
+      'restore',
       'plugins',
       'access_lists',
       'namespaces',

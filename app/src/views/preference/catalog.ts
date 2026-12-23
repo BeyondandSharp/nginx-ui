@@ -228,6 +228,13 @@ export function buildSettingCatalog(): SettingCatalogEntry[] {
       path: 'plugin.marketplace_enabled',
       section: 'plugin',
       title: $gettext('Enable Marketplace'),
+      description: $gettext('The marketplace sends requests to the internet, also in the background. Turning it off stops them right away. To turn it on, review the requests below and allow them.'),
+    },
+    {
+      path: 'plugin.marketplace_consent',
+      section: 'plugin',
+      title: $gettext('Marketplace Requests'),
+      description: $gettext('What the marketplace sends to the internet, and when.'),
     },
     {
       path: 'plugin.marketplace_sources',
@@ -290,6 +297,18 @@ export function buildSettingCatalog(): SettingCatalogEntry[] {
       section: 'nginx',
       title: $gettext('Stub Status Port'),
       description: $gettext('Local port used to read Nginx connection statistics.'),
+    },
+    {
+      path: 'nginx.listen_ipv4',
+      section: 'nginx',
+      title: $gettext('Listen IPv4 address'),
+      description: $gettext('IPv4 address that the listen directives of newly generated servers bind to. Leave empty to listen on all interfaces. Existing sites are not changed.'),
+    },
+    {
+      path: 'nginx.listen_ipv6',
+      section: 'nginx',
+      title: $gettext('Listen IPv6 address'),
+      description: $gettext('IPv6 address that the listen directives of newly generated servers bind to. Leave empty to listen on all interfaces. Existing sites are not changed.'),
     },
     {
       path: 'nginx.maintenance_host',

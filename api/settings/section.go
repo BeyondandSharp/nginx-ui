@@ -39,6 +39,10 @@ type settingsSection[T any] struct {
 	// which plugin code this node installs, which a service token may not
 	// do, see authorizeInstallTrust.
 	trustChanged func(payload, current *T) bool
+	// onApply runs inside the settings update, right after the payload was
+	// written into the live settings, to derive values the payload cannot
+	// set itself.
+	onApply func(previous, current *T)
 	// afterSave applies the side effects of a change once it is persisted.
 	afterSave func(previous, current T)
 }
@@ -47,7 +51,7 @@ type settingsSection[T any] struct {
 // the steps below run in order around the settings write.
 type sectionSave struct {
 	validate  func() error
-	apply     func()
+	apply     func() error
 	afterSave func()
 	mfaPolicy *settings.Auth
 	// trustChanged is the section's trustChanged bound to the payload, nil
@@ -69,9 +73,15 @@ func (s settingsSection[T]) bind(payload *T) *sectionSave {
 			}
 			return nil
 		},
-		apply: func() {
+		apply: func() error {
 			previous = *target
-			cSettings.ProtectedFill(target, payload)
+			if err := cSettings.ProtectedFill(target, payload); err != nil {
+				return err
+			}
+			if s.onApply != nil {
+				s.onApply(&previous, target)
+			}
+			return nil
 		},
 		afterSave: func() {
 			if s.afterSave != nil {
@@ -193,8 +203,10 @@ func authorizeInstallTrust(c *gin.Context, save *sectionSave) bool {
 // pluginTrustChanged reports whether payload changes a plugin setting that
 // widens or narrows what the node installs or pushes to its nodes.
 func pluginTrustChanged(payload, current *settings.Plugin) bool {
-	// Turning the marketplace off also stops the partner keyring refresh
-	// that brings revocations of partner keys.
+	// A save never changes the marketplace switch, see keepMarketplaceAnswer,
+	// but a token that asks for another value is still refused: turning the
+	// marketplace off also stops the partner keyring refresh that brings
+	// revocations of partner keys.
 	return payload.DeveloperMode != current.DeveloperMode ||
 		payload.MarketplaceEnabled != current.MarketplaceEnabled ||
 		payload.AllowCommunityPlugins != current.AllowCommunityPlugins ||
@@ -224,6 +236,7 @@ func persistSections(c *gin.Context, saves ...*sectionSave) bool {
 	}
 
 	authorized := true
+	var applyErr error
 	err := settings.Update(func() {
 		// Recheck against the current policy while holding the settings lock.
 		for _, save := range saves {
@@ -237,10 +250,16 @@ func persistSections(c *gin.Context, saves ...*sectionSave) bool {
 			}
 		}
 		for _, save := range saves {
-			save.apply()
+			if applyErr = save.apply(); applyErr != nil {
+				return
+			}
 		}
 	})
 	if !authorized {
+		return false
+	}
+	if applyErr != nil {
+		cosy.ErrHandler(c, applyErr)
 		return false
 	}
 	if settings.IsUnstorableValue(err) {
@@ -269,8 +288,14 @@ var appSection = settingsSection[cSettings.App]{
 }
 
 var serverSection = settingsSection[cSettings.Server]{
-	name:     "server",
-	target:   func() *cSettings.Server { return cSettings.ServerSettings },
+	name:   "server",
+	target: func() *cSettings.Server { return cSettings.ServerSettings },
+	restore: func(payload *cSettings.Server) {
+		// Whoever sets the trusted proxies chooses the address the IP
+		// allowlist and the login bans see. As auth.trusted_proxies, they
+		// stay under the configuration file's control.
+		payload.TrustedProxies = cSettings.ServerSettings.TrustedProxies
+	},
 	validate: validateServerSettings,
 	afterSave: func(previous, current cSettings.Server) {
 		httpsChanged := previous.EnableHTTPS != current.EnableHTTPS
@@ -318,8 +343,21 @@ var authSection = settingsSection[settings.Auth]{
 }
 
 var certSection = settingsSection[settings.Cert]{
-	name:   "cert",
-	target: func() *settings.Cert { return settings.CertSettings },
+	name:     "cert",
+	target:   func() *settings.Cert { return settings.CertSettings },
+	validate: validateCertSettings,
+}
+
+// validateCertSettings stores the HTTP challenge port in its canonical form.
+// The port is written into generated Nginx configuration, so anything other
+// than a TCP port is refused even when the binding did not run.
+func validateCertSettings(payload *settings.Cert) error {
+	port, ok := settings.NormalizeHTTPChallengePort(payload.HTTPChallengePort)
+	if !ok {
+		return ErrInvalidHTTPChallengePort
+	}
+	payload.HTTPChallengePort = port
+	return nil
 }
 
 var httpSection = settingsSection[settings.HTTP]{
@@ -425,6 +463,20 @@ var pluginSection = settingsSection[settings.Plugin]{
 	target:       func() *settings.Plugin { return settings.PluginSettings },
 	validate:     validatePluginSettings,
 	trustChanged: pluginTrustChanged,
+	onApply:      keepMarketplaceAnswer,
+}
+
+// keepMarketplaceAnswer makes a settings save leave the marketplace switch
+// as it is. The switch belongs to the answer to the marketplace disclosure,
+// and that answer is only recorded through the consent endpoint, where the
+// administrator has the description of the requests in front of them. A save
+// carries whatever switch value its page loaded, so taking it would let a
+// page loaded before the requests were declined allow them again. It runs
+// inside the settings update, so previous is the value a consent call that
+// ran just before it left behind, and the answer itself is a protected field
+// the save never writes.
+func keepMarketplaceAnswer(previous, current *settings.Plugin) {
+	current.MarketplaceEnabled = previous.MarketplaceEnabled
 }
 
 // validatePluginSettings rejects a trusted publisher whose key does not parse

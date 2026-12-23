@@ -11,6 +11,50 @@ The authentication settings contain two switches:
 - **Require MFA for all users** applies to every account on this instance.
 - **Require local MFA for SSO sign-in** also applies local MFA verification and
   required enrollment to OIDC and Casdoor sign-in. It is off by default.
+  Users [created by OIDC](./config-oidc#how-created-users-behave) enroll at
+  their first sign-in when both switches are on.
+
+## New installations
+
+New installations turn on **Require MFA for all users** by default. This
+covers the install wizard, where the switch is on unless you turn it off, and
+the first start of a [skip installation](./config-node#skipinstallation)
+deployment, when Nginx UI creates the predefined user in a database nobody
+has used yet. The first sign-in after
+installation goes straight into enrolling a TOTP authenticator (or a passkey,
+once [WebAuthn](./config-webauthn) is configured), and shows the recovery codes
+once. Accounts created later enroll the same way.
+
+Existing installations are not changed when they upgrade. Their stored setting
+stays as it is, and an `app.ini` without the key keeps MFA optional.
+
+To opt out on a new installation, turn the switch off in the install wizard or
+set `NGINX_UI_AUTH_MFA_REQUIRED=false` before the first start. The environment
+variable is read on every start and overrides `app.ini`, so it also wins over
+the wizard switch, and keeps winning after installation: while it is set, a
+change in Preference > Auth > MFA Policy lasts only until the next restart.
+Remove the variable once the installation is done if you may want to turn the
+policy on later. Without it, administrators with a verified factor can change
+the setting in Preference > Auth > MFA Policy. The demo leaves the setting
+unchanged, because enrollment is refused there.
+
+A skip installation deployment without a persistent volume for its database
+and `app.ini` starts as a new installation on every start, so it asks for
+enrollment again each time. Persist `/etc/nginx-ui`, or set the opt-out
+variable.
+
+The setting only applies to interactive sign-in. Service tokens, MCP clients
+and node credentials between cluster nodes keep working without MFA. Scripts
+that sign in with a password on a fresh installation now receive the
+enrollment step instead of a token: use an
+[access token](./cli#create-an-access-token) or set the opt-out variable.
+
+While MFA is optional, an account without a second factor sees a reminder
+banner with links to enroll and to this setting. Each user can dismiss it in
+their browser. Step-up verification for sensitive operations only applies to
+accounts that have a usable factor.
+
+## Per-user requirements
 
 User management can require MFA for an individual account. Global enforcement
 takes precedence. Removing global enforcement preserves individual requirements
@@ -25,7 +69,8 @@ enrollment or verification issues the normal login credentials.
 
 Accounts with management access must verify their own MFA before changing MFA
 policies or resetting another account. Service tokens and node credentials
-cannot perform these operations. This feature does not introduce new roles.
+cannot perform these operations. Neither can [read-only users](./user-roles),
+who manage only their own authenticators.
 
 ## Changing authenticators
 
@@ -43,8 +88,9 @@ pre-authentication and sensitive-operation sessions, and closes interactive
 WebSocket connections. The user's MFA policy is preserved. Required accounts
 must enroll again at their next sign-in.
 
-If the only administrator loses every factor and recovery code, run this
-command on the host using the configuration of the affected instance:
+If the only administrator loses every factor and recovery code, for example
+right after a new installation, run this command on the host using the
+configuration of the affected instance:
 
 ```sh
 nginx-ui --config /path/to/app.ini reset-mfa --username admin

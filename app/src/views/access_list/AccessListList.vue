@@ -2,12 +2,16 @@
 import type { TableColumnsType } from 'antdv-next'
 import type { AccessList } from '@/api/access_list'
 import { ExclamationCircleOutlined, PlusOutlined, ReloadOutlined } from '@antdv-next/icons'
+import { message } from 'antdv-next'
 import accessList from '@/api/access_list'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { formatDateTime } from '@/lib/helper'
 import AccessListEditor from './components/AccessListEditor.vue'
 import { warningText } from './warnings'
 
-const { message, modal } = App.useApp()
+const { isReadOnly } = useReadOnly()
+
+const { modal } = App.useApp()
 
 const lists = ref<AccessList[]>([])
 const isLoading = ref(false)
@@ -84,6 +88,17 @@ function ruleLabel(record: AccessList, index: number) {
   return `${rule.type} ${rule.value}`
 }
 
+function reloadPendingText(record: AccessList) {
+  const text = record.reload_at
+    ? $gettext('The rules are stored and tested. Nginx uses them from the reload at %{time}.', {
+        time: formatDateTime(record.reload_at),
+      })
+    : $gettext('The rules are stored and tested. Nginx uses them from the next reload.')
+  return record.reload_error
+    ? `${text}\n${$gettext('The last reload failed: %{error}', { error: record.reload_error })}`
+    : text
+}
+
 function confirmDelete(record: AccessList) {
   // Nginx fails to load a site that includes a missing file, so a list in use
   // is never deleted; the backend refuses it too.
@@ -125,6 +140,7 @@ function confirmDelete(record: AccessList) {
           </template>
         </AButton>
         <AButton
+          v-if="!isReadOnly"
           type="primary"
           data-testid="access-list-create"
           @click="openCreate"
@@ -160,6 +176,11 @@ function confirmDelete(record: AccessList) {
                 :title="record.warnings.map(warningText).join('\n')"
               >
                 <ExclamationCircleOutlined class="ml-1 text-amber-500" />
+              </ATooltip>
+              <ATooltip v-if="record.reload_pending" :title="reloadPendingText(record)">
+                <ATag class="ml-2" :color="record.reload_error ? 'red' : 'blue'" :bordered="false">
+                  {{ $gettext('Reload pending') }}
+                </ATag>
               </ATooltip>
             </span>
             <span class="font-mono text-xs text-gray-500 dark:text-gray-400">{{ record.slug }}</span>
@@ -206,9 +227,10 @@ function confirmDelete(record: AccessList) {
               :data-testid="`access-list-edit-${record.slug}`"
               @click="openEdit(record.id)"
             >
-              {{ $gettext('Edit') }}
+              {{ isReadOnly ? $gettext('View') : $gettext('Edit') }}
             </AButton>
             <AButton
+              v-if="!isReadOnly"
               type="link"
               size="small"
               danger

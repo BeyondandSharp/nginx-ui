@@ -3,12 +3,10 @@ package main
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"net"
 	"os"
 	"os/signal"
 	"runtime/debug"
-	"sync"
 	"syscall"
 	"time"
 
@@ -18,6 +16,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/process"
 
 	"code.pfad.fr/risefront"
+	"github.com/0xJacky/Nginx-UI/internal/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/kernel"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/migrate"
@@ -56,8 +55,8 @@ var hijackedConns = kernel.NewHijackedConnTracker()
 func Program(ctx context.Context, confPath string) func(l []net.Listener) error {
 	return func(l []net.Listener) error {
 		listener := process.NewLifecycleListener(l[0])
-		programCtx, programCancel := context.WithCancel(ctx)
-		defer programCancel()
+		programCtx, programCancel := context.WithCancelCause(ctx)
+		defer programCancel(nil)
 
 		cosy.RegisterMigrationsBeforeAutoMigrate(migrate.BeforeAutoMigrate)
 
@@ -93,8 +92,9 @@ func Program(ctx context.Context, confPath string) func(l []net.Listener) error 
 		defer logger.Sync()
 		defer logger.Info("Server exited")
 
-		// Gin router initialization
-		cRouter.Init()
+		// Gin router initialization. It returns an error for an invalid trusted
+		// proxy, which router.InitRouter reports together with those of [auth].
+		_ = cRouter.Init()
 
 		// Kernel boot
 		cKernel.Boot(programCtx)
@@ -134,55 +134,17 @@ func Program(ctx context.Context, confPath string) func(l []net.Listener) error 
 			}
 		}
 
-		// Create and initialize the server factory. The handler wrapper
-		// remembers hijacked connections so a terminating process can close
-		// them; see closeHijackedOnTermination.
-		serverFactory := cKernel.NewServerFactory(hijackedConns.Handler(handler), tlsConfig)
-		if err := serverFactory.Initialize(); err != nil {
-			logger.Fatalf("Failed to initialize server factory: %v", err)
-			return err
-		}
-
-		// Shutdown runs at most once. The shutdown handler goroutine below and
-		// the main path both react to the same cancellation, and a second
-		// Shutdown would see the factory already stopped and silently skip the
-		// drain. The context is fresh on purpose: programCtx is already
-		// cancelled here, and passing it would make http.Server.Shutdown return
-		// immediately without draining anything.
-		var shutdownOnce sync.Once
-		shutdown := func() {
-			shutdownOnce.Do(func() {
-				logger.Info("Shutting down servers...")
-				drain := cSettings.ServerSettings.ShutdownTimeout()
-				if drain > shutdownDrainCap {
-					logger.Infof("Capping the %s graceful-shutdown drain at %s", drain, shutdownDrainCap)
-					drain = shutdownDrainCap
-				}
-				shutdownCtx, cancel := context.WithTimeout(context.Background(), drain)
-				defer cancel()
-				if err := serverFactory.Shutdown(shutdownCtx); err != nil {
-					switch {
-					case errors.Is(err, context.DeadlineExceeded):
-						logger.Warnf("Graceful shutdown drain timed out after %s", drain)
-					case kernel.IsUnknownServerListenError(err):
-						logger.Errorf("Error during server shutdown: %v", err)
-					}
-				}
-			})
-		}
-
-		go func() {
-			logger.Info("Started graceful shutdown handler goroutine")
-			// Wait for context cancellation
-			<-programCtx.Done()
-
-			// Graceful shutdown
-			shutdown()
-			logger.Info("Graceful shutdown handler goroutine completed")
-		}()
-
-		// Start the servers
-		if err := serverFactory.Start(programCtx, listener); err != nil {
+		// Start the servers. The handler wrapper remembers hijacked connections
+		// so a terminating process can close them; see closeHijackedOnTermination.
+		servers, err := process.StartServers(programCtx, listener, hijackedConns.Handler(handler), cKernel.CreateServers(tlsConfig))
+		if err != nil {
+			if !kernel.IsUnknownServerListenError(err) {
+				// Stopped, or replaced by a new process, while still starting.
+				// Exiting here would also close the public listener, which the
+				// first process holds for all that follow it.
+				logger.Infof("Stopped before the servers were running: %v", err)
+				return nil
+			}
 			logger.Fatalf("Failed to start servers: %v", err)
 			return err
 		}
@@ -191,11 +153,31 @@ func Program(ctx context.Context, confPath string) func(l []net.Listener) error 
 		case <-programCtx.Done():
 		case <-listener.Done():
 			logger.Info("Listener closed during process handover, stopping program services")
-			programCancel()
+			programCancel(process.ErrReplaced)
 		}
 
 		// Graceful shutdown
-		shutdown()
+		logger.Info("Shutting down servers...")
+		shutdownCtx, cancel := process.ShutdownContext(programCtx)
+		defer cancel()
+		// Cap the drain: the OpenRC unit's retry="TERM/15/KILL/5" sends SIGKILL
+		// after 15s, and the whole stop sequence (drain plus shutdownExitGuard)
+		// must stay under 10s. A real stop hands back an already-cancelled
+		// context, so only a handover drains.
+		if deadline, ok := shutdownCtx.Deadline(); ok {
+			if remaining := time.Until(deadline); remaining > shutdownDrainCap {
+				logger.Infof("Capping the %s graceful-shutdown drain at %s", remaining, shutdownDrainCap)
+				cappedCtx, cappedCancel := context.WithTimeout(shutdownCtx, shutdownDrainCap)
+				defer cappedCancel()
+				shutdownCtx = cappedCtx
+			}
+		}
+		if err := servers.ShutdownAll(shutdownCtx); err != nil {
+			if kernel.IsUnknownServerListenError(err) {
+				logger.Errorf("Error during server shutdown: %v", err)
+			}
+		}
+		analytic.FlushHistory()
 
 		return nil
 	}
@@ -268,7 +250,7 @@ func main() {
 
 	kernel.Anchor()
 
-	var programCancel context.CancelFunc
+	var programCancel context.CancelCauseFunc
 
 	// Risefront names its parent and child sockets after this value. The
 	// controller and a co-located agent share the same working directory in
@@ -289,7 +271,7 @@ func main() {
 				}
 			}
 			// Create a new context for the program itself, derived from the main context.
-			programCtx, cancel := context.WithCancel(mainCtx)
+			programCtx, cancel := context.WithCancelCause(mainCtx)
 			// Store the cancel function so the Shutdown callback can use it.
 			programCancel = cancel
 			err := Program(programCtx, confPath)(l)
@@ -315,7 +297,7 @@ func main() {
 		Shutdown: func() {
 			// This is called by risefront.Restart() to shut down the old program.
 			if programCancel != nil {
-				programCancel()
+				programCancel(process.ErrReplaced)
 			}
 		},
 		Name:      risefrontName,

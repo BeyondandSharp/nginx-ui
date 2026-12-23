@@ -31,9 +31,6 @@ const (
 	RenewalMethodSync       RenewalMethod = "sync"
 )
 
-// ExpiringWithinDays is the window of the "expiring soon" state and filter.
-const ExpiringWithinDays = 30
-
 // ListFilter selects certificates by their state in the list.
 type ListFilter string
 
@@ -42,6 +39,10 @@ const (
 	FilterExpiring ListFilter = "expiring"
 	FilterFailed   ListFilter = "failed"
 	FilterExpired  ListFilter = "expired"
+	// FilterAdvisory selects certificates with an advisory no ignore covers.
+	// Advisories live outside the overview, so MatchesFilter leaves this
+	// filter to the caller.
+	FilterAdvisory ListFilter = "advisory"
 )
 
 // Overview holds the values derived from a certificate record and its file.
@@ -57,6 +58,9 @@ type Overview struct {
 	LastRenewalAt    *time.Time `json:"last_renewal_at,omitempty"`
 	LastRenewalError string     `json:"last_renewal_error,omitempty"`
 	RenewalFailed    bool       `json:"renewal_failed"`
+
+	// expiringSoon backs the expiring state and filter, see isExpiringSoon.
+	expiringSoon bool
 }
 
 // BuildOverview derives the overview of c. info is nil when the certificate
@@ -85,11 +89,12 @@ func BuildOverview(c *model.Cert, info *Info, now time.Time, renewalThresholdDay
 		}
 	}
 
-	o.State = overviewState(c, info, now, o.RenewalFailed)
+	o.expiringSoon = isExpiringSoon(info, o.RenewAt, now, renewalThresholdDays)
+	o.State = overviewState(c, info, now, o.RenewalFailed, o.expiringSoon)
 	return o
 }
 
-func overviewState(c *model.Cert, info *Info, now time.Time, failed bool) State {
+func overviewState(c *model.Cert, info *Info, now time.Time, failed, expiringSoon bool) State {
 	switch {
 	case c.Status == model.CertStatusPending:
 		return StateIssuing
@@ -99,7 +104,7 @@ func overviewState(c *model.Cert, info *Info, now time.Time, failed bool) State 
 		return StateNotIssued
 	case now.After(info.NotAfter):
 		return StateExpired
-	case info.NotAfter.Sub(now) <= ExpiringWithinDays*24*time.Hour:
+	case expiringSoon:
 		return StateExpiring
 	case c.AutoCert == model.AutoCertDisabled || c.AutoCert == 0:
 		return StateManual
@@ -157,18 +162,21 @@ func daysUntil(now, t time.Time) int {
 	return days
 }
 
-// MatchesFilter reports whether a certificate belongs to a list filter.
+// MatchesFilter reports whether a certificate belongs to a list filter. The
+// expiring filter uses what BuildOverview derived for the record at its time,
+// independent of the state shown.
 // Filters overlap on purpose: an expired certificate whose renewal failed
 // is counted under both.
 func (o Overview) MatchesFilter(filter ListFilter, info *Info, now time.Time) bool {
 	switch filter {
 	case FilterExpiring:
-		return info != nil && !info.NotAfter.IsZero() && !now.After(info.NotAfter) &&
-			info.NotAfter.Sub(now) <= ExpiringWithinDays*24*time.Hour
+		return o.expiringSoon
 	case FilterFailed:
 		return o.RenewalFailed && o.State != StateIssuing
 	case FilterExpired:
 		return info != nil && !info.NotAfter.IsZero() && now.After(info.NotAfter)
+	case FilterAdvisory:
+		return false
 	default:
 		return true
 	}
@@ -177,7 +185,7 @@ func (o Overview) MatchesFilter(filter ListFilter, info *Info, now time.Time) bo
 // ParseListFilter maps a query value to a filter, falling back to all.
 func ParseListFilter(value string) ListFilter {
 	switch ListFilter(value) {
-	case FilterExpiring, FilterFailed, FilterExpired:
+	case FilterExpiring, FilterFailed, FilterExpired, FilterAdvisory:
 		return ListFilter(value)
 	default:
 		return FilterAll
@@ -198,7 +206,8 @@ func CanSwitchAutoRenewal(c *model.Cert) bool {
 	}
 }
 
-// SetAutoRenewal turns automatic renewal of an ACME certificate on or off.
+// SetAutoRenewal turns automatic renewal of an ACME certificate on or off on
+// behalf of the user.
 func SetAutoRenewal(c *model.Cert, enabled bool) error {
 	if !CanSwitchAutoRenewal(c) {
 		return ErrAutoRenewalNotSupported
@@ -213,9 +222,15 @@ func SetAutoRenewal(c *model.Cert, enabled bool) error {
 	if enabled {
 		state = model.AutoCertEnabled
 	}
-	if err := db.Model(&model.Cert{}).Where("id = ?", c.ID).Update("auto_cert", state).Error; err != nil {
+	// The switch is the user's own choice in both directions, so it replaces
+	// whatever was recorded about an earlier switch by Nginx UI.
+	if err := db.Model(&model.Cert{}).Where("id = ?", c.ID).Updates(map[string]any{
+		"auto_cert":             state,
+		"auto_cert_disabled_by": model.AutoCertDisabledByUser,
+	}).Error; err != nil {
 		return err
 	}
 	c.AutoCert = state
+	c.AutoCertDisabledBy = model.AutoCertDisabledByUser
 	return nil
 }

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { HistoryOutlined, ThunderboltOutlined } from '@antdv-next/icons'
+import { message } from 'antdv-next'
 import { AccessControlCard, LocationAccessSelect, LocationAccessTag, useAccessControlStore } from '@/components/AccessControl'
+import { BasicAuthCard, LocationBasicAuthSelect, LocationBasicAuthTag, useBasicAuthStore } from '@/components/BasicAuth'
 import CodeEditor from '@/components/CodeEditor/CodeEditor.vue'
 import ConfigHistory from '@/components/ConfigHistory'
 import FooterToolBar from '@/components/FooterToolbar'
@@ -8,6 +10,7 @@ import InspectConfig from '@/components/InspectConfig'
 import NgxConfigEditor from '@/components/NgxConfigEditor'
 import { siteUpstreamContextKey } from '@/components/NgxConfigEditor/siteUpstreamContext'
 import UpstreamCards from '@/components/UpstreamCards/UpstreamCards.vue'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { ConfigStatus } from '@/constants'
 import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import ManagedSiteAlert from '@/views/site/components/ManagedSiteAlert.vue'
@@ -19,7 +22,7 @@ import QuickSetupModal from '@/views/site/site_edit/components/QuickSetupModal.v
 import { isStandaloneAgent, supportsAccessControl, supportsHTTPSOnboarding } from '@/views/site/siteCapabilities'
 import { useSiteEditorStore } from './store'
 
-const { message } = App.useApp()
+const { isReadOnly } = useReadOnly()
 
 const route = useRoute()
 
@@ -32,6 +35,8 @@ const isAgentNode = computed(() => isStandaloneAgent(capabilitiesStore.currentIn
 // list store does not exist; both are hidden instead of failing.
 const canUseHTTPSOnboarding = computed(() => supportsHTTPSOnboarding(capabilitiesStore.currentInfo))
 const canUseAccessControl = computed(() => supportsAccessControl(capabilitiesStore.currentInfo))
+// A standalone agent has no basic auth endpoints either.
+const canUseBasicAuth = computed(() => !isAgentNode.value)
 const {
   data,
   parseErrorStatus,
@@ -121,15 +126,23 @@ const inspectConfigRef = useTemplateRef<InstanceType<typeof InspectConfig>>('ins
 // The access control card, the location selects and the right panel read the
 // access state of the open site from this store.
 const accessControl = useAccessControlStore()
+const basicAuth = useBasicAuthStore()
 watch(advanceMode, value => {
   accessControl.advanced = value
+  basicAuth.advanced = value
 }, { immediate: true })
 // A standalone agent has no access list endpoints; activating the store there
 // would request them on every editor open.
 watch(canUseAccessControl, value => value
   ? accessControl.activate()
   : accessControl.deactivate(), { immediate: true })
-onBeforeUnmount(() => accessControl.deactivate())
+watch(canUseBasicAuth, value => value
+  ? basicAuth.activate()
+  : basicAuth.deactivate(), { immediate: true })
+onBeforeUnmount(() => {
+  accessControl.deactivate()
+  basicAuth.deactivate()
+})
 
 // Vue Router can reuse this component when only the site name changes, so reload
 // on the route parameter instead of on mount alone.
@@ -194,7 +207,7 @@ async function save() {
         </AButton>
         <AButton
           type="link"
-          :disabled="isManagedLocked"
+          :disabled="isManagedLocked || isReadOnly"
           @click="quickSetupOpen = true"
         >
           <template #icon>
@@ -305,12 +318,15 @@ async function save() {
                 :cert-info="certInfoMap?.[tabIdx]"
               />
               <AccessControlCard v-if="canUseAccessControl" :server-idx="tabIdx" />
+              <BasicAuthCard v-if="canUseBasicAuth" :server-idx="tabIdx" />
             </template>
             <template #location-label="{ serverIdx, locationIdx }">
               <LocationAccessTag v-if="canUseAccessControl" :server-idx="serverIdx" :location-idx="locationIdx" />
+              <LocationBasicAuthTag v-if="canUseBasicAuth" :server-idx="serverIdx" :location-idx="locationIdx" />
             </template>
             <template #location-form="{ serverIdx, locationIdx }">
               <LocationAccessSelect v-if="canUseAccessControl" :server-idx="serverIdx" :location-idx="locationIdx" />
+              <LocationBasicAuthSelect v-if="canUseBasicAuth" :server-idx="serverIdx" :location-idx="locationIdx" />
             </template>
           </NgxConfigEditor>
         </div>
@@ -319,13 +335,13 @@ async function save() {
 
     <FooterToolBar>
       <ASpace>
-        <AButton @click="$router.push('/sites/list')">
+        <AButton :disabled="false" @click="$router.push('/sites/list')">
           {{ $gettext('Back') }}
         </AButton>
         <AButton
           type="primary"
           :loading="saving"
-          :disabled="isManagedLocked"
+          :disabled="isManagedLocked || isReadOnly"
           @click="save"
         >
           {{ $gettext('Save') }}

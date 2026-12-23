@@ -1,32 +1,40 @@
 <script setup lang="ts">
 import {
   CloseOutlined,
+  PlusOutlined,
   ReloadOutlined,
   SaveOutlined,
   SettingOutlined,
 } from '@antdv-next/icons'
+import { useReadOnly } from '@/composables/useReadOnly'
+
+defineProps<Props>()
+
+defineEmits<Emits>()
+
+const { isReadOnly } = useReadOnly()
 
 interface Props {
   isConnected: boolean
   healthCheckEnabled: boolean
   refreshing: boolean
   settingsMode: boolean
+  hasSites: boolean
 }
 
 interface Emits {
   (e: 'refresh'): void
   (e: 'toggleSettings'): void
   (e: 'saveOrder'): void
+  (e: 'bulkAlerts'): void
   (e: 'cancelSettings'): void
+  (e: 'addMonitor'): void
 }
-
-defineProps<Props>()
-defineEmits<Emits>()
 </script>
 
 <template>
   <div class="site-navigation-header">
-    <div class="flex items-center gap-4">
+    <div class="flex flex-wrap items-center gap-4">
       <div class="flex items-center gap-2">
         <div
           class="w-3 h-3 rounded-full"
@@ -46,7 +54,26 @@ defineEmits<Emits>()
         {{ $gettext('Health checks paused') }}
       </ATag>
 
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
+        <AButton
+          v-if="settingsMode"
+          :disabled="isReadOnly || !hasSites"
+          @click="$emit('bulkAlerts')"
+        >
+          {{ $gettext('Failure notifications for all sites') }}
+        </AButton>
+
+        <AButton
+          v-if="!isReadOnly"
+          data-testid="add-site-monitor"
+          @click="$emit('addMonitor')"
+        >
+          <template #icon>
+            <PlusOutlined />
+          </template>
+          {{ $gettext('Add Monitor') }}
+        </AButton>
+
         <AButton
           v-if="settingsMode"
           type="primary"

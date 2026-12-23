@@ -7,6 +7,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/api"
 	"github.com/0xJacky/Nginx-UI/internal/clustersync"
 	"github.com/0xJacky/Nginx-UI/internal/config"
+	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/0xJacky/Nginx-UI/internal/snippet"
 	"github.com/0xJacky/Nginx-UI/internal/template"
@@ -23,12 +24,14 @@ type snippetPayload struct {
 	// Author and Variables are kept when left out.
 	Author    *string                      `json:"author"`
 	Variables map[string]template.Variable `json:"variables"`
-	Content   string                       `json:"content"`
+	Content   string                       `json:"content" binding:"notrim"`
 }
 
-// GetSnippets lists the snippets.
+// GetSnippets lists the snippets. The header of a snippet is part of the
+// file, so a caller that may not read the file gets none of its details.
 func GetSnippets(c *gin.Context) {
-	snippets, err := snippet.List()
+	guard := config.SecretFileGuard(middleware.WithholdSecretFiles(c))
+	snippets, err := snippet.List(guard)
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -44,9 +47,14 @@ func GetSnippets(c *gin.Context) {
 	})
 }
 
-// GetSnippet returns one snippet with its body.
+// GetSnippet returns one snippet with its body. It follows the secret file
+// rule of GET /api/config.
 func GetSnippet(c *gin.Context) {
-	s, err := snippet.Get(c.Param("file"))
+	guard := config.SecretFileGuard(middleware.WithholdSecretFiles(c))
+	s, err := snippet.Get(c.Param("file"), guard)
+	if api.RespondSecretFileRefusal(c, err) {
+		return
+	}
 	if err != nil {
 		cosy.ErrHandler(c, err)
 		return
@@ -155,7 +163,7 @@ func GetBuiltinTemplate(c *gin.Context) {
 }
 
 type previewPayload struct {
-	Content   string                       `json:"content"`
+	Content   string                       `json:"content" binding:"notrim"`
 	Variables map[string]template.Variable `json:"variables"`
 	// FromPlugin renders content read from a plugin template with the
 	// limits of plugin templates.

@@ -27,6 +27,9 @@ var notificationURLByTitle = map[string]string{
 	"Certificate Expiring Soon":               "#/certificates/list",
 	"Sync Certificate Error":                  "#/certificates/list",
 	"Sync Certificate Success":                "#/certificates/list",
+	"Sync Password File Error":                "#/basic-auth",
+	"Password File Usage Unknown":             "#/basic-auth",
+	"Sync Password File Success":              "#/basic-auth",
 	"Sync Config Error":                       "#/config",
 	"Sync Config Success":                     "#/config",
 	"Convert Remote Upstream Error":           "#/upstream/list",
@@ -54,6 +57,7 @@ var notificationURLByTitle = map[string]string{
 	"Rename Remote Site Success":              "#/sites/list",
 	"Save Remote Site Error":                  "#/sites/list",
 	"Save Remote Site Success":                "#/sites/list",
+	"Remote Site Reload Pending":              "#/sites/list",
 	"Site Health Check Failed":                "#/sites/list",
 	"Site Health Check Recovered":             "#/sites/list",
 	"Delete Remote Stream Error":              "#/streams",
@@ -66,6 +70,7 @@ var notificationURLByTitle = map[string]string{
 	"Rename Remote Stream Success":            "#/streams",
 	"Save Remote Stream Error":                "#/streams",
 	"Save Remote Stream Success":              "#/streams",
+	"Remote Stream Reload Pending":            "#/streams",
 	"All Recovery Codes Have Been Used":       "#/profile",
 }
 

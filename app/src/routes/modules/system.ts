@@ -25,6 +25,7 @@ export const systemRoutes: RouteRecordRaw[] = [
         name: 'Self Check',
         component: () => import('@/views/system/SelfCheck.vue'),
         meta: {
+          disabledForReadOnly: true,
           name: () => $gettext('Self Check'),
           capabilities: ['self_check'],
         },
@@ -34,6 +35,7 @@ export const systemRoutes: RouteRecordRaw[] = [
         name: 'Upgrade',
         component: () => import('@/views/system/Upgrade.vue'),
         meta: {
+          adminOnly: true,
           name: () => $gettext('Upgrade'),
           capabilities: ['upgrade'],
         },
@@ -43,6 +45,7 @@ export const systemRoutes: RouteRecordRaw[] = [
         name: 'Plugins',
         component: () => import('@/views/system/plugins/Plugins.vue'),
         meta: {
+          disabledForReadOnly: true,
           name: () => $gettext('Plugins'),
           icon: AppstoreOutlined,
           capabilities: ['plugins'],

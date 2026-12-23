@@ -1,16 +1,23 @@
 <script setup lang="tsx">
 import type { Cert, CertListCounts, CertListFilter, DiscoveredCertificatePair } from '@/api/cert'
-import { CloudUploadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@antdv-next/icons'
+import type { CertAdvisoryCounts, CertAdvisorySeverity } from '@/api/cert_advisory'
+import { ReloadOutlined, SafetyCertificateOutlined, SearchOutlined } from '@antdv-next/icons'
 import { useMediaQuery, watchDebounced } from '@vueuse/core'
-import { Tag } from 'antdv-next'
+import { message, Tag } from 'antdv-next'
 import cert from '@/api/cert'
+import certAdvisory from '@/api/cert_advisory'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { useGlobalStore, useSettingsStore } from '@/pinia'
 import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import { certListRenewalDisplay, certListScope, certRenewalDisplayLabel, isStandaloneAgentInfo } from '../agentNode'
+import { worstSeverity } from '../certAdvisory'
 import { isAcmeCert } from '../certState'
+import CertAdvisoryGuide from '../components/advisory/CertAdvisoryGuide.vue'
 import WildcardCertificate from '../components/DNSIssueCertificate.vue'
 import RetryCert from '../components/RetryCert.vue'
 import { certListColumns, certListNarrowColumns } from './listColumns'
+
+const { isReadOnly } = useReadOnly()
 
 const refWildcard = ref()
 const router = useRouter()
@@ -31,6 +38,9 @@ const total = ref(0)
 const settingsStore = useSettingsStore()
 const capabilitiesStore = useNodeCapabilitiesStore()
 const isStandaloneAgent = computed(() => isStandaloneAgentInfo(capabilitiesStore.currentInfo))
+// The advisory endpoints live on the controller; a standalone agent does not
+// dispatch them, so the migration guide stays hidden there.
+const canUseAdvisories = computed(() => !isStandaloneAgent.value)
 const showAllCertificates = ref(false)
 const listScope = computed(() => certListScope(isStandaloneAgent.value, showAllCertificates.value))
 
@@ -39,7 +49,14 @@ const counts = ref<CertListCounts>({
   expiring: 0,
   failed: 0,
   expired: 0,
+  needs_action: 0,
 })
+
+function countOf(value: CertListFilter) {
+  return value === 'advisory'
+    ? counts.value.needs_action
+    : counts.value[value]
+}
 
 let listSeq = 0
 
@@ -72,6 +89,44 @@ async function loadList() {
 
 function refresh() {
   void loadList()
+  void loadAdvisoryCounts()
+}
+
+// ---- Migration guide -------------------------------------------------------
+
+// Findings, the node level one included, so the entry shows even when no
+// certificate is affected.
+const advisoryCounts = ref<CertAdvisoryCounts>({
+  needs_action: 0,
+  ignored: 0,
+})
+const advisorySeverity = ref<CertAdvisorySeverity>()
+const guideOpen = ref(false)
+const guideCertId = ref<number>()
+
+async function loadAdvisoryCounts() {
+  if (!canUseAdvisories.value)
+    return
+  try {
+    const r = await certAdvisory.get_list()
+    advisoryCounts.value = r.counts
+    advisorySeverity.value = worstSeverity(r.findings.filter(f => !f.ignored))
+  }
+  catch {
+    // The request layer already shows the error.
+  }
+}
+
+const showGuideEntry = computed(() => canUseAdvisories.value
+  && (advisoryCounts.value.needs_action > 0
+    || advisoryCounts.value.ignored > 0
+    || counts.value.needs_action > 0))
+
+function openGuide(record?: Cert) {
+  if (!canUseAdvisories.value)
+    return
+  guideCertId.value = record?.id
+  guideOpen.value = true
 }
 
 watch(filter, () => {
@@ -94,6 +149,7 @@ onMounted(async () => {
   // makes the first request carry the right scope on a cold page load.
   await capabilitiesStore.load(settingsStore.node.id)
   await loadList()
+  void loadAdvisoryCounts()
 })
 
 const filterOptions = computed(() => [
@@ -103,7 +159,7 @@ const filterOptions = computed(() => [
   },
   {
     value: 'expiring',
-    label: $gettext('Expiring within 30 days'),
+    label: $gettext('Expiring soon'),
   },
   {
     value: 'failed',
@@ -113,6 +169,14 @@ const filterOptions = computed(() => [
     value: 'expired',
     label: $gettext('Expired'),
   },
+  ...(canUseAdvisories.value
+    ? [
+        {
+          value: 'advisory',
+          label: $gettext('Needs action'),
+        },
+      ]
+    : []),
 ])
 
 const pagination = computed(() => ({
@@ -150,8 +214,8 @@ const isNarrow = useMediaQuery('(max-width: 575px)')
 
 // Computed, so the titles follow a language switch.
 const tableColumns = computed(() => isNarrow.value
-  ? certListNarrowColumns(editCert)
-  : certListColumns(editCert, renderRenewalMethod))
+  ? certListNarrowColumns(editCert, canUseAdvisories.value ? openGuide : undefined)
+  : certListColumns(editCert, canUseAdvisories.value ? openGuide : undefined, renderRenewalMethod))
 
 const globalStore = useGlobalStore()
 
@@ -162,7 +226,6 @@ const discoveryLoading = ref(false)
 const discoveryImporting = ref(false)
 const discoveryCandidates = ref<DiscoveredCertificatePair[]>([])
 const selectedDiscoveryKeys = ref<string[]>([])
-const { message } = App.useApp()
 
 function discoveryRowKey(record: DiscoveredCertificatePair) {
   return record.fingerprint || `${record.ssl_certificate_path}|${record.ssl_certificate_key_path}`
@@ -264,33 +327,25 @@ async function importSelectedDiscoveredCerts() {
 <template>
   <ACard :title="$gettext('Certificates')">
     <template #extra>
-      <AFlex wrap gap="small">
+      <AFlex wrap>
         <!-- Scanning this controller's ssl directory says nothing about the
              certificates a standalone agent holds, so the action is hidden. -->
-        <AButton v-if="!isStandaloneAgent" :aria-label="$gettext('Discover')" @click="openDiscovery">
-          <template #icon>
-            <SearchOutlined />
-          </template>
-          <span class="certificate-action-label">{{ $gettext('Discover') }}</span>
+        <AButton v-if="!isReadOnly && !isStandaloneAgent" type="link" size="small" @click="openDiscovery">
+          {{ $gettext('Discover') }}
         </AButton>
 
-        <AButton :aria-label="$gettext('Import')" @click="$router.push('/certificates/import')">
-          <template #icon>
-            <CloudUploadOutlined />
-          </template>
-          <span class="certificate-action-label">{{ $gettext('Import') }}</span>
+        <AButton v-if="!isReadOnly" type="link" size="small" @click="$router.push('/certificates/import')">
+          {{ $gettext('Import') }}
         </AButton>
 
         <AButton
-          type="primary"
-          :aria-label="$gettext('Issue certificate')"
+          v-if="!isReadOnly"
+          type="link"
+          size="small"
           :disabled="processingStatus.auto_cert_processing"
           @click="() => refWildcard.open()"
         >
-          <template #icon>
-            <PlusOutlined />
-          </template>
-          <span class="certificate-action-label">{{ $gettext('Issue certificate') }}</span>
+          {{ $gettext('Issue certificate') }}
         </AButton>
       </AFlex>
     </template>
@@ -328,11 +383,29 @@ async function importSelectedDiscoveredCerts() {
           <template #labelRender="option">
             <span>
               {{ option.label }}
-              <span class="cert-filter-count">{{ counts[option.value as CertListFilter] }}</span>
+              <span class="cert-filter-count">{{ countOf(option.value as CertListFilter) }}</span>
             </span>
           </template>
         </ASegmented>
       </div>
+      <AButton
+        v-if="showGuideEntry"
+        class="cert-guide-entry"
+        :aria-label="$gettext('Migration guide')"
+        @click="openGuide()"
+      >
+        <template #icon>
+          <SafetyCertificateOutlined />
+        </template>
+        <span class="certificate-action-label">{{ $gettext('Migration guide') }}</span>
+        <ABadge
+          v-if="advisoryCounts.needs_action > 0"
+          class="ms-2"
+          size="small"
+          :color="advisorySeverity === 'error' ? undefined : 'var(--ant-color-warning)'"
+          :count="advisoryCounts.needs_action"
+        />
+      </AButton>
       <AButton class="cert-refresh" :aria-label="$gettext('Reload')" :loading="loading" @click="refresh">
         <template #icon>
           <ReloadOutlined />
@@ -352,7 +425,7 @@ async function importSelectedDiscoveredCerts() {
       <template #bodyCell="{ column, record }">
         <AFlex v-if="column.key === 'actions'" justify="flex-end" gap="small">
           <RetryCert
-            v-if="(record as Cert).renewal_failed && isAcmeCert(record as Cert)"
+            v-if="!isReadOnly && (record as Cert).renewal_failed && isAcmeCert(record as Cert)"
             :cert="record as Cert"
             @retried="refresh"
           />
@@ -365,6 +438,12 @@ async function importSelectedDiscoveredCerts() {
     <WildcardCertificate
       ref="refWildcard"
       @issued="refresh"
+    />
+    <CertAdvisoryGuide
+      v-if="canUseAdvisories"
+      v-model:open="guideOpen"
+      v-model:focus-cert-id="guideCertId"
+      @changed="refresh"
     />
     <AModal
       v-model:open="discoveryVisible"
@@ -420,8 +499,22 @@ async function importSelectedDiscoveredCerts() {
   color: var(--ant-color-text-tertiary);
 }
 
+.cert-guide-entry {
+  margin-inline-start: auto;
+}
+
+.cert-guide-entry + .cert-refresh {
+  margin-inline-start: 0;
+}
+
 .cert-refresh {
   margin-inline-start: auto;
+}
+
+:deep(.cert-advisory-mark) {
+  display: inline-flex;
+  font-size: 14px;
+  cursor: pointer;
 }
 
 .cert-muted {

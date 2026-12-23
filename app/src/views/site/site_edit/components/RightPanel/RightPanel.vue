@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useElementSize } from '@vueuse/core'
 import { PortScannerCompact } from '@/components/PortScanner'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import { isStandaloneAgent, supportsDNSRecords } from '@/views/site/siteCapabilities'
 import { useSiteEditorStore } from '../SiteEditor/store'
@@ -8,6 +9,8 @@ import Basic from './Basic.vue'
 import Chat from './Chat.vue'
 import ConfigTemplate from './ConfigTemplate.vue'
 import DNS from './DNS.vue'
+
+const { isReadOnly } = useReadOnly()
 
 const activeKey = ref('basic')
 
@@ -71,13 +74,13 @@ watch(advanceMode, val => {
               label: $gettext('Config Template'),
             }]
             : []),
-          ...(canUseAssistant
+          ...(canUseAssistant && !isReadOnly
             ? [{
               key: 'chat',
               label: $gettext('Chat'),
             }]
             : []),
-          ...(canUsePortScanner
+          ...(canUsePortScanner && !isReadOnly
             ? [{
               key: 'port-scanner',
               label: $gettext('Port Scanner'),

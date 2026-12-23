@@ -21,8 +21,8 @@ type SyncCertificatePayload struct {
 	Name                  string             `json:"name"`
 	SSLCertificatePath    string             `json:"ssl_certificate_path"`
 	SSLCertificateKeyPath string             `json:"ssl_certificate_key_path"`
-	SSLCertificate        string             `json:"ssl_certificate"`
-	SSLCertificateKey     string             `json:"ssl_certificate_key"`
+	SSLCertificate        string             `json:"ssl_certificate" binding:"notrim"`
+	SSLCertificateKey     string             `json:"ssl_certificate_key" binding:"notrim"`
 	KeyType               certcrypto.KeyType `json:"key_type"`
 	// Delegated marks a certificate the sender issued for this node and keeps
 	// renewing, so a record of this node for the same files stops renewing.
@@ -92,6 +92,14 @@ func newSyncPayload(name, certPath, keyPath string, keyType certcrypto.KeyType) 
 	keyBytes, err := nginx.ReadFile(keyPath)
 	if err != nil {
 		return nil, err
+	}
+	certBytes, err = normalizeOpenSSLPEM(certBytes)
+	if err != nil {
+		return nil, fmt.Errorf("normalize certificate %q: %w", certPath, err)
+	}
+	keyBytes, err = normalizeOpenSSLPEM(keyBytes)
+	if err != nil {
+		return nil, fmt.Errorf("normalize private key %q: %w", keyPath, err)
 	}
 
 	return &SyncCertificatePayload{

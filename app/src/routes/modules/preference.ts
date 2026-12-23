@@ -19,6 +19,7 @@ export const preferenceRoutes: RouteRecordRaw[] = [
     name: 'Nginx Host SSH Setup',
     component: () => import('@/views/preference/NginxHostSetup.vue'),
     meta: {
+      adminOnly: true,
       name: () => $gettext('Host SSH Setup'),
       hiddenInSidebar: true,
       capabilities: ['host_setup'],

@@ -8,8 +8,9 @@ import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import { usePluginLoader, usePluginStore } from '@/plugin'
 import { accessListsRoutes } from './modules/access_lists'
 import { authRoutes } from './modules/auth'
-
 import { backupRoutes } from './modules/backup'
+
+import { basicAuthRoutes } from './modules/basic_auth'
 import { certificatesRoutes } from './modules/certificates'
 import { configRoutes } from './modules/config'
 import { dashboardRoutes } from './modules/dashboard'
@@ -60,6 +61,7 @@ const mainLayoutChildren: RouteRecordRaw[] = [
   ...upstreamRoutes,
   ...ingressRoutes,
   ...accessListsRoutes,
+  ...basicAuthRoutes,
   ...securityRoutes,
   ...configRoutes,
   ...certificatesRoutes,
@@ -176,6 +178,8 @@ router.beforeEach(async to => {
     await user.ensureShortToken()
     if (!await supportsRoute(to))
       return { path: '/dashboard' }
+    if (to.meta.adminOnly && user.isReadOnly)
+      return '/'
     return true
   }
 

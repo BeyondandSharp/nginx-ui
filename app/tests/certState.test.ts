@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 
+// Stand in for vue3-gettext: translate a registered msgid, keep the English otherwise.
+const translations: Record<string, string> = {
+  'Fake DNS Provider': '本地化 DNS 提供方',
+}
+
 function fakeGettext(message: string, args?: Record<string, unknown>) {
-  return message.replace(/%\{(\w+)\}/g, (_, key: string) => String(args?.[key] ?? `%{${key}}`))
+  const text = translations[message] ?? message
+  return text.replace(/%\{(\w+)\}/g, (_, key: string) => String(args?.[key] ?? `%{${key}}`))
 }
 Object.assign(globalThis, { $gettext: fakeGettext })
 
@@ -12,6 +18,8 @@ describe('certificate state', () => {
   test('labels carry the remaining days', () => {
     expect(certStateLabel({ state: 'valid', days_left: 62, certificate_info: undefined as never })).toBe('Valid · 62 days left')
     expect(certStateLabel({ state: 'expiring', days_left: 12, certificate_info: undefined as never })).toBe('Expires in 12 days')
+    expect(certStateLabel({ state: 'manual', days_left: 62, certificate_info: undefined as never })).toBe('Managed manually · 62 days left')
+    expect(certStateLabel({ state: 'manual', certificate_info: undefined as never })).toBe('Managed manually')
   })
 
   test('a certificate that never finished issuing is not called expired', () => {
@@ -38,6 +46,12 @@ describe('certificate state', () => {
     expect(certRenewalMethodLabel('http01')).toBe('HTTP validation')
     expect(certRenewalMethodLabel('upload')).toBe('Upload')
     expect(certRenewalMethodLabel(undefined)).toBe('Upload')
+  })
+
+  test('renewal method localizes a plugin provider name', () => {
+    expect(certRenewalMethodLabel('dns01', 'Fake DNS Provider')).toBe('DNS validation · 本地化 DNS 提供方')
+    // An untranslated provider name is shown as-is.
+    expect(certRenewalMethodLabel('dns01', 'Cloudflare')).toBe('DNS validation · Cloudflare')
   })
 
   test('only certificates with a challenge method are ACME certificates', () => {

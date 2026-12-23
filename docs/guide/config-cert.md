@@ -40,12 +40,20 @@ This option sets the certificate's remaining-validity threshold for automatic re
 the remaining validity is less than or equal to the configured number of days. The certificate worker checks every
 30 minutes, but a check does not issue a new certificate before the threshold is reached.
 
+A failed renewal is tried again after 12 hours. When an internal error stops an issuance or a renewal after the new files
+were saved, the certificate is shown as failed. If its automatic renewal is on, the next try only loads the files into Nginx and sends them to the
+nodes, without a new order. An issuance that failed before that is not repeated automatically.
+
 The `RenewalInterval` name is retained for configuration compatibility. Existing configured values are preserved and
 are interpreted as days of remaining validity after upgrading.
 
 For short-lived ACME certificates, Nginx UI uses the server-provided ACME Renewal Information (ARI) schedule when
 available. If ARI is unavailable, or if the configured threshold is not shorter than the certificate lifetime, Nginx UI
 uses the midpoint of the certificate lifetime to avoid an immediate renewal loop.
+
+Keep the threshold at most half of the certificate lifetime. Let's Encrypt shortens its default lifetime to 64 days on
+2027-02-10 and to 45 days on 2028-02-16, and Nginx UI reports a threshold that is too long for an upcoming lifetime; see
+[Certificate Migration Guide](./cert-migration.md#renewal-interval-too-long).
 
 ## HTTPChallengePort
 
@@ -56,6 +64,8 @@ uses the midpoint of the certificate lifetime to avoid an immediate renewal loop
 This option is used to set the port for backend listening in the HTTP01 challenge mode when obtaining Let's Encrypt
 certificates. The HTTP01 challenge is a domain validation method used by Let's Encrypt to verify that you control the
 domain for which you're requesting a certificate.
+
+The value must be a port number between 1 and 65535. Nginx UI uses `9180` instead of a value that is not one.
 
 ## Certificate Discovery
 

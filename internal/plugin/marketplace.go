@@ -498,6 +498,11 @@ func catalogCandidates(rawURL string) []string {
 // wins. Each source is cached for an hour unless refresh is set, which also
 // refreshes the partner keyring of the official source.
 func (mp *Marketplace) Catalog(ctx context.Context, refresh bool) ([]CatalogEntry, error) {
+	// Asked before any source is read, so a refusal is not remembered as a
+	// failure of the source and nothing is logged per source.
+	if err := marketplaceGate(ctx); err != nil {
+		return nil, err
+	}
 	if refresh {
 		mp.manager.refreshPartners(ctx)
 	}
@@ -656,8 +661,8 @@ func (mp *Marketplace) Install(ctx context.Context, id, wantVersion, source stri
 	if !settings.PluginSettings.Enabled {
 		return nil, ErrPluginsDisabled
 	}
-	if !settings.PluginSettings.MarketplaceEnabled {
-		return nil, ErrMarketplaceDisabled
+	if err := marketplaceGate(ctx); err != nil {
+		return nil, err
 	}
 	if !IsValidID(id) {
 		return nil, ErrPluginNotFound
@@ -908,6 +913,9 @@ func (mp *Marketplace) download(ctx context.Context, rawURL, target string, prog
 	}
 	response, err := getThroughGithubProxy(ctx, client, rawURL)
 	if err != nil {
+		if isMarketplaceGateError(err) {
+			return err
+		}
 		return cosy.WrapErrorWithParams(ErrSourceUnavailable, err.Error())
 	}
 	defer response.Body.Close()
@@ -1107,7 +1115,7 @@ func (mp *Marketplace) followedChannel(id string) string {
 // runMaintenance is the daily job: refresh the catalog and the partner
 // keyring, tell the user about pending updates and apply the automatic ones.
 func (mp *Marketplace) runMaintenance(ctx context.Context) {
-	if !settings.PluginSettings.Enabled || !settings.PluginSettings.MarketplaceEnabled {
+	if !settings.PluginSettings.Enabled || marketplaceGate(ctx) != nil {
 		return
 	}
 	if _, err := mp.Catalog(ctx, true); err != nil {
@@ -1242,9 +1250,12 @@ func fetchCatalog(ctx context.Context, source string) ([]CatalogEntry, CatalogIn
 		if !IsValidID(entry.ID) {
 			continue
 		}
+		entry.HomepageURL = webLink(entry.HomepageURL)
+		entry.RepositoryURL = webLink(entry.RepositoryURL)
 		for i := range entry.Releases {
 			entry.Releases[i].Channel = channelOfRelease(&entry.Releases[i])
 			entry.Releases[i].Notes = releaseNotes(entry.Releases[i].Notes)
+			entry.Releases[i].ReleaseNotesURL = webLink(entry.Releases[i].ReleaseNotesURL)
 		}
 		entries = append(entries, entry)
 	}
@@ -1258,6 +1269,19 @@ func fetchCatalog(ctx context.Context, source string) ([]CatalogEntry, CatalogIn
 		info.Icon = document.Icon
 	}
 	return entries, info, nil
+}
+
+// webLink returns a link of a manifest or a catalog when it is an http or
+// https URL, and an empty string otherwise. The page shows these links to the
+// administrator as they are, and one in another scheme, such as javascript:,
+// would run in it when opened.
+func webLink(raw string) string {
+	raw = strings.TrimSpace(raw)
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return ""
+	}
+	return raw
 }
 
 // releaseNotes trims the notes of a release and cuts them to
@@ -1301,6 +1325,9 @@ func fetchText(ctx context.Context, rawURL string, limit int64) (string, error) 
 	}
 	response, err := getThroughGithubProxy(ctx, client, rawURL)
 	if err != nil {
+		if isMarketplaceGateError(err) {
+			return "", err
+		}
 		return "", cosy.WrapErrorWithParams(ErrSourceUnavailable, err.Error())
 	}
 	defer response.Body.Close()
@@ -1341,7 +1368,14 @@ func getThroughGithubProxy(ctx context.Context, client *http.Client, rawURL stri
 	return getURL(ctx, client, rawURL)
 }
 
+// getURL sends every outbound request of the marketplace: the catalogs, the
+// partner keyring, readmes and package downloads. It is the choke point of
+// marketplaceGate, so nothing leaves the node while the marketplace is off or
+// before an administrator has allowed the requests.
 func getURL(ctx context.Context, client *http.Client, rawURL string) (*http.Response, error) {
+	if err := marketplaceGate(ctx); err != nil {
+		return nil, err
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err

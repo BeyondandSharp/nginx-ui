@@ -5,8 +5,12 @@ import { message } from 'antdv-next'
 import dayjs from 'dayjs'
 import { computed, onMounted, ref, watch } from 'vue'
 import { dnsApi } from '@/api/dns'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { useDnsStore } from '@/pinia/moudule/dns'
+import { translatePluginText } from '@/plugin/text'
 import { toUnicodeDomain } from '@/utils/idnDomain'
+
+const { isReadOnly } = useReadOnly()
 
 const store = useDnsStore()
 
@@ -200,7 +204,9 @@ const columns = [
   {
     title: $gettext('Provider'),
     key: 'provider',
-    render: (_value: unknown, record: DDNSDomainItem) => record.credential_provider ?? '-',
+    render: (_value: unknown, record: DDNSDomainItem) => record.credential_provider
+      ? translatePluginText(record.credential_provider)
+      : '-',
   },
   {
     title: $gettext('Status'),
@@ -400,14 +406,14 @@ watch(() => ddnsForm.value.ip_version, handleIPVersionChange)
               </AButton>
               <APopconfirm
                 :title="$gettext('Are you sure to delete this DDNS config?')"
-                :disabled="!hasDDNSConfig(record as DDNSDomainItem)"
+                :disabled="isReadOnly || !hasDDNSConfig(record as DDNSDomainItem)"
                 @confirm="deleteDDNS(record as DDNSDomainItem)"
               >
                 <AButton
                   size="small"
                   type="link"
                   danger
-                  :disabled="!hasDDNSConfig(record as DDNSDomainItem)"
+                  :disabled="isReadOnly || !hasDDNSConfig(record as DDNSDomainItem)"
                   :loading="deletingDomainId === (record as DDNSDomainItem).id"
                 >
                   {{ $gettext('Delete') }}

@@ -10,4 +10,4 @@ package version
 //
 // Bump it when a newer upstream release is merged, and never above the
 // release whose plugin API this build really implements.
-const UpstreamVersion = "3.0.9"
+const UpstreamVersion = "3.3.0"

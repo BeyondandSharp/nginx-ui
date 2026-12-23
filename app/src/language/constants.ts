@@ -72,4 +72,7 @@ export const msg = [
   $gettext('Not managed here'),
   $gettext('Node offline'),
   $gettext('In sync'),
+
+  $gettext('Authorization failed'),
+  $gettext('Session binding cookie required'),
 ]

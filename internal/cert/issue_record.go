@@ -2,6 +2,7 @@ package cert
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -19,7 +20,13 @@ const issueInterruptedMessage = "Issuance interrupted before completion."
 // PersistCertDraft inserts or updates a Cert row representing an in-flight issuance.
 // The row is keyed by (filename, key_type). All user-submitted config is captured
 // up-front so a failure preserves enough state for a one-click retry.
+//
+// An issuance turns automatic renewal on, unless payload.KeepRenewalState is
+// set and the renewal of the existing record is off or paused.
 func PersistCertDraft(name string, payload *ConfigPayload) (*model.Cert, error) {
+	if err := ValidateChallengeConfig(payload.ChallengeConfig); err != nil {
+		return nil, err
+	}
 	db := model.UseDB()
 	if db == nil {
 		return nil, ErrDatabaseNotInitialized
@@ -65,29 +72,43 @@ func PersistCertDraft(name string, payload *ConfigPayload) (*model.Cert, error) 
 		}
 	}
 
+	// FirstOrCreate left the stored renewal state in seed: the one of the
+	// existing row, or AutoCertEnabled for a row it just created.
+	// A renewal that is turned on forgets who switched it off; a state that
+	// is kept keeps that too.
+	autoCert, disabledBy := model.AutoCertEnabled, model.AutoCertDisabledByUser
+	if payload.KeepRenewalState &&
+		(seed.AutoCert == model.AutoCertDisabled || seed.AutoCert == model.AutoCertPaused) {
+		autoCert = seed.AutoCert
+		if seed.AutoCert == model.AutoCertDisabled {
+			disabledBy = seed.AutoCertDisabledBy
+		}
+	}
+
 	// Refresh all user-submitted config and reset issuance state to pending.
 	// Use struct + Select so GORM applies the `serializer:json` tag for Domains
 	// AND writes the zero-valued LastError ("") instead of skipping it.
 	updates := &model.Cert{
-		Name:             certificateName,
-		Domains:          payload.ServerName,
-		ChallengeMethod:  payload.ChallengeMethod,
-		Profile:          payload.Profile,
-		DnsCredentialID:  payload.DNSCredentialID,
-		ACMEUserID:       payload.ACMEUserID,
-		AutoCert:         model.AutoCertEnabled,
-		MustStaple:       payload.MustStaple,
-		ChallengeConfig:  payload.ChallengeConfig,
-		EnableCommonName: payload.EnableCommonName,
-		RevokeOld:        payload.RevokeOld,
-		Status:           model.CertStatusPending,
-		LastError:        "",
-		LastAttemptAt:    &now,
+		Name:               certificateName,
+		Domains:            payload.ServerName,
+		ChallengeMethod:    payload.ChallengeMethod,
+		Profile:            payload.Profile,
+		DnsCredentialID:    payload.DNSCredentialID,
+		ACMEUserID:         payload.ACMEUserID,
+		AutoCert:           autoCert,
+		AutoCertDisabledBy: disabledBy,
+		MustStaple:         payload.MustStaple,
+		ChallengeConfig:    payload.ChallengeConfig,
+		EnableCommonName:   payload.EnableCommonName,
+		RevokeOld:          payload.RevokeOld,
+		Status:             model.CertStatusPending,
+		LastError:          "",
+		LastAttemptAt:      &now,
 	}
 	if err := db.Model(&model.Cert{}).Where("id = ?", seed.ID).
 		Select(
 			"name", "domains", "challenge_method", "profile", "dns_credential_id", "acme_user_id",
-			"auto_cert", "must_staple", "challenge_config", "enable_common_name",
+			"auto_cert", "auto_cert_disabled_by", "must_staple", "challenge_config", "enable_common_name",
 			"revoke_old", "status", "last_error", "last_attempt_at",
 		).
 		Updates(updates).Error; err != nil {
@@ -144,6 +165,34 @@ func MarkCertSuccess(id uint64, sslCertificatePath, sslCertificateKeyPath string
 	if err := db.Model(&model.Cert{}).Where("id = ?", id).
 		Select(cols).Updates(updates).Error; err != nil {
 		logger.Errorf("markCertSuccess: %v", err)
+	}
+}
+
+// markCertInterruptedAfterWrite records a failure whose new files are already
+// in place. The record is failed like any other, but it keeps what was issued,
+// and the failure also counts as one of the automatic renewal: that waits for
+// its cooldown and then finishes the issuance, see finishInterruptedIssue.
+func markCertInterruptedAfterWrite(id uint64, payload *ConfigPayload, cause error) {
+	db := model.UseDB()
+	if db == nil {
+		return
+	}
+	now := time.Now()
+	updates := &model.Cert{
+		SSLCertificatePath:    payload.GetCertificatePath(),
+		SSLCertificateKeyPath: payload.GetCertificateKeyPath(),
+		Resource:              payload.Resource,
+		Profile:               payload.Profile,
+		Status:                model.CertStatusFailure,
+		LastError:             cause.Error(),
+		LastAutoRenewAt:       &now,
+		LastAutoRenewError:    cause.Error(),
+	}
+	if err := db.Model(&model.Cert{}).Where("id = ?", id).
+		Select("ssl_certificate_path", "ssl_certificate_key_path", "resource", "profile",
+			"status", "last_error", "last_auto_renew_at", "last_auto_renew_error").
+		Updates(updates).Error; err != nil {
+		logger.Errorf("markCertInterruptedAfterWrite: %v", err)
 	}
 }
 
@@ -212,6 +261,11 @@ func IssueWithRecord(name string, payload *ConfigPayload, log *Logger) (*model.C
 
 	if err := IssueCert(payload, log); err != nil {
 		log.Error(err)
+		if errors.Is(err, ErrIssueInterruptedAfterWrite) {
+			markCertInterruptedAfterWrite(certModel.ID, payload, err)
+			notifyCertificateRelocated(getAutoRenewTargetName(certModel), certModel.SSLCertificatePath, payload.GetCertificatePath())
+			return certModel, err
+		}
 		MarkCertFailure(certModel.ID, ShortError(err))
 		return certModel, err
 	}

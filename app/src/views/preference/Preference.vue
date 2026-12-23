@@ -8,6 +8,7 @@ import { Modal } from 'antdv-next'
 import NodeScopeTabs from '@/components/NodeScopeTabs'
 import { SETTING_ROW_CONTEXT } from '@/components/SettingPanel'
 import { registerNodeSwitchGuard } from '@/composables/useNodeSwitch'
+import { useReadOnly } from '@/composables/useReadOnly'
 import gettext from '@/gettext'
 import { useGlobalStore, useSettingsStore } from '@/pinia'
 import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
@@ -39,6 +40,8 @@ import {
   visibleSections,
 } from './sections'
 import useSystemSettingsStore from './store'
+
+const { isReadOnly } = useReadOnly()
 
 const sectionComponents: Record<PreferenceSectionKey, Component> = {
   server: ServerSettings,
@@ -284,6 +287,7 @@ onUnmounted(() => {
       <main
         v-else
         class="preference-content"
+        :class="{ 'is-wide': activeSection.key === 'external_notify' }"
       >
         <button
           v-if="isMobile"
@@ -315,11 +319,14 @@ onUnmounted(() => {
           </p>
         </header>
 
-        <component
-          :is="sectionComponents[activeSection.key]"
-          :key="activeSection.key"
-          v-on="sectionListeners"
-        />
+        <!-- Everyone manages their own access tokens. -->
+        <AConfigProvider :component-disabled="isReadOnly && activeSection.key !== 'access_tokens'">
+          <component
+            :is="sectionComponents[activeSection.key]"
+            :key="activeSection.key"
+            v-on="sectionListeners"
+          />
+        </AConfigProvider>
       </main>
     </div>
   </ACard>
@@ -347,6 +354,10 @@ onUnmounted(() => {
 .preference-content {
   max-width: 900px;
   padding: 24px 32px 32px;
+}
+
+.preference-content.is-wide {
+  max-width: none;
 }
 
 .is-compact .preference-content {

@@ -24,6 +24,7 @@ const (
 	proxyInteractiveUser
 	proxyVerifiedTwoFactor
 	proxyInteractiveUserOrNode
+	proxyWriteAccess
 )
 
 // proxyDemoPolicy is the demo-mode policy a route declares through the demo
@@ -54,6 +55,7 @@ var proxyGuardAuthorizations = map[string]proxyAuthorization{
 	"RequireInteractiveUser":          proxyInteractiveUser,
 	"RequireVerifiedTwoFactorOrProxy": proxySecureSession | proxyVerifiedTwoFactor,
 	"RequireInteractiveUserOrProxy":   proxyInteractiveUserOrNode,
+	"RequireWriteAccess":              proxyWriteAccess,
 	// Checks the browser origin of a WebSocket upgrade, not the caller.
 	"RequireWebSocketOrigin": 0,
 	// RequireNodePrincipal is deliberately absent: its routes serve only the
@@ -118,12 +120,13 @@ func buildProxyRouteAuthorizations() map[string]proxyAuthorization {
 	add(secure, http.MethodPost,
 		"configs", "config", "config_mkdir", "config_rename", "config_delete", "config_sync_batch", "config_sync_directory",
 		"access_lists", "access_lists/:id", "access_control/batch",
+		"basic_auth_files", "basic_auth_files/:id", "basic_auth_files/:id/users",
 		"snippets", "snippets/:file", "snippet_sync",
 		"nginx/reload", "nginx/restart", "nginx/stub_status", "nginx/performance", "nginx/modules/refresh",
 		"streams/:name", "streams/:name/rename", "streams/:name/enable", "streams/:name/disable", "streams/:name/duplicate", "streams/:name/advance",
-		"sites/:name/advance", "auto_cert/:name", "site_navigation/order", "site_navigation/health_check/:id",
+		"sites/:name/advance", "auto_cert/:name", "site_navigation/order", "site_navigation/health_check/:id", "site_navigation/monitors",
 		"sites/batch/enable", "sites/batch/disable", "sites/batch/maintenance", "sites/:name/rename", "sites/:name/enable", "sites/:name/disable", "sites/:name", "sites/:name/duplicate", "sites/:name/maintenance", "sites/:name/https/check",
-		"dns_credentials", "dns_credentials/:id", "certs", "certs/:id", "certs/:id/auto_renewal", "cert_import", "cert_discover_new", "cert_parse_archive", "cert_sync/paths", "self_signed_cert", "self_signed_cert/:id",
+		"dns_credentials", "dns_credentials/:id", "certs", "certs/:id", "certs/:id/auto_renewal", "certs/:id/advisories/:rule_id/fix", "cert_advisories/ignores", "cert_import", "cert_discover_new", "cert_parse_archive", "cert_sync/paths", "self_signed_cert", "self_signed_cert/:id",
 		"acme_users", "acme_users/:id", "acme_users/:id/register",
 		"dns/domains", "dns/domains/:id", "dns/domains/:id/records",
 		"settings", "settings/:section",
@@ -132,8 +135,8 @@ func buildProxyRouteAuthorizations() map[string]proxyAuthorization {
 		"upstreams", "upstreams/:name", "upstream/server_state", "upstream/convert",
 		"self_check/:name/fix", "nginx_log/index/rebuild", "nginx_log/settings/advanced_indexing/enable", "nginx_log/settings/advanced_indexing/disable", "site_navigation/test_health_check/:id",
 	)
-	add(secure, http.MethodPut, "sites", "streams", "site_navigation/health_check/sync", "cert_sync", "dns/domains/:id/records/:record_id", "dns/domains/:id/ddns", "upstream/socket/:socket")
-	add(secure, http.MethodDelete, "access_lists/:id", "snippets/:file", "streams/:name", "auto_cert/:name", "sites/:name", "dns_credentials/:id", "certs/:id", "cert_sync", "acme_users/:id", "dns/domains/:id", "dns/domains/:id/records/:record_id", "dns/domains/:id/ddns", "settings/auth/banned_ip", "namespaces/:id", "auto_backup/:id", "upstreams/:name")
+	add(secure, http.MethodPut, "sites", "streams", "site_navigation/health_check/sync", "cert_sync", "dns/domains/:id/records/:record_id", "dns/domains/:id/ddns", "upstream/socket/:socket", "basic_auth_files/:id/users/:username")
+	add(secure, http.MethodDelete, "site_navigation/monitors/:id", "access_lists/:id", "snippets/:file", "streams/:name", "auto_cert/:name", "sites/:name", "dns_credentials/:id", "certs/:id", "cert_advisories/ignores/:id", "cert_sync", "acme_users/:id", "dns/domains/:id", "dns/domains/:id/records/:record_id", "dns/domains/:id/ddns", "settings/auth/banned_ip", "namespaces/:id", "auto_backup/:id", "upstreams/:name", "basic_auth_files/:id", "basic_auth_files/:id/users/:username")
 	add(secure, http.MethodPatch, "acme_users/:id", "auto_backup/:id", "dns_credentials/:id", "dns/domains/:id", "namespaces/:id")
 	add(secure, http.MethodPut, "ingresses", "ingresses/:name")
 	add(secure, http.MethodDelete, "ingresses/:name")
@@ -144,7 +147,7 @@ func buildProxyRouteAuthorizations() map[string]proxyAuthorization {
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodHead, http.MethodOptions, http.MethodDelete, http.MethodConnect, http.MethodTrace} {
 		add(secure, method, "system/restart")
 	}
-	add(interactive, http.MethodGet, "settings/protected", "nodes/:id/secret", "nodes/:id/credentials", "node/credentials")
+	add(interactive, http.MethodGet, "settings/protected", "nodes/:id/secret", "acme_users/:id/eab", "nodes/:id/credentials", "node/credentials")
 	add(proxyInteractiveUser, http.MethodGet, "service_tokens", "mcp/tokens")
 	add(interactive, http.MethodPost, "users/:id/mfa/reset")
 	add(interactive, http.MethodPost, "auto_backup/:id/stored/restore", "nodes", "nodes/:id", "nodes/load_from_settings", "nodes/:id/credentials/rotate", "nodes/:id/auth-upgrade/retry", "users", "users/:id", "external_notifies", "external_notifies/:id", "external_notifies/test", "service_tokens", "service_tokens/:id/rotate", "mcp/tokens", "mcp/tokens/:id/rotate")
@@ -194,6 +197,10 @@ func authorizeProxyRequest(c *gin.Context) bool {
 		c.AbortWithStatusJSON(http.StatusBadRequest, ErrProxyPathNotCanonical)
 		return false
 	}
+	if forwardsOwnRoute(c) {
+		c.AbortWithStatusJSON(http.StatusForbidden, ErrReadOnlyUser)
+		return false
+	}
 	guardPolicy, demoPolicy, known := proxyGuardPolicy(c.HandlerNames())
 	if !known {
 		logger.GetLogger().Errorw("Refusing to proxy a route carrying an authorization guard the node proxy does not enforce",
@@ -213,6 +220,9 @@ func authorizeProxyRequest(c *gin.Context) bool {
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 			"message": "This operation requires an interactive administrator",
 		})
+		return false
+	}
+	if policy&proxyWriteAccess != 0 && !verifyWriteAccess(c) {
 		return false
 	}
 	if isServiceToken && changesPluginSettings(c) {

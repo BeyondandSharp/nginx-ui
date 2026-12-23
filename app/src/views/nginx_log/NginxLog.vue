@@ -3,6 +3,7 @@ import { useRouteQuery } from '@vueuse/router'
 import nginxLog from '@/api/nginx_log'
 import FooterToolBar from '@/components/FooterToolbar'
 import PluginSlotItem from '@/components/PluginSlot/PluginSlotItem.vue'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import { NGINX_LOG_VIEW_SLOT_PREFIX, uniqueByKey } from '@/plugin/slots'
 import { usePluginStore } from '@/plugin/store'
@@ -18,6 +19,8 @@ import {
 import RawLogViewer from './raw/RawLogViewer.vue'
 import ErrorLogViewer from './structured/ErrorLogViewer.vue'
 import StructuredLogViewer from './structured/StructuredLogViewer.vue'
+
+const { isReadOnly } = useReadOnly()
 
 // Route and router
 const route = useRoute()
@@ -163,7 +166,9 @@ onMounted(async () => {
   if (shouldLoadLogIndexingStatus(supportsIndexedViews.value)) {
     try {
       const res = await nginxLog.getAdvancedIndexingStatus()
-      isIndexingEnabled.value = res.enabled
+      // The structured views query the index with requests the server refuses
+      // to read-only users, so for them it is as if there was no index.
+      isIndexingEnabled.value = res.enabled && !isReadOnly.value
     }
     catch (err) {
       console.error('Failed to get indexing status:', err)

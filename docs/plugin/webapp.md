@@ -73,6 +73,9 @@ With another build tool, follow these rules:
   | `@antdv-next/icons` | `window.NginxUI.shared.antdvIcons` |
   | `@vueuse/core` | `window.NginxUI.shared.vueuse` |
 
+  For charts, use the ECharts that Nginx UI lends on demand instead of
+  bundling one, see [Charts](#charts).
+
 - **One plain stylesheet.** Ship all styles in one CSS file. Write plain CSS
   (the utility CSS of Nginx UI is not available), use the `--ant-*` custom
   properties for colors so dark mode follows the Nginx UI theme, and scope
@@ -123,14 +126,50 @@ Expect `setup` to run more than once and reset any module level state in it.
 | `http` | HTTP client for the plugin's own [HTTP endpoints](./http.md), based at `./api/plugins/<plugin id>/http`. Resolves with the full response. |
 | `wsUrl(path)` | The URL of a WebSocket to `path` under the plugin's HTTP endpoints, with what Nginx UI needs to accept it. Optional. |
 | `loadChunk(name)` | Loads a declared [chunk](#chunks). Optional. |
-| `coreHttp` | Client for the Nginx UI REST API. Resolves with the response body. Requires the `core_api` permission: without it, calls work for now with a deprecation warning and a later release rejects them, see [Permissions in the Browser](./permissions.md#permissions-in-the-browser). Use it instead of the deprecated `window.NginxUI.shared.http`. |
+| `coreHttp` | Client for the Nginx UI REST API. Resolves with the response body. Requires the approved `core_api` permission: every call without it rejects, except the `GET /dns_credentials` compatibility shortcut described under [Host Dialogs](#host-dialogs), see [Permissions in the Browser](./permissions.md#permissions-in-the-browser). The deprecated `window.NginxUI.shared.http` is removed. The check keeps honest bundles to their declarations; it is not a security boundary. Static pages are isolated instead: they run in a sandboxed frame and use [the page bridge](./pages.md#calling-the-plugin). |
 | `manifest` | The plugin's manifest. |
 | `host` | Read-only `{ theme, locale, nodeId, username }`. |
+
+### Breaking Changes in the Browser Runtime {#browser-runtime-breaking-changes}
+
+These changes reach the browser bundle, not the plugin protocol: `api_version`
+stays `1`. They belong to the first release that ships them; raise the plugin's
+major version and set `min_nginx_ui_version` to that release.
+
+- `registry.coreHttp` rejects every call of a plugin without approved
+  `core_api`, except the `GET /dns_credentials` compatibility shortcut below,
+  and `window.NginxUI.shared.http` is removed. Declare `core_api` and use
+  `registry.coreHttp`, see
+  [Permissions in the Browser](./permissions.md#permissions-in-the-browser).
+  Adding `core_api` in an update keeps the plugin stopped until the operator
+  approves the new permission.
+- Static pages no longer share the host origin: they are sandboxed, the
+  `nginx-ui:token` message is removed and a page calls its plugin through
+  `nginx-ui:http`, see [Static Pages](./pages.md#calling-the-plugin). A page
+  targets `location.origin` and checks `event.source` and `event.origin`:
+  messages from the page arrive with origin `null`, host replies carry the
+  Nginx UI origin.
+- The host document sets `frame-src 'self'`, so a plugin page cannot navigate
+  its frame to another origin and a browser bundle cannot embed a cross-origin
+  frame.
 
 Text in the interface uses the gettext of Nginx UI: write English source
 strings and ship their translations with `registerTranslations`. The same
 translations serve the labels of [slots](./slots.md), of the DNS-01
-credential form and of the processing indicator.
+credential form and of the processing indicator, and the names of the
+capability entries the manifest declares, such as a notify channel or a
+deploy target, together with the `display_name` and `help_text` of their
+configuration form fields. Translations from
+[`content.locales`](./capabilities/content.md#translations) serve those texts
+as well, so a plugin can translate them without a bundle.
+
+The Nginx UI interface wins over plugin translations: a text that Nginx UI
+already translates keeps its own wording. When two plugins translate the same
+English text, the lowest plugin id wins, regardless of load order. Plugin
+translations survive a language switch, and an empty translation is ignored,
+so the English text shows instead of a blank. English is the source language
+and its texts are used as they are, so register translations only for other
+languages, keyed by the English text.
 
 ### WebSockets
 
@@ -259,7 +298,9 @@ member exists before calling it.
 selected node as `{ id, name, code, provider?, provider_code? }`, and rejects
 when the list cannot be read. It never returns a credential's configuration or
 secrets and needs no permission, so a DNS-01 form can offer the stored
-credentials without `core_api`.
+credentials without `core_api`. A bundle without `core_api` that still calls
+`registry.coreHttp.get('/dns_credentials')` gets the same list from this helper
+as a compatibility shortcut; every other `coreHttp` call rejects.
 
 ## Chunks
 
@@ -296,6 +337,107 @@ registry.registerRoute({
 `loadChunk` is optional in older versions of Nginx UI. Feature-detect it when
 your bundle has to work there.
 
+## Charts
+
+Nginx UI v3.2.0 or later lends its own [ECharts](https://echarts.apache.org)
+and [vue-echarts](https://github.com/ecomfe/vue-echarts) to bundles. Ask for
+them with `window.NginxUI.shared.loadEcharts()`. The first call downloads the
+library with every chart type below, about 230 KB compressed, mostly the same
+files a page of Nginx UI with a chart loads; every call resolves with the same
+object:
+
+| Member | Contents |
+| --- | --- |
+| `core` | `echarts/core`: `use`, `init`, `registerMap`, `registerTheme`, `graphic` and the rest of the core API. |
+| `charts` | `BarChart`, `GaugeChart`, `LineChart`, `MapChart`, `PieChart` |
+| `components` | `GridComponent`, `LegendComponent`, `TitleComponent`, `TooltipComponent`, `VisualMapComponent` |
+| `renderers` | `CanvasRenderer` |
+| `vueEcharts` | `vue-echarts`, whose `default` export is the `VChart` component. |
+
+These are the charts and components Nginx UI draws with itself, plus
+`PieChart`, shared for plugins that draw pie or donut charts. Sharing
+more makes every chart page of Nginx UI load more as well, so a later version
+may change the list: check a member before passing it to `core.use`. A bundle
+that needs another chart type or component cannot add it to the shared `core`,
+since it would bring a second copy of the ECharts internals with it. Such a
+bundle ships a complete ECharts of its own instead, imported from `echarts`,
+together with its own `vue-echarts` if it uses one, because `VChart` draws
+with the `echarts/core` it was built against. It maps nothing onto
+`window.NginxUI.shared.echarts` and never mixes the two.
+
+`loadEcharts` is offered to bundles and their chunks, which run in the Nginx
+UI page. [Static pages](./pages.md#sandbox) run in a sandboxed frame with an
+opaque origin and cannot reach `window.NginxUI`, so a page that draws charts
+ships its own chart library with the page.
+
+```ts
+import { defineAsyncComponent, h } from 'vue'
+
+// In setup(registry). ECharts loads when the chart first renders, not with
+// the bundle.
+const TrafficChart = defineAsyncComponent(async () => {
+  const { core, charts, components, renderers, vueEcharts } = await window.NginxUI.shared.loadEcharts!()
+  core.use([charts.LineChart, components.GridComponent, components.TooltipComponent, renderers.CanvasRenderer])
+
+  return (props: { option: Record<string, unknown> }) => h(vueEcharts.default, {
+    option: { backgroundColor: 'transparent', ...props.option },
+    theme: registry.host.theme === 'dark' ? 'dark' : undefined,
+    autoresize: true,
+    style: { height: '320px' },
+  })
+})
+```
+
+The ECharts `dark` theme paints a background of its own, so set
+`backgroundColor` to `transparent` to keep the card behind the chart visible.
+
+The example imports nothing from ECharts, so it works with any build setup and
+needs no option of the
+[@nginxui/plugin-sdk](https://github.com/nginxui/plugin-sdk-web) preset. A
+[chunk](#chunks) can also import `echarts/core`, `echarts/charts`,
+`echarts/components`, `echarts/renderers` and `vue-echarts` like any other
+module when they are mapped onto `window.NginxUI.shared.echarts.core`,
+`.charts`, `.components`, `.renderers` and `.vueEcharts`. That object exists
+only once `loadEcharts()` resolved, so load such a chunk after it:
+
+```ts
+await window.NginxUI.shared.loadEcharts!()
+const { Dashboard } = await registry.loadChunk!('dashboard') as { Dashboard: Component }
+```
+
+From @nginxui/plugin-sdk 0.1.3 on, the preset does that mapping: pass
+`sharedEcharts: true` to both `nginxUiChunkPlugin` and `nginxUiPlugin`. The
+first maps the imports of the chunk, the second declares the `echarts` and
+`vue-echarts` ranges in `webapp.shared`. A bundle that keeps working without
+its charts on an older Nginx UI (see below) passes it to `nginxUiChunkPlugin`
+only and checks that `loadEcharts` exists before loading the chunk.
+
+Mapping them by hand needs care with the default import of `vue-echarts`, or it
+receives the whole object instead of `VChart`. Rollup (Vite 7 and older) reads
+it correctly only with `output.interop` set to `'auto'`. Rolldown (Vite 8) has
+no such option and, when the plugin's `package.json` has `"type": "module"`,
+ignores the `__esModule` marker Nginx UI sets. In that case, map `vue-echarts`
+onto a small module of your own instead of a global, one that exports
+`window.NginxUI.shared.echarts.vueEcharts.default` as its `default` and the
+named exports you use, such as `THEME_KEY`, explicitly.
+
+Declare the versions in `webapp.shared`, for example
+`"echarts": ">=6.1.0 <7", "vue-echarts": ">=8.3.2 <9"`. An older Nginx UI,
+which shares neither, then skips the bundle instead of failing when the page
+opens. A bundle that keeps working there without its charts leaves both out of
+`webapp.shared` and checks that `loadEcharts` exists instead.
+
+ECharts keeps one registry for the whole page, so what a bundle registers
+reaches Nginx UI and every other plugin. `core.use` only adds and can be
+called again. Prefix the name of every map, theme and locale you register with
+your plugin id, for example `io.github.example.myplugin.world`, and never
+register a name you did not create: Nginx UI registers maps such as `world`
+and `china` itself, and ECharts ships the `default` and `dark` themes and its
+locales. Do not call `setPlatformAPI` or the hooks that act on every chart:
+`registerPreprocessor`, `registerPostInit`, `registerPostUpdate`,
+`registerUpdateLifecycle`, `registerLoading`, `registerAction` and
+`registerTransform`.
+
 ## Shared Library Versions
 
 Before it loads a bundle, Nginx UI checks every range in `webapp.shared`
@@ -303,6 +445,10 @@ against the versions it runs (`window.NginxUI.shared.versions`). A bundle that
 names a library Nginx UI does not share, or a range the running version does
 not satisfy, is skipped with a warning in the browser console, and the rest of
 the interface keeps working. Keep the ranges as wide as your bundle allows.
+
+The shared libraries are `vue`, `vue-router`, `pinia`, `antdv-next` and
+`@vueuse/core`, and on Nginx UI v3.2.0 or later also `echarts` and
+`vue-echarts`.
 
 ## Developing
 

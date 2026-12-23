@@ -3,6 +3,7 @@ package user
 import (
 	"net/http"
 
+	"github.com/0xJacky/Nginx-UI/api"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/user"
@@ -34,8 +35,9 @@ func encryptPassword(ctx *cosy.Ctx[model.User]) {
 
 // revokeDeletedUserSessions deletes the auth tokens of a user after a soft or
 // permanent delete succeeded, which also closes the user's open connections
-// and keeps a later recover from reviving the old sessions. Cosy runs no
-// executed hook for destroy, so this wraps the handler instead.
+// and keeps a later recover from reviving the old sessions. The delete runs in
+// a transaction that is still open in an executed hook, and the auth tokens are
+// deleted through another connection, so this waits for the commit.
 func revokeDeletedUserSessions(c *gin.Context) {
 	c.Next()
 	if c.IsAborted() || c.Writer.Status() != http.StatusNoContent {
@@ -43,6 +45,9 @@ func revokeDeletedUserSessions(c *gin.Context) {
 	}
 	user.DeleteUserTokens(cast.ToUint64(c.Param("id")))
 }
+
+// closeUserConnectionsKey marks a modify request that changed the user's role.
+const closeUserConnectionsKey = "close_user_connections"
 
 // revokeUserSessionsKey marks a modify request whose change ends the user's
 // sessions.
@@ -63,6 +68,42 @@ func revokeModifiedUserSessions(c *gin.Context) {
 	user.InvalidateUserCache(userID)
 	if c.GetBool(revokeUserSessionsKey) {
 		user.DeleteUserTokens(userID)
+	} else if c.GetBool(closeUserConnectionsKey) {
+		// The sessions stay and every request reads the new role. An open
+		// WebSocket was authorized with the old one and has to reconnect.
+		user.CloseMFAConnections(userID)
+	}
+}
+
+// dropEmptyRole treats an empty role as one that was not sent, so it neither
+// overrides the default of a new user nor clears a stored role.
+func dropEmptyRole(ctx *cosy.Ctx[model.User]) {
+	if cast.ToString(ctx.Payload["role"]) == "" {
+		delete(ctx.Payload, "role")
+	}
+}
+
+// changesUserRole reports whether a modify sets another role than the stored.
+func changesUserRole(ctx *cosy.Ctx[model.User]) bool {
+	role, ok := ctx.Payload["role"]
+	return ok && cast.ToString(role) != ctx.OriginModel.Role
+}
+
+// removesAdmin reports whether a modify can leave the instance without an
+// enabled administrator. It looks at the change alone: the stored user was
+// read before the transaction and may have changed since.
+func removesAdmin(ctx *cosy.Ctx[model.User]) bool {
+	role, hasRole := ctx.Payload["role"]
+	status, hasStatus := ctx.Payload["status"]
+	return hasRole && cast.ToString(role) != model.UserRoleAdmin ||
+		hasStatus && !cast.ToBool(status)
+}
+
+// ensureAdminRemains rolls the change back when no enabled administrator is
+// left. The transaction of the change has to be open.
+func ensureAdminRemains(ctx *cosy.Ctx[model.User]) {
+	if err := user.EnsureAdminRemains(ctx.Tx); err != nil {
+		ctx.AbortWithError(err)
 	}
 }
 
@@ -93,13 +134,19 @@ func revokeCreatedServiceTokens(ctx *cosy.Ctx[model.User]) {
 
 func InitManageUserRouter(g *gin.RouterGroup) {
 	c := cosy.Api[model.User]("users")
+	c.AllowTrash().AllowPermanentDelete()
+	c.GetListHook(func(ctx *cosy.Ctx[model.User]) {
+		api.SortableColumns(ctx, "name", "created_at", "updated_at")
+	})
 
 	c.CreateHook(func(c *cosy.Ctx[model.User]) {
+		c.BeforeDecodeHook(dropEmptyRole)
 		c.BeforeDecodeHook(checkUserMFAPolicy)
 		c.BeforeDecodeHook(encryptPassword)
 	})
 
 	c.ModifyHook(func(c *cosy.Ctx[model.User]) {
+		c.BeforeDecodeHook(dropEmptyRole)
 		c.BeforeDecodeHook(checkUserMFAPolicy)
 		c.BeforeDecodeHook(func(ctx *cosy.Ctx[model.User]) {
 			if settings.NodeSettings.Demo && ctx.ID == 1 {
@@ -108,8 +155,27 @@ func InitManageUserRouter(g *gin.RouterGroup) {
 		})
 		c.BeforeDecodeHook(encryptPassword)
 		c.BeforeExecuteHook(func(ctx *cosy.Ctx[model.User]) {
+			if removesAdmin(ctx) {
+				ctx.WithTransaction()
+			}
 			if changesUserAccess(ctx) {
 				revokeCreatedServiceTokens(ctx)
+			}
+		})
+		c.ExecutedHook(func(ctx *cosy.Ctx[model.User]) {
+			if removesAdmin(ctx) {
+				ensureAdminRemains(ctx)
+			}
+			if ctx.IsAborted() {
+				return
+			}
+			if role, ok := ctx.Payload["role"]; ok {
+				ctx.Set(closeUserConnectionsKey, changesUserRole(ctx))
+				if cast.ToString(role) != model.UserRoleAdmin {
+					if err := internalmcp.RevokeWriteServiceTokensByCreator(ctx.Tx, ctx.ID); err != nil {
+						ctx.AbortWithError(err)
+					}
+				}
 			}
 		})
 		c.ExecutedHook(func(ctx *cosy.Ctx[model.User]) {
@@ -134,6 +200,7 @@ func InitManageUserRouter(g *gin.RouterGroup) {
 			}
 			revokeCreatedServiceTokens(ctx)
 		})
+		c.ExecutedHook(ensureAdminRemains)
 	})
 
 	c.RecoverHook(func(c *cosy.Ctx[model.User]) {

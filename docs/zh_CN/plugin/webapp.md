@@ -59,6 +59,8 @@ export default defineNginxUiPluginConfig({ id: 'io.github.example.myplugin' })
   | `@antdv-next/icons` | `window.NginxUI.shared.antdvIcons` |
   | `@vueuse/core` | `window.NginxUI.shared.vueuse` |
 
+  绘制图表时，使用 Nginx UI 按需提供的 ECharts，而不是自己打包一份，参见[图表](#charts)。
+
 - **一个纯 CSS 样式表。** 所有样式放在一个 CSS 文件中。编写纯 CSS（Nginx UI 的原子化 CSS 不可用），颜色使用 `--ant-*` 自定义属性，使暗色模式跟随 Nginx UI 的主题，并为每个选择器限定作用域：使用 Vue 的 `scoped` 样式，或者在类名前加上插件 ID。
 
 ## 注册插件 {#registering-the-plugin}
@@ -94,16 +96,26 @@ registerPlugin('io.github.example.myplugin', defineNginxUIPlugin({
 | --- | --- |
 | `registerRoute(route, opts?)` | 在 Nginx UI 主布局下添加路由。`opts.parent` 把它嵌套到已有的侧边栏条目下，`opts.order` 控制排序。 |
 | `registerSlot(slot, component, opts?)` | 把组件挂载到界面的扩展点。参见[插槽](./slots.md)。 |
-| `registerTranslations(locale, messages)` | 向某种语言的翻译添加 `{ "<英文文本>": "<翻译>" }`。 |
+| `registerTranslations(locale, messages)` | 向某种语言的翻译添加 `{ "<英文文本>": "<翻译>" }`。Nginx UI 界面自身的翻译优先，多个插件之间插件 ID 较小者生效。 |
 | `registerSettingsPanel(component)` | 替换自动生成的设置表单。参见[设置面板](#settings-panel)。 |
 | `http` | 访问插件自己的 [HTTP 接口](./http.md)的 HTTP 客户端，基础路径为 `./api/plugins/<插件 ID>/http`。返回完整的响应。 |
 | `wsUrl(path)` | 连接到插件 HTTP 接口下 `path` 的 WebSocket 地址，包含 Nginx UI 接受连接所需的信息。可选。 |
 | `loadChunk(name)` | 加载已声明的[分块](#chunks)。可选。 |
-| `coreHttp` | Nginx UI REST API 的客户端，返回响应体。需要 `core_api` 权限：没有该权限时，目前调用仍可用但会输出弃用警告，之后的版本会拒绝这些调用，参见[浏览器中的权限](./permissions.md#permissions-in-the-browser)。请用它代替已弃用的 `window.NginxUI.shared.http`。 |
+| `coreHttp` | Nginx UI REST API 的客户端，返回响应体。需要已批准的 `core_api` 权限：没有该权限时，除 `GET /dns_credentials` 兼容例外（见[宿主对话框](#host-dialogs)）外，每次调用都会被拒绝，参见[浏览器中的权限](./permissions.md#permissions-in-the-browser)。已弃用的 `window.NginxUI.shared.http` 已移除。这一检查只是让守规矩的浏览器包遵守自己的声明，并不是安全边界。静态页面则是隔离的：它们运行在沙箱框架中，并使用[页面桥接](./pages.md#calling-the-plugin)。 |
 | `manifest` | 插件的清单。 |
 | `host` | 只读的 `{ theme, locale, nodeId, username }`。 |
 
+### 浏览器运行时的破坏性变更 {#browser-runtime-breaking-changes}
+
+这些变更作用于浏览器包，而不是插件协议：`api_version` 仍为 `1`。它们属于首个包含这些变更的版本；请提升插件主版本号，并把 `min_nginx_ui_version` 设为该版本。
+
+- 没有已批准 `core_api` 的插件，除 `GET /dns_credentials` 兼容例外外，`registry.coreHttp` 的每次调用都会被拒绝，且 `window.NginxUI.shared.http` 已移除。请声明 `core_api` 并使用 `registry.coreHttp`，参见[浏览器中的权限](./permissions.md#permissions-in-the-browser)。在更新中加入 `core_api` 后，插件会保持停止，直到操作员批准新权限。
+- 静态页面不再与宿主同源：页面进入沙箱，`nginx-ui:token` 消息已移除，页面通过 `nginx-ui:http` 调用所属插件，参见[静态页面](./pages.md#calling-the-plugin)。页面以 `location.origin` 为目标，并检查 `event.source` 和 `event.origin`：页面消息到达时来源为 `null`，宿主回复携带 Nginx UI 的源。
+- 宿主文档设置了 `frame-src 'self'`，因此插件页面无法把它的框架导向其他来源，浏览器包也无法嵌入跨源框架。
+
 界面中的文字使用 Nginx UI 的 gettext：编写英文原文，并通过 `registerTranslations` 提供翻译。同样的翻译也用于[插槽](./slots.md)的标签、DNS-01 凭据表单和处理指示器。
+
+Nginx UI 界面自身的翻译优先于插件翻译：Nginx UI 已经翻译的文字保留自己的译法。两个插件翻译同一段英文时，插件 ID 较小者生效，与加载顺序无关。插件翻译在切换语言后仍然保留；空译文会被忽略，改为显示英文原文。英文是源语言，其文字原样使用，因此只需为其他语言注册翻译，并以英文原文作为键。
 
 ### WebSocket {#websockets}
 
@@ -168,7 +180,7 @@ async function runTest() {
 
 `window.NginxUI.shared.ui` 提供了浏览器包可以复用的 Nginx UI 对话框。`openDnsCredentialEditor()` 打开 DNS 凭据编辑器，返回新建的凭据，用户取消时返回 `undefined`。调用前请先检查该成员是否存在。
 
-`listDnsCredentials()` 以 `{ id, name, code, provider?, provider_code? }` 的形式返回当前所选节点上保存的全部 DNS 凭据，读取列表失败时会被拒绝。它从不返回凭据的配置或密钥，也不需要任何权限，因此 DNS-01 表单无需 `core_api` 就能列出已保存的凭据。
+`listDnsCredentials()` 以 `{ id, name, code, provider?, provider_code? }` 的形式返回当前所选节点上保存的全部 DNS 凭据，读取列表失败时会被拒绝。它从不返回凭据的配置或密钥，也不需要任何权限，因此 DNS-01 表单无需 `core_api` 就能列出已保存的凭据。没有 `core_api` 的浏览器包如果仍调用 `registry.coreHttp.get('/dns_credentials')`，会通过这个兼容例外得到同一份列表；其他 `coreHttp` 调用仍会被拒绝。
 
 ## 分块 {#chunks}
 
@@ -196,9 +208,62 @@ registry.registerRoute({
 
 在较旧的 Nginx UI 版本中，`loadChunk` 可能不存在。浏览器包需要在这些版本上工作时，请先检测它是否存在。
 
+## 图表 {#charts}
+
+v3.2.0 及更高版本的 Nginx UI 会把自己的 [ECharts](https://echarts.apache.org) 和 [vue-echarts](https://github.com/ecomfe/vue-echarts) 提供给浏览器包。通过 `window.NginxUI.shared.loadEcharts()` 获取它们。第一次调用会下载这个库及下表中的所有图表类型，压缩后约 230 KB，与 Nginx UI 中带图表的页面加载的文件大体相同；每次调用都返回同一个对象：
+
+| 成员 | 内容 |
+| --- | --- |
+| `core` | `echarts/core`：`use`、`init`、`registerMap`、`registerTheme`、`graphic` 以及其余核心 API。 |
+| `charts` | `BarChart`、`GaugeChart`、`LineChart`、`MapChart`、`PieChart` |
+| `components` | `GridComponent`、`LegendComponent`、`TitleComponent`、`TooltipComponent`、`VisualMapComponent` |
+| `renderers` | `CanvasRenderer` |
+| `vueEcharts` | `vue-echarts`，其 `default` 导出就是 `VChart` 组件。 |
+
+这些是 Nginx UI 自己绘图用到的图表和组件；另外还共享 `PieChart`，供插件绘制饼图或环形图。共享更多内容会让 Nginx UI 的每个图表页面也多加载一些，因此以后的版本可能调整这个列表：传给 `core.use` 之前先检查成员是否存在。需要其他图表类型或组件的浏览器包不能把它们加到共享的 `core` 上，那样会带来另一份 ECharts 内部实现。这样的浏览器包应改为自带一份完整的 ECharts，从 `echarts` 导入；如果用到 `vue-echarts`，也要一并自带，因为 `VChart` 使用构建时引用的 `echarts/core` 绘图。它不映射任何内容到 `window.NginxUI.shared.echarts`，也绝不混用两者。
+
+`loadEcharts` 只提供给运行在 Nginx UI 页面中的浏览器包及其分块。[静态页面](./pages.md#sandbox)运行在来源不透明的沙箱框架中，无法访问 `window.NginxUI`，因此需要绘制图表的页面要随页面自带图表库。
+
+```ts
+import { defineAsyncComponent, h } from 'vue'
+
+// 在 setup(registry) 中。ECharts 在图表第一次渲染时加载，
+// 而不是随浏览器包一起加载。
+const TrafficChart = defineAsyncComponent(async () => {
+  const { core, charts, components, renderers, vueEcharts } = await window.NginxUI.shared.loadEcharts!()
+  core.use([charts.LineChart, components.GridComponent, components.TooltipComponent, renderers.CanvasRenderer])
+
+  return (props: { option: Record<string, unknown> }) => h(vueEcharts.default, {
+    option: { backgroundColor: 'transparent', ...props.option },
+    theme: registry.host.theme === 'dark' ? 'dark' : undefined,
+    autoresize: true,
+    style: { height: '320px' },
+  })
+})
+```
+
+ECharts 的 `dark` 主题会绘制自己的背景，因此把 `backgroundColor` 设为 `transparent`，让图表下方的卡片保持可见。
+
+这个示例没有从 ECharts 导入任何内容，所以适用于任何构建方式，也不需要给 [@nginxui/plugin-sdk](https://github.com/nginxui/plugin-sdk-web) 预设传任何选项。[分块](#chunks)也可以像导入其他模块一样导入 `echarts/core`、`echarts/charts`、`echarts/components`、`echarts/renderers` 和 `vue-echarts`，只要把它们映射到 `window.NginxUI.shared.echarts.core`、`.charts`、`.components`、`.renderers` 和 `.vueEcharts`。这个对象在 `loadEcharts()` 完成之后才存在，所以要在它之后加载这样的分块：
+
+```ts
+await window.NginxUI.shared.loadEcharts!()
+const { Dashboard } = await registry.loadChunk!('dashboard') as { Dashboard: Component }
+```
+
+从 @nginxui/plugin-sdk 0.1.3 起，预设会完成这项映射：给 `nginxUiChunkPlugin` 和 `nginxUiPlugin` 都传入 `sharedEcharts: true`。前者映射分块中的导入，后者在 `webapp.shared` 中声明 `echarts` 和 `vue-echarts` 的版本范围。如果浏览器包在较旧的 Nginx UI 上没有图表也要继续工作（见下文），就只给 `nginxUiChunkPlugin` 传这个选项，并在加载分块之前检查 `loadEcharts` 是否存在。
+
+手动映射时要注意 `vue-echarts` 的默认导入，否则它拿到的是整个对象而不是 `VChart`。Rollup（Vite 7 及更早版本）只有在 `output.interop` 设为 `'auto'` 时才能正确读取。Rolldown（Vite 8）没有这个选项，而且当插件的 `package.json` 含有 `"type": "module"` 时，会忽略 Nginx UI 设置的 `__esModule` 标记。这时不要把 `vue-echarts` 映射到全局变量，而是映射到自己写的一个小模块：它把 `window.NginxUI.shared.echarts.vueEcharts.default` 导出为 `default`，并显式导出用到的具名导出，例如 `THEME_KEY`。
+
+在 `webapp.shared` 中声明版本，例如 `"echarts": ">=6.1.0 <7", "vue-echarts": ">=8.3.2 <9"`。较旧的 Nginx UI 两者都不共享，会因此跳过这个浏览器包，而不是在打开页面时出错。如果浏览器包在那里没有图表也能继续工作，就不要把两者写进 `webapp.shared`，改为检查 `loadEcharts` 是否存在。
+
+ECharts 在整个页面中只有一份注册表，浏览器包注册的内容会影响 Nginx UI 和其他所有插件。`core.use` 只会添加，可以重复调用。注册的每个地图、主题和语言都要以插件 ID 作为名称前缀，例如 `io.github.example.myplugin.world`，也绝不要注册不是你创建的名称：Nginx UI 自己会注册 `world`、`china` 等地图，ECharts 自带 `default` 和 `dark` 主题以及各语言。不要调用 `setPlatformAPI`，也不要调用作用于所有图表的钩子：`registerPreprocessor`、`registerPostInit`、`registerPostUpdate`、`registerUpdateLifecycle`、`registerLoading`、`registerAction` 和 `registerTransform`。
+
 ## 共享库版本 {#shared-library-versions}
 
 加载浏览器包之前，Nginx UI 会用自己运行的版本（`window.NginxUI.shared.versions`）检查 `webapp.shared` 中的每个版本范围。如果浏览器包声明了 Nginx UI 不共享的库，或者当前版本不满足声明的范围，它就会被跳过，并在浏览器控制台中给出警告，界面的其余部分继续正常工作。请在浏览器包允许的前提下尽量放宽版本范围。
+
+共享的库有 `vue`、`vue-router`、`pinia`、`antdv-next` 和 `@vueuse/core`，v3.2.0 及更高版本的 Nginx UI 还共享 `echarts` 和 `vue-echarts`。
 
 ## 开发 {#developing}
 

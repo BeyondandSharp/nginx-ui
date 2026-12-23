@@ -12,8 +12,10 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/plugin"
+	"github.com/0xJacky/Nginx-UI/internal/plugin/protocol"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
+	"github.com/0xJacky/Nginx-UI/settings"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/uozi-tech/cosy"
@@ -35,6 +37,7 @@ type fakeRegistry struct {
 func (f *fakeRegistry) Providers() []Provider {
 	return []Provider{{Kind: testKind, Name: "Test registry", Fields: []ProviderField{
 		{Key: "address", DisplayName: "Address", Required: true},
+		{Key: "tags", Type: protocol.ConfigurationFieldList, DisplayName: "Tags", Required: true},
 	}}}
 }
 
@@ -125,6 +128,10 @@ func setupDB(t *testing.T) {
 func testRunner(t *testing.T) (*Runner, *stubNginx, *time.Time, string) {
 	t.Helper()
 	confDir := t.TempDir()
+	// The files are validated against the nginx configuration directory.
+	original := *settings.NginxSettings
+	settings.NginxSettings.ConfigDir = confDir
+	t.Cleanup(func() { *settings.NginxSettings = original })
 	stub := &stubNginx{}
 	now := time.Date(2026, 9, 23, 8, 0, 0, 0, time.UTC)
 	r := NewRunner(t.Context(),
@@ -203,7 +210,7 @@ func TestRunnerWritesTheUpstreamAndReloadsOnlyOnChange(t *testing.T) {
 
 	registry.set("api", []Target{{Address: "10.0.1.12", Port: 8080}, {Address: "bad host", Port: 80}}, 0, nil)
 	binding := &model.UpstreamDiscovery{
-		UpstreamName: "api", Kind: testKind, Config: map[string]string{"address": "https://registry"},
+		UpstreamName: "api", Kind: testKind, Config: map[string]string{"tags": `["a","b"]`, "address": "https://registry"},
 		Service: "api", RefreshSeconds: 60, ExtraDirectives: "keepalive 16;", Enabled: true,
 	}
 	require.NoError(t, query.UpstreamDiscovery.Create(binding))
@@ -238,6 +245,38 @@ func TestRunnerWritesTheUpstreamAndReloadsOnlyOnChange(t *testing.T) {
 	assert.True(t, stored.NextRunAt.Equal(now.Add(MinRefreshSeconds*time.Second)), "next run %v", stored.NextRunAt)
 }
 
+// The writer only runs the nginx test, so extra directives the configuration
+// validation refuses must not reach the file.
+func TestRunnerRefusesExtraDirectivesTheValidationRejects(t *testing.T) {
+	registry := registerRegistry()
+	setupDB(t)
+	r, stub, _, confDir := testRunner(t)
+
+	assert.NoError(t, r.ValidateExtraDirectives("api", "keepalive 16;\nleast_conn;"))
+	for _, extra := range []string{
+		"include /var/log/nginx/access.log;",
+		"keepalive 16;\ninclude /tmp/payload;",
+		"state /etc/cron.d/upstream;",
+	} {
+		assert.Error(t, r.ValidateExtraDirectives("api", extra), extra)
+	}
+
+	registry.set("api", []Target{{Address: "10.0.1.12", Port: 8080}}, 0, nil)
+	binding := &model.UpstreamDiscovery{
+		UpstreamName: "api", Kind: testKind, Config: map[string]string{"address": "https://registry"},
+		Service: "api", RefreshSeconds: 60, ExtraDirectives: "include /var/log/nginx/access.log;", Enabled: true,
+	}
+	require.NoError(t, query.UpstreamDiscovery.Create(binding))
+
+	stored, err := r.Refresh(t.Context(), binding.ID)
+	require.NoError(t, err)
+	assert.Equal(t, model.RefreshStatusFailed, stored.LastStatus)
+	assert.Contains(t, stored.LastMessage, "the upstream was not written")
+	assert.Contains(t, stored.LastMessage, "include")
+	assert.NoFileExists(t, filepath.Join(confDir, DirName, "api.conf"))
+	assert.Equal(t, 0, stub.reloadCount())
+}
+
 func TestRunnerKeepsTheUpstreamOnFailure(t *testing.T) {
 	registry := registerRegistry()
 	setupDB(t)
@@ -245,7 +284,7 @@ func TestRunnerKeepsTheUpstreamOnFailure(t *testing.T) {
 
 	registry.set("web", []Target{{Address: "10.0.1.12", Port: 80}}, 0, nil)
 	binding := &model.UpstreamDiscovery{
-		UpstreamName: "web", Kind: testKind, Config: map[string]string{"address": "https://registry"},
+		UpstreamName: "web", Kind: testKind, Config: map[string]string{"tags": `["a","b"]`, "address": "https://registry"},
 		Service: "web", RefreshSeconds: 3600, Enabled: true,
 	}
 	require.NoError(t, query.UpstreamDiscovery.Create(binding))
@@ -290,7 +329,7 @@ func TestRunnerRemove(t *testing.T) {
 
 	registry.set("api", []Target{{Address: "10.0.1.12", Port: 8080}}, 0, nil)
 	binding := &model.UpstreamDiscovery{
-		UpstreamName: "api", Kind: testKind, Config: map[string]string{"address": "a"}, Service: "api", RefreshSeconds: 60, Enabled: true,
+		UpstreamName: "api", Kind: testKind, Config: map[string]string{"tags": `["a","b"]`, "address": "a"}, Service: "api", RefreshSeconds: 60, Enabled: true,
 	}
 	require.NoError(t, query.UpstreamDiscovery.Create(binding))
 	_, err := r.Refresh(t.Context(), binding.ID)
@@ -310,7 +349,13 @@ func TestRunnerRemove(t *testing.T) {
 
 func TestRegistry(t *testing.T) {
 	registerRegistry()
-	assert.NoError(t, ValidateConfig(testKind, map[string]string{"address": "a"}))
+	assert.NoError(t, ValidateConfig(testKind, map[string]string{"address": "a", "tags": `["a","b"]`}))
+
+	// A required list is unfilled when it holds no non-blank string.
+	for _, tags := range []string{"[]", `[""]`, `[" "]`} {
+		assert.Error(t, ValidateConfig(testKind, map[string]string{"address": "a", "tags": tags}), tags)
+	}
+
 	var cosyErr *cosy.Error
 	require.ErrorAs(t, ValidateConfig(testKind, map[string]string{}), &cosyErr)
 	assert.Equal(t, int32(55208), cosyErr.Code)

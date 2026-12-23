@@ -25,11 +25,13 @@ import Dns01PluginNotice from '@/components/Dns01PluginNotice'
 import PluginSlot from '@/components/PluginSlot'
 import { useDns01Plugin } from '@/composables/useDns01Plugin'
 import { useMainNodeDns01 } from '@/composables/useMainNodeDns01'
+import { useMustStapleSupport } from '@/composables/useMustStapleSupport'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { DefaultAutoCertKeyType, PrivateKeyTypeList } from '@/constants'
-import { isIPAddress, splitCertificateIdentifiers } from '@/utils/certificate'
+import { certificateNamesOf, isIPAddress, splitCertificateIdentifiers } from '@/utils/certificate'
 import ACMEUserSelector from '@/views/certificate/components/ACMEUserSelector.vue'
 import CertificatePicker from '../Cert/CertificatePicker.vue'
-import { certificateCoverage, certificateNamesOf, isCertificateExpired } from './certificateCoverage'
+import { certificateCoverage, isCertificateExpired } from './certificateCoverage'
 import { buildHTTPSCheckRequest, buildHTTPSRequest, isChallengeMethod } from './httpsRequest'
 import { diagnosticsWithoutHint, HTTPS_MAIN_STEPS, isValidHostname, useHTTPSOnboarding } from './useHTTPSOnboarding'
 
@@ -76,6 +78,8 @@ const slots = defineSlots<{
   actions?: () => unknown
 }>()
 
+const { isReadOnly } = useReadOnly()
+
 type RowStatus = HTTPSStepStatus | HTTPSCheckStatus | 'pending'
 
 interface ChecklistRow {
@@ -103,6 +107,18 @@ const options = ref<AutoCertOptions>({
   enable_common_name: false,
   revoke_old: false,
 })
+
+// Let's Encrypt rejects orders that ask for OCSP Must Staple, so the option
+// is turned off and locked while it is the CA in effect.
+const { isSupported: isMustStapleSupported, unsupportedNote: mustStapleNote } = useMustStapleSupport(() => options.value.acme_user_id)
+
+watch([
+  isMustStapleSupported,
+  () => options.value.must_staple,
+], ([supported, mustStaple]) => {
+  if (!supported && mustStaple)
+    options.value.must_staple = false
+}, { immediate: true })
 
 // ---- Domains ------------------------------------------------------------
 
@@ -262,7 +278,7 @@ function onMethodChange() {
 }
 
 function canRecommend() {
-  return props.existingCertificate && !recommendationLocked.value && !running.value && phase.value === 'idle'
+  return props.existingCertificate && !isReadOnly.value && !recommendationLocked.value && !running.value && phase.value === 'idle'
 }
 
 async function refreshRecommendation() {
@@ -403,7 +419,7 @@ const keyTypeOptions: SelectProps['options'] = PrivateKeyTypeList.map(t => ({
 
 // ---- Request / actions --------------------------------------------------
 
-const formLocked = computed(() => running.value || phase.value === 'success')
+const formLocked = computed(() => running.value || phase.value === 'success' || isReadOnly.value)
 
 const isExisting = computed(() => method.value === 'existing')
 
@@ -444,7 +460,8 @@ function toggleCollapsed() {
 const canCheck = computed(() => method.value !== 'skip'
   && domainList.value.length > 0
   && (!isExisting.value || !!selectedCertificate.value)
-  && !props.disabled)
+  && !props.disabled
+  && !isReadOnly.value)
 
 const canSubmit = computed(() => canCheck.value
   && !formLocked.value
@@ -921,9 +938,11 @@ defineExpose({
               <AForm layout="vertical" :disabled="formLocked">
                 <AFormItem
                   :label="$gettext('OCSP Must Staple')"
-                  :help="$gettext('OCSP Must Staple may cause errors for some users on first access using Firefox.')"
+                  :help="isMustStapleSupported
+                    ? $gettext('OCSP Must Staple may cause errors for some users on first access using Firefox.')
+                    : mustStapleNote"
                 >
-                  <ASwitch v-model:checked="options.must_staple" />
+                  <ASwitch v-model:checked="options.must_staple" :disabled="formLocked || !isMustStapleSupported" />
                 </AFormItem>
                 <AFormItem
                   :label="$gettext('Enable Common Name')"

@@ -11,6 +11,7 @@ import PluginSlot from '@/components/PluginSlot'
 import { useSettingsStore } from '@/pinia'
 import { useGlobalStore } from '@/pinia/moudule/global'
 import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
+import { useUserStore } from '@/pinia/moudule/user'
 import { usePluginStore } from '@/plugin'
 import { routes } from '@/routes'
 
@@ -61,6 +62,7 @@ const nodeCapabilitiesStore = useNodeCapabilitiesStore()
 const settingsStore = useSettingsStore()
 
 const pluginStore = usePluginStore()
+const userStore = useUserStore()
 
 onMounted(async () => {
   // The module list only gates routes that need an nginx module, i.e. streams.
@@ -88,6 +90,9 @@ function isHidden(record?: RouteRecordRaw): boolean {
   const meta = record?.meta
   if (!meta)
     return false
+
+  if (meta.adminOnly && userStore.isReadOnly)
+    return true
 
   if (typeof meta.hiddenInSidebar === 'boolean' && meta.hiddenInSidebar)
     return true

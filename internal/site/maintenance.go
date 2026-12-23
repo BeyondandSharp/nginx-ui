@@ -10,16 +10,18 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/0xJacky/Nginx-UI/internal/access_list"
+	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
+	"github.com/0xJacky/Nginx-UI/internal/ngxconf/ast"
+	"github.com/0xJacky/Nginx-UI/internal/ngxconf/dumper"
+	"github.com/0xJacky/Nginx-UI/internal/ngxconf/parser"
 	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/internal/notification"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/settings"
-	"github.com/tufanbarisyildirim/gonginx/config"
-	"github.com/tufanbarisyildirim/gonginx/dumper"
-	"github.com/tufanbarisyildirim/gonginx/parser"
 	"github.com/uozi-tech/cosy/logger"
 	cSettings "github.com/uozi-tech/cosy/settings"
 )
@@ -66,11 +68,17 @@ type maintenanceIncludeExpander struct {
 	visited map[string]struct{}
 }
 
+// sanitizeMaintenanceHeaderValue turns every control character into a space,
+// so a value written into the generated configuration stays on its line and
+// passes the content check of the configuration validator.
 func sanitizeMaintenanceHeaderValue(value string) string {
-	value = strings.TrimSpace(value)
-	value = strings.ReplaceAll(value, "\r", " ")
-	value = strings.ReplaceAll(value, "\n", " ")
-	return value
+	value = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, value)
+	return strings.TrimSpace(value)
 }
 
 func normalizeMaintenancePayload(payload *MaintenancePayload) MaintenancePayload {
@@ -149,14 +157,21 @@ func EnableMaintenanceWithPayload(ctx context.Context, name string, payload *Mai
 	}
 
 	// Parse the nginx configuration
-	p := parser.NewStringParser(string(content), parser.WithSkipValidDirectivesErr())
-	conf, err := p.Parse()
+	conf, err := parser.ParseBytes(content, parser.Options{FilePath: configFilePath})
 	if err != nil {
 		return fmt.Errorf("failed to parse nginx configuration: %s", err)
 	}
 
 	// Create new maintenance configuration
-	maintenanceConfig := createMaintenanceConfigWithPayload(conf, filepath.Dir(configFilePath), name, normalizedPayload)
+	maintenanceConfig := buildMaintenanceConfig(conf, filepath.Dir(configFilePath), name, normalizedPayload)
+
+	// The maintenance configuration copies statements of the site and adds
+	// locations built from settings. It is checked like a save without the
+	// two-factor step-up, keeping only the restricted statements the site
+	// itself already holds, so nothing generated here can add one.
+	if err = config.ValidateDerivedConfigFile(maintenanceConfigPath, []byte(maintenanceConfig), configFilePath, content); err != nil {
+		return err
+	}
 
 	// Write maintenance configuration to file
 	err = nginx.WriteFile(maintenanceConfigPath, []byte(maintenanceConfig), 0644)
@@ -304,15 +319,20 @@ func DisableMaintenance(ctx context.Context, name string, opts ...MutateOption) 
 	return nil
 }
 
+// buildMaintenanceConfig builds the maintenance configuration
+// EnableMaintenanceWithPayload writes. Tests replace it to check what is
+// refused before anything is written.
+var buildMaintenanceConfig = createMaintenanceConfigWithPayload
+
 // createMaintenanceConfig creates a maintenance configuration based on the original config.
 // baseDir is the directory used to resolve relative include directives; pass "" to fall back
 // to the nginx configuration directory. siteName is forwarded to the maintenance page so it
 // can render a site specific template; pass "" to skip it.
-func createMaintenanceConfig(conf *config.Config, baseDir string, siteName string) string {
+func createMaintenanceConfig(conf *ast.Config, baseDir string, siteName string) string {
 	return createMaintenanceConfigWithPayload(conf, baseDir, siteName, MaintenancePayload{})
 }
 
-func createMaintenanceConfigWithPayload(conf *config.Config, baseDir string, siteName string, payload MaintenancePayload) string {
+func createMaintenanceConfigWithPayload(conf *ast.Config, baseDir string, siteName string, payload MaintenancePayload) string {
 	pageProxyPass, metaProxyPass := maintenanceProxyPassDirectives()
 	if bypassIP := settings.NginxSettings.GetMaintenanceBypassIP(); bypassIP != "" {
 		if content, ok := createBypassMaintenanceConfig(conf, siteName, payload, bypassIP, pageProxyPass, metaProxyPass); ok {
@@ -341,7 +361,7 @@ func createMaintenanceConfigWithPayload(conf *config.Config, baseDir string, sit
 		// Preserve server identity and TLS handshake settings from the original site.
 		for _, directive := range extractMaintenanceServerDirectives(server, includeBaseDir) {
 			ngxDirective := &nginx.NgxDirective{
-				Directive: directive.GetName(),
+				Directive: directive.SourceName(),
 				Params:    strings.Join(extractParams(directive), " "),
 				Raw:       dumpMaintenanceDirective(directive),
 			}
@@ -358,7 +378,7 @@ func createMaintenanceConfigWithPayload(conf *config.Config, baseDir string, sit
 		locationContent.WriteString("proxy_set_header Host $host;\n")
 		locationContent.WriteString("proxy_set_header X-Real-IP $remote_addr;\n")
 		locationContent.WriteString("proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n")
-		locationContent.WriteString(fmt.Sprintf("proxy_pass http://127.0.0.1:%s;\n", settings.CertSettings.HTTPChallengePort))
+		locationContent.WriteString(fmt.Sprintf("proxy_pass http://127.0.0.1:%s;\n", settings.CertSettings.GetHTTPChallengePort()))
 		acmeChallengeLocation.Content = maintenanceACMEAccess(ngxServer) + locationContent.String()
 
 		ngxServer.Locations = append(ngxServer.Locations, acmeChallengeLocation)
@@ -438,7 +458,7 @@ func createMaintenanceConfigWithPayload(conf *config.Config, baseDir string, sit
 	return content
 }
 
-func createBypassMaintenanceConfig(conf *config.Config, siteName string, payload MaintenancePayload, bypassIP, pageProxyPass, metaProxyPass string) (string, bool) {
+func createBypassMaintenanceConfig(conf *ast.Config, siteName string, payload MaintenancePayload, bypassIP, pageProxyPass, metaProxyPass string) (string, bool) {
 	original := dumper.DumpConfig(conf, dumper.IndentedStyle)
 	ngxConfig, err := nginx.ParseNgxConfigByContent(original)
 	if err != nil {
@@ -486,7 +506,7 @@ map "$%s:$uri" $%s {
 					"proxy_set_header Host $host;\n" +
 					"proxy_set_header X-Real-IP $remote_addr;\n" +
 					"proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n" +
-					fmt.Sprintf("proxy_pass http://127.0.0.1:%s;\n", settings.CertSettings.HTTPChallengePort),
+					fmt.Sprintf("proxy_pass http://127.0.0.1:%s;\n", settings.CertSettings.GetHTTPChallengePort()),
 			})
 		}
 	}
@@ -550,15 +570,15 @@ func escapeNginxQuotedValue(value string) string {
 }
 
 // findServerBlocks finds all server blocks in a configuration
-func findServerBlocks(block config.IBlock) []config.IDirective {
-	var servers []config.IDirective
+func findServerBlocks(block *ast.Block) []*ast.Directive {
+	var servers []*ast.Directive
 
 	if block == nil {
 		return servers
 	}
 
-	for _, directive := range block.GetDirectives() {
-		if directive.GetName() == "server" {
+	for _, directive := range block.Directives {
+		if directive.Name == "server" {
 			servers = append(servers, directive)
 		}
 	}
@@ -567,14 +587,14 @@ func findServerBlocks(block config.IBlock) []config.IDirective {
 }
 
 // dumpNonServerDirectives dumps every top-level directive other than server.
-func dumpNonServerDirectives(block config.IBlock) string {
+func dumpNonServerDirectives(block *ast.Block) string {
 	if block == nil {
 		return ""
 	}
 
 	var dumped []string
-	for _, directive := range block.GetDirectives() {
-		if directive.GetName() != "server" {
+	for _, directive := range block.Directives {
+		if directive.Name != "server" {
 			dumped = append(dumped, dumpMaintenanceDirective(directive))
 		}
 	}
@@ -583,15 +603,15 @@ func dumpNonServerDirectives(block config.IBlock) string {
 }
 
 // extractDirectives extracts all directives with a specific name from a server block
-func extractDirectives(server config.IDirective, name string) []config.IDirective {
-	var directives []config.IDirective
+func extractDirectives(server *ast.Directive, name string) []*ast.Directive {
+	var directives []*ast.Directive
 
-	if server.GetBlock() == nil {
+	if server == nil || server.Block == nil {
 		return directives
 	}
 
-	for _, directive := range server.GetBlock().GetDirectives() {
-		if directive.GetName() == name {
+	for _, directive := range server.Block.Directives {
+		if directive.Name == name {
 			directives = append(directives, directive)
 		}
 	}
@@ -600,16 +620,16 @@ func extractDirectives(server config.IDirective, name string) []config.IDirectiv
 }
 
 // extractMaintenanceServerDirectives extracts directives needed by the generated maintenance server.
-func extractMaintenanceServerDirectives(server config.IDirective, baseDir string) []config.IDirective {
+func extractMaintenanceServerDirectives(server *ast.Directive, baseDir string) []*ast.Directive {
 	expander := newMaintenanceIncludeExpander()
 	initialBaseDir := resolveMaintenanceBaseDir(baseDir, expander.confDir)
-	var directives []config.IDirective
+	var directives []*ast.Directive
 
-	if server.GetBlock() == nil {
+	if server == nil || server.Block == nil {
 		return directives
 	}
 
-	for _, directive := range server.GetBlock().GetDirectives() {
+	for _, directive := range server.Block.Directives {
 		directives = append(directives, expander.extractServerDirective(directive, initialBaseDir, 0)...)
 	}
 
@@ -636,23 +656,23 @@ func resolveMaintenanceBaseDir(baseDir, confDir string) string {
 	return confDir
 }
 
-func (e *maintenanceIncludeExpander) extractServerDirective(directive config.IDirective, baseDir string, depth int) []config.IDirective {
-	name := directive.GetName()
+func (e *maintenanceIncludeExpander) extractServerDirective(directive *ast.Directive, baseDir string, depth int) []*ast.Directive {
+	name := directive.Name
 
 	if _, ok := baseMaintenanceServerDirectives[name]; ok {
-		return []config.IDirective{directive}
+		return []*ast.Directive{directive}
 	}
 
 	if strings.HasPrefix(name, "ssl_") {
-		return []config.IDirective{directive}
+		return []*ast.Directive{directive}
 	}
 
 	if name == "include" {
 		// An access list include keeps restricting the site while it shows the
 		// maintenance page, so it is carried over instead of expanded.
-		if params := extractParams(directive); len(params) == 1 {
-			if _, ok := access_list.SlugFromInclude(strings.Trim(params[0], `"'`)); ok {
-				return []config.IDirective{directive}
+		if len(directive.Parameters) == 1 {
+			if _, ok := access_list.SlugFromInclude(directive.Parameters[0].Value); ok {
+				return []*ast.Directive{directive}
 			}
 		}
 		return e.extractIncludeDirective(directive, baseDir, depth)
@@ -661,13 +681,12 @@ func (e *maintenanceIncludeExpander) extractServerDirective(directive config.IDi
 	return nil
 }
 
-func (e *maintenanceIncludeExpander) extractIncludeDirective(directive config.IDirective, baseDir string, depth int) []config.IDirective {
-	params := extractParams(directive)
-	if len(params) == 0 {
+func (e *maintenanceIncludeExpander) extractIncludeDirective(directive *ast.Directive, baseDir string, depth int) []*ast.Directive {
+	if len(directive.Parameters) == 0 {
 		return nil
 	}
 
-	includePath := strings.Trim(params[0], `"'`)
+	includePath := directive.Parameters[0].Value
 	if hasMaintenanceGlobMeta(includePath) {
 		return e.extractWildcardInclude(includePath, baseDir, depth+1)
 	}
@@ -681,7 +700,7 @@ func (e *maintenanceIncludeExpander) extractIncludeDirective(directive config.ID
 	return e.extractIncludeFile(resolvedPath, depth+1)
 }
 
-func (e *maintenanceIncludeExpander) extractWildcardInclude(includePath, baseDir string, depth int) []config.IDirective {
+func (e *maintenanceIncludeExpander) extractWildcardInclude(includePath, baseDir string, depth int) []*ast.Directive {
 	pattern := e.resolveWildcardIncludePath(includePath, baseDir)
 	staticDir := maintenanceGlobStaticDir(pattern)
 	if staticDir == "" || !nginx.IsUnderDirectory(staticDir, e.confDir) {
@@ -696,7 +715,7 @@ func (e *maintenanceIncludeExpander) extractWildcardInclude(includePath, baseDir
 	}
 	sort.Strings(matches)
 
-	var directives []config.IDirective
+	var directives []*ast.Directive
 	allowedMatches := 0
 	for _, match := range matches {
 		if !e.isAllowedWildcardMatch(match) {
@@ -821,7 +840,7 @@ func (e *maintenanceIncludeExpander) isAllowedSingleInclude(path string) bool {
 	return nginx.IsUnderDirectory(cleanPath, e.confDir)
 }
 
-func (e *maintenanceIncludeExpander) extractIncludeFile(path string, depth int) []config.IDirective {
+func (e *maintenanceIncludeExpander) extractIncludeFile(path string, depth int) []*ast.Directive {
 	if depth > maintenanceMaxIncludeDepth {
 		logger.Debugf("%s: skipped %s because include depth exceeded %d", maintenanceIncludeDebugLogPrefix, path, maintenanceMaxIncludeDepth)
 		return nil
@@ -844,8 +863,7 @@ func (e *maintenanceIncludeExpander) extractIncludeFile(path string, depth int) 
 		return nil
 	}
 
-	p := parser.NewStringParser(string(content), parser.WithSkipValidDirectivesErr())
-	conf, err := p.Parse()
+	conf, err := parser.ParseBytes(content, parser.Options{FilePath: cleanPath})
 	if err != nil {
 		logger.Debugf("%s: failed to parse %s: %v", maintenanceIncludeDebugLogPrefix, cleanPath, err)
 		return nil
@@ -855,20 +873,20 @@ func (e *maintenanceIncludeExpander) extractIncludeFile(path string, depth int) 
 		return nil
 	}
 
-	var directives []config.IDirective
+	var directives []*ast.Directive
 	childBaseDir := filepath.Dir(cleanPath)
-	for _, directive := range conf.Block.GetDirectives() {
+	for _, directive := range conf.Block.Directives {
 		directives = append(directives, e.extractIncludedDirective(directive, childBaseDir, depth)...)
 	}
 
 	return directives
 }
 
-func (e *maintenanceIncludeExpander) extractIncludedDirective(directive config.IDirective, baseDir string, depth int) []config.IDirective {
-	name := directive.GetName()
+func (e *maintenanceIncludeExpander) extractIncludedDirective(directive *ast.Directive, baseDir string, depth int) []*ast.Directive {
+	name := directive.Name
 
 	if strings.HasPrefix(name, "ssl_") {
-		return []config.IDirective{directive}
+		return []*ast.Directive{directive}
 	}
 
 	if name != "include" {
@@ -882,21 +900,15 @@ func hasMaintenanceGlobMeta(path string) bool {
 	return strings.ContainsAny(path, "*?[")
 }
 
-func dumpMaintenanceDirective(directive config.IDirective) string {
+func dumpMaintenanceDirective(directive *ast.Directive) string {
 	style := *dumper.IndentedStyle
-	style.StartIndent = 0
+	style.StartIndent = ""
 	return dumper.DumpDirective(directive, &style)
 }
 
-// extractParams extracts all parameters from a directive
-func extractParams(directive config.IDirective) []string {
-	var params []string
-
-	for _, param := range directive.GetParameters() {
-		params = append(params, param.Value)
-	}
-
-	return params
+// extractParams extracts the source representations of all parameters from a directive.
+func extractParams(directive *ast.Directive) []string {
+	return directive.ParamRaws()
 }
 
 // syncEnableMaintenance synchronizes enabling maintenance mode with other nodes

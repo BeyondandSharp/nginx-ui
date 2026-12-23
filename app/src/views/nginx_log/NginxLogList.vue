@@ -6,13 +6,14 @@ import type { NginxLogRow } from '@/plugin/types'
 import { CheckCircleOutlined, ExclamationCircleOutlined, StopOutlined, SyncOutlined } from '@antdv-next/icons'
 import { StdCurd } from '@uozi-admin/curd'
 import { useRouteQuery } from '@vueuse/router'
-import { Badge, Modal, Tag, Tooltip } from 'antdv-next'
+import { Badge, message, Modal, Tag, Tooltip } from 'antdv-next'
 import dayjs from 'dayjs'
 import nginxLog from '@/api/nginx_log'
 import { DevDebugPanel } from '@/components/DevDebugPanel'
 import PluginSlot from '@/components/PluginSlot'
 import PluginSlotItem from '@/components/PluginSlot/PluginSlotItem.vue'
 import { TabFilter } from '@/components/TabFilter'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { useGlobalStore, useWebSocketEventBusStore } from '@/pinia'
 import { NGINX_LOG_COLUMN_SLOT_PREFIX } from '@/plugin/slots'
 import { usePluginStore } from '@/plugin/store'
@@ -22,7 +23,7 @@ import IndexProgressBar from './indexing/components/IndexProgressBar.vue'
 import IndexManagement from './indexing/IndexManagement.vue'
 import { applyPluginColumns, pluginColumnKey, stripPluginParams } from './pluginColumns'
 
-const { message } = App.useApp()
+const { isReadOnly } = useReadOnly()
 
 const router = useRouter()
 const stdCurdRef = ref()
@@ -563,6 +564,7 @@ const debugData = computed(() => ({
           <!-- Advanced Indexing Toggle -->
           <div v-if="!advancedIndexingEnabled" class="flex items-center">
             <AButton
+              v-if="!isReadOnly"
               type="link"
               size="small"
               @click="showIndexingSettingsModal"
@@ -573,14 +575,14 @@ const debugData = computed(() => ({
 
           <!-- Index Management - when advanced indexing is enabled -->
           <IndexManagement
-            v-if="advancedIndexingEnabled"
+            v-if="!isReadOnly && advancedIndexingEnabled"
             ref="indexManagementRef"
             :disabled="processingStatus.nginx_log_indexing"
             :indexing="isGlobalIndexing || processingStatus.nginx_log_indexing"
             @refresh="refreshTable"
           />
           <AButton
-            v-if="advancedIndexingEnabled"
+            v-if="!isReadOnly && advancedIndexingEnabled"
             type="link"
             size="small"
             danger
@@ -604,7 +606,7 @@ const debugData = computed(() => ({
 
         <!-- Rebuild File Index Action - with advanced indexing enabled -->
         <AButton
-          v-if="advancedIndexingEnabled"
+          v-if="!isReadOnly && advancedIndexingEnabled"
           type="link"
           size="small"
           :disabled="processingStatus.nginx_log_indexing"

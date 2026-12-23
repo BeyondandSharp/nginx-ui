@@ -10,6 +10,36 @@ under `/api/plugins/<plugin id>/http/` to the plugin. The browser bundle of the
 plugin reaches them through `registry.http` and `registry.wsUrl`, see
 [Browser Bundle](./webapp.md#registry).
 
+An endpoint may redirect only within its own HTTP prefix,
+`/api/plugins/<plugin id>/http/`. Nginx UI checks every `Location` value of a
+3xx response, including repeated values and values under differently cased
+header names. If any value leaves that prefix, is absolute or is
+protocol-relative, the whole response is refused: the browser follows a
+redirect with the host's headers and could reach the REST API or another
+plugin. Such a response becomes a 503 error without the upstream body. Each
+`Location` is evaluated as the browser receives it: CR and LF become spaces
+and leading and trailing spaces and tabs are trimmed first, matching what
+net/http writes. A raw path, before any query or fragment, that contains
+`%2f`, `%5c` or `%2e` in any letter case is refused even if decoding would
+keep it inside the prefix: nginx and browsers decode escapes and resolve dot
+segments before routing, while Go resolves the still-escaped path, so an
+encoded dot such as `%2e/../` can leave the prefix for them even though it
+cancels out here. Escapes in a query or fragment are not checked.
+
+The bridge also removes `X-Accel-Redirect` from plugin responses on both
+transports, whatever its casing, while keeping `X-Accel-Buffering`: nginx
+would follow an internal redirect past these checks without changing the
+browser URL, and buffering only tunes streaming.
+
+A plugin may set cookies of its own, but not those of Nginx UI. The bridge
+removes a `Set-Cookie` value that has no valid name or one of these names:
+`_nginx_ui_secure_session`, `_nginx_ui_secure_session_http`, `oidc_state`,
+`casdoor_state` and `secure_session_id`. It also removes `Clear-Site-Data`,
+which would delete the cookies and storage of Nginx UI. Requests reach the
+plugin without cookies, see [Who Is Calling](#who-is-calling), and when the
+plugin runs on another node of the cluster, none of its cookies reach the
+browser. Keep state on the plugin's side or in the browser bundle instead.
+
 ```json [plugin.json]
 "capabilities": ["http"],
 "http": { "listen": "unix" }
@@ -118,6 +148,13 @@ Nginx UI removes every credential meant for itself, such as `Authorization`,
 
 After checking the secret, a plugin can trust these headers. It still decides
 itself what each person may do.
+
+Both headers are empty when the request was made with a service token. Nginx
+UI checks the scope of the token before it forwards the request: `api:read`
+allows `GET`, `HEAD` and `OPTIONS`, every other method needs `api:write`. A
+WebSocket upgrade needs `api:write` as well, since messages travel both ways.
+The plugin is not told the scope, so a `GET` endpoint must not change
+anything.
 
 ### Shutting Down
 

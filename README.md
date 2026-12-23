@@ -24,6 +24,7 @@ Yet another Nginx Web UI, developed by [0xJacky](https://jackyu.cn/), [Hintay](h
 
 [![Deploy on RainYun](https://rainyun-apps.cn-nb1.rains3.com/materials/deploy-on-rainyun-en.svg)](https://app.rainyun.com/apps/rca/store/8035/nginxui_)
 [![Deploy to ZopDay](https://zop.dev/deploytozopday-inkhard.svg)](https://zop.dev/zopday/app/deploy?image=uozi/nginx-ui:latest&port=9000&name=nginx-ui&utm_source=github&utm_medium=one_click&utm_content=nginx-ui)
+[![Self-host on Simafri](https://www.simafri.com/assets/img/self-host-on-simafri.svg)](https://www.simafri.com/en/guides/self-host-nginx-ui/)
 
 </div>
 
@@ -36,14 +37,6 @@ If you find this project helpful, please consider sponsoring us to support ongoi
 
 [![GitHub Sponsors](https://img.shields.io/badge/GitHub-Sponsors-ea4aaa?style=for-the-badge&logo=github-sponsors&logoColor=white)](https://github.com/sponsors/nginxui)
 [![Afdian](https://img.shields.io/badge/爱发电-Support-946ce6?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTEyIDJMMTMuMDkgOC4yNkwyMCA5TDEzLjA5IDE1Ljc0TDEyIDIyTDEwLjkxIDE1Ljc0TDQgOUwxMC45MSA4LjI2TDEyIDJaIiBmaWxsPSJ3aGl0ZSIvPgo8L3N2Zz4K)](https://afdian.com/a/nginxui)
-
-### Sponsors
-
-<a href="https://www.axisnow.io/" target="_blank">
-  <img src="resources/axisnow-logo.png" alt="AxisNow" width="220px">
-</a>
-
-Protect and accelerate websites and APIs with consistent access performance across mainland China and worldwide, and extend acceleration and security to native and mobile apps through client SDKs — **Self-hosted private CDN｜Subscription-based anti-DDoS CDN｜A self-controlled, flexibly composable CDN network.**
 
 ### Official Community Group
 
@@ -171,7 +164,7 @@ We proudly offer official support for:
 
 As non-native English speakers, we strive for accuracy, but we know there's always room for improvement. If you spot any issues, we'd love your feedback!
 
-Thanks to our amazing community, additional languages are also available! Explore and contribute to translations on [Weblate](https://weblate.nginxui.com).
+Thanks to our amazing community, additional languages are also available! To contribute translations, see the [translation guide](https://nginxui.com/guide/dev-translate.html).
 
 
 ## Getting Started
@@ -398,6 +391,11 @@ map $http_upgrade $connection_upgrade {
     ''      close;
 }
 
+# Keep query strings out of the access log
+log_format nginx_ui '$remote_addr - $remote_user [$time_local] '
+                    '"$request_method $uri $server_protocol" '
+                    '$status $body_bytes_sent "-" "$http_user_agent"';
+
 server {
     listen  443       ssl;
     listen  [::]:443  ssl;
@@ -407,6 +405,8 @@ server {
 
     ssl_certificate     /path/to/ssl_cert;
     ssl_certificate_key /path/to/ssl_cert_key;
+
+    access_log  /var/log/nginx/nginx-ui.access.log  nginx_ui;
 
     location / {
         proxy_set_header    Host                $host;

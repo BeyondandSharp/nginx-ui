@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/api"
 	"github.com/0xJacky/Nginx-UI/internal/backup"
 	"github.com/0xJacky/Nginx-UI/internal/cron"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
@@ -65,12 +66,14 @@ func redactAutoBackup(autoBackup *model.AutoBackup) redactedAutoBackup {
 // Response: Paginated list of auto backup configurations
 func GetAutoBackupList(c *gin.Context) {
 	core := cosy.Core[model.AutoBackup](c).
+		AllowTrash().
 		SetFussy("name").
 		SetEqual("backup_type", "enabled", "storage_type", "last_backup_status")
 	if internalmcp.IsServiceTokenRequest(c) {
 		core.SetTransformer(redactAutoBackup)
 	}
-	core.PagingList()
+	api.SortableColumns(core, "name", "backup_type", "storage_type", "cron_expression", "enabled",
+		"last_backup_time", "last_backup_status", "created_at", "updated_at").PagingList()
 }
 
 // CreateAutoBackup creates a new auto backup configuration with comprehensive validation.
@@ -181,10 +184,11 @@ func ModifyAutoBackup(c *gin.Context) {
 //
 // Response: Success confirmation
 func DestroyAutoBackup(c *gin.Context) {
-	cosy.Core[model.AutoBackup](c).BeforeExecuteHook(func(ctx *cosy.Ctx[model.AutoBackup]) {
-		// Remove cron job before deleting the backup task
-		if err := cron.RemoveAutoBackupJob(ctx.Model.ID); err != nil {
-			logger.Errorf("Failed to remove auto backup job %d: %v", ctx.Model.ID, err)
+	cosy.Core[model.AutoBackup](c).AllowPermanentDelete().BeforeExecuteHook(func(ctx *cosy.Ctx[model.AutoBackup]) {
+		// Remove cron job before deleting the backup task. Destroy loads the
+		// task into OriginModel, Model stays empty.
+		if err := cron.RemoveAutoBackupJob(ctx.ID); err != nil {
+			logger.Errorf("Failed to remove auto backup job %d: %v", ctx.ID, err)
 		}
 	}).Destroy()
 }
@@ -240,15 +244,12 @@ func RunAutoBackup(c *gin.Context) {
 //
 // Response: 204 No Content
 func RestoreAutoBackup(c *gin.Context) {
-	core := cosy.Core[model.AutoBackup](c)
-	core.Recover()
-
-	// Cosy's Recover chain does not run the executed hook, so the job is
-	// registered here once the recover has answered 204.
-	if c.Writer.Status() != http.StatusNoContent || !core.Model.Enabled {
-		return
-	}
-	if err := cron.AddAutoBackupJob(core.Model.ID, core.Model.CronExpression); err != nil {
-		logger.Errorf("Failed to add auto backup job %d after restore: %v", core.Model.ID, err)
-	}
+	cosy.Core[model.AutoBackup](c).ExecutedHook(func(ctx *cosy.Ctx[model.AutoBackup]) {
+		if !ctx.Model.Enabled {
+			return
+		}
+		if err := cron.AddAutoBackupJob(ctx.Model.ID, ctx.Model.CronExpression); err != nil {
+			logger.Errorf("Failed to add auto backup job %d after restore: %v", ctx.Model.ID, err)
+		}
+	}).Recover()
 }

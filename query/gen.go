@@ -19,11 +19,15 @@ var (
 	Q                        = new(Query)
 	AccessList               *accessList
 	AcmeUser                 *acmeUser
+	AnalyticHistory          *analyticHistory
 	AuthToken                *authToken
 	AutoBackup               *autoBackup
 	BanIP                    *banIP
+	BasicAuthFile            *basicAuthFile
 	BlocklistSource          *blocklistSource
 	Cert                     *cert
+	CertAdvisoryIgnore       *certAdvisoryIgnore
+	CertAdvisoryNotice       *certAdvisoryNotice
 	CertDeployTarget         *certDeployTarget
 	CertDeployment           *certDeployment
 	Config                   *config
@@ -57,11 +61,15 @@ func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 	*Q = *Use(db, opts...)
 	AccessList = &Q.AccessList
 	AcmeUser = &Q.AcmeUser
+	AnalyticHistory = &Q.AnalyticHistory
 	AuthToken = &Q.AuthToken
 	AutoBackup = &Q.AutoBackup
 	BanIP = &Q.BanIP
+	BasicAuthFile = &Q.BasicAuthFile
 	BlocklistSource = &Q.BlocklistSource
 	Cert = &Q.Cert
+	CertAdvisoryIgnore = &Q.CertAdvisoryIgnore
+	CertAdvisoryNotice = &Q.CertAdvisoryNotice
 	CertDeployTarget = &Q.CertDeployTarget
 	CertDeployment = &Q.CertDeployment
 	Config = &Q.Config
@@ -96,11 +104,15 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 		db:                       db,
 		AccessList:               newAccessList(db, opts...),
 		AcmeUser:                 newAcmeUser(db, opts...),
+		AnalyticHistory:          newAnalyticHistory(db, opts...),
 		AuthToken:                newAuthToken(db, opts...),
 		AutoBackup:               newAutoBackup(db, opts...),
 		BanIP:                    newBanIP(db, opts...),
+		BasicAuthFile:            newBasicAuthFile(db, opts...),
 		BlocklistSource:          newBlocklistSource(db, opts...),
 		Cert:                     newCert(db, opts...),
+		CertAdvisoryIgnore:       newCertAdvisoryIgnore(db, opts...),
+		CertAdvisoryNotice:       newCertAdvisoryNotice(db, opts...),
 		CertDeployTarget:         newCertDeployTarget(db, opts...),
 		CertDeployment:           newCertDeployment(db, opts...),
 		Config:                   newConfig(db, opts...),
@@ -136,11 +148,15 @@ type Query struct {
 
 	AccessList               accessList
 	AcmeUser                 acmeUser
+	AnalyticHistory          analyticHistory
 	AuthToken                authToken
 	AutoBackup               autoBackup
 	BanIP                    banIP
+	BasicAuthFile            basicAuthFile
 	BlocklistSource          blocklistSource
 	Cert                     cert
+	CertAdvisoryIgnore       certAdvisoryIgnore
+	CertAdvisoryNotice       certAdvisoryNotice
 	CertDeployTarget         certDeployTarget
 	CertDeployment           certDeployment
 	Config                   config
@@ -179,11 +195,15 @@ func (q *Query) clone(db *gorm.DB) *Query {
 		db:                       db,
 		AccessList:               q.AccessList.clone(db),
 		AcmeUser:                 q.AcmeUser.clone(db),
+		AnalyticHistory:          q.AnalyticHistory.clone(db),
 		AuthToken:                q.AuthToken.clone(db),
 		AutoBackup:               q.AutoBackup.clone(db),
 		BanIP:                    q.BanIP.clone(db),
+		BasicAuthFile:            q.BasicAuthFile.clone(db),
 		BlocklistSource:          q.BlocklistSource.clone(db),
 		Cert:                     q.Cert.clone(db),
+		CertAdvisoryIgnore:       q.CertAdvisoryIgnore.clone(db),
+		CertAdvisoryNotice:       q.CertAdvisoryNotice.clone(db),
 		CertDeployTarget:         q.CertDeployTarget.clone(db),
 		CertDeployment:           q.CertDeployment.clone(db),
 		Config:                   q.Config.clone(db),
@@ -227,11 +247,15 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 		db:                       db,
 		AccessList:               q.AccessList.replaceDB(db),
 		AcmeUser:                 q.AcmeUser.replaceDB(db),
+		AnalyticHistory:          q.AnalyticHistory.replaceDB(db),
 		AuthToken:                q.AuthToken.replaceDB(db),
 		AutoBackup:               q.AutoBackup.replaceDB(db),
 		BanIP:                    q.BanIP.replaceDB(db),
+		BasicAuthFile:            q.BasicAuthFile.replaceDB(db),
 		BlocklistSource:          q.BlocklistSource.replaceDB(db),
 		Cert:                     q.Cert.replaceDB(db),
+		CertAdvisoryIgnore:       q.CertAdvisoryIgnore.replaceDB(db),
+		CertAdvisoryNotice:       q.CertAdvisoryNotice.replaceDB(db),
 		CertDeployTarget:         q.CertDeployTarget.replaceDB(db),
 		CertDeployment:           q.CertDeployment.replaceDB(db),
 		Config:                   q.Config.replaceDB(db),
@@ -265,11 +289,15 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 type queryCtx struct {
 	AccessList               *accessListDo
 	AcmeUser                 *acmeUserDo
+	AnalyticHistory          *analyticHistoryDo
 	AuthToken                *authTokenDo
 	AutoBackup               *autoBackupDo
 	BanIP                    *banIPDo
+	BasicAuthFile            *basicAuthFileDo
 	BlocklistSource          *blocklistSourceDo
 	Cert                     *certDo
+	CertAdvisoryIgnore       *certAdvisoryIgnoreDo
+	CertAdvisoryNotice       *certAdvisoryNoticeDo
 	CertDeployTarget         *certDeployTargetDo
 	CertDeployment           *certDeploymentDo
 	Config                   *configDo
@@ -303,11 +331,15 @@ func (q *Query) WithContext(ctx context.Context) *queryCtx {
 	return &queryCtx{
 		AccessList:               q.AccessList.WithContext(ctx),
 		AcmeUser:                 q.AcmeUser.WithContext(ctx),
+		AnalyticHistory:          q.AnalyticHistory.WithContext(ctx),
 		AuthToken:                q.AuthToken.WithContext(ctx),
 		AutoBackup:               q.AutoBackup.WithContext(ctx),
 		BanIP:                    q.BanIP.WithContext(ctx),
+		BasicAuthFile:            q.BasicAuthFile.WithContext(ctx),
 		BlocklistSource:          q.BlocklistSource.WithContext(ctx),
 		Cert:                     q.Cert.WithContext(ctx),
+		CertAdvisoryIgnore:       q.CertAdvisoryIgnore.WithContext(ctx),
+		CertAdvisoryNotice:       q.CertAdvisoryNotice.WithContext(ctx),
 		CertDeployTarget:         q.CertDeployTarget.WithContext(ctx),
 		CertDeployment:           q.CertDeployment.WithContext(ctx),
 		Config:                   q.Config.WithContext(ctx),

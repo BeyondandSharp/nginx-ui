@@ -439,8 +439,23 @@ func TestSecureSessionOTPAcceptsCorrectCodeAfterTypos(t *testing.T) {
 		for i := range settings.AuthSettings.MaxAttempts - 1 {
 			require.NotEqual(t, http.StatusTooManyRequests, f.send(wrongOTP(t, f.secret, round*100+i), ""))
 		}
-		require.Equal(t, http.StatusOK, f.send(currentOTP(t, f.secret), ""), "round %d", round)
+		// A code works once, so each round uses the code of a later step.
+		code, err := totp.GenerateCode(f.secret, time.Now().Add(time.Duration(round)*30*time.Second))
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, f.send(code, ""), "round %d", round)
 	}
+}
+
+// Attack side: a step-up code that was watched or intercepted cannot open a
+// second secure session.
+func TestSecureSessionOTPRefusesAUsedCode(t *testing.T) {
+	f := setupStepUpFixture(t)
+	// The next step's code stays valid if a step boundary passes mid-test.
+	code, err := totp.GenerateCode(f.secret, time.Now().Add(30*time.Second))
+	require.NoError(t, err)
+
+	require.Equal(t, http.StatusOK, f.send(code, ""))
+	require.NotEqual(t, http.StatusOK, f.send(code, ""), "a used code opened a second secure session")
 }
 
 // Legitimate side: one account's step-up lock does not affect another.
@@ -453,4 +468,67 @@ func TestSecureSessionOTPLimitIsPerUser(t *testing.T) {
 
 	other := setupStepUpFixture(t)
 	require.Equal(t, http.StatusOK, other.send(currentOTP(t, other.secret), ""))
+}
+
+// New installations start with "Require MFA for all users" on. The first
+// administrator has no second factor yet, so the first password sign-in must
+// lead into enrolment rather than fail, and enrolment must end in a session.
+func TestFirstLoginWithGlobalMFAPolicyLeadsIntoEnrolment(t *testing.T) {
+	router, _ := setupLoginBanFixture(t, nil)
+	router.POST("/mfa/pre_auth/totp/begin", BeginMFATOTP)
+	router.POST("/mfa/pre_auth/totp/finish", FinishMFATOTP)
+	previous := settings.AuthSettings.MFARequired
+	settings.AuthSettings.MFARequired = true
+	t.Cleanup(func() { settings.AuthSettings.MFARequired = previous })
+
+	raw, _ := json.Marshal(LoginUser{Name: "admin", Password: verifyPassword})
+	req := httptest.NewRequest(http.MethodPost, "/login", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = verifyOtherIP + ":40000"
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var login LoginResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &login))
+	require.Equal(t, MFARequired, login.Code)
+	require.Equal(t, "setup", login.MFAStage)
+	require.NotEmpty(t, login.PreAuthID)
+	require.Nil(t, login.AccessTokenPayload, "no session before a factor is enrolled")
+	cookies := rec.Result().Cookies()
+	require.NotEmpty(t, cookies)
+
+	send := func(path string, body any) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(body)
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-MFA-Pre-Auth-ID", login.PreAuthID)
+		req.RemoteAddr = verifyOtherIP + ":40000"
+		for _, cookie := range cookies {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec = send("/mfa/pre_auth/totp/begin", struct{}{})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var begin struct {
+		Secret string `json:"secret"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &begin))
+	require.NotEmpty(t, begin.Secret)
+
+	rec = send("/mfa/pre_auth/totp/finish", map[string]string{"passcode": currentOTP(t, begin.Secret)})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var finish struct {
+		LoginResponse
+		RecoveryCodes *model.RecoveryCodes `json:"recovery_codes"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &finish))
+	require.Equal(t, LoginSuccess, finish.Code)
+	require.NotNil(t, finish.AccessTokenPayload)
+	require.NotEmpty(t, finish.Token)
+	require.NotNil(t, finish.RecoveryCodes)
+	require.NotEmpty(t, finish.RecoveryCodes.Codes)
 }

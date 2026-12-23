@@ -3,6 +3,12 @@ import { http } from '@uozi-admin/request'
 export interface UpstreamStatus {
   online: boolean
   latency: number
+  /** Plugin probe kind behind the result; absent for the built-in connect. */
+  probe_kind?: string
+  /** What the probe reported. */
+  message?: string
+  /** The check could not run, as opposed to a server that is down. */
+  check_failed?: boolean
 }
 
 export interface UpstreamAvailabilityResponse {
@@ -28,6 +34,7 @@ export interface SocketInfo {
   last_check: string
   status: UpstreamStatus | null
   enabled: boolean
+  probe_kind: string
 }
 
 export interface SocketListResponse {
@@ -40,8 +47,25 @@ export interface UpstreamHealthCheckStatusResponse {
   interval_seconds: number
 }
 
+/** How a server is checked. */
+export interface SocketConfig {
+  socket: string
+  enabled: boolean
+  probe_kind?: string
+  probe_config?: Record<string, string>
+  probe_interval?: number
+  probe_timeout?: number
+}
+
 export interface UpdateSocketConfigRequest {
   enabled: boolean
+  /** Left out, the check stays as it is. An empty kind is the built-in connect. */
+  probe?: {
+    kind: string
+    config?: Record<string, string>
+    interval?: number
+    timeout?: number
+  }
 }
 
 export type UpstreamMethod = '' | 'least_conn' | 'ip_hash' | 'hash' | 'random'
@@ -53,6 +77,8 @@ export interface ManagedUpstreamServer {
   fail_timeout?: string
   backup: boolean
   down: boolean
+  // Takes only the clients session persistence already bound to it.
+  drain: boolean
   // Server parameters the form does not model, kept for round trips.
   params?: string
   // Key of the availability results for this server, resolved by the backend
@@ -60,6 +86,18 @@ export interface ManagedUpstreamServer {
   // `web.internal:80`). Only present on responses; empty when the server is
   // never probed.
   socket?: string
+}
+
+// Session persistence through a cookie nginx sets: `sticky cookie`.
+export interface UpstreamSticky {
+  cookie: string
+  // An nginx time or "max"; empty ends the cookie with the browser session.
+  expires?: string
+  domain?: string
+  path?: string
+  httponly: boolean
+  secure: boolean
+  samesite?: '' | 'strict' | 'lax' | 'none'
 }
 
 export interface ManagedUpstream {
@@ -72,7 +110,16 @@ export interface ManagedUpstream {
   zone: boolean
   zone_size?: string
   servers: ManagedUpstreamServer[]
+  // Absent when session persistence is off.
+  sticky?: UpstreamSticky
   extra_directives?: string
+}
+
+// The nodes a group syncs to. They are the deploy targets of its file; leaving
+// them out of a save keeps the stored ones.
+export interface ManagedUpstreamSyncRequest {
+  sync_node_ids?: number[]
+  sync_overwrite?: boolean
 }
 
 export interface UpstreamReference {
@@ -85,6 +132,11 @@ export interface ManagedUpstreamDetail extends ManagedUpstream {
   path: string
   content: string
   references: UpstreamReference[]
+  // Only present on a single group, not in the list.
+  sync_node_ids?: number[]
+  sync_overwrite?: boolean
+  // Nodes the group also reaches because its directory is deployed to them.
+  inherited_sync_node_ids?: number[]
   // "ingress:<name>" when an ingress generates the group; its next apply
   // overwrites changes, so the API refuses them unless forced.
   managed_by?: string
@@ -105,6 +157,7 @@ export interface UpstreamServerState {
   // host:port key of the availability results
   socket: string
   down: boolean
+  drain: boolean
   backup: boolean
   weight?: number
   params?: string
@@ -136,6 +189,11 @@ export interface ManagedUpstreamListResponse {
   data: ManagedUpstreamDetail[]
   external: ExternalUpstream[]
   dir: string
+  // False when nginx is too old for session persistence and drain mode.
+  // Absent from a node that runs an older Nginx UI, which has neither.
+  sticky_supported?: boolean
+  // Nodes a new group reaches without choosing any.
+  inherited_sync_node_ids?: number[]
 }
 
 export interface ConvertSiteUpstreamRequest {
@@ -179,6 +237,10 @@ const upstream = {
     return http.get('/upstream/health_check/status')
   },
 
+  getSocketConfig(socket: string): Promise<SocketConfig> {
+    return http.get(`/upstream/socket/${encodeURIComponent(socket)}`)
+  },
+
   // Update socket configuration
   updateSocketConfig(socket: string, data: UpdateSocketConfigRequest) {
     return http.put(`/upstream/socket/${encodeURIComponent(socket)}`, data)
@@ -193,11 +255,11 @@ const upstream = {
     return http.get(`/upstreams/${encodeURIComponent(name)}`)
   },
 
-  createManaged(data: ManagedUpstream): Promise<ManagedUpstreamDetail> {
+  createManaged(data: ManagedUpstream & ManagedUpstreamSyncRequest): Promise<ManagedUpstreamDetail> {
     return http.post('/upstreams', data)
   },
 
-  updateManaged(name: string, data: ManagedUpstream, force?: boolean): Promise<ManagedUpstreamDetail> {
+  updateManaged(name: string, data: ManagedUpstream & ManagedUpstreamSyncRequest, force?: boolean): Promise<ManagedUpstreamDetail> {
     return http.post(`/upstreams/${encodeURIComponent(name)}`, data, forceConfig(force))
   },
 

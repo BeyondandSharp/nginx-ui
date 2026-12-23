@@ -3,13 +3,15 @@ import type { CertDeployTarget } from '@/api/cert_deploy'
 import { ExperimentOutlined } from '@antdv-next/icons'
 import { testDeployTarget } from '@/api/cert_deploy'
 import PluginConfigForm from '@/components/PluginConfigForm'
+import { isConfigurationFieldEmpty } from '@/components/PluginConfigForm/configFields'
+import { translatePluginText } from '@/plugin/text'
 import {
+  applyUserDeployKindChange,
   certificateOptions,
   deployKinds,
   findDeployKind,
   loadCertificateOptions,
   loadDeployKinds,
-  sanitizeDeployConfig,
 } from '../deployTargets'
 
 // The kind, form values and certificate binding of a deploy target, with a
@@ -32,7 +34,10 @@ const kind = computed(() => findDeployKind(target.value.kind))
 // A target whose plugin is gone keeps its stored kind selectable, so it is
 // not changed by accident.
 const kindOptions = computed(() => {
-  const options = deployKinds.value.map(item => ({ label: item.name, value: item.kind }))
+  const options = deployKinds.value.map(item => ({
+    label: translatePluginText(item.name),
+    value: item.kind,
+  }))
   if (target.value.kind && !options.some(option => option.value === target.value.kind))
     options.push({ label: target.value.kind, value: target.value.kind })
   return options
@@ -53,16 +58,27 @@ const config = computed<Record<string, string>>({
   },
 })
 
-// Keep only the values the selected kind declares.
-watch(() => target.value.kind, value => {
-  if (findDeployKind(value))
-    target.value.config = sanitizeDeployConfig(value, target.value.config)
-})
+// Only a user picking another kind drops the values the new kind does not
+// declare and the stored placeholders, because the host requires every value
+// of the new kind. Hydrating a saved target into the model must never sanitize.
+// The select emits update:value before change; the select is bound with :value
+// rather than v-model, so the model keeps the previous kind until this handler
+// captures it and assigns the new one.
+function handleKindChange(value: string) {
+  const previousKind = target.value.kind
+  applyUserDeployKindChange(target.value, value, previousKind)
+  target.value.kind = value
+}
 
 async function handleDryRun() {
-  const missing = kind.value?.fields.find(field => field.required && !config.value[field.key])
+  // A redacted value counts as present: the host resolves its placeholder
+  // from the saved target, so an untouched field does not look missing. A
+  // list field is missing when it holds no non-blank row.
+  const missing = kind.value?.fields.find(field => field.required && isConfigurationFieldEmpty(field.type, config.value[field.key]))
   if (missing) {
-    message.warning($gettext('Please fill in %{field}', { field: missing.display_name }))
+    message.warning($gettext('Please fill in %{field}', {
+      field: translatePluginText(missing.display_name),
+    }))
     return
   }
 
@@ -72,6 +88,7 @@ async function handleDryRun() {
       kind: target.value.kind,
       config: config.value,
       cert_id: target.value.cert_id ?? 0,
+      target_id: target.value.id ?? 0,
     })
     message.success(res.message || $gettext('Dry run successful'))
   }
@@ -95,9 +112,10 @@ async function handleDryRun() {
     />
     <AFormItem required :label="$gettext('Target Type')">
       <ASelect
-        v-model:value="target.kind"
+        :value="target.kind"
         :options="kindOptions"
         :placeholder="$gettext('Select a target type')"
+        @change="handleKindChange"
       />
     </AFormItem>
     <AAlert
@@ -108,10 +126,15 @@ async function handleDryRun() {
       :message="$gettext('The plugin that provides this target type is not enabled. Pushes fail until it is enabled again.')"
     />
 
+    <!-- The kind is part of the key, so a kind change remounts the form: every
+    secret input forgets a placeholder remembered for the previous kind while
+    the model values, already sanitized by the change handler, persist. -->
     <PluginConfigForm
       v-if="kind"
+      :key="`${target.id}-${target.kind}`"
       v-model="config"
       :fields="kind.fields"
+      :clear-stored-secret="true"
     />
 
     <AFormItem

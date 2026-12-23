@@ -37,6 +37,17 @@ export const upstreamRoutes: RouteRecordRaw[] = [
           name: () => $gettext('Upstream Sockets'),
         },
       },
+      {
+        path: 'traffic',
+        name: 'Upstream Traffic',
+        component: () => import('@/views/upstream/UpstreamTraffic.vue'),
+        meta: {
+          name: () => $gettext('Upstream Traffic'),
+          // The figures come from the controller-side log index, which a
+          // standalone agent does not have.
+          capabilities: ['logs_index'],
+        },
+      },
     ],
   },
 ]

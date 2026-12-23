@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/0xJacky/Nginx-UI/api"
 	"github.com/0xJacky/Nginx-UI/internal/cert/dns"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/model"
@@ -61,13 +62,14 @@ func GetDnsCredential(c *gin.Context) {
 
 func GetDnsCredentialList(c *gin.Context) {
 	core := cosy.Core[model.DnsCredential](c).
+		AllowTrash().
 		SetEqual("provider_code").
 		SetEqual("provider").
 		SetFussy("name")
 	if internalmcp.IsServiceTokenRequest(c) {
 		core.SetTransformer(redactDnsCredential)
 	}
-	core.PagingList()
+	api.SortableColumns(core, "name", "provider_code", "created_at", "updated_at").PagingList()
 }
 
 type DnsCredentialManageJson struct {
@@ -138,7 +140,7 @@ func EditDnsCredential(c *gin.Context) {
 }
 
 func DeleteDnsCredential(c *gin.Context) {
-	cosy.Core[model.DnsCredential](c).Destroy()
+	cosy.Core[model.DnsCredential](c).AllowPermanentDelete().Destroy()
 }
 
 // RecoverDnsCredential restores a credential from the trash. Deleting one

@@ -361,6 +361,48 @@ msgstr "Kimlik bilgisi seçin"
 msgid "Manage"
 msgstr "Yönet"
 
+msgid "No password"
+msgstr "Şifre yok"
+
+msgid ""
+"This server has auth_basic directives that were not written by Nginx UI. "
+"Remove them to choose a password file here."
+msgstr ""
+"Bu sunucuda Nginx UI tarafından yazılmamış auth_basic yönergeleri var. "
+"Burada bir şifre dosyası seçmek için bunları kaldırın."
+
+msgid "Visitors are not asked for a password."
+msgstr "Ziyaretçilerden şifre istenmez."
+
+msgid ""
+"Visitors have to sign in as a user of %{name}. Locations can inherit it, "
+"open up or use another file."
+msgstr ""
+"Ziyaretçilerin %{name} dosyasındaki bir kullanıcıyla oturum açması gerekir. "
+"Konumlar bu ayarı devralabilir, erişimi açabilir veya başka bir dosya "
+"kullanabilir."
+
+msgid "Password Protection"
+msgstr "Şifre Koruması"
+
+msgid "Manage password files"
+msgstr "Şifre dosyalarını yönet"
+
+msgid ""
+"This location has auth_basic directives that were not written by Nginx UI."
+msgstr "Bu konumda Nginx UI tarafından yazılmamış auth_basic yönergeleri var."
+
+msgid "Kept open so certificate renewals can reach the ACME challenge."
+msgstr ""
+"Sertifika yenilemeleri ACME doğrulamasına ulaşabilsin diye açık tutuldu."
+
+msgid "Visitors have to sign in as a user of %{name}."
+msgstr ""
+"Ziyaretçilerin %{name} dosyasındaki bir kullanıcıyla oturum açması gerekir."
+
+msgid "Same as the server."
+msgstr "Sunucuyla aynı."
+
 msgid "Local"
 msgstr "Yerel"
 
@@ -704,6 +746,15 @@ msgstr "Yapılandırma dosyası başarıyla test edildi"
 msgid "Warning"
 msgstr "Uyarı"
 
+msgid "Drag to reorder"
+msgstr "Sıralamak için sürükleyin"
+
+msgid "Remove"
+msgstr "Kaldır"
+
+msgid "Add"
+msgstr "Ekle"
+
 msgid "Assistant"
 msgstr "Asistan"
 
@@ -772,6 +823,229 @@ msgstr "Kopyala"
 
 msgid "Delete"
 msgstr "Sil"
+
+msgid "Plugin marketplace requests"
+msgstr "Eklenti pazaryeri istekleri"
+
+msgid "Allow plugin marketplace requests?"
+msgstr "Eklenti pazaryeri isteklerine izin verilsin mi?"
+
+msgid "Marketplace requests are allowed"
+msgstr "Pazaryeri isteklerine izin verildi"
+
+msgid "Marketplace requests are turned off"
+msgstr "Pazaryeri istekleri kapatıldı"
+
+msgid "Failed to save your choice"
+msgstr "Seçiminiz kaydedilemedi"
+
+msgid "Failed to dismiss the notice"
+msgstr "Bildirim kapatılamadı"
+
+msgid "Nginx UI contacts the plugin marketplace"
+msgstr "Nginx UI, eklenti pazaryerine bağlanıyor"
+
+msgid ""
+"This installation contacts the plugin marketplace at plugins.nginxui.com "
+"once a day and when you open the Plugins page, and downloads the DNS-01 "
+"plugin when a certificate needs it and it is missing. Installations that "
+"existed before this notice was added keep doing so unless you turn it off. "
+"The requests carry no instance ID or account, but the servers see your "
+"public IP address."
+msgstr ""
+"Bu kurulum, günde bir kez ve Eklentiler sayfasını açtığınızda "
+"plugins.nginxui.com adresindeki eklenti pazaryerine bağlanır; bir "
+"sertifikanın gerektirdiği DNS-01 eklentisi eksikse onu da indirir. Bu "
+"bildirim eklenmeden önce var olan kurulumlar, siz kapatmadıkça bunu yapmayı "
+"sürdürür. İstekler örnek kimliği veya hesap bilgisi içermez, ancak sunucular "
+"genel IP adresinizi görür."
+
+msgid "Got it"
+msgstr "Anladım"
+
+msgid "Details"
+msgstr "Detaylar"
+
+msgid "Plugin settings"
+msgstr "Eklenti ayarları"
+
+msgid "This choice is for the node %{name}."
+msgstr "Bu seçim %{name} düğümü için geçerlidir."
+
+msgid "Nothing is sent to the marketplace until you choose."
+msgstr "Siz seçim yapana kadar pazaryerine hiçbir şey gönderilmez."
+
+msgid "Turn off marketplace requests"
+msgstr "Pazaryeri isteklerini kapat"
+
+msgid "Don't allow"
+msgstr "İzin verme"
+
+msgid "Allow"
+msgstr "İzin ver"
+
+msgid ""
+"The plugin marketplace is an online catalog. Using it means Nginx UI sends "
+"requests to the internet, also in the background. This is what they are."
+msgstr ""
+"Eklenti pazaryeri çevrimiçi bir katalogdur. Kullanıldığında Nginx UI, arka "
+"planda da olmak üzere internete istek gönderir. Bu istekler aşağıda "
+"açıklanmıştır."
+
+msgid "What is contacted"
+msgstr "Nerelere bağlanılır"
+
+msgid ""
+"The plugin catalogs: %{hosts}. The official catalog also serves the list of "
+"partner signing keys."
+msgstr ""
+"Eklenti katalogları: %{hosts}. Resmi katalog, ortakların imzalama "
+"anahtarlarının listesini de sunar."
+
+msgid ""
+"The addresses a catalog lists for plugin descriptions and packages. For the "
+"official catalog they are on GitHub. Nginx UI fetches GitHub files through "
+"the GitHub proxy set in Preferences, which is cloud.nginxui.com unless you "
+"changed it, and directly from GitHub when the proxy refuses."
+msgstr ""
+"Bir kataloğun eklenti açıklamaları ve paketleri için listelediği adresler. "
+"Resmi katalogda bunlar GitHub'dadır. Nginx UI, GitHub dosyalarını "
+"Tercihler'de ayarlanan GitHub proxy'si üzerinden alır; değiştirmediyseniz bu "
+"cloud.nginxui.com adresidir. Proxy reddederse dosyalar doğrudan GitHub'dan "
+"alınır."
+
+msgid ""
+"While the marketplace is open, your browser loads plugin icons and "
+"screenshots directly from the catalog hosts, plugin-media.nginxui.com, the "
+"hosts of the plugin packages and GitHub. The description and the release "
+"notes of a plugin can also show images from any host its author chose. These "
+"loads come from your browser, so they show its IP address and, as the "
+"referrer, the address of this Nginx UI."
+msgstr ""
+"Pazaryeri açıkken tarayıcınız eklenti simgelerini ve ekran görüntülerini "
+"doğrudan katalog sunucularından, plugin-media.nginxui.com adresinden, "
+"eklenti paketlerinin sunucularından ve GitHub'dan yükler. Bir eklentinin "
+"açıklaması ve sürüm notları, yazarının seçtiği herhangi bir sunucudan da "
+"görsel gösterebilir. Bu yüklemeleri tarayıcınız yaptığı için onun IP adresi "
+"ve yönlendiren (referrer) olarak bu Nginx UI'ın adresi görünür."
+
+msgid "When requests are sent"
+msgstr "İstekler ne zaman gönderilir"
+
+msgid ""
+"About 5 minutes after Nginx UI starts and then once a day: to refresh the "
+"catalog, check the installed plugins for updates and, if automatic updates "
+"are on, install them."
+msgstr ""
+"Nginx UI başladıktan yaklaşık 5 dakika sonra ve ardından günde bir kez: "
+"kataloğu yenilemek, yüklü eklentilerin güncellemelerini denetlemek ve "
+"otomatik güncellemeler açıksa bunları yüklemek için."
+
+msgid ""
+"When Nginx UI starts and once a day: to refresh the partner key list, to "
+"install the DNS-01 plugin when a certificate uses DNS-01 and the plugin is "
+"missing, and to update an official plugin that stopped working after an "
+"Nginx UI upgrade."
+msgstr ""
+"Nginx UI başladığında ve günde bir kez: ortak anahtar listesini yenilemek, "
+"bir sertifika DNS-01 kullanıyor ve eklenti eksikse DNS-01 eklentisini "
+"yüklemek, Nginx UI yükseltmesinden sonra çalışmayı durduran resmi bir "
+"eklentiyi güncellemek için."
+
+msgid ""
+"When you open the Plugins page or the marketplace, view a plugin, install or "
+"update one, test a catalog address, or sync plugins to cluster nodes."
+msgstr ""
+"Eklentiler sayfasını veya pazaryerini açtığınızda, bir eklentiyi "
+"görüntülediğinizde, yüklediğinizde veya güncellediğinizde, bir katalog "
+"adresini test ettiğinizde ya da eklentileri küme düğümleriyle senkronize "
+"ettiğinizde."
+
+msgid ""
+"With automatic cluster sync on for a plugin: whenever a node is behind, "
+"which is checked every 10 minutes."
+msgstr ""
+"Bir eklenti için otomatik küme senkronizasyonu açıksa: bir düğüm geride "
+"kaldığında; bu durum her 10 dakikada bir denetlenir."
+
+msgid "What the requests carry"
+msgstr "İstekler neler içerir"
+
+msgid ""
+"They are plain downloads of files (GET requests) over HTTPS. Plain HTTP is "
+"only used for a catalog or proxy address you set with http://, or for "
+"downloads after you allowed insecure download addresses."
+msgstr ""
+"Bunlar HTTPS üzerinden yapılan sıradan dosya indirmeleridir (GET istekleri). "
+"Düz HTTP yalnızca http:// ile ayarladığınız bir katalog veya proxy adresi "
+"için ya da güvensiz indirme adreslerine izin verdikten sonraki indirmelerde "
+"kullanılır."
+
+msgid ""
+"Nginx UI adds no instance ID, no account and no list of your installed "
+"plugins."
+msgstr ""
+"Nginx UI örnek kimliği, hesap bilgisi veya yüklü eklentilerinizin listesini "
+"eklemez."
+
+msgid ""
+"Like any request, they show the server your public IP address, and a "
+"download shows which plugin and version was requested."
+msgstr ""
+"Her istekte olduğu gibi sunucu genel IP adresinizi görür; bir indirme ise "
+"hangi eklentinin hangi sürümünün istendiğini gösterir."
+
+msgid "Your choice"
+msgstr "Seçiminiz"
+
+msgid "If you allow them, the marketplace works as described above."
+msgstr "İzin verirseniz pazaryeri yukarıda açıklandığı gibi çalışır."
+
+msgid ""
+"If you do not, Nginx UI sends none of these requests. Plugins still install "
+"from uploaded files and from the offline packages directory. Certificates "
+"that use DNS-01 need the DNS-01 plugin, which the official Docker image "
+"includes and other installations then have to install from a file."
+msgstr ""
+"İzin vermezseniz Nginx UI bu isteklerin hiçbirini göndermez. Eklentiler "
+"yüklenen dosyalardan ve çevrimdışı paketler dizininden kurulmaya devam eder. "
+"DNS-01 kullanan sertifikalar DNS-01 eklentisini gerektirir; resmi Docker "
+"imajı bu eklentiyi içerir, diğer kurulumların ise onu bir dosyadan yüklemesi "
+"gerekir."
+
+msgid ""
+"You can change this at any time in Preferences > Plugins > Marketplace "
+"Requests."
+msgstr ""
+"Bunu istediğiniz zaman Tercihler > Eklentiler > Pazaryeri İstekleri "
+"bölümünden değiştirebilirsiniz."
+
+msgid "Read more in the documentation"
+msgstr "Belgelerde daha fazlasını okuyun"
+
+msgid "Your account has no second factor"
+msgstr "Hesabınızda ikinci faktör yok"
+
+msgid "Set up an authenticator app or a passkey to protect your sign-in."
+msgstr ""
+"Oturumunuzu korumak için bir kimlik doğrulama uygulaması veya geçiş anahtarı "
+"kurun."
+
+msgid ""
+"Sensitive actions are only confirmed with step-up verification for accounts "
+"that have an authenticator app or a passkey. Set one up, then consider "
+"turning on 'Require MFA for all users' so every account must enroll."
+msgstr ""
+"Hassas işlemler yalnızca kimlik doğrulama uygulaması veya geçiş anahtarı "
+"olan hesaplarda ek doğrulamayla onaylanır. Önce birini kurun, ardından her "
+"hesabın kayıt yapmasını zorunlu kılmak için 'Tüm kullanıcılar için MFA "
+"gerektir' seçeneğini açmayı düşünün."
+
+msgid "Set up 2FA"
+msgstr "2FA'yı kur"
+
+msgid "Require MFA for all users"
+msgstr "Tüm kullanıcılar için MFA gerektir"
 
 msgid "Post-sync Action"
 msgstr "Senkronizasyon Sonrası İşlem"
@@ -1043,9 +1317,6 @@ msgstr "Yapılandırılmış sunucu yok"
 msgid "Add Server"
 msgstr "Sunucu Ekle"
 
-msgid "Add"
-msgstr "Ekle"
-
 msgid "Do you want to remove this upstream?"
 msgstr "Bu upstream'i kaldırmak istiyor musunuz?"
 
@@ -1167,6 +1438,16 @@ msgstr "Tüm bildirimleri temizlemek istediğinizden emin misiniz?"
 msgid "View all notifications"
 msgstr "Tüm bildirimleri görüntüle"
 
+msgid "Password File Usage Unknown"
+msgstr "Şifre Dosyasının Kullanımı Bilinmiyor"
+
+msgid ""
+"Some configuration files could not be read, so nodes that use password file %"
+"{file} may not have received its latest change: %{error}"
+msgstr ""
+"Bazı yapılandırma dosyaları okunamadı, bu nedenle %{file} şifre dosyasını "
+"kullanan düğümler son değişikliği almamış olabilir: %{error}"
+
 msgid "Reload Remote Nginx Error"
 msgstr "Uzak Nginx Yeniden Yükleme Hatası"
 
@@ -1190,6 +1471,16 @@ msgstr "Uzak Nginx Yeniden Başlatma Başarılı"
 
 msgid "Restart Nginx on %{node} successfully"
 msgstr "%{node} üzerinde Nginx başarıyla yeniden başlatıldı"
+
+msgid "Access List Reload Failed"
+msgstr "Erişim Listesi Yeniden Yüklenemedi"
+
+msgid ""
+"Access lists %{lists} are stored but not applied, because Nginx could not be "
+"reloaded: %{error}"
+msgstr ""
+"%{lists} erişim listeleri kaydedildi ancak uygulanmadı, çünkü Nginx yeniden "
+"yüklenemedi: %{error}"
 
 msgid "Auto Backup Configuration Error"
 msgstr "Otomatik Yedekleme Yapılandırma Hatası"
@@ -1303,6 +1594,78 @@ msgstr "Sertifika Başarıyla Senkronize Edildi"
 
 msgid "Sync Certificate %{cert_name} to %{node_name} successfully"
 msgstr "Sertifika %{cert_name}, %{node_name} ile başarıyla senkronize edildi"
+
+msgid "Certificate Cannot Renew"
+msgstr "Sertifika Yenilenemiyor"
+
+msgid ""
+"Certificate %{name} requests OCSP Must-Staple, which Let's Encrypt no longer "
+"issues"
+msgstr ""
+"%{name} sertifikası, Let's Encrypt'in artık vermediği OCSP Must-Staple "
+"özelliğini istiyor"
+
+msgid "Certificate Authority Discontinued"
+msgstr "Sertifika Yetkilisi Hizmeti Sonlandırdı"
+
+msgid "Certificate %{name} uses Buypass, which no longer issues certificates"
+msgstr "%{name} sertifikası, artık sertifika vermeyen Buypass'ı kullanıyor"
+
+msgid "Certificate Auto Renewal Disabled"
+msgstr "Sertifika Otomatik Yenilemesi Kapalı"
+
+msgid "Automatic renewal of certificate %{name} is turned off"
+msgstr "%{name} sertifikasının otomatik yenilemesi kapalı"
+
+msgid "Client Certificate Usage Removed"
+msgstr "İstemci Sertifikası Kullanımı Kaldırıldı"
+
+msgid ""
+"Certificate %{name} is an upstream client certificate, but its CA no longer "
+"issues client authentication"
+msgstr ""
+"%{name} bir upstream istemci sertifikasıdır, ancak CA'sı artık istemci "
+"kimlik doğrulaması kullanımını vermiyor"
+
+msgid "Certificate Validation Unavailable"
+msgstr "Sertifika Doğrulaması Kullanılamıyor"
+
+msgid ""
+"No enabled plugin provides the DNS provider %{provider} of certificate %"
+"{name}"
+msgstr ""
+"%{name} sertifikasının DNS sağlayıcısını (%{provider}) sunan etkin bir "
+"eklenti yok"
+
+msgid "The DNS credential of certificate %{name} is missing"
+msgstr "%{name} sertifikasının DNS kimlik bilgisi eksik"
+
+msgid "Certificate Renewal Interval Too Long"
+msgstr "Sertifika Yenileme Aralığı Çok Uzun"
+
+msgid ""
+"The renewal interval of %{days} days is too long for the %{validity} day "
+"certificates Let's Encrypt issues from %{date}"
+msgstr ""
+"%{days} günlük yenileme aralığı, Let's Encrypt'in %{date} tarihinden "
+"itibaren verdiği %{validity} günlük sertifikalar için çok uzun"
+
+msgid "Sync Password File Success"
+msgstr "Şifre Dosyası Senkronize Edildi"
+
+msgid "Password file %{file} is up to date on %{node} again"
+msgstr "%{file} şifre dosyası %{node} üzerinde yeniden güncel"
+
+msgid "Sync Password File Error"
+msgstr "Şifre Dosyası Senkronizasyon Hatası"
+
+msgid ""
+"Password file %{file} could not be updated on %{node}. Removed users and old "
+"passwords may still work there until a retry succeeds: %{error}"
+msgstr ""
+"%{file} şifre dosyası %{node} üzerinde güncellenemedi. Yeni bir deneme "
+"başarılı olana kadar kaldırılan kullanıcılar ve eski şifreler orada "
+"çalışmaya devam edebilir: %{error}"
 
 msgid "Sync Config Error"
 msgstr "Yapılandırma Senkronizasyon Hatası"
@@ -1498,6 +1861,19 @@ msgstr "%{name} sitesi %{node} üzerine kaydedilemedi"
 msgid "Save Remote Site Success"
 msgstr "Uzak Site Başarıyla Kaydedildi"
 
+msgid "Site %{name} is saved to %{node} and applied"
+msgstr "%{name} sitesi %{node} düğümüne kaydedildi ve uygulandı"
+
+msgid "Remote Site Reload Pending"
+msgstr "Uzak Site Yeniden Yükleme Bekliyor"
+
+msgid ""
+"Site %{name} is saved to %{node} but not live yet, reload Nginx on the node "
+"to apply it"
+msgstr ""
+"%{name} sitesi %{node} düğümüne kaydedildi ancak henüz yayında değil; "
+"uygulamak için düğümdeki Nginx'i yeniden yükleyin"
+
 msgid "Save site %{name} to %{node} successfully"
 msgstr "%{name} sitesi %{node} üzerine başarıyla kaydedildi"
 
@@ -1578,6 +1954,19 @@ msgstr "Akış %{name}, %{node} üzerine kaydedilemedi"
 msgid "Save Remote Stream Success"
 msgstr "Uzak Akış Başarıyla Kaydedildi"
 
+msgid "Stream %{name} is saved to %{node} and applied"
+msgstr "%{name} stream'i %{node} düğümüne kaydedildi ve uygulandı"
+
+msgid "Remote Stream Reload Pending"
+msgstr "Uzak Stream Yeniden Yükleme Bekliyor"
+
+msgid ""
+"Stream %{name} is saved to %{node} but not live yet, reload Nginx on the "
+"node to apply it"
+msgstr ""
+"%{name} stream'i %{node} düğümüne kaydedildi ancak henüz yayında değil; "
+"uygulamak için düğümdeki Nginx'i yeniden yükleyin"
+
 msgid "Save stream %{name} to %{node} successfully"
 msgstr "Akış %{name}, %{node} üzerine başarıyla kaydedildi"
 
@@ -1608,6 +1997,9 @@ msgstr ""
 
 msgid "Digit %{position} of the one-time code"
 msgstr "Tek kullanımlık kodun %{position}. hanesi"
+
+msgid "Please enter"
+msgstr "Lütfen girin"
 
 msgid "Unknown error"
 msgstr "Bilinmeyen hata"
@@ -1731,6 +2123,9 @@ msgstr ""
 msgid "Support communication with the backend through the WebSocket protocol. "
 msgstr "WebSocket protokolü aracılığıyla arka uçla iletişimi destekler."
 
+msgid "Not copied: the value changed before it was revealed"
+msgstr "Kopyalanmadı: değer gösterilmeden önce değişti"
+
 msgid "Copied"
 msgstr "Kopyalandı"
 
@@ -1757,9 +2152,6 @@ msgstr "Yapılandırma dosyası"
 
 msgid "Not set"
 msgstr "Belirtilmedi"
-
-msgid "Remove"
-msgstr "Kaldır"
 
 msgid "Add Item"
 msgstr "Öğe ekle"
@@ -2073,6 +2465,13 @@ msgstr ""
 "Bu düğüm alan adını kendi DNS kimlik bilgileriyle doğrular ve sertifikayı "
 "kendisi yeniler."
 
+msgid ""
+"Let's Encrypt has rejected certificate requests that ask for OCSP Must "
+"Staple since %{date}, so the option is off."
+msgstr ""
+"Let's Encrypt, OCSP Must Staple isteyen sertifika taleplerini %{date} "
+"tarihinden beri reddettiği için bu seçenek kapalıdır."
+
 msgid "Failed to get performance data"
 msgstr "Performans verileri alınamadı"
 
@@ -2249,6 +2648,9 @@ msgstr "Erişim listesi dosyası yazılamadı: {0}"
 
 msgid "Node analytics failed: {0}"
 msgstr "Düğüm analizi başarısız: {0}"
+
+msgid "Unknown time range"
+msgstr "Bilinmeyen zaman aralığı"
 
 msgid "Failed to create temporary directory"
 msgstr "Geçici dizin oluşturulamadı"
@@ -2501,6 +2903,85 @@ msgstr "Depolama dizini oluşturulamadı {0}: {1}"
 msgid "Cannot access storage path {0}: {1}"
 msgstr "Depolama yolu {0} erişilemiyor: {1}"
 
+msgid "Password file name is required and must be a single line"
+msgstr "Şifre dosyası adı zorunludur ve tek satır olmalıdır"
+
+msgid "Identifier {0} is already used by another password file"
+msgstr ""
+"{0} tanımlayıcısı zaten başka bir şifre dosyası tarafından kullanılıyor"
+
+msgid ""
+"{0} already exists and was not created by Nginx UI; choose another identifier"
+msgstr ""
+"{0} zaten var ve Nginx UI tarafından oluşturulmamış; başka bir tanımlayıcı "
+"seçin"
+
+msgid "This hash format is not supported by the Nginx on this system"
+msgstr "Bu hash biçimi, bu sistemdeki Nginx tarafından desteklenmiyor"
+
+msgid ""
+"Username must use letters, digits and . _ @ + -, start with a letter or "
+"digit, and have at most 64 characters"
+msgstr ""
+"Kullanıcı adı harf, rakam ve . _ @ + - karakterlerinden oluşmalı, bir harf "
+"veya rakamla başlamalı ve en fazla 64 karakter olmalıdır"
+
+msgid "Password must have 1 to {0} bytes and no control characters"
+msgstr ""
+"Şifre 1 ile {0} bayt arasında olmalı ve kontrol karakteri içermemelidir"
+
+msgid "User {0} already exists in this password file"
+msgstr "{0} kullanıcısı bu şifre dosyasında zaten var"
+
+msgid "Password file is still used by {0}"
+msgstr "Şifre dosyası hâlâ {0} tarafından kullanılıyor"
+
+msgid "Password file {0} does not exist"
+msgstr "{0} şifre dosyası mevcut değil"
+
+msgid ""
+"{0} contains auth_basic directives that were not written by Nginx UI; remove "
+"them first"
+msgstr ""
+"{0}, Nginx UI tarafından yazılmamış auth_basic yönergeleri içeriyor; önce "
+"bunları kaldırın"
+
+msgid "Unknown basic auth mode {0}"
+msgstr "Bilinmeyen temel kimlik doğrulama modu {0}"
+
+msgid "Password file not found"
+msgstr "Şifre dosyası bulunamadı"
+
+msgid "User {0} does not exist in this password file"
+msgstr "{0} kullanıcısı bu şifre dosyasında yok"
+
+msgid "Failed to read password file: {0}"
+msgstr "Şifre dosyası okunamadı: {0}"
+
+msgid "Failed to write password file: {0}"
+msgstr "Şifre dosyası yazılamadı: {0}"
+
+msgid "Could not check where the password file is used: {0}"
+msgstr "Şifre dosyasının nerede kullanıldığı denetlenemedi: {0}"
+
+msgid "Unknown certificate advisory: {0}"
+msgstr "Bilinmeyen sertifika uyarısı: {0}"
+
+msgid "Ignoring every advisory needs a certificate"
+msgstr "Tüm uyarıları yok saymak için bir sertifika belirtilmelidir"
+
+msgid "{0} applies to the node, ignore it without a certificate"
+msgstr "{0} düğüm için geçerlidir; bir sertifika belirtmeden yok sayın"
+
+msgid "{0} has no automatic fix"
+msgstr "{0} için otomatik düzeltme yok"
+
+msgid "The certificate has no {0} advisory"
+msgstr "Sertifikada {0} uyarısı yok"
+
+msgid "Database is not initialized"
+msgstr "Veritabanı ilklendirilmedi"
+
 msgid "Filename is empty"
 msgstr "Dosya adı boş"
 
@@ -2581,9 +3062,6 @@ msgstr "Sertifika kendinden imzalı bir sertifika değil"
 
 msgid "Certificate name is required"
 msgstr "Sertifika adı gereklidir"
-
-msgid "Database is not initialized"
-msgstr "Veritabanı ilklendirilmedi"
 
 msgid "Invalid key type: {0}"
 msgstr "Geçersiz anahtar türü: {0}"
@@ -2695,6 +3173,28 @@ msgstr "Sertifika verildi ancak {0} düğümüne gönderilemedi: {1}"
 msgid "Node {0} cannot be reached: {1}"
 msgstr "{0} düğümüne ulaşılamıyor: {1}"
 
+msgid ""
+"The challenge options contain masked values, reload the certificate and try "
+"again"
+msgstr ""
+"Doğrulama seçenekleri gizlenmiş değerler içeriyor; sertifikayı yeniden "
+"yükleyip tekrar deneyin"
+
+msgid ""
+"The issuance stopped because of an internal error, see the log of Nginx UI; "
+"check the certificate before trying again, the CA may have counted the order"
+msgstr ""
+"Sertifika düzenleme işlemi dahili bir hata nedeniyle durdu, Nginx UI "
+"günlüğüne bakın; CA bu siparişi saymış olabileceğinden tekrar denemeden önce "
+"sertifikayı kontrol edin"
+
+msgid ""
+"The certificate was issued and saved, but an internal error stopped the "
+"steps after that, see the log of Nginx UI"
+msgstr ""
+"Sertifika verildi ve kaydedildi ancak dahili bir hata sonraki adımları "
+"durdurdu, Nginx UI günlüğüne bakın"
+
 msgid "Path is not under the nginx conf dir"
 msgstr "Yol, Nginx yapılandırma dizini içinde değil"
 
@@ -2744,6 +3244,24 @@ msgstr ""
 "Kısıtlı nginx yönergelerini kaydetmek hesabınızda iki aşamalı kimlik "
 "doğrulama gerektirir: {1} içinde {0}"
 
+msgid "Destination file: {0} already exists"
+msgstr "Hedef dosya: {0} zaten mevcut"
+
+msgid "Nginx reload failed: {0}"
+msgstr "Nginx yeniden yükleme başarısız: {0}"
+
+msgid "Cannot delete protected path"
+msgstr "Korunan yol silinemez"
+
+msgid "File or directory not found: {0}"
+msgstr "Dosya veya dizin bulunamadı: {0}"
+
+msgid "You are not allowed to delete a file outside of the nginx config path"
+msgstr "nginx yapılandırma yolu dışındaki bir dosyayı silmenize izin verilmez"
+
+msgid "Cannot delete the nginx config directory"
+msgstr "nginx yapılandırma dizini silinemez"
+
 msgid "Path is inside the nginx modules directory: {0}"
 msgstr "Yol, nginx modül dizininin içinde: {0}"
 
@@ -2766,24 +3284,6 @@ msgid ""
 "Nginx directive {0} writes outside the nginx log and temp directories: {1}"
 msgstr ""
 "nginx yönergesi {0}, nginx günlük ve geçici dizinlerinin dışına yazıyor: {1}"
-
-msgid "Destination file: {0} already exists"
-msgstr "Hedef dosya: {0} zaten mevcut"
-
-msgid "Nginx reload failed: {0}"
-msgstr "Nginx yeniden yükleme başarısız: {0}"
-
-msgid "Cannot delete protected path"
-msgstr "Korunan yol silinemez"
-
-msgid "File or directory not found: {0}"
-msgstr "Dosya veya dizin bulunamadı: {0}"
-
-msgid "You are not allowed to delete a file outside of the nginx config path"
-msgstr "nginx yapılandırma yolu dışındaki bir dosyayı silmenize izin verilmez"
-
-msgid "Cannot delete the nginx config directory"
-msgstr "nginx yapılandırma dizini silinemez"
 
 msgid "Plain text is empty"
 msgstr "Düz metin boş"
@@ -2868,6 +3368,29 @@ msgstr "Sıkıştırılmış veriler okunamadı: {0}"
 
 msgid "Decompression succeeded but failed to delete compressed file: {0}"
 msgstr "Çözümleme başarılı oldu ancak sıkıştırılmış dosya silinemedi: {0}"
+
+msgid "Container name is required for external container mode"
+msgstr "Harici kapsayıcı modu için kapsayıcı adı zorunludur"
+
+msgid "Container name contains invalid characters"
+msgstr "Kapsayıcı adı geçersiz karakterler içeriyor"
+
+msgid "Host address and user are required for SSH mode"
+msgstr "SSH modu için ana bilgisayar adresi ve kullanıcı zorunludur"
+
+msgid "SSH mode requires a valid private key source"
+msgstr "SSH modu geçerli bir özel anahtar kaynağı gerektirir"
+
+msgid "Private key and known hosts paths are required for SSH mode"
+msgstr ""
+"SSH modu için özel anahtar ve bilinen ana bilgisayarlar (known hosts) "
+"yolları zorunludur"
+
+msgid "SSH mode requires a supported service manager"
+msgstr "SSH modu desteklenen bir hizmet yöneticisi gerektirir"
+
+msgid "Invalid nginx control mode"
+msgstr "Geçersiz nginx kontrol modu"
 
 msgid ""
 "{0} contains characters that are unsafe to paste into the generated host "
@@ -3104,6 +3627,9 @@ msgid ""
 "disabled"
 msgstr "Düğüm devre dışı olduğu için bu istek uzak düğüme iletilemez"
 
+msgid "Your account is read-only"
+msgstr "Hesabınız salt okunur"
+
 msgid ""
 "Configuration files on this remote node are hidden from read-only service "
 "tokens until the node is upgraded"
@@ -3160,17 +3686,23 @@ msgstr ""
 "Settings.NginxLogSettings.AccessLogPath boş, daha fazla bilgi için https://"
 "nginxui.com/guide/config-nginx.html adresine bakın"
 
-msgid "Log indexer not available"
-msgstr "Günlük indeksleyici mevcut değil"
-
-msgid "Analytics service not available"
-msgstr "Analiz hizmeti mevcut değil"
-
 msgid "Log file does not exist"
 msgstr "Günlük dosyası mevcut değil"
 
 msgid "Log path is not under whitelist"
 msgstr "Günlük yolu beyaz listede değil"
+
+msgid "Log file is not a regular file"
+msgstr "Günlük dosyası normal bir dosya değil"
+
+msgid "Invalid websocket message type"
+msgstr "Geçersiz WebSocket mesaj türü"
+
+msgid "Log indexer not available"
+msgstr "Günlük indeksleyici mevcut değil"
+
+msgid "Analytics service not available"
+msgstr "Analiz hizmeti mevcut değil"
 
 msgid "Cannot access log file"
 msgstr "Günlük dosyasına erişilemiyor"
@@ -3198,12 +3730,6 @@ msgstr "Dizin durumu alınamadı"
 
 msgid "Failed to get persistence stats"
 msgstr "Kalıcılık istatistikleri alınamadı"
-
-msgid "Log file is not a regular file"
-msgstr "Günlük dosyası normal bir dosya değil"
-
-msgid "Invalid websocket message type"
-msgstr "Geçersiz WebSocket mesaj türü"
 
 msgid "Modern searcher service not available"
 msgstr "Modern arama hizmeti mevcut değil"
@@ -3385,16 +3911,16 @@ msgstr ""
 "yapması gerekir"
 
 msgid "This plugin cannot test its settings"
-msgstr ""
+msgstr "Bu eklenti ayarlarını test edemez"
 
 msgid "Enter {0} again to use it with a changed {1}"
-msgstr ""
+msgstr "{1} değiştirildiği için {0} değerini yeniden girin"
 
 msgid "A settings test of this plugin is still running"
-msgstr ""
+msgstr "Bu eklentinin ayar testi hâlâ sürüyor"
 
 msgid "The settings are too large to test"
-msgstr ""
+msgstr "Ayarlar test edilemeyecek kadar büyük"
 
 msgid "Storage backend {0} is not available"
 msgstr "{0} depolama arka ucu kullanılamıyor"
@@ -3434,6 +3960,31 @@ msgstr "Ek yönergeler süslü parantez içermemelidir"
 
 msgid "{0} is still included by the nginx configuration: {1}"
 msgstr "{0} hâlâ nginx yapılandırması tarafından dahil ediliyor: {1}"
+
+msgid ""
+"Deploy target field {0} holds a stored value; type a new value or clear it "
+"explicitly"
+msgstr ""
+"Dağıtım hedefi alanı {0} kayıtlı bir değer içeriyor; yeni bir değer yazın "
+"veya açıkça temizleyin"
+
+msgid "Deploy target field {0} cannot use the redaction placeholder"
+msgstr ""
+"Dağıtım hedefi alanı {0} gizlenen değerler için yer tutucuyu kullanamaz"
+
+msgid "Deploy target field {0} is not declared by the target kind"
+msgstr "Dağıtım hedefi alanı {0}, hedef türü tarafından bildirilmedi"
+
+msgid "Changing the target kind requires entering every value of the new kind"
+msgstr ""
+"Hedef türünü değiştirmek, yeni türün tüm değerlerinin yeniden girilmesini "
+"gerektirir"
+
+msgid "Deploy target field {0} is required"
+msgstr "Dağıtım hedefi alanı {0} gereklidir"
+
+msgid "Plugin http redirect leaves its own http route"
+msgstr "Eklentinin http yönlendirmesi kendi http rotasının dışına çıkıyor"
 
 msgid "Plugin marketplace is disabled"
 msgstr "Eklenti pazaryeri devre dışı"
@@ -3478,7 +4029,13 @@ msgid "The marketplace has no more trusted package of this plugin"
 msgstr "Pazaryerinde bu eklentinin güvenilir başka paketi kalmadı"
 
 msgid "The marketplace source list is missing from the request"
-msgstr ""
+msgstr "İstekte pazaryeri kaynak listesi eksik"
+
+msgid "Plugin marketplace requests wait for an administrator to allow them"
+msgstr "Eklenti pazaryeri istekleri bir yöneticinin izin vermesini bekliyor"
+
+msgid "The marketplace consent decision is invalid"
+msgstr "Pazaryeri onay kararı geçersiz"
 
 msgid "Task not found"
 msgstr "Görev bulunamadı"
@@ -3592,18 +4149,21 @@ msgid "A trusted publisher is not in the expected format or is listed twice"
 msgstr "Güvenilir bir yayıncı beklenen biçimde değil veya iki kez listelenmiş"
 
 msgid ""
-"The value of {0} cannot be stored in app.ini. Remove a trailing backslash, "
-"triple quotes next to a line break, or a %(name)s reference from it"
-msgstr ""
-"{0} değeri app.ini dosyasına kaydedilemez. Sondaki ters eğik çizgiyi, satır "
-"sonunun yanındaki üçlü tırnakları veya %(name)s başvurusunu kaldırın"
-
-msgid ""
 "Only an administrator can change which plugins this node trusts or where it "
 "installs them from"
 msgstr ""
 "Bu düğümün hangi eklentilere güvendiğini veya bunları nereden yüklediğini "
 "yalnızca bir yönetici değiştirebilir"
+
+msgid "The HTTP challenge port must be a number between 1 and 65535"
+msgstr "HTTP challenge portu 1 ile 65535 arasında bir sayı olmalıdır"
+
+msgid ""
+"The value of {0} cannot be stored in app.ini. Remove a trailing backslash, "
+"triple quotes next to a line break, or a %(name)s reference from it"
+msgstr ""
+"{0} değeri app.ini dosyasına kaydedilemez. Sondaki ters eğik çizgiyi, satır "
+"sonunun yanındaki üçlü tırnakları veya %(name)s başvurusunu kaldırın"
 
 msgid "Site not found"
 msgstr "Site bulunamadı"
@@ -3626,6 +4186,15 @@ msgid ""
 msgstr ""
 "Site, ingress {0} tarafından yönetilmektedir; bunun yerine ingress'i "
 "değiştirin veya değişikliği zorlayın"
+
+msgid "Invalid monitor URL: {0}"
+msgstr "Geçersiz izleyici URL'si: {0}"
+
+msgid "The monitor name must be a single line of at most 100 characters"
+msgstr "İzleyici adı en fazla 100 karakterlik tek bir satır olmalıdır"
+
+msgid "Monitor not found"
+msgstr "İzleyici bulunamadı"
 
 msgid ""
 "The file name must end in .conf and use only letters, digits, dots, dashes "
@@ -3784,6 +4353,22 @@ msgstr ""
 
 msgid "Upstream {0} is defined more than once in {1}"
 msgstr "Upstream {0}, {1} içinde birden fazla kez tanımlanmış"
+
+msgid "Invalid probe kind: {0}"
+msgstr "Geçersiz yoklama türü: {0}"
+
+msgid "The check interval must be between {0} and {1} seconds"
+msgstr "Kontrol aralığı {0} ile {1} saniye arasında olmalıdır"
+
+msgid "The check timeout must be between {0} and {1} seconds"
+msgstr "Kontrol zaman aşımı {0} ile {1} saniye arasında olmalıdır"
+
+msgid ""
+"The check settings contain the redaction placeholder; send every value or "
+"leave the settings out"
+msgstr ""
+"Kontrol ayarları, gizlenen değerlerin yer tutucusunu içeriyor; tüm değerleri "
+"gönderin veya ayarları hiç göndermeyin"
 
 msgid ""
 "Invalid upstream name: use letters, digits, underscores and hyphens, "
@@ -3944,6 +4529,12 @@ msgstr "MFA doğrulaması gereklidir"
 msgid "Cannot remove the last required MFA method"
 msgstr "Son gerekli MFA yöntemi kaldırılamıyor"
 
+msgid "This account can only sign in through single sign-on"
+msgstr "Bu hesap yalnızca tek oturum açma ile giriş yapabilir"
+
+msgid "At least one enabled administrator must remain"
+msgstr "En az bir etkin yönetici kalmalıdır"
+
 msgid "Too many failed attempts, please try again later"
 msgstr "Çok fazla başarısız deneme, lütfen daha sonra tekrar deneyin"
 
@@ -4102,6 +4693,12 @@ msgstr "Sağlayıcı Seç"
 msgid "Select Credential"
 msgstr "Kimlik Bilgilerini Seç"
 
+msgid "Authorization failed"
+msgstr "Yetkilendirme başarısız"
+
+msgid "Session binding cookie required"
+msgstr "Oturum bağlama çerezi gerekli"
+
 msgid "Total"
 msgstr "Toplam"
 
@@ -4216,9 +4813,6 @@ msgstr "Sütun Ayarları"
 
 msgid "Confirm Delete"
 msgstr "Silme Onayı"
-
-msgid "Please enter"
-msgstr "Lütfen girin"
 
 msgid "to confirm deletion"
 msgstr "silmeyi onaylamak için"
@@ -5221,6 +5815,10 @@ msgstr "Web sayfaları ve API"
 msgid "unknown"
 msgstr "bilinmiyor"
 
+msgid "Your account is read-only. Ask an administrator to make changes."
+msgstr ""
+"Hesabınız salt okunur. Değişiklik yapması için bir yöneticiye başvurun."
+
 msgid "Logout successful"
 msgstr "Çıkış başarılı"
 
@@ -5271,6 +5869,9 @@ msgstr ""
 "yeniden bağlanmada tekrar denenir; şimdi yeniden denemek için sayfayı "
 "yeniden yükleyin."
 
+msgid "%{kind} (unavailable)"
+msgstr "%{kind} (kullanılamıyor)"
+
 msgid "Home"
 msgstr "Anasayfa"
 
@@ -5291,6 +5892,9 @@ msgstr "Yedekleme"
 
 msgid "Auto Backup"
 msgstr "Otomatik Yedekleme"
+
+msgid "Password Files"
+msgstr "Şifre Dosyaları"
 
 msgid "ACME User"
 msgstr "ACME Kullanıcısı"
@@ -5362,7 +5966,7 @@ msgid "Log List"
 msgstr "Günlük Listesi"
 
 msgid "Preference"
-msgstr "Tercih"
+msgstr "Tercihler"
 
 msgid "Host SSH Setup"
 msgstr "Ana makine SSH kurulumu"
@@ -5418,6 +6022,9 @@ msgstr "Upstream Grupları"
 msgid "Upstream Sockets"
 msgstr "Üst Akım Soketleri"
 
+msgid "Upstream Traffic"
+msgstr "Upstream Trafiği"
+
 msgid "Manage Users"
 msgstr "Kullanıcıları Yönet"
 
@@ -5441,6 +6048,20 @@ msgstr "İşlemler"
 
 msgid "List %{name}"
 msgstr "Liste %{name}"
+
+msgid ""
+"The rules are stored and tested. Nginx uses them from the reload at %{time}."
+msgstr ""
+"Kurallar kaydedildi ve test edildi. Nginx bunları şu zamandaki yeniden "
+"yüklemeden itibaren kullanır: %{time}."
+
+msgid "The rules are stored and tested. Nginx uses them from the next reload."
+msgstr ""
+"Kurallar kaydedildi ve test edildi. Nginx bunları bir sonraki yeniden "
+"yüklemeden itibaren kullanır."
+
+msgid "The last reload failed: %{error}"
+msgstr "Son yeniden yükleme başarısız oldu: %{error}"
 
 msgid "Access list %{name} is still in use"
 msgstr "Erişim listesi %{name} hâlâ kullanımda"
@@ -5473,11 +6094,11 @@ msgstr ""
 "sunucu veya konum için seçin; listeyi burada değiştirmek onu kullanan tüm "
 "siteleri günceller."
 
+msgid "Reload pending"
+msgstr "Yeniden yükleme bekliyor"
+
 msgid "Deny"
 msgstr "Reddet"
-
-msgid "Allow"
-msgstr "İzin ver"
 
 msgid "Use list"
 msgstr "Liste kullan"
@@ -5849,6 +6470,142 @@ msgstr ""
 "Bu token yalnızca bir kez gösterilecek ve daha sonra alınamayacaktır. Lütfen "
 "güvenli bir yerde sakladığınızdan emin olun."
 
+msgid "Users"
+msgstr "Kullanıcılar"
+
+msgid "Password file %{name} is still in use"
+msgstr "%{name} şifre dosyası hâlâ kullanımda"
+
+msgid ""
+"Used by %{sites}. Turn off the password protection there or choose another "
+"file first."
+msgstr ""
+"Kullananlar: %{sites}. Önce oradaki şifre korumasını kapatın veya başka bir "
+"dosya seçin."
+
+msgid "Delete password file %{name}?"
+msgstr "%{name} şifre dosyası silinsin mi?"
+
+msgid "%{path} and its users will be removed."
+msgstr "%{path} ve içindeki kullanıcılar kaldırılacak."
+
+msgid "Password file %{name} deleted"
+msgstr "%{name} şifre dosyası silindi"
+
+msgid "Create Password File"
+msgstr "Şifre Dosyası Oluştur"
+
+msgid ""
+"A password file holds the users that may sign in to a site with basic "
+"authentication. Choose it for a server or a location in the site editor. "
+"Password files you created yourself are not listed and never changed."
+msgstr ""
+"Şifre dosyası, temel kimlik doğrulamayla bir sitede oturum açabilecek "
+"kullanıcıları içerir. Site düzenleyicisinde bir sunucu veya konum için "
+"seçebilirsiniz. Kendi oluşturduğunuz şifre dosyaları listelenmez ve asla "
+"değiştirilmez."
+
+msgid ""
+"The file is missing, so Nginx denies every visitor of the sites that use it. "
+"Adding a user creates it again."
+msgstr ""
+"Dosya eksik olduğundan Nginx, onu kullanan sitelerin tüm ziyaretçilerini "
+"reddediyor. Bir kullanıcı eklediğinizde dosya yeniden oluşturulur."
+
+msgid "Missing"
+msgstr "Eksik"
+
+msgid "No users, nobody can sign in"
+msgstr "Kullanıcı yok, kimse oturum açamaz"
+
+msgid "Password file created. Add its users now."
+msgstr "Şifre dosyası oluşturuldu. Şimdi kullanıcılarını ekleyin."
+
+msgid "Password of %{name} changed"
+msgstr "%{name} kullanıcısının şifresi değiştirildi"
+
+msgid "User %{name} added"
+msgstr "%{name} kullanıcısı eklendi"
+
+msgid "User %{name} deleted"
+msgstr "%{name} kullanıcısı silindi"
+
+msgid "Edit Password File %{name}"
+msgstr "%{name} Şifre Dosyasını Düzenle"
+
+msgid "Staff"
+msgstr "Personel"
+
+msgid "Fixed after creation, so sites keep working when the file is renamed."
+msgstr ""
+"Oluşturulduktan sonra sabitlenir, böylece dosya yeniden adlandırıldığında "
+"siteler çalışmaya devam eder."
+
+msgid "Password Hash"
+msgstr "Şifre Hash'i"
+
+msgid ""
+"Automatic picks the strongest format the Nginx of this system can check. "
+"Choose Apache MD5 when the sites are also deployed to a node on Windows, "
+"macOS or OpenWrt. Existing passwords keep their format until they are "
+"changed."
+msgstr ""
+"Otomatik, bu sistemdeki Nginx'in doğrulayabildiği en güçlü biçimi seçer. "
+"Siteler Windows, macOS veya OpenWrt çalıştıran bir düğüme de dağıtılıyorsa "
+"Apache MD5'i seçin. Mevcut şifreler değiştirilene kadar biçimlerini korur."
+
+msgid "Create"
+msgstr "Oluştur"
+
+msgid "Changes apply at once, without a reload of Nginx."
+msgstr "Değişiklikler, Nginx yeniden yüklenmeden hemen uygulanır."
+
+msgid ""
+"The nodes of the sites that use this file are updated in the background. You "
+"get a notification when that fails."
+msgstr ""
+"Bu dosyayı kullanan sitelerin düğümleri arka planda güncellenir. Başarısız "
+"olursa bir bildirim alırsınız."
+
+msgid "Change Password"
+msgstr "Şifreyi Değiştir"
+
+msgid "Delete user %{name}?"
+msgstr "%{name} kullanıcısı silinsin mi?"
+
+msgid "Username"
+msgstr "Kullanıcı Adı"
+
+msgid "New Password"
+msgstr "Yeni Şifre"
+
+msgid "Password"
+msgstr "Şifre"
+
+msgid "Add User"
+msgstr "Kullanıcı Ekle"
+
+msgid "Register successfully"
+msgstr "Başarıyla kaydedildi"
+
+msgid "Register failed"
+msgstr "Kayıt başarısız"
+
+msgid "Registration Status"
+msgstr "Kayıt Durumu"
+
+msgid "Invalid"
+msgstr "Geçersiz"
+
+msgid "Register"
+msgstr "Kayıt Ol"
+
+msgid "Leave blank for no change"
+msgstr "Değişiklik olmaması için boş bırakın"
+
+msgid "Leave blank if not required by your ACME provider"
+msgstr "ACME sağlayıcınız tarafından gerekli değilse boş bırakın"
+
 msgid "Email"
 msgstr "E-posta"
 
@@ -5878,14 +6635,8 @@ msgstr ""
 msgid "Leave blank if you don't need this."
 msgstr "Buna ihtiyacınız yoksa boş bırakın."
 
-msgid "Invalid"
-msgstr "Geçersiz"
-
 msgid "EAB Key ID"
 msgstr "EAB Anahtar Kimliği"
-
-msgid "Leave blank if not required by your ACME provider"
-msgstr "ACME sağlayıcınız tarafından gerekli değilse boş bırakın"
 
 msgid ""
 "External Account Binding Key ID (optional). Required for some ACME providers "
@@ -5913,17 +6664,176 @@ msgstr ""
 "Etkinleştirildiğinde, Nginx UI başlangıçta kullanıcıları otomatik olarak "
 "yeniden kaydeder."
 
-msgid "Register successfully"
-msgstr "Başarıyla kaydedildi"
+msgid "Other certificate authority"
+msgstr "Diğer sertifika yetkilisi"
 
-msgid "Register failed"
-msgstr "Kayıt başarısız"
+msgid "OCSP Must Staple is no longer issued"
+msgstr "OCSP Must Staple artık verilmiyor"
 
-msgid "Registration Status"
-msgstr "Kayıt Durumu"
+msgid "Buypass no longer issues certificates"
+msgstr "Buypass artık sertifika vermiyor"
 
-msgid "Register"
-msgstr "Kayıt Ol"
+msgid "Automatic renewal is off"
+msgstr "Otomatik yenileme kapalı"
+
+msgid "Client authentication usage is no longer issued"
+msgstr "İstemci kimlik doğrulaması kullanımı artık verilmiyor"
+
+msgid "DNS-01 validation is unavailable"
+msgstr "DNS-01 doğrulaması kullanılamıyor"
+
+msgid "Renewal threshold is too long for shorter lifetimes"
+msgstr "Yenileme eşiği, kısalan geçerlilik süreleri için çok uzun"
+
+msgid ""
+"Let's Encrypt has rejected certificate requests that ask for OCSP Must "
+"Staple since %{date}, so renewing such a certificate fails."
+msgstr ""
+"Let's Encrypt, OCSP Must Staple isteyen sertifika taleplerini %{date} "
+"tarihinden beri reddediyor; bu nedenle böyle bir sertifikanın yenilenmesi "
+"başarısız olur."
+
+msgid ""
+"Let's Encrypt rejects certificate requests that ask for OCSP Must Staple, so "
+"renewing such a certificate fails."
+msgstr ""
+"Let's Encrypt, OCSP Must Staple isteyen sertifika taleplerini reddediyor; bu "
+"nedenle böyle bir sertifikanın yenilenmesi başarısız olur."
+
+msgid ""
+"Buypass stopped issuing certificates on %{date}, so renewing a certificate "
+"through it fails."
+msgstr ""
+"Buypass %{date} tarihinde sertifika vermeyi bıraktı; bu nedenle onun "
+"üzerinden sertifika yenileme başarısız olur."
+
+msgid ""
+"Buypass stopped issuing certificates, so renewing a certificate through it "
+"fails."
+msgstr ""
+"Buypass sertifika vermeyi bıraktı; bu nedenle onun üzerinden sertifika "
+"yenileme başarısız olur."
+
+msgid ""
+"Nginx UI does not renew the certificate, so it expires unless it is renewed "
+"another way."
+msgstr ""
+"Nginx UI bu sertifikayı yenilemiyor; başka bir yolla yenilenmezse süresi "
+"dolar."
+
+msgid ""
+"Public certificate authorities stop including TLS client authentication in "
+"the certificates they issue. Upstream servers that check it may reject the "
+"certificate after its next renewal."
+msgstr ""
+"Genel sertifika yetkilileri, verdikleri sertifikalara TLS istemci kimlik "
+"doğrulamasını eklemeyi bırakıyor. Bunu denetleyen upstream sunucuları, "
+"sertifikayı bir sonraki yenilemeden sonra reddedebilir."
+
+msgid ""
+"The certificate is validated through DNS, but its DNS credential is missing "
+"or no enabled plugin provides its DNS provider, so the next renewal fails."
+msgstr ""
+"Sertifika DNS üzerinden doğrulanıyor, ancak DNS kimlik bilgisi eksik veya "
+"DNS sağlayıcısını sunan etkin bir eklenti yok; bu nedenle bir sonraki "
+"yenileme başarısız olur."
+
+msgid ""
+"Let's Encrypt certificates issued from %{date} are valid for %{days} days. A "
+"renewal threshold above half of that renews them far earlier than needed."
+msgstr ""
+"%{date} tarihinden itibaren verilen Let's Encrypt sertifikaları %{days} gün "
+"geçerlidir. Bunun yarısını aşan bir yenileme eşiği, onları gerekenden çok "
+"daha erken yeniler."
+
+msgid ""
+"Let's Encrypt is shortening certificate lifetimes. A renewal threshold above "
+"half of the lifetime renews certificates far earlier than needed."
+msgstr ""
+"Let's Encrypt sertifika geçerlilik sürelerini kısaltıyor. Geçerlilik "
+"süresinin yarısını aşan bir yenileme eşiği, sertifikaları gerekenden çok "
+"daha erken yeniler."
+
+msgid "Turn off OCSP Must Staple and issue the certificate again."
+msgstr "OCSP Must Staple'ı kapatın ve sertifikayı yeniden alın."
+
+msgid ""
+"Choose an ACME user of another certificate authority for the certificate, "
+"then issue it again."
+msgstr ""
+"Sertifika için başka bir sertifika yetkilisine ait bir ACME kullanıcısı "
+"seçin, ardından sertifikayı yeniden alın."
+
+msgid ""
+"Turn automatic renewal back on, or ignore this advisory if the certificate "
+"is renewed elsewhere."
+msgstr ""
+"Otomatik yenilemeyi yeniden açın veya sertifika başka bir yerde "
+"yenileniyorsa bu uyarıyı yok sayın."
+
+msgid ""
+"Make the upstream servers accept a certificate without client "
+"authentication, or use a client certificate from a private CA in these "
+"configurations."
+msgstr ""
+"Upstream sunucularının istemci kimlik doğrulaması içermeyen bir sertifikayı "
+"kabul etmesini sağlayın veya bu yapılandırmalarda özel bir CA'dan alınmış "
+"istemci sertifikası kullanın."
+
+msgid ""
+"Add the DNS credential again and select it in the certificate, or enable the "
+"plugin that provides the DNS provider."
+msgstr ""
+"DNS kimlik bilgisini yeniden ekleyip sertifikada seçin veya DNS "
+"sağlayıcısını sunan eklentiyi etkinleştirin."
+
+msgid ""
+"Set the certificate renewal threshold in Preferences to %{days} days or less."
+msgstr ""
+"Tercihler'deki sertifika yenileme eşiğini %{days} gün veya daha az olarak "
+"ayarlayın."
+
+msgid "Lower the certificate renewal threshold in Preferences."
+msgstr "Tercihler'deki sertifika yenileme eşiğini düşürün."
+
+msgid "Takes effect on %{date}"
+msgstr "%{date} tarihinde yürürlüğe girer"
+
+msgid "Upcoming"
+msgstr "Yakında"
+
+msgid "Active since %{date}"
+msgstr "%{date} tarihinden beri geçerli"
+
+msgid "Active"
+msgstr "Etkin"
+
+msgid "Turn off and reissue"
+msgstr "Kapat ve yeniden al"
+
+msgid "Turn on automatic renewal"
+msgstr "Otomatik yenilemeyi aç"
+
+msgid "Change ACME user"
+msgstr "ACME kullanıcısını değiştir"
+
+msgid "Open plugins"
+msgstr "Eklentileri aç"
+
+msgid "Open DNS credentials"
+msgstr "DNS kimlik bilgilerini aç"
+
+msgid "Open certificate settings"
+msgstr "Sertifika ayarlarını aç"
+
+msgid "This advisory for this certificate"
+msgstr "Bu sertifika için bu uyarı"
+
+msgid "Every advisory for this certificate"
+msgstr "Bu sertifika için tüm uyarılar"
+
+msgid "This advisory for all certificates"
+msgstr "Tüm sertifikalar için bu uyarı"
 
 msgid "Advanced options"
 msgstr "Gelişmiş seçenekler"
@@ -5977,6 +6887,9 @@ msgstr ""
 msgid "Files on the node:"
 msgstr "Düğümdeki dosyalar:"
 
+msgid "SAN Aliases"
+msgstr "SAN Takma Adları"
+
 msgid "Sync Certificate"
 msgstr "Sertifikayı Senkronize Et"
 
@@ -6016,11 +6929,14 @@ msgstr "Henüz verilmedi"
 msgid "Not After"
 msgstr "Sonra Değil"
 
-msgid "Expiring within 30 days"
-msgstr "30 gün içinde sona erecek"
+msgid "Expiring soon"
+msgstr "Yakında sona erecek"
 
 msgid "Renewal failed"
 msgstr "Yenileme başarısız oldu"
+
+msgid "Needs action"
+msgstr "İşlem gerekiyor"
 
 msgid "Failed to scan certificates"
 msgstr "Sertifikalar taranamadı"
@@ -6045,6 +6961,9 @@ msgstr "Sertifika ver"
 
 msgid "Search by name or domain"
 msgstr "Ada veya alan adına göre ara"
+
+msgid "Migration guide"
+msgstr "Geçiş kılavuzu"
 
 msgid "Discover Certificates"
 msgstr "Sertifikaları keşfet"
@@ -6118,6 +7037,9 @@ msgstr "%{days} gün içinde sona erer"
 msgid "Managed manually"
 msgstr "Elle yönetiliyor"
 
+msgid "Managed manually · %{days} days left"
+msgstr "Elle yönetiliyor · %{days} gün kaldı"
+
 msgid "DNS validation · %{provider}"
 msgstr "DNS doğrulaması · %{provider}"
 
@@ -6143,6 +7065,126 @@ msgstr[1] "%{count} yapılandırmada kullanılıyor"
 
 msgid "System Initial User"
 msgstr "Sistem Başlangıç Kullanıcısı"
+
+msgid "Certificate issued successfully"
+msgstr "Sertifika başarıyla verildi"
+
+msgid "OCSP Must Staple turned off, issuing the certificate again"
+msgstr "OCSP Must Staple kapatıldı, sertifika yeniden alınıyor"
+
+msgid "Advisory fixed"
+msgstr "Uyarı giderildi"
+
+msgid "Ignore"
+msgstr "Yok say"
+
+msgid "Issue Certificate Again"
+msgstr "Sertifikayı Yeniden Al"
+
+msgid "Used as a client certificate by %{count} configuration"
+msgid_plural "Used as a client certificate by %{count} configurations"
+msgstr[0] "%{count} yapılandırmada istemci sertifikası olarak kullanılıyor"
+msgstr[1] "%{count} yapılandırmada istemci sertifikası olarak kullanılıyor"
+
+msgid ""
+"The renewal threshold is %{threshold} days. It applies to %{count} Let's "
+"Encrypt certificate."
+msgid_plural ""
+"The renewal threshold is %{threshold} days. It applies to %{count} Let's "
+"Encrypt certificates."
+msgstr[0] ""
+"Yenileme eşiği %{threshold} gündür. %{count} Let's Encrypt sertifikası için "
+"geçerlidir."
+msgstr[1] ""
+"Yenileme eşiği %{threshold} gündür. %{count} Let's Encrypt sertifikası için "
+"geçerlidir."
+
+msgid ""
+"The current certificate still includes client authentication; renewed ones "
+"will not."
+msgstr ""
+"Mevcut sertifika hâlâ istemci kimlik doğrulamasını içeriyor; yenilenenler "
+"içermeyecek."
+
+msgid "The current certificate already has no client authentication."
+msgstr "Mevcut sertifikada zaten istemci kimlik doğrulaması yok."
+
+msgid "No enabled plugin provides the DNS provider %{provider}."
+msgstr "%{provider} DNS sağlayıcısını sunan etkin bir eklenti yok."
+
+msgid "The DNS credential of this certificate no longer exists."
+msgstr "Bu sertifikanın DNS kimlik bilgisi artık mevcut değil."
+
+msgid "Advisory ignored"
+msgstr "Uyarı yok sayıldı"
+
+msgid "Ignore advisory"
+msgstr "Uyarıyı yok say"
+
+msgid "Scope"
+msgstr "Kapsam"
+
+msgid "Reason"
+msgstr "Neden"
+
+msgid ""
+"Ignored advisories no longer count as needing action and send no "
+"notifications. They can be restored in the migration guide."
+msgstr ""
+"Yok sayılan uyarılar artık işlem gerektiren olarak sayılmaz ve bildirim "
+"göndermez. Geçiş kılavuzundan geri yüklenebilirler."
+
+msgid "Optional, e.g. renewed outside Nginx UI"
+msgstr "İsteğe bağlı, örn. Nginx UI dışında yenileniyor"
+
+msgid "What to do:"
+msgstr "Yapılması gerekenler:"
+
+msgid "Learn more"
+msgstr "Daha fazla bilgi"
+
+msgid "Advisory restored"
+msgstr "Uyarı geri yüklendi"
+
+msgid "Certificate migration guide"
+msgstr "Sertifika geçiş kılavuzu"
+
+msgid ""
+"Certificate authorities change their rules from time to time. The "
+"certificates below are affected; follow the steps so they keep renewing."
+msgstr ""
+"Sertifika yetkilileri zaman zaman kurallarını değiştirir. Aşağıdaki "
+"sertifikalar bundan etkileniyor; yenilenmeye devam etmeleri için adımları "
+"izleyin."
+
+msgid "Showing the advisories of %{name}"
+msgstr "%{name} için uyarılar gösteriliyor"
+
+msgid "Show all"
+msgstr "Tümünü göster"
+
+msgid "This node"
+msgstr "Bu düğüm"
+
+msgid "This certificate needs no action"
+msgstr "Bu sertifika için işlem gerekmiyor"
+
+msgid "No certificate needs action"
+msgstr "İşlem gerektiren sertifika yok"
+
+msgid "Ignored (%{count})"
+msgstr "Yok sayılanlar (%{count})"
+
+msgid "Every advisory"
+msgstr "Tüm uyarılar"
+
+msgid "Ignored on %{date}"
+msgstr "%{date} tarihinde yok sayıldı"
+
+msgid "Hides %{count} advisory"
+msgid_plural "Hides %{count} advisories"
+msgstr[0] "%{count} uyarıyı gizler"
+msgstr[1] "%{count} uyarıyı gizler"
 
 msgid "This Auto Cert item is invalid, please remove it."
 msgstr "Bu Otomatik Sertifika öğesi geçersiz, lütfen kaldırın."
@@ -6526,9 +7568,6 @@ msgstr "Sertifikayı Yenile"
 
 msgid "Renew"
 msgstr "Yenile"
-
-msgid "Certificate issued successfully"
-msgstr "Sertifika başarıyla verildi"
 
 msgid "Retry"
 msgstr "Yeniden dene"
@@ -7075,14 +8114,14 @@ msgstr "Geçersiz sağlık kontrolü isteği"
 msgid "%{days}d"
 msgstr "%{days}g"
 
+msgid "Monitor"
+msgstr "İzleyici"
+
 msgid "Paused"
 msgstr "Duraklatıldı"
 
 msgid "Built-in HTTP / gRPC check"
 msgstr "Yerleşik HTTP / gRPC kontrolü"
-
-msgid "%{kind} (unavailable)"
-msgstr "%{kind} (kullanılamıyor)"
 
 msgid "Informational Responses (1xx)"
 msgstr "Bilgilendirme Yanıtları (1xx)"
@@ -7099,8 +8138,26 @@ msgstr "İstemci Hata Yanıtları (4xx)"
 msgid "Server Error Responses (5xx)"
 msgstr "Sunucu Hata Yanıtları (5xx)"
 
+msgid "Failed to load notification channels"
+msgstr "Bildirim kanalları yüklenemedi"
+
+msgid "Failure notifications for all sites"
+msgstr "Tüm siteler için hata bildirimleri"
+
 msgid "Health Check Configuration"
 msgstr "Sağlık Kontrolü Yapılandırması"
+
+msgid "Could not update notifications for these sites"
+msgstr "Şu sitelerin bildirimleri güncellenemedi"
+
+msgid "Saved locally, but some nodes failed to synchronize"
+msgstr "Yerel olarak kaydedildi ancak bazı düğümler senkronize edilemedi"
+
+msgid "Failure notification settings applied to all sites"
+msgstr "Hata bildirimi ayarları tüm sitelere uygulandı"
+
+msgid "Failed to save health check configuration"
+msgstr "Sağlık kontrol yapılandırması kaydedilemedi"
 
 msgid "Health check configuration saved successfully"
 msgstr "Sağlık kontrol yapılandırması başarıyla kaydedildi"
@@ -7108,8 +8165,8 @@ msgstr "Sağlık kontrol yapılandırması başarıyla kaydedildi"
 msgid "Saved locally, but failed to synchronize %{count} node(s)"
 msgstr "Yerel olarak kaydedildi, ancak %{count} düğümle eşitlenemedi"
 
-msgid "Failed to save health check configuration"
-msgstr "Sağlık kontrol yapılandırması kaydedilemedi"
+msgid "Monitor deleted"
+msgstr "İzleyici silindi"
 
 msgid "Test successful! Response time: %{response_time}ms"
 msgstr "Test başarılı! Yanıt süresi: %{response_time}ms"
@@ -7119,6 +8176,20 @@ msgstr "Test başarısız: %{error}"
 
 msgid "Test failed: Unable to perform health check"
 msgstr "Test başarısız: Sağlık kontrolü yapılamadı"
+
+msgid "Apply once to %{count} dashboard site"
+msgid_plural "Apply once to %{count} dashboard sites"
+msgstr[0] "Paneldeki %{count} siteye bir kez uygula"
+msgstr[1] "Paneldeki %{count} siteye bir kez uygula"
+
+msgid ""
+"Enabling replaces the alert rules and channels for each site. Disabling "
+"keeps each site’s rules and channels. Health checks and future sites are "
+"unaffected."
+msgstr ""
+"Etkinleştirmek, her sitenin uyarı kurallarını ve kanallarını değiştirir. "
+"Devre dışı bırakmak, her sitenin kurallarını ve kanallarını korur. Sağlık "
+"kontrolleri ve ileride eklenecek siteler etkilenmez."
 
 msgid "Server Name"
 msgstr "Sunucu Adı"
@@ -7255,6 +8326,12 @@ msgstr "İstemci Anahtarı"
 msgid "Failure Notifications"
 msgstr "Hata Bildirimleri"
 
+msgid "Enable"
+msgstr "Etkinleştir"
+
+msgid "Disable"
+msgstr "Devre Dışı Bırak"
+
 msgid "Notifications are enabled"
 msgstr "Bildirimler etkin"
 
@@ -7285,8 +8362,40 @@ msgstr "Bildirim Kanalları"
 msgid "Select notification channels"
 msgstr "Bildirim kanallarını seçin"
 
+msgid "Delete this monitor and its alert settings?"
+msgstr "Bu izleyici ve uyarı ayarları silinsin mi?"
+
 msgid "Test"
 msgstr "Test"
+
+msgid "Monitor Name"
+msgstr "İzleyici Adı"
+
+msgid "Defaults to the host of the URL"
+msgstr "Varsayılan: URL'deki ana bilgisayar adı"
+
+msgid "Monitor URL"
+msgstr "İzleyici URL'si"
+
+msgid ""
+"Absolute http, https, grpc or grpcs URL, without user information or a "
+"fragment."
+msgstr ""
+"Kullanıcı bilgisi ve parça (fragment) içermeyen mutlak http, https, grpc "
+"veya grpcs URL'si."
+
+msgid "Monitor added"
+msgstr "İzleyici eklendi"
+
+msgid "Add Monitor"
+msgstr "İzleyici Ekle"
+
+msgid ""
+"Watch a URL that this Nginx UI does not serve. Alerts and check settings can "
+"be changed on its card."
+msgstr ""
+"Bu Nginx UI'ın sunmadığı bir URL'yi izleyin. Uyarılar ve kontrol ayarları, "
+"izleyicinin kartından değiştirilebilir."
 
 msgid "Disconnected"
 msgstr "Bağlantı kesildi"
@@ -7363,6 +8472,21 @@ msgstr "Yazma"
 msgid "Reads"
 msgstr "Okumalar"
 
+msgid "Live"
+msgstr "Canlı"
+
+msgid "1 hour"
+msgstr "1 saat"
+
+msgid "12 hours"
+msgstr "12 saat"
+
+msgid "1 day"
+msgstr "1 gün"
+
+msgid "7 days"
+msgstr "7 gün"
+
 msgid "Server Info"
 msgstr "Sunucu Bilgisi"
 
@@ -7405,6 +8529,9 @@ msgstr "Toplam Alınan"
 msgid "Total Send"
 msgstr "Toplam Gönderim"
 
+msgid "Time range of the charts"
+msgstr "Grafiklerin zaman aralığı"
+
 msgid "CPU Status"
 msgstr "CPU Durumu"
 
@@ -7432,6 +8559,9 @@ msgid ""
 msgstr ""
 "Geçerli server_name yönergeleriyle (localhost hariç) nginx sunucu bloklarını "
 "yapılandırdığınızda siteler burada görünecektir."
+
+msgid "You can also add a monitor for any other URL."
+msgstr "Başka herhangi bir URL için de izleyici ekleyebilirsiniz."
 
 msgid ""
 "Select a DNS provider to see whether it supports DNS record management in "
@@ -7471,9 +8601,6 @@ msgstr "Doldurulacak bir şey yok. Sunucu kendi kimlik bilgilerini kullanır."
 
 msgid "Optional"
 msgstr "İsteğe bağlı"
-
-msgid "Details"
-msgstr "Detaylar"
 
 msgid "%{count} changed"
 msgstr "%{count} değiştirildi"
@@ -7852,9 +8979,6 @@ msgstr ""
 
 msgid "Record already matches"
 msgstr "Kayıt zaten eşleşiyor"
-
-msgid "Create"
-msgstr "Oluştur"
 
 msgid "Update"
 msgstr "Güncelle"
@@ -8363,9 +9487,6 @@ msgstr ""
 "Bunları ilgili denetleyicilerinde değiştirin; burada yapılan değişiklikler "
 "bir sonraki uzlaştırma tarafından üzerine yazılır."
 
-msgid "Learn more"
-msgstr "Daha fazla bilgi"
-
 msgid "No ingresses yet"
 msgstr "Henüz ingress yok"
 
@@ -8422,6 +9543,28 @@ msgstr "Kullanıcı Adı (*)"
 
 msgid "Password (*)"
 msgstr "Şifre (*)"
+
+msgid "Require MFA for all users (recommended)"
+msgstr "Tüm kullanıcılar için MFA gerektir (önerilir)"
+
+msgid "This is set by the NGINX_UI_AUTH_MFA_REQUIRED environment variable."
+msgstr "Bu, NGINX_UI_AUTH_MFA_REQUIRED ortam değişkeniyle ayarlanır."
+
+msgid ""
+"After installation, every account sets up an authenticator app at its first "
+"sign-in and gets recovery codes. You can change this later in Preference."
+msgstr ""
+"Kurulumdan sonra her hesap ilk oturum açışında bir kimlik doğrulama "
+"uygulaması kurar ve kurtarma kodları alır. Bunu daha sonra Tercihler'den "
+"değiştirebilirsiniz."
+
+msgid ""
+"Accounts without a second factor sign in with a password only, and sensitive "
+"actions are not confirmed for them. You can turn this on later in Preference."
+msgstr ""
+"İkinci faktörü olmayan hesaplar yalnızca şifreyle oturum açar ve hassas "
+"işlemler için onlardan onay istenmez. Bunu daha sonra Tercihler'den "
+"açabilirsiniz."
 
 msgid "System restored successfully."
 msgstr "Sistem başarıyla geri yüklendi."
@@ -8917,9 +10060,6 @@ msgstr ""
 "Gelişmiş günlük dizinleme duracak ve yapılandırılmış günlük analitiği "
 "kullanılamayacak. Mevcut dizin dosyaları silinmeyecek. Devam edilsin mi?"
 
-msgid "Disable"
-msgstr "Devre Dışı Bırak"
-
 msgid "Advanced indexing disabled successfully"
 msgstr "Gelişmiş indeksleme başarıyla devre dışı bırakıldı"
 
@@ -8937,6 +10077,9 @@ msgstr "Filtre"
 
 msgid "Filter log content"
 msgstr "Günlük içeriğini filtrele"
+
+msgid "A read-only account sees the lines written while this page is open."
+msgstr "Salt okunur bir hesap, bu sayfa açıkken yazılan satırları görür."
 
 msgid ""
 "Words match anywhere in the line; all of them must match. Quotes keep a "
@@ -9392,9 +10535,6 @@ msgstr "Düğüm bağlantısı başarısız oldu"
 msgid "Node Secret"
 msgstr "Düğüm Sırrı"
 
-msgid "Leave blank for no change"
-msgstr "Değişiklik olmaması için boş bırakın"
-
 msgid "Version"
 msgstr "Sürüm"
 
@@ -9439,12 +10579,6 @@ msgstr "Giriş Başarılı"
 
 msgid "Authenticating..."
 msgstr "Kimlik doğrulama..."
-
-msgid "Username"
-msgstr "Kullanıcı Adı"
-
-msgid "Password"
-msgstr "Şifre"
 
 msgid "SSO Login"
 msgstr "SSO Girişi"
@@ -9637,6 +10771,20 @@ msgstr ""
 msgid "Enable Marketplace"
 msgstr "Pazaryerini Etkinleştir"
 
+msgid ""
+"The marketplace sends requests to the internet, also in the background. "
+"Turning it off stops them right away. To turn it on, review the requests "
+"below and allow them."
+msgstr ""
+"Pazaryeri, arka planda da olmak üzere internete istek gönderir. Kapatmak "
+"bunları hemen durdurur. Açmak için aşağıdaki istekleri inceleyip izin verin."
+
+msgid "Marketplace Requests"
+msgstr "Pazaryeri İstekleri"
+
+msgid "What the marketplace sends to the internet, and when."
+msgstr "Pazaryerinin internete neyi ne zaman gönderdiği."
+
 msgid "Sources"
 msgstr "Kaynaklar"
 
@@ -9714,6 +10862,26 @@ msgstr "Stub Durum Portu"
 
 msgid "Local port used to read Nginx connection statistics."
 msgstr "Nginx bağlantı istatistiklerini okumak için kullanılan yerel port."
+
+msgid "Listen IPv4 address"
+msgstr "Dinlenecek IPv4 adresi"
+
+msgid ""
+"IPv4 address that the listen directives of newly generated servers bind to. "
+"Leave empty to listen on all interfaces. Existing sites are not changed."
+msgstr ""
+"Yeni oluşturulan sunucuların listen yönergelerinin bağlanacağı IPv4 adresi. "
+"Tüm arayüzlerde dinlemek için boş bırakın. Mevcut siteler değiştirilmez."
+
+msgid "Listen IPv6 address"
+msgstr "Dinlenecek IPv6 adresi"
+
+msgid ""
+"IPv6 address that the listen directives of newly generated servers bind to. "
+"Leave empty to listen on all interfaces. Existing sites are not changed."
+msgstr ""
+"Yeni oluşturulan sunucuların listen yönergelerinin bağlanacağı IPv6 adresi. "
+"Tüm arayüzlerde dinlemek için boş bırakın. Mevcut siteler değiştirilmez."
 
 msgid "Maintenance host"
 msgstr "Bakım sunucusu"
@@ -11572,9 +12740,6 @@ msgstr "Erişim belirteci panoya kopyalandı"
 msgid "Failed to copy access token"
 msgstr "Erişim belirteci kopyalanamadı"
 
-msgid "Active"
-msgstr "Etkin"
-
 msgid "Tokens"
 msgstr "Token'lar"
 
@@ -11647,9 +12812,6 @@ msgstr ""
 "Sonraki oturum açmada MFA zorunlu olsun. Kullanıcılar kendi Authenticator "
 "veya Passkey kaydını yapmalıdır."
 
-msgid "Require MFA for all users"
-msgstr "Tüm kullanıcılar için MFA gerektir"
-
 msgid "Require local MFA for SSO sign-in"
 msgstr "SSO oturum açma için yerel MFA gerektir"
 
@@ -11678,6 +12840,9 @@ msgstr "Bu yasaklı IP'yi hemen sileceğinizden emin misiniz?"
 
 msgid "The url is invalid"
 msgstr "URL geçersiz"
+
+msgid "Enter a port number between 1 and 65535"
+msgstr "1 ile 65535 arasında bir port numarası girin"
 
 msgid "Renewal"
 msgstr "Yenileme"
@@ -11742,8 +12907,41 @@ msgstr ""
 msgid "Minutes"
 msgstr "Dakika"
 
+msgid "Listen Address"
+msgstr "Dinleme Adresi"
+
+msgid "Enter a valid IPv4 address"
+msgstr "Geçerli bir IPv4 adresi girin"
+
+msgid "All interfaces"
+msgstr "Tüm arayüzler"
+
+msgid "Enter a valid IPv6 address"
+msgstr "Geçerli bir IPv6 adresi girin"
+
+msgid ""
+"Nginx runs on another machine, so its addresses cannot be detected here. "
+"Enter them manually."
+msgstr ""
+"Nginx başka bir makinede çalıştığı için adresleri burada algılanamıyor. "
+"Bunları elle girin."
+
+msgid ""
+"Nginx UI runs in a container. The suggested addresses belong to the server "
+"only when the container uses host networking."
+msgstr ""
+"Nginx UI bir kapsayıcıda çalışıyor. Önerilen adresler yalnızca kapsayıcı ana "
+"bilgisayar ağını kullanıyorsa sunucuya aittir."
+
 msgid "Maintenance Page"
 msgstr "Bakım Sayfası"
+
+msgid ""
+"Enter an HTTP or HTTPS origin with a host name or IP address and an optional "
+"port"
+msgstr ""
+"Ana bilgisayar adı veya IP adresi ve isteğe bağlı port içeren bir HTTP veya "
+"HTTPS kaynağı girin"
 
 msgid "http://127.0.0.1:9000"
 msgstr "http://127.0.0.1:9000"
@@ -11942,8 +13140,50 @@ msgstr "Sohbet modeli ile aynı"
 msgid "Advanced"
 msgstr "Gelişmiş"
 
+msgid "Allowed"
+msgstr "İzin verildi"
+
+msgid "Waiting for an answer"
+msgstr "Yanıt bekleniyor"
+
+msgid "The requests the marketplace sends to the internet are allowed."
+msgstr "Pazaryerinin internete gönderdiği isteklere izin verildi."
+
+msgid ""
+"Allowed because this installation existed before Nginx UI started asking."
+msgstr ""
+"Bu kurulum, Nginx UI izin sormaya başlamadan önce var olduğu için izin "
+"verildi."
+
+msgid ""
+"Nothing is sent to the marketplace until an administrator has reviewed its "
+"requests and allowed them."
+msgstr ""
+"Bir yönetici istekleri inceleyip izin verene kadar pazaryerine hiçbir şey "
+"gönderilmez."
+
+msgid ""
+"Nothing is sent to the marketplace. To turn it on, review the requests and "
+"allow them."
+msgstr ""
+"Pazaryerine hiçbir şey gönderilmiyor. Açmak için istekleri inceleyip izin "
+"verin."
+
 msgid "Marketplace"
 msgstr "Pazaryeri"
+
+msgid ""
+"The marketplace sends requests to the internet, also in the background. "
+"Turning it on allows them, turning it off stops them all."
+msgstr ""
+"Pazaryeri, arka planda da olmak üzere internete istek gönderir. Açmak "
+"bunlara izin verir, kapatmak hepsini durdurur."
+
+msgid "Review"
+msgstr "İncele"
+
+msgid "Review and decide"
+msgstr "İncele ve karar ver"
 
 msgid "Official catalog"
 msgstr "Resmi katalog"
@@ -11970,12 +13210,6 @@ msgstr ""
 
 msgid "Less safe"
 msgstr "Daha az güvenli"
-
-msgid "Listen Address"
-msgstr "Dinleme Adresi"
-
-msgid "All interfaces"
-msgstr "Tüm arayüzler"
 
 msgid "HTTPS"
 msgstr "HTTPS"
@@ -12926,9 +14160,6 @@ msgstr "Aşağıdaki siteler devre dışı bırakılacak:"
 msgid "The following sites will be switched to maintenance mode:"
 msgstr "Aşağıdaki siteler bakım moduna geçirilecek:"
 
-msgid "Enable"
-msgstr "Etkinleştir"
-
 msgid "Set maintenance information for selected sites"
 msgstr "Seçilen siteler için bakım bilgilerini ayarla"
 
@@ -13629,9 +14860,6 @@ msgstr "Zaten senkronize"
 msgid "Failed to load the plugin list"
 msgstr "Eklenti listesi yüklenemedi"
 
-msgid "Drag to reorder"
-msgstr "Sıralamak için sürükleyin"
-
 msgid "Failed to load the plugin logs"
 msgstr "Eklenti günlükleri yüklenemedi"
 
@@ -13676,6 +14904,26 @@ msgstr "Tüm kategoriler"
 
 msgid "All sources"
 msgstr "Tüm kaynaklar"
+
+msgid "The marketplace waits for your permission"
+msgstr "Pazaryeri izninizi bekliyor"
+
+msgid ""
+"Loading the catalog sends requests to the internet. Nothing is sent until an "
+"administrator has read what they are and allowed them."
+msgstr ""
+"Kataloğun yüklenmesi internete istek gönderir. Bir yönetici bunların ne "
+"olduğunu okuyup izin verene kadar hiçbir şey gönderilmez."
+
+msgid "The marketplace is turned off"
+msgstr "Pazaryeri kapalı"
+
+msgid ""
+"No request is sent to the plugin catalogs. Plugins install from uploaded "
+"files and from the offline packages directory."
+msgstr ""
+"Eklenti kataloglarına istek gönderilmez. Eklentiler, yüklenen dosyalardan ve "
+"çevrimdışı paketler dizininden kurulur."
 
 msgid "The marketplace is unavailable"
 msgstr "Pazaryeri kullanılamıyor"
@@ -14107,9 +15355,6 @@ msgstr ""
 msgid "Starting"
 msgstr "Başlatılıyor"
 
-msgid "Missing"
-msgstr "Eksik"
-
 msgid "Incompatible"
 msgstr "Uyumsuz"
 
@@ -14146,7 +15391,7 @@ msgstr[0] "%{count} kaydedilmemiş"
 msgstr[1] "%{count} kaydedilmemiş"
 
 msgid "Enter this secret again to use it with the changed %{field}"
-msgstr ""
+msgstr "%{field} değiştirildiği için bu gizli bilgiyi yeniden girin"
 
 msgid "Failed to load the plugin settings"
 msgstr "Eklenti ayarları yüklenemedi"
@@ -14158,16 +15403,16 @@ msgid "Failed to save the plugin settings"
 msgstr "Eklenti ayarları kaydedilemedi"
 
 msgid "Failed to test the plugin settings"
-msgstr ""
+msgstr "Eklenti ayarları test edilemedi"
 
 msgid "This plugin has no settings."
 msgstr "Bu eklentinin ayarı yok."
 
 msgid "Settings test passed"
-msgstr ""
+msgstr "Ayar testi başarılı"
 
 msgid "Settings test failed"
-msgstr ""
+msgstr "Ayar testi başarısız"
 
 msgid "Sync %{name} to nodes"
 msgstr "%{name} eklentisini düğümlerle senkronize et"
@@ -14280,6 +15525,23 @@ msgstr ""
 "Bu terminale, localhost olmayan bir alan adında güvenli olmayan bir HTTP "
 "bağlantısı üzerinden erişiyorsunuz. Bu, hassas bilgilerin açığa çıkmasına "
 "neden olabilir."
+
+msgid "Built-in TCP / TLS connect"
+msgstr "Yerleşik TCP / TLS bağlantısı"
+
+msgid ""
+"The check only reports the status. Nginx keeps sending traffic to the "
+"server, and its configuration is not changed."
+msgstr ""
+"Kontrol yalnızca durumu bildirir. Nginx sunucuya trafik göndermeyi sürdürür "
+"ve yapılandırması değiştirilmez."
+
+msgid ""
+"The plugin that provides this check is not enabled. The check fails until it "
+"is enabled again or another check method is selected."
+msgstr ""
+"Bu kontrolü sağlayan eklenti etkin değil. Eklenti yeniden etkinleştirilene "
+"veya başka bir kontrol yöntemi seçilene kadar kontrol başarısız olur."
 
 msgid ""
 "The name nginx knows the upstream by: letters, digits, dots, hyphens and "
@@ -14405,6 +15667,20 @@ msgid ""
 msgstr ""
 "Satır başına bir yönerge, örneğin keepalive_timeout veya keepalive_requests."
 
+msgid ""
+"Later changes to this group, including switching a server off, follow to "
+"these nodes. Removing a node here leaves the file on it."
+msgstr ""
+"Bu grupta sonradan yapılan değişiklikler, bir sunucunun kapatılması dahil, "
+"bu düğümlere de uygulanır. Burada bir düğümü kaldırmak dosyayı o düğümden "
+"silmez."
+
+msgid "Overwrite the file if it already exists on the node"
+msgstr "Dosya düğümde zaten varsa üzerine yaz"
+
+msgid "Inherited from a directory deploy:"
+msgstr "Bir dizin dağıtımından devralındı:"
+
 msgid "Referenced By"
 msgstr "Referans Verenler"
 
@@ -14431,6 +15707,12 @@ msgid "Monitor the health of every proxy target and toggle its health check."
 msgstr ""
 "Her proxy hedefinin sağlığını izleyin ve sağlık kontrolünü açıp kapatın."
 
+msgid ""
+"Compare requests, errors, traffic and response times of the upstream servers."
+msgstr ""
+"Upstream sunucularının isteklerini, hatalarını, trafiğini ve yanıt "
+"sürelerini karşılaştırın."
+
 msgid "Socket"
 msgstr "Soket"
 
@@ -14442,6 +15724,9 @@ msgstr "Sağlık Durumu"
 
 msgid "Last Check"
 msgstr "Son Kontrol"
+
+msgid "Check failed"
+msgstr "Kontrol başarısız"
 
 msgid "Upstream health checks are globally paused"
 msgstr "Upstream sağlık denetimleri genel olarak duraklatıldı"
@@ -14541,8 +15826,99 @@ msgstr ""
 "kapatabilirsiniz. Bir site içindeki blok, diğer sitelerin de kullanabileceği "
 "paylaşılan bir gruba dönüştürülebilir."
 
+msgid "30 days"
+msgstr "30 gün"
+
+msgid "All access logs"
+msgstr "Tüm erişim günlükleri"
+
+msgid "Requests"
+msgstr "İstekler"
+
+msgid "5xx Errors"
+msgstr "5xx Hataları"
+
+msgid "4xx Errors"
+msgstr "4xx Hataları"
+
+msgid "Average Response Time"
+msgstr "Ortalama Yanıt Süresi"
+
+msgid "Longest Response Time"
+msgstr "En Uzun Yanıt Süresi"
+
+msgid "Log indexing is turned off"
+msgstr "Günlük indeksleme kapalı"
+
+msgid ""
+"The figures come from the indexed access logs. Enable advanced indexing in "
+"the log list first."
+msgstr ""
+"Değerler, indekslenmiş erişim günlüklerinden alınır. Önce günlük listesinden "
+"gelişmiş indekslemeyi etkinleştirin."
+
+msgid "Open log list"
+msgstr "Günlük listesini aç"
+
+msgid "Access log"
+msgstr "Erişim günlüğü"
+
+msgid "Time range"
+msgstr "Zaman aralığı"
+
+msgid "Logs that do not record upstream servers: %{count}"
+msgstr "Upstream sunucularını kaydetmeyen günlükler: %{count}"
+
+msgid ""
+"The default log format does not say which server answered a request. Add "
+"this format to the http block of nginx.conf:"
+msgstr ""
+"Varsayılan günlük biçimi, bir isteği hangi sunucunun yanıtladığını "
+"belirtmez. Bu biçimi nginx.conf dosyasının http bloğuna ekleyin:"
+
+msgid "Then name it in the access_log directives of the sites, for example:"
+msgstr "Ardından sitelerin access_log yönergelerinde adını belirtin, örneğin:"
+
+msgid ""
+"Formats of your own that contain $upstream_addr are recognized as well. Only "
+"requests logged after the change are counted."
+msgstr ""
+"$upstream_addr içeren kendi biçimleriniz de tanınır. Yalnızca değişiklikten "
+"sonra günlüğe kaydedilen istekler sayılır."
+
+msgid ""
+"A request that nginx passed on to another server counts for every server it "
+"tried. Servers that could not be reached count as 502, and those that did "
+"not answer in time as 504."
+msgstr ""
+"nginx'in başka bir sunucuya aktardığı bir istek, denediği her sunucu için "
+"sayılır. Ulaşılamayan sunucular 502, zamanında yanıt vermeyenler 504 olarak "
+"sayılır."
+
+msgid "Administrator"
+msgstr "Yönetici"
+
+msgid "Read-only"
+msgstr "Salt okunur"
+
 msgid "MFA Settings"
 msgstr "MFA Ayarları"
+
+msgid "Role"
+msgstr "Rol"
+
+msgid "Set by the groups at the identity provider"
+msgstr "Kimlik sağlayıcısındaki gruplar tarafından belirlenir"
+
+msgid ""
+"A read-only user sees the configuration without stored secrets and changes "
+"only their own account. For a user created by single sign-on with admin "
+"groups, the next login sets the role again."
+msgstr ""
+"Salt okunur bir kullanıcı, yapılandırmayı saklanan gizli bilgiler olmadan "
+"görür ve yalnızca kendi hesabını değiştirir. Yönetici grupları kullanılan "
+"tek oturum açma ile oluşturulmuş kullanıcılarda rol, bir sonraki girişte "
+"yeniden belirlenir."
 
 msgid "Require MFA for this user"
 msgstr "Bu kullanıcı için MFA zorunlu kıl"
@@ -14619,12 +15995,6 @@ msgstr "Hesabınız için MFA gereklidir. Son MFA yönteminizi kaldıramazsını
 
 msgid "Security Settings"
 msgstr "Güvenlik Ayarları"
-
-msgid "Change Password"
-msgstr "Şifreyi Değiştir"
-
-msgid "New Password"
-msgstr "Yeni Şifre"
 
 msgid "Confirm New Password"
 msgstr "Yeni Şifreyi Onayla"

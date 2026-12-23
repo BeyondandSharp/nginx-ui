@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { NginxControlMode, NginxSettings } from '@/api/settings'
+import type { ListenCandidate, ListenCandidates, NginxControlMode, NginxSettings } from '@/api/settings'
 import { ArrowRightOutlined, CloseOutlined, EditOutlined, SaveOutlined } from '@antdv-next/icons'
 import settingsApi from '@/api/settings'
 import { SettingPanel, SettingRow } from '@/components/SettingPanel'
 import { TwoFACancelledError, use2FAModal } from '@/components/TwoFA'
 import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
+import { isStandaloneAgent } from '@/views/site/siteCapabilities'
 import {
   applyNginxControlSettings,
   buildNginxControlPayload,
@@ -20,8 +21,12 @@ const emit = defineEmits<{
 
 const systemSettingsStore = useSystemSettingsStore()
 const capabilitiesStore = useNodeCapabilitiesStore()
-const { data } = storeToRefs(systemSettingsStore)
+const { data, errors } = storeToRefs(systemSettingsStore)
 const canUseHostSetup = computed(() => capabilitiesStore.supports('host_setup'))
+// The candidates come from the selected node's own interfaces; a standalone
+// agent does not serve the controller settings endpoint, so the list is not
+// requested there.
+const canUseListenCandidates = computed(() => !isStandaloneAgent(capabilitiesStore.currentInfo))
 const { message, modal } = useGlobalApp()
 const twoFAModal = use2FAModal()
 const router = useRouter()
@@ -34,6 +39,39 @@ const hasContainerNameError = ref(false)
 let controlSnapshot: NginxSettings | null = null
 
 const currentMode = computed(() => resolveNginxControlMode(data.value.nginx))
+
+const listenCandidates = ref<ListenCandidates>()
+
+async function loadListenCandidates() {
+  if (!canUseListenCandidates.value)
+    return
+  try {
+    listenCandidates.value = await settingsApi.get_listen_candidates()
+  }
+  catch (error) {
+    console.error('Failed to load listen address candidates:', error)
+  }
+}
+
+void loadListenCandidates()
+
+// The candidates depend on where Nginx runs, so reload them once the control
+// mode is saved.
+watch(currentMode, () => {
+  void loadListenCandidates()
+})
+
+function listenOptions(family: ListenCandidate['family']) {
+  return (listenCandidates.value?.addresses ?? [])
+    .filter(candidate => candidate.family === family)
+    .map(candidate => ({
+      value: candidate.address,
+      label: `${candidate.address} (${candidate.interface})`,
+    }))
+}
+
+const listenIPv4Options = computed(() => listenOptions('ipv4'))
+const listenIPv6Options = computed(() => listenOptions('ipv6'))
 
 function syncEditorFromSettings() {
   selectedMode.value = resolveNginxControlMode(data.value.nginx)
@@ -182,15 +220,70 @@ async function openSSHSetup() {
       </SettingRow>
     </SettingPanel>
 
+    <SettingPanel :title="$gettext('Listen Address')">
+      <SettingRow
+        :title="$gettext('Listen IPv4 address')"
+        path="nginx.listen_ipv4"
+        :error="errors?.nginx?.listen_ipv4 ? $gettext('Enter a valid IPv4 address') : undefined"
+      >
+        <template #description>
+          <div>
+            {{ $gettext('IPv4 address that the listen directives of newly generated servers bind to. Leave empty to listen on all interfaces. Existing sites are not changed.') }}
+          </div>
+        </template>
+        <AAutoComplete
+          v-model:value="data.nginx.listen_ipv4"
+          :options="listenIPv4Options"
+          :placeholder="$gettext('All interfaces')"
+          :status="errors?.nginx?.listen_ipv4 ? 'error' : undefined"
+          allow-clear
+          class="w-60"
+        />
+      </SettingRow>
+      <SettingRow
+        :title="$gettext('Listen IPv6 address')"
+        path="nginx.listen_ipv6"
+        :error="errors?.nginx?.listen_ipv6 ? $gettext('Enter a valid IPv6 address') : undefined"
+      >
+        <template #description>
+          <div>
+            {{ $gettext('IPv6 address that the listen directives of newly generated servers bind to. Leave empty to listen on all interfaces. Existing sites are not changed.') }}
+          </div>
+        </template>
+        <AAutoComplete
+          v-model:value="data.nginx.listen_ipv6"
+          :options="listenIPv6Options"
+          :placeholder="$gettext('All interfaces')"
+          :status="errors?.nginx?.listen_ipv6 ? 'error' : undefined"
+          allow-clear
+          class="w-60"
+        />
+      </SettingRow>
+      <AAlert
+        v-if="listenCandidates && !listenCandidates.detected"
+        type="info"
+        show-icon
+        :title="$gettext('Nginx runs on another machine, so its addresses cannot be detected here. Enter them manually.')"
+      />
+      <AAlert
+        v-else-if="listenCandidates?.in_container"
+        type="warning"
+        show-icon
+        :title="$gettext('Nginx UI runs in a container. The suggested addresses belong to the server only when the container uses host networking.')"
+      />
+    </SettingPanel>
+
     <SettingPanel :title="$gettext('Maintenance Page')">
       <SettingRow
         :title="$gettext('Maintenance host')"
         :description="$gettext('Optional HTTP or HTTPS origin that serves the maintenance page. Leave empty to use this Nginx UI instance.')"
         path="nginx.maintenance_host"
+        :error="errors?.nginx?.maintenance_host ? $gettext('Enter an HTTP or HTTPS origin with a host name or IP address and an optional port') : undefined"
       >
         <AInput
           v-model:value="data.nginx.maintenance_host"
           :placeholder="$gettext('http://127.0.0.1:9000')"
+          :status="errors?.nginx?.maintenance_host ? 'error' : undefined"
           class="w-60"
         />
       </SettingRow>

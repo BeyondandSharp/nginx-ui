@@ -48,6 +48,10 @@ func AddDomainToAutoCert(c *gin.Context) {
 		cosy.ErrHandler(c, err)
 		return
 	}
+	if err := cert.ValidateChallengeConfig(json.ChallengeConfig); err != nil {
+		cosy.ErrHandler(c, err)
+		return
+	}
 	json.Domains = payload.ServerName
 	json.ChallengeMethod = payload.ChallengeMethod
 
@@ -81,9 +85,12 @@ func RemoveDomainFromAutoCert(c *gin.Context) {
 		return
 	}
 
-	err = certModel.Updates(&model.Cert{
-		AutoCert: model.AutoCertDisabled,
-	})
+	// The user switches the renewal off here, so nothing stays recorded about
+	// an earlier switch by Nginx UI.
+	err = model.UseDB().Model(&model.Cert{}).Where("id = ?", certModel.ID).Updates(map[string]any{
+		"auto_cert":             model.AutoCertDisabled,
+		"auto_cert_disabled_by": model.AutoCertDisabledByUser,
+	}).Error
 
 	if err != nil {
 		cosy.ErrHandler(c, err)
@@ -119,7 +126,7 @@ func persistAutoCertOptions(certModel *model.Cert, name string, json autoCertReq
 
 	return model.UseDB().Model(certModel).Clauses(clause.Returning{}).
 		Select(
-			"name", "domains", "auto_cert", "dns_credential_id", "challenge_method", "profile",
+			"name", "domains", "auto_cert", "auto_cert_disabled_by", "dns_credential_id", "challenge_method", "profile",
 			"key_type", "acme_user_id", "must_staple", "challenge_config",
 			"enable_common_name", "revoke_old",
 		).

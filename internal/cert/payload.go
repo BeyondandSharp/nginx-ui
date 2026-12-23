@@ -55,6 +55,13 @@ type ConfigPayload struct {
 	SSLCertificateKeyPath string         `json:"-"`
 	RevokeOld             bool           `json:"revoke_old"`
 	ReplacesCertID        string         `json:"-"`
+	// KeepRenewalState issues over an existing record without turning its
+	// automatic renewal back on: a renewal that is off or paused stays so.
+	// It is set by the reissue that follows an advisory fix, where the user
+	// asked for a new certificate and not for a change of the renewal.
+	KeepRenewalState bool `json:"keep_renewal_state"`
+	// filesWritten is set once WriteFile has replaced both files.
+	filesWritten bool
 }
 
 func (c *ConfigPayload) GetACMEUser() (user *model.AcmeUser, err error) {
@@ -175,6 +182,7 @@ func (c *ConfigPayload) WriteFile(l *Logger) error {
 	if err != nil {
 		return cosy.WrapErrorWithParams(ErrWritePrivateKey, err.Error())
 	}
+	c.filesWritten = true
 
 	// update database
 	if c.CertID <= 0 {

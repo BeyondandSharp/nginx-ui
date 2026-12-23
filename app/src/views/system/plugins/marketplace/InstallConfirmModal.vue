@@ -4,6 +4,7 @@ import type { PluginInfo } from '@/api/plugin'
 import type { CatalogEntry, CatalogRelease, PluginInstallProgress, PluginInstallStatus } from '@/api/plugin_marketplace'
 import { PermissionList } from '@nginxui/plugin-market-ui'
 import { useIntervalFn, useTimeoutFn } from '@vueuse/core'
+import { message } from 'antdv-next'
 import pluginApi from '@/api/plugin'
 import {
   catalogEntryName,
@@ -11,6 +12,7 @@ import {
   installFromMarketplace,
   PLUGIN_INSTALL_PROGRESS_EVENT,
 } from '@/api/plugin_marketplace'
+import { useMarketplaceConsent } from '@/composables/useMarketplaceConsent'
 import gettext from '@/gettext'
 import { getErrorMessage } from '@/lib/http'
 import { useWebSocketEventBusStore } from '@/pinia'
@@ -44,8 +46,8 @@ const emit = defineEmits<{
 
 const open = defineModel<boolean>('open', { default: false })
 
-const { message } = App.useApp()
 const eventBus = useWebSocketEventBusStore()
+const consent = useMarketplaceConsent()
 
 const resolved = ref<CatalogEntry>()
 const loading = ref(false)
@@ -287,6 +289,12 @@ watch(open, async value => {
   }
 
   reset()
+  // Installing needs the marketplace. A node that may not use it yet shows
+  // the disclosure first, and this dialog only stays open once it is allowed.
+  if (!await consent.ensureAllowed()) {
+    open.value = false
+    return
+  }
   await loadEntry()
   if (installedPlugin.value)
     enableAfterInstall.value = installedPlugin.value.enabled

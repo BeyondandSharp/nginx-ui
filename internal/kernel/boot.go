@@ -12,12 +12,14 @@ import (
 	"runtime"
 	"runtime/debug"
 
+	"github.com/0xJacky/Nginx-UI/internal/access_list/replicate"
 	"github.com/0xJacky/Nginx-UI/internal/agentmode"
 	"github.com/0xJacky/Nginx-UI/internal/analytic"
 	"github.com/0xJacky/Nginx-UI/internal/cache"
 	"github.com/0xJacky/Nginx-UI/internal/cert"
 	certdeploy "github.com/0xJacky/Nginx-UI/internal/cert/deploy"
 	"github.com/0xJacky/Nginx-UI/internal/cluster"
+	"github.com/0xJacky/Nginx-UI/internal/clustersync"
 	"github.com/0xJacky/Nginx-UI/internal/cron"
 	"github.com/0xJacky/Nginx-UI/internal/demo"
 	"github.com/0xJacky/Nginx-UI/internal/docker"
@@ -110,13 +112,16 @@ func InitAfterDatabase(ctx context.Context) {
 		// An agent authenticates requests as the initial user, which node
 		// authentication sets.
 		InitUser,
+		// Before registerPredefinedUser gives the first account a password,
+		// which is how a new installation is told from an existing one, and
+		// before plugin.Init, which sends the first marketplace requests.
+		classifyMarketplaceConsent,
 	}
 	if !agent {
 		// Controller accounts and predefined cluster nodes belong to the
 		// controller that manages the agents.
 		syncs = append(syncs, registerPredefinedUser, cluster.RegisterPredefinedNodes)
 	}
-	syncs = append(syncs, RegisterAcmeUser)
 	if !agent {
 		// Demo fixtures belong to the demo controller only.
 		syncs = append(syncs, demo.Seed)
@@ -133,6 +138,9 @@ func InitAfterDatabase(ctx context.Context) {
 	)
 
 	asyncs := []func(ctx context.Context){
+		// The CA can keep a registration waiting for minutes, and issuance
+		// uses the current accounts until the new ones are stored.
+		RegisterAcmeUser,
 		cert.InitRegister,
 		cron.InitCronJobs,
 	}
@@ -144,6 +152,11 @@ func InitAfterDatabase(ctx context.Context) {
 		asyncs = append(asyncs, user.InitTokenCache)
 	}
 	asyncs = append(asyncs, ingress.Start)
+	if !agent {
+		// Replicating access lists and retrying password-file pushes belong
+		// to the controller that manages the nodes.
+		asyncs = append(asyncs, replicate.Init, clustersync.InitPasswordFileRetry)
+	}
 
 	for _, v := range syncs {
 		v(ctx)

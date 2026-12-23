@@ -29,7 +29,7 @@ func requestMCP(t *testing.T, router *gin.Engine, endpoint, authorization, tool,
 
 func TestMCPHTTPRejectsWebSocketShortTokens(t *testing.T) {
 	router, token, userID := setupMCPSecurityRouter(t)
-	shortToken, err := internaluser.GenerateShortTokenForSession(userID, token)
+	shortToken, err := internaluser.GenerateShortTokenForSession(userID, token, "browser", "")
 	require.NoError(t, err)
 	_, valid := internaluser.GetTokenUserByShortToken(shortToken)
 	require.True(t, valid, "the fixture must be a valid WebSocket session token")
@@ -114,4 +114,36 @@ func TestMCPHTTPRejectsRevokedInteractiveSession(t *testing.T) {
 		require.Equal(t, http.StatusForbidden, recorder.Code)
 		require.JSONEq(t, `{"message":"Authorization failed"}`, recorder.Body.String())
 	}
+}
+
+// New installations require MFA for all users. That policy applies to
+// interactive sign-in only: MCP service tokens, even ones created by an
+// account without a second factor, and node credentials keep working.
+func TestMCPHTTPServiceTokensIgnoreGlobalMFAPolicy(t *testing.T) {
+	router, _, _ := setupMCPSecurityRouter(t)
+	previous := settings.AuthSettings.MFARequired
+	settings.AuthSettings.MFARequired = true
+	t.Cleanup(func() { settings.AuthSettings.MFARequired = previous })
+
+	creator := &model.User{Model: model.Model{ID: 2}, Name: "no-factor", Status: true, Language: "en"}
+	require.NoError(t, model.UseDB().Create(creator).Error)
+	_, readToken, err := internalmcp.CreateServiceToken("policy-reader", []string{model.MCPTokenScopeRead}, nil, creator.ID)
+	require.NoError(t, err)
+	_, writeToken, err := internalmcp.CreateServiceToken("policy-writer", []string{model.MCPTokenScopeWrite}, nil, creator.ID)
+	require.NoError(t, err)
+
+	recorder := requestMCP(t, router, "/mcp", "Bearer "+readToken, "nginx_config_get", "")
+	require.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+	require.Contains(t, recorder.Body.String(), "Invalid content type")
+
+	recorder = requestMCP(t, router, "/mcp", "Bearer "+writeToken, "nginx_config_modify", "")
+	require.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+	require.Contains(t, recorder.Body.String(), "Invalid content type")
+
+	request := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewBufferString(`{"method":"tools/list"}`))
+	request.Header.Set("X-Node-Secret", settings.NodeSettings.Secret)
+	recorder = httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+	require.Contains(t, recorder.Body.String(), "Invalid content type")
 }

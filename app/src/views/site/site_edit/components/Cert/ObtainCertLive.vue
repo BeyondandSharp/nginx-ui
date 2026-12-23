@@ -3,12 +3,12 @@ import type { Ref } from 'vue'
 import type { IssueHint } from './issueFailure'
 import type { AutoCertOptions } from '@/api/auto_cert'
 import type { CertificateResult } from '@/api/cert'
-import { AutoCertChallengeMethod } from '@/api/auto_cert'
 import use2FAModal from '@/components/TwoFA/use2FAModal'
-import { useWebSocket } from '@/lib/websocket'
+import { openSecureWebSocket } from '@/lib/websocket'
 import { useSettingsStore } from '@/pinia'
 import { useSiteEditorStore } from '../SiteEditor/store'
 import { issueFailureDetail, issueHintTitle } from './issueFailure'
+import { resolveIssueTarget } from './issueTarget'
 
 const props = defineProps<{
   options: AutoCertOptions
@@ -155,9 +155,12 @@ async function issue_cert(config_name: string, server_name: string[], key_type: 
   // Keeps the Retry button loading while the 2FA prompt is open, so a
   // second click cannot start a parallel attempt.
   issuingCert.value = true
-  let secureSessionId: string
+  let socket: WebSocket
   try {
-    secureSessionId = await otpModal.open()
+    const secureSessionId = await otpModal.open()
+    const target = resolveIssueTarget(config_name, props.options, settings.node.id)
+    const { ws } = await openSecureWebSocket(target.endpoint, secureSessionId, undefined, undefined, target.skipNodeProxy)
+    socket = ws.value!
   }
   catch (error) {
     issuingCert.value = false
@@ -175,20 +178,6 @@ async function issue_cert(config_name: string, server_name: string[], key_type: 
 
     log($gettext('Getting the certificate, please wait...'))
 
-    // With a node selected, DNS-01 can run on this main node instead, which
-    // then sends the certificate to the node and keeps renewing it.
-    // A certificate this instance issued for a node is renewed for it too.
-    const nodeId = props.options.delegated_node_id || settings.node.id
-    const onMainNode = !!props.options.delegated_node_id || (nodeId > 0
-      && props.options.challenge_method === AutoCertChallengeMethod.dns01
-      && (props.options.verify_on ?? 'main') === 'main')
-    const endpoint = onMainNode
-      ? `/api/nodes/${nodeId}/domain/${config_name}/cert`
-      : `/api/domain/${config_name}/cert`
-    const { ws } = useWebSocket(endpoint, false, undefined, {
-      'X-Secure-Session-ID': secureSessionId,
-    }, onMainNode)
-    const socket = ws.value!
     let isSettled = false
 
     function fail(message?: string) {

@@ -8,6 +8,9 @@ import (
 
 	"github.com/0xJacky/Nginx-UI/internal/acmehint"
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
+	"github.com/0xJacky/Nginx-UI/internal/ngxconf/ast"
+	"github.com/0xJacky/Nginx-UI/internal/ngxconf/dumper"
+	"github.com/0xJacky/Nginx-UI/internal/ngxconf/parser"
 	internalTemplate "github.com/0xJacky/Nginx-UI/internal/template"
 )
 
@@ -723,9 +726,8 @@ func (p *HTTPSPlan) finalizeTLSServer(server *nginx.NgxServer, names []string, c
 // port-80 server.
 func (p *HTTPSPlan) generateTLSServer(source *nginx.NgxServer, names []string, certPath, keyPath string) *nginx.NgxServer {
 	server := nginx.NewNgxServer()
+	server.Directives = append(server.Directives, nginx.ListenDirectives("443", "ssl")...)
 	server.Directives = append(server.Directives,
-		&nginx.NgxDirective{Directive: "listen", Params: "443 ssl"},
-		&nginx.NgxDirective{Directive: "listen", Params: "[::]:443 ssl"},
 		&nginx.NgxDirective{Directive: "server_name", Params: strings.Join(names, " ")},
 		&nginx.NgxDirective{Directive: "ssl_certificate", Params: certPath},
 		&nginx.NgxDirective{Directive: "ssl_certificate_key", Params: keyPath},
@@ -821,9 +823,8 @@ func normalizeHTTPSDomains(domains []string) ([]string, error) {
 
 func newPlainHTTPServer(domains []string) *nginx.NgxServer {
 	server := nginx.NewNgxServer()
+	server.Directives = append(server.Directives, nginx.ListenDirectives("80")...)
 	server.Directives = append(server.Directives,
-		&nginx.NgxDirective{Directive: "listen", Params: "80"},
-		&nginx.NgxDirective{Directive: "listen", Params: "[::]:80"},
 		&nginx.NgxDirective{Directive: "server_name", Params: strings.Join(domains, " ")},
 	)
 	return server
@@ -1191,60 +1192,61 @@ type httpsRedirect struct {
 	inLocation bool
 }
 
-// filterRedirects walks the text of an nginx block body line by line (the
-// layout the config parser produces) and drops each HTTPS redirect statement
+// filterRedirects drops each HTTPS redirect statement of an nginx block body
 // for which drop returns true. If blocks emptied by the filter are removed.
 func filterRedirects(content string, inLocation bool, drop func(httpsRedirect) bool) (string, bool) {
-	type frame struct {
-		start   int
-		isIf    bool
-		guard   string
-		dropped bool
+	cfg, err := parser.ParseString(content)
+	if err != nil || !filterBlockRedirects(cfg.Block, "", inLocation, drop) {
+		return content, false
 	}
+	return dumper.DumpConfig(cfg, dumper.IndentedStyle), true
+}
+
+// filterBlockRedirects is filterRedirects for a parsed block. guard is the
+// condition of the innermost enclosing if block.
+func filterBlockRedirects(block *ast.Block, guard string, inLocation bool, drop func(httpsRedirect) bool) (changed bool) {
 	var (
-		out     []string
-		stack   []frame
-		changed bool
+		kept []*ast.Directive
+		// orphaned holds the comments above and inside dropped directives.
+		// They stay in place, above whatever follows.
+		orphaned []ast.Comment
 	)
-	for _, raw := range strings.Split(content, "\n") {
-		line := strings.TrimSpace(raw)
-		switch {
-		case strings.HasSuffix(line, "{"):
-			f := frame{start: len(out)}
-			if condition, ok := ifCondition(strings.TrimSuffix(line, "{")); ok {
-				f.isIf, f.guard = true, condition
-			} else if len(stack) > 0 {
-				f.guard = stack[len(stack)-1].guard
+	for _, directive := range block.Directives {
+		dropped := false
+		if directive.Block != nil {
+			innerGuard := guard
+			condition, isIf := ifCondition(statementText(directive))
+			if isIf {
+				innerGuard = condition
 			}
-			stack = append(stack, f)
-			out = append(out, raw)
-		case line == "}" && len(stack) > 0:
-			f := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			if f.isIf && f.dropped && len(out) == f.start+1 {
-				out = out[:f.start]
-				if len(stack) > 0 {
-					stack[len(stack)-1].dropped = true
-				}
-				continue
-			}
-			out = append(out, raw)
-		default:
-			guard := ""
-			if len(stack) > 0 {
-				guard = stack[len(stack)-1].guard
-			}
-			if target, ok := httpsRedirectTarget(line); ok && drop(httpsRedirect{target: target, guard: guard, inLocation: inLocation}) {
+			if filterBlockRedirects(directive.Block, innerGuard, inLocation, drop) {
 				changed = true
-				if len(stack) > 0 {
-					stack[len(stack)-1].dropped = true
-				}
-				continue
+				dropped = isIf && len(directive.Block.Directives) == 0
 			}
-			out = append(out, raw)
+		} else if target, ok := httpsRedirectTarget(statementText(directive)); ok {
+			dropped = drop(httpsRedirect{target: target, guard: guard, inLocation: inLocation})
+			changed = changed || dropped
 		}
+		if dropped {
+			orphaned = append(orphaned, directive.LeadingComments...)
+			if directive.Block != nil {
+				orphaned = append(orphaned, directive.Block.TrailingComments...)
+			}
+			continue
+		}
+		directive.LeadingComments = append(orphaned, directive.LeadingComments...)
+		orphaned = nil
+		kept = append(kept, directive)
 	}
-	return strings.Join(out, "\n"), changed
+	block.Directives = kept
+	block.TrailingComments = append(orphaned, block.TrailingComments...)
+	return changed
+}
+
+// statementText returns the name and arguments of a directive, without its
+// comments and block.
+func statementText(directive *ast.Directive) string {
+	return directive.SourceName() + " " + strings.Join(directive.ParamRaws(), " ")
 }
 
 // visitRedirects calls visit for each HTTPS redirect statement of content.
@@ -1319,19 +1321,23 @@ func hasSchemeGuardedHTTPSRedirect(server *nginx.NgxServer) bool {
 // contentRedirectsOnly reports whether every statement of a location body is
 // an HTTPS redirect accepted by match.
 func contentRedirectsOnly(content string, match func(target string) bool) bool {
-	found := false
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		target, ok := httpsRedirectTarget(line)
+	cfg, err := parser.ParseString(content)
+	if err != nil {
+		return false
+	}
+	for _, directive := range cfg.Block.Directives {
+		target, ok := httpsRedirectTarget(statementText(directive))
 		if !ok || !match(target) {
 			return false
 		}
-		found = true
 	}
-	return found
+	return len(cfg.Block.Directives) > 0
+}
+
+// hasStatements reports whether a block body holds more than comments.
+func hasStatements(content string) bool {
+	cfg, err := parser.ParseString(content)
+	return err != nil || len(cfg.Block.Directives) > 0
 }
 
 func contentRedirectsOnlyToHTTPS(content string) bool {
@@ -1424,7 +1430,8 @@ func stripRedirects(server *nginx.NgxServer, drop func(httpsRedirect) bool) {
 		}
 		if filtered, changed := filterRedirects(location.Content, true, drop); changed {
 			location.Content = filtered
-			if strings.TrimSpace(location.Content) == "" {
+			if !hasStatements(location.Content) {
+				// An empty location would still answer its requests.
 				continue
 			}
 		}
@@ -1711,9 +1718,10 @@ func cloneServer(server *nginx.NgxServer) *nginx.NgxServer {
 		return nil
 	}
 	copied := &nginx.NgxServer{
-		Comments:   server.Comments,
-		Directives: make([]*nginx.NgxDirective, 0, len(server.Directives)),
-		Locations:  make([]*nginx.NgxLocation, 0, len(server.Locations)),
+		Comments:         server.Comments,
+		TrailingComments: server.TrailingComments,
+		Directives:       make([]*nginx.NgxDirective, 0, len(server.Directives)),
+		Locations:        make([]*nginx.NgxLocation, 0, len(server.Locations)),
 	}
 	for _, directive := range server.Directives {
 		if directive != nil {
@@ -1732,18 +1740,25 @@ func cloneServer(server *nginx.NgxServer) *nginx.NgxServer {
 // content, upstreams and the root block are preserved untouched.
 func cloneConfigShell(cfg *nginx.NgxConfig) *nginx.NgxConfig {
 	copied := &nginx.NgxConfig{
-		FileName:  cfg.FileName,
-		Name:      cfg.Name,
-		RootBlock: cfg.RootBlock,
-		Custom:    cfg.Custom,
-		Upstreams: make([]*nginx.NgxUpstream, 0, len(cfg.Upstreams)),
-		Servers:   make([]*nginx.NgxServer, 0, len(cfg.Servers)+1),
+		FileName:              cfg.FileName,
+		Name:                  cfg.Name,
+		RootBlock:             cfg.RootBlock,
+		RootBlockComments:     cfg.RootBlockComments,
+		Custom:                cfg.Custom,
+		TrailingComments:      cfg.TrailingComments,
+		OuterTrailingComments: cfg.OuterTrailingComments,
+		Upstreams:             make([]*nginx.NgxUpstream, 0, len(cfg.Upstreams)),
+		Servers:               make([]*nginx.NgxServer, 0, len(cfg.Servers)+1),
 	}
 	for _, upstream := range cfg.Upstreams {
 		if upstream == nil {
 			continue
 		}
-		u := &nginx.NgxUpstream{Name: upstream.Name, Comments: upstream.Comments}
+		u := &nginx.NgxUpstream{
+			Name:             upstream.Name,
+			Comments:         upstream.Comments,
+			TrailingComments: upstream.TrailingComments,
+		}
 		for _, directive := range upstream.Directives {
 			if directive != nil {
 				u.Directives = append(u.Directives, cloneDirective(directive))

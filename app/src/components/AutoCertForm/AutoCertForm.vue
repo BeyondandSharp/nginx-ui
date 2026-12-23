@@ -8,6 +8,8 @@ import Dns01PluginNotice from '@/components/Dns01PluginNotice'
 import PluginSlot from '@/components/PluginSlot'
 import { useDns01Plugin } from '@/composables/useDns01Plugin'
 import { useMainNodeDns01 } from '@/composables/useMainNodeDns01'
+import { useMustStapleSupport } from '@/composables/useMustStapleSupport'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { DefaultAutoCertKeyType, PrivateKeyTypeList } from '@/constants'
 import { isIPAddress } from '@/utils/certificate'
 import { challengeMethodForNode, verifyOnForNode } from '@/views/certificate/agentNode'
@@ -27,6 +29,8 @@ const props = defineProps<{
   /** Editing a certificate that already exists, as opposed to issuing one. */
   existing?: boolean
 }>()
+
+const { isReadOnly } = useReadOnly()
 
 const data = defineModel<AutoCertOptions>('options', {
   required: true,
@@ -105,6 +109,18 @@ const challengeHint = computed<{ text: string, warning?: boolean } | undefined>(
     text: $gettext('Validates each domain over port 80 on this server.'),
   }
 })
+
+// Let's Encrypt rejects orders that ask for OCSP Must Staple, so the option
+// is turned off and locked while it is the CA in effect.
+const { isSupported: isMustStapleSupported, unsupportedNote: mustStapleNote } = useMustStapleSupport(() => data.value.acme_user_id)
+
+watch([
+  isMustStapleSupported,
+  () => data.value.must_staple,
+], ([supported, mustStaple]) => {
+  if (!supported && mustStaple)
+    data.value.must_staple = false
+}, { immediate: true })
 
 const readonlyCredentialHelp = computed(() => dns01State.value === 'missing'
   ? $gettext('Can be changed after the plugin is installed.')
@@ -362,7 +378,7 @@ defineExpose({
         >
           <ASelect
             v-model:value="data.key_type"
-            :disabled="keyTypeReadOnly"
+            :disabled="isReadOnly || keyTypeReadOnly"
             :options="keyTypeOptions"
           />
         </AFormItem>
@@ -398,12 +414,19 @@ defineExpose({
       <div class="cert-option-row">
         <div class="cert-option-text">
           <div>{{ $gettext('OCSP Must Staple') }}</div>
-          <div class="cert-option-desc">
+          <div v-if="!isMustStapleSupported" class="cert-option-desc">
+            {{ mustStapleNote }}
+          </div>
+          <div v-else class="cert-option-desc">
             {{ $gettext('Only turn on when you are sure you need it. Firefox may show an error on the first visit.') }}
             <a href="https://github.com/0xJacky/nginx-ui/issues/322" target="_blank" rel="noopener noreferrer">#322</a>
           </div>
         </div>
-        <ASwitch v-model:checked="data.must_staple" :aria-label="$gettext('OCSP Must Staple')" />
+        <ASwitch
+          v-model:checked="data.must_staple"
+          :disabled="isReadOnly || !isMustStapleSupported"
+          :aria-label="$gettext('OCSP Must Staple')"
+        />
       </div>
       <div class="cert-option-row">
         <div class="cert-option-text">

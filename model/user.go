@@ -28,12 +28,22 @@ type RecoveryCodes struct {
 	LegacyRecoveryCodeUsedAt *int64          `json:"legacy_recovery_code_used_at,omitempty" gorm:"serializer:unixtime;type:datetime;default:null"`
 }
 
+// The roles of a user. An administrator may do everything. Any other value
+// than UserRoleAdmin counts as read-only, see internal/middleware for what
+// such a user may reach.
+const (
+	UserRoleAdmin    = "admin"
+	UserRoleReadOnly = "read_only"
+)
+
 type User struct {
 	Model
 
 	Name            string        `json:"name" cosy:"add:max=255;update:omitempty,max=255;list:fussy;db_unique"`
-	Password        string        `json:"-" cosy:"json:password;add:required,max=72;update:omitempty,max=72"`
+	Password        string        `json:"-" cosy:"json:password;add:required,max=72,notrim;update:omitempty,max=72,notrim"`
 	Status          bool          `json:"status" cosy:"update:omitempty" gorm:"default:1"`
+	Role            string        `json:"role" cosy:"add:omitempty,oneof=admin read_only;update:omitempty,oneof=admin read_only" gorm:"type:varchar(16);not null;default:admin"`
+	RoleSource      string        `json:"role_source" gorm:"-"`
 	OTPSecret       []byte        `json:"-" gorm:"type:blob"`
 	RecoveryCodes   RecoveryCodes `json:"-" gorm:"serializer:json[aes]"`
 	EnabledTwoFA    bool          `json:"enabled_2fa" gorm:"-"`
@@ -42,6 +52,10 @@ type User struct {
 	MFAPolicySource string        `json:"mfa_policy_source" gorm:"-"`
 	MFAPending      bool          `json:"mfa_pending" gorm:"-"`
 	Language        string        `json:"language" gorm:"default:en"`
+	// OIDCIssuer and OIDCSubject name the provider account a user was created
+	// for on its first OIDC login. Both are empty for every other user.
+	OIDCIssuer  string `json:"-" gorm:"column:oidc_issuer"`
+	OIDCSubject string `json:"-" gorm:"column:oidc_subject"`
 }
 
 type AuthToken struct {
@@ -49,7 +63,13 @@ type AuthToken struct {
 	Token       string `json:"token" gorm:"index:idx_auth_tokens_token,length:191"`
 	ShortToken  string `json:"short_token" gorm:"index:idx_auth_tokens_short_token,length:16"`
 	SessionHash string `json:"-" gorm:"type:varchar(64);index:idx_auth_tokens_session_hash"`
-	ExpiredAt   int64  `json:"expired_at" gorm:"default:0"`
+	// BrowserHash is the hash of the session-binding cookie a short token was
+	// issued to. A WebSocket handshake has to carry that cookie as well.
+	BrowserHash string `json:"-" gorm:"type:varchar(64)"`
+	// SecureSessionID is the two-factor session a short token stands for, so
+	// that a WebSocket URL does not have to carry it.
+	SecureSessionID string `json:"-" gorm:"type:varchar(36)"`
+	ExpiredAt       int64  `json:"expired_at" gorm:"default:0"`
 }
 
 func (u *User) TableName() string {
@@ -63,6 +83,7 @@ func (u *User) AfterFind(tx *gorm.DB) error {
 	}
 
 	u.EnabledTwoFA = enabled
+	u.RoleSource = u.roleSource()
 	u.MFAPolicySource = u.MFAPolicy()
 	u.MFAPending = u.MFAPolicySource != "optional" && !(u.EnabledOTP() || enabled && settings.WebAuthnSettings.Configured())
 	return nil
@@ -77,6 +98,34 @@ func (u *User) MFAPolicy() string {
 		return "user"
 	}
 	return "optional"
+}
+
+// IsAdmin reports whether the user is an administrator. A user without a role
+// is not one; the column defaults to administrator for users that existed
+// before roles did.
+func (u *User) IsAdmin() bool {
+	return u.Role == UserRoleAdmin
+}
+
+// roleSource names who decides the role: "oidc" when the groups at the
+// provider set it at every login, otherwise "local".
+func (u *User) roleSource() string {
+	if u.CreatedByOIDC() && settings.OIDCSettings.ManagesRoles() {
+		return "oidc"
+	}
+	return "local"
+}
+
+// CreatedByOIDC reports whether the user was created for a provider account.
+// Only that account may sign in to it through OIDC.
+func (u *User) CreatedByOIDC() bool {
+	return u.OIDCSubject != ""
+}
+
+// ProviderLoginOnly reports whether the user can start a login only at the
+// OIDC provider. It holds until an administrator sets a local password.
+func (u *User) ProviderLoginOnly() bool {
+	return u.CreatedByOIDC() && u.Password == ""
 }
 
 func (u *User) EnabledOTP() bool {

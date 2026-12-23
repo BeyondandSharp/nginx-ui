@@ -77,8 +77,8 @@ func TestGetCertListFiltersByStateAndCounts(t *testing.T) {
 		cosySettings.AppSettings.PageSize = previousPageSize
 	})
 
-	// Freeze the clock so the self-signed certificates below are ten years
-	// away from expiry, then move it to make some of them expire.
+	// Freeze the clock, then move it to walk the 20-day self-signed
+	// certificates below through their lifetime.
 	now := time.Now()
 	previousNow := overviewNow
 	overviewNow = func() time.Time { return now }
@@ -129,6 +129,15 @@ func TestGetCertListFiltersByStateAndCounts(t *testing.T) {
 		ChallengeMethod: cert.HTTP01,
 	}, false)
 
+	// With the default renewal threshold of 30 days, a 20-day certificate is
+	// renewed at half of its lifetime, so it is not expiring soon while more
+	// than 10 days are left.
+	fresh := getCertList(t, "with_counts=true")
+	if fresh.Counts == nil || fresh.Counts.Expiring != 0 {
+		t.Fatalf("fresh counts = %+v, want nothing expiring", fresh.Counts)
+	}
+
+	now = now.Add(11 * 24 * time.Hour)
 	all := getCertList(t, "with_counts=true")
 	if all.Counts == nil {
 		t.Fatal("counts are missing")
@@ -200,6 +209,25 @@ func TestSetCertAutoRenewal(t *testing.T) {
 	}
 	if stored.AutoCert != model.AutoCertDisabled {
 		t.Fatalf("auto_cert = %d, want disabled", stored.AutoCert)
+	}
+
+	// The endpoint is the user's switch: it clears what was recorded about a
+	// renewal Nginx UI switched off itself, in both directions.
+	for _, body := range []string{`{"enabled":false}`, `{"enabled":true}`} {
+		if err := db.Model(&model.Cert{}).Where("id = ?", acme.ID).Updates(map[string]any{
+			"auto_cert": model.AutoCertDisabled, "auto_cert_disabled_by": model.AutoCertDisabledByIngress,
+		}).Error; err != nil {
+			t.Fatalf("mark record: %v", err)
+		}
+		if code := post(acme.ID, body); code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", code)
+		}
+		if err := db.First(&stored, acme.ID).Error; err != nil {
+			t.Fatalf("load record: %v", err)
+		}
+		if stored.AutoCertDisabledBy != model.AutoCertDisabledByUser {
+			t.Fatalf("auto_cert_disabled_by = %q after %s, want it cleared", stored.AutoCertDisabledBy, body)
+		}
 	}
 
 	if code := post(selfSigned.ID, `{"enabled":false}`); code == http.StatusOK {

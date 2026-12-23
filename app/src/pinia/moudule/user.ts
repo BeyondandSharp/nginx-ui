@@ -5,7 +5,9 @@ import { useCookies } from '@vueuse/integrations/useCookies'
 import twoFA from '@/api/2fa'
 import userApi from '@/api/user'
 import { isTokenExpired } from '@/lib/auth/tokenExpiry'
-import { useMessageDedupe } from '@/lib/http/error'
+import { normalizeLanguageCode } from '@/lib/helper/i18n'
+import { summarizeRequestError, useMessageDedupe } from '@/lib/http/error'
+import { useSettingsStore } from './settings'
 
 // Matches the release-build two-factor session window on the backend.
 const defaultSecureSessionTTL = 60 * 10
@@ -25,8 +27,14 @@ export const useUserStore = defineStore('user', () => {
   const token = ref('')
   const shortToken = ref('')
 
+  // Session restore applies the user language from the persisted profile once,
+  // so a reload follows the database choice without reopening the login form.
+  // An interactive login settles its own preference and then marks this done.
+  let languageRestored = false
+
   let shortTokenRequest: Promise<void> | null = null
   const shortTokenFailure = useMessageDedupe(30_000)
+  let shortTokenRenewedAt = 0
 
   watch(token, v => {
     if (v) {
@@ -99,6 +107,9 @@ export const useUserStore = defineStore('user', () => {
 
   const unreadCount = ref(0)
   const isLogin = computed(() => !!token.value)
+  // An unknown role is not read-only here: a profile stored before roles existed
+  // has none until it is fetched again, and the server decides anyway.
+  const isReadOnly = computed(() => !!info.value.role && info.value.role !== 'admin')
   const passkeyLoginAvailable = computed(() => !!passkeyRawId.value)
 
   function passkeyLogin(rawId: string, tokenValue: string) {
@@ -111,6 +122,7 @@ export const useUserStore = defineStore('user', () => {
   }
 
   function logout() {
+    languageRestored = false
     token.value = ''
     shortToken.value = ''
     passkeyRawId.value = ''
@@ -129,7 +141,8 @@ export const useUserStore = defineStore('user', () => {
     return true
   }
 
-  async function fetchShortToken() {
+  /** With onlyRefusals, a server that cannot be reached is not reported. */
+  async function fetchShortToken(onlyRefusals = false) {
     if (expireSession() || !token.value)
       return
     if (shortTokenRequest)
@@ -142,8 +155,10 @@ export const useUserStore = defineStore('user', () => {
           shortToken.value = data.short_token
       })
       .catch(error => {
-        console.error('Failed to fetch short token:', error)
-        if (token.value === requestedToken) {
+        // Never log the Axios error itself: its config carries the
+        // Authorization header. Status, code and message are enough.
+        console.error('Failed to fetch short token:', summarizeRequestError(error))
+        if (token.value === requestedToken && (!onlyRefusals || summarizeRequestError(error).status === 403)) {
           shortTokenFailure.error($gettext('Failed to authorize live connections. Live updates, terminal and log streaming are unavailable until this succeeds. It is retried on the next page or reconnect; reload the page to retry now.'))
         }
       })
@@ -166,14 +181,61 @@ export const useUserStore = defineStore('user', () => {
     return shortToken.value
   }
 
-  async function getCurrentUser() {
+  /** Resolves with a short token for one WebSocket, see openSecureWebSocket. */
+  async function fetchSecureShortToken(sessionId: string): Promise<string> {
+    return (await userApi.fetchSecureShortToken(sessionId)).short_token
+  }
+
+  /**
+   * Requests another short token after a handshake with `rejected` failed. The
+   * token may no longer be valid, for example after an update or when the
+   * cookies of the browser were cleared, and every reconnect would fail the
+   * same way. The reason is not visible to a WebSocket client, so this also
+   * runs while the server is down, at most twice a minute. The current token
+   * stays until there is another one.
+   */
+  async function renewShortToken(rejected: string) {
+    if (!rejected || shortToken.value !== rejected || Date.now() - shortTokenRenewedAt < 30_000)
+      return
+    shortTokenRenewedAt = Date.now()
+    await fetchShortToken(true)
+  }
+
+  /**
+   * Applies the language the user profile carries, once per restored session.
+   * An interactive login calls getCurrentUser with applyRestoredLanguage set
+   * to false, so the language picked before login keeps precedence, and marks
+   * the restore settled afterward.
+   */
+  function restoreLanguage(language?: string) {
+    if (languageRestored)
+      return
+    const normalized = normalizeLanguageCode(language ?? info.value?.language)
+    if (!normalized)
+      return
+    languageRestored = true
+    const settings = useSettingsStore()
+    if (settings.language !== normalized)
+      settings.set_language(normalized)
+  }
+
+  function markLanguageRestored() {
+    languageRestored = true
+  }
+
+  async function getCurrentUser(options: { applyRestoredLanguage?: boolean } = {}) {
     try {
       const data = await userApi.getCurrentUser()
-      info.value = data
+      info.value = {
+        ...data,
+        language: normalizeLanguageCode(data.language) || data.language,
+      }
+      if (options.applyRestoredLanguage !== false)
+        restoreLanguage()
       return data
     }
     catch (error) {
-      console.error('Failed to get current user:', error)
+      console.error('Failed to get current user:', summarizeRequestError(error))
       throw error
     }
   }
@@ -188,7 +250,7 @@ export const useUserStore = defineStore('user', () => {
       return status
     }
     catch (error) {
-      console.error('Failed to refresh 2FA status:', error)
+      console.error('Failed to refresh 2FA status:', summarizeRequestError(error))
       return twoFAStatus.value
     }
   }
@@ -203,7 +265,7 @@ export const useUserStore = defineStore('user', () => {
       return response.data
     }
     catch (error) {
-      console.error('Failed to update current user:', error)
+      console.error('Failed to update current user:', summarizeRequestError(error))
       throw error
     }
   }
@@ -214,18 +276,24 @@ export const useUserStore = defineStore('user', () => {
       return response.data
     }
     catch (error) {
-      console.error('Failed to update password:', error)
+      console.error('Failed to update password:', summarizeRequestError(error))
       throw error
     }
   }
 
   async function updateCurrentUserLanguage(language: string) {
+    const normalized = normalizeLanguageCode(language)
+    if (!normalized)
+      return
     try {
-      await userApi.updateCurrentUserLanguage({ language })
-      info.value.language = language
+      await userApi.updateCurrentUserLanguage({ language: normalized })
+      info.value.language = normalized
+      // A language chosen while logged in is the new preference; do not let a
+      // later profile refresh overwrite it with an older database value.
+      languageRestored = true
     }
     catch (error) {
-      console.error('Failed to update language:', error)
+      console.error('Failed to update language:', summarizeRequestError(error))
       throw error
     }
   }
@@ -246,13 +314,18 @@ export const useUserStore = defineStore('user', () => {
     info,
     twoFAStatus,
     isLogin,
+    isReadOnly,
     passkeyLoginAvailable,
     passkeyLogin,
     login,
     logout,
+    restoreLanguage,
+    markLanguageRestored,
     expireSession,
     fetchShortToken,
     ensureShortToken,
+    renewShortToken,
+    fetchSecureShortToken,
     refreshTwoFAStatus,
     getCurrentUser,
     updateCurrentUser,

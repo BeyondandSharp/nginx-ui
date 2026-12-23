@@ -1,14 +1,16 @@
 <script setup lang="tsx">
 import type { RecoveryCode } from '@/api/recovery'
 import { use2FAModal } from '@/components/TwoFA'
+import { summarizeRequestError } from '@/lib/http/error'
 import { useUserStore } from '@/pinia'
 import { Passkey, RecoveryCodes, TOTP } from '@/views/preference/components/AuthSettings'
+import { userRoles } from './role'
 
 const recoveryCodes = ref<RecoveryCode[]>()
 const { message } = useGlobalApp()
 
 const userStore = useUserStore()
-const { info, twoFAStatus } = storeToRefs(userStore)
+const { info, isReadOnly, twoFAStatus } = storeToRefs(userStore)
 
 // Form data
 const userForm = ref({
@@ -36,7 +38,7 @@ async function getCurrentUser() {
     userForm.value.name = info.value.name || ''
   }
   catch (error) {
-    console.error('Failed to get current user:', error)
+    console.error('Failed to get current user:', summarizeRequestError(error))
     // Handle error (could show notification)
   }
   finally {
@@ -58,7 +60,7 @@ async function updateUserInfo() {
     })
   }
   catch (error) {
-    console.error('Failed to update user info:', error)
+    console.error('Failed to update user info:', summarizeRequestError(error))
   }
   finally {
     loading.value = false
@@ -92,7 +94,7 @@ async function changePassword() {
     })
   }
   catch (error) {
-    console.error('Failed to update password:', error)
+    console.error('Failed to update password:', summarizeRequestError(error))
     // Handle error (could show notification)
   }
   finally {
@@ -124,11 +126,18 @@ onMounted(() => {
               <AInput
                 v-model:value="userForm.name"
                 :placeholder="$gettext('Username')"
+                :disabled="isReadOnly"
                 class="w-full"
               />
             </div>
+            <div>
+              <label class="block text-sm font-medium mb-2">
+                {{ $gettext('Role') }}
+              </label>
+              <ATag>{{ userRoles[isReadOnly ? 'read_only' : 'admin']() }}</ATag>
+            </div>
           </div>
-          <div class="mt-4">
+          <div v-if="!isReadOnly" class="mt-4">
             <AButton
               type="primary"
               :loading="loading"

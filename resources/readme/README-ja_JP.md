@@ -36,14 +36,6 @@
 [![GitHub Sponsors](https://img.shields.io/badge/GitHub-Sponsors-ea4aaa?style=for-the-badge&logo=github-sponsors&logoColor=white)](https://github.com/sponsors/nginxui)
 [![Afdian](https://img.shields.io/badge/爱发电-Support-946ce6?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTEyIDJMMTMuMDkgOC4yNkwyMCA5TDEzLjA5IDE1Ljc0TDEyIDIyTDEwLjkxIDE1Ljc0TDQgOUwxMC45MSA4LjI2TDEyIDJaIiBmaWxsPSJ3aGl0ZSIvPgo8L3N2Zz4K)](https://afdian.com/a/nginxui)
 
-### スポンサー企業
-
-<a href="https://www.axisnow.io/" target="_blank">
-  <img src="../axisnow-logo.png" alt="AxisNow" width="220px">
-</a>
-
-中国本土および世界各地で一貫したアクセス性能を提供し、Web サイトと API を保護・加速。クライアント SDK によりネイティブ／モバイルアプリにも加速とセキュリティを拡張 — **セルフホスト型プライベート CDN｜サブスクリプション型アンチ DDoS CDN｜柔軟に組み合わせ可能な自律制御 CDN ネットワーク。**
-
 ### 公式コミュニティグループ
 
 Nginx UI 公式 WeChat コミュニティグループへぜひご参加ください。利用方法、デプロイ構成、トラブルシューティングについて他のユーザーと交流できます。
@@ -171,7 +163,7 @@ URL：[https://demo.nginxui.com](https://demo.nginxui.com)
 お気づきの点がございましたら、ぜひフィードバックをお寄せください。
 
 コミュニティのご協力により、他の言語の翻訳も多数提供されています。
-翻訳にご参加いただける方は、[Weblate](https://weblate.nginxui.com) をご覧ください。
+翻訳にご参加いただける方は、[翻訳ガイド](https://nginxui.com/guide/dev-translate.html)をご覧ください。
 
 
 ## はじめに
@@ -393,6 +385,11 @@ map $http_upgrade $connection_upgrade {
     ''      close;
 }
 
+# Keep query strings out of the access log
+log_format nginx_ui '$remote_addr - $remote_user [$time_local] '
+                    '"$request_method $uri $server_protocol" '
+                    '$status $body_bytes_sent "-" "$http_user_agent"';
+
 server {
     listen  443       ssl;
     listen  [::]:443  ssl;
@@ -402,6 +399,8 @@ server {
 
     ssl_certificate     /path/to/ssl_cert;
     ssl_certificate_key /path/to/ssl_cert_key;
+
+    access_log  /var/log/nginx/nginx-ui.access.log  nginx_ui;
 
     location / {
         proxy_set_header    Host                $host;

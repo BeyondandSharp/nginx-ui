@@ -148,7 +148,7 @@ add_header Strict-Transport-Security "max-age={{.maxAge}}";
 	writeFile(t, filepath.Join(confDir, "snippets", "notes.txt"), "not a snippet")
 	writeFile(t, filepath.Join(confDir, "snippets", "plugins", "x", "a.conf"), "# owned by a plugin\n")
 
-	snippets, err := List()
+	snippets, err := List(nil)
 	require.NoError(t, err)
 	var files []string
 	for _, s := range snippets {
@@ -310,7 +310,7 @@ func TestDeleteRefusesASnippetInUse(t *testing.T) {
 	writeFile(t, filepath.Join(confDir, "sites-available", "example.com"), "server {\n    include snippets/cache.conf;\n}\n")
 	writeFile(t, filepath.Join(confDir, "streams-available", "dns"), "server {\n    include snippets/cache.conf;\n}\n")
 
-	got, err := Get("cache.conf")
+	got, err := Get("cache.conf", nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"sites-available/example.com", "streams-available/dns"}, got.UsedBy)
 
@@ -346,19 +346,19 @@ func TestRenderAsBlockTemplate(t *testing.T) {
 expires {{.days}}d;
 `)
 
-	detail, err := Render("plain.conf", nil)
+	detail, err := Render("plain.conf", nil, nil)
 	require.NoError(t, err)
 	require.Len(t, detail.Directives, 1)
 	assert.Equal(t, "gzip", detail.Directives[0].Directive)
 	require.Len(t, detail.Locations, 1)
 	assert.Equal(t, "/static/", detail.Locations[0].Path)
 
-	detail, err = Render("vars.conf", map[string]template.Variable{"days": {Value: "30"}})
+	detail, err = Render("vars.conf", map[string]template.Variable{"days": {Value: "30"}}, nil)
 	require.NoError(t, err)
 	require.Len(t, detail.Directives, 1)
 	assert.Equal(t, "30d", detail.Directives[0].Params)
 
-	items := TemplateInfo()
+	items := TemplateInfo(nil)
 	require.Len(t, items, 2)
 	assert.Equal(t, template.OriginCustom, items[0].Origin)
 	assert.Equal(t, "plain", items[0].Name)
@@ -422,7 +422,7 @@ func TestUsageComesFromTheScannerOnceItIsReady(t *testing.T) {
 	assert.Equal(t, []string{"conf.d/a.conf", "sites-available/example.com"}, index[IncludePath("cache.conf")])
 	assert.Equal(t, []string{"sites-available/example.com"}, index[IncludePath("wild-a.conf")])
 
-	snippets, err := List()
+	snippets, err := List(nil)
 	require.NoError(t, err)
 	assert.Equal(t, "From the scanner", snippets[0].Name, "the header comes from the scanner, not the disk")
 
@@ -460,6 +460,17 @@ func TestPreview(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, result.Content, "return 302;")
 	assert.NotEmpty(t, result.Error, "a result that is not nginx configuration is reported")
+
+	// The content comes from the request, so what it may use is bounded
+	// whether or not it is rendered as a plugin template.
+	for _, fromPlugin := range []bool{false, true} {
+		result, err = Preview(`{{$a := print "0123456789abcdef"}}`+strings.Repeat(`{{$a = print $a $a}}`, 21)+"\n", nil, fromPlugin)
+		require.NoError(t, err)
+		assert.Contains(t, result.Error, "bytes of text")
+	}
+	result, err = Preview("{{range $i := 30000000}}{{end}}\n", nil, false)
+	require.NoError(t, err)
+	assert.Contains(t, result.Error, "loop iterations")
 }
 
 func TestCheckRename(t *testing.T) {

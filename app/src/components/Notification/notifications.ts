@@ -5,6 +5,10 @@
 const notifications: Record<string, { title: () => string, content: (args: any) => string }> = {
 
   // general module notifications
+  'Password File Usage Unknown': {
+    title: () => $gettext('Password File Usage Unknown'),
+    content: (args: any) => $gettext('Some configuration files could not be read, so nodes that use password file %{file} may not have received its latest change: %{error}', args),
+  },
   'Reload Remote Nginx Error': {
     title: () => $gettext('Reload Remote Nginx Error'),
     content: (args: any) => $gettext('Reload Nginx on %{node} failed, response: %{resp}', args),
@@ -20,6 +24,10 @@ const notifications: Record<string, { title: () => string, content: (args: any) 
   'Restart Remote Nginx Success': {
     title: () => $gettext('Restart Remote Nginx Success'),
     content: (args: any) => $gettext('Restart Nginx on %{node} successfully', args),
+  },
+  'Access List Reload Failed': {
+    title: () => $gettext('Access List Reload Failed'),
+    content: (args: any) => $gettext('Access lists %{lists} are stored but not applied, because Nginx could not be reloaded: %{error}', args),
   },
   'Auto Backup Configuration Error': {
     title: () => $gettext('Auto Backup Configuration Error'),
@@ -92,6 +100,42 @@ const notifications: Record<string, { title: () => string, content: (args: any) 
   'Sync Certificate Success': {
     title: () => $gettext('Sync Certificate Success'),
     content: (args: any) => $gettext('Sync Certificate %{cert_name} to %{node_name} successfully', args),
+  },
+  'Certificate Cannot Renew': {
+    title: () => $gettext('Certificate Cannot Renew'),
+    content: (args: any) => $gettext('Certificate %{name} requests OCSP Must-Staple, which Let\'s Encrypt no longer issues', args),
+  },
+  'Certificate Authority Discontinued': {
+    title: () => $gettext('Certificate Authority Discontinued'),
+    content: (args: any) => $gettext('Certificate %{name} uses Buypass, which no longer issues certificates', args),
+  },
+  'Certificate Auto Renewal Disabled': {
+    title: () => $gettext('Certificate Auto Renewal Disabled'),
+    content: (args: any) => $gettext('Automatic renewal of certificate %{name} is turned off', args),
+  },
+  'Client Certificate Usage Removed': {
+    title: () => $gettext('Client Certificate Usage Removed'),
+    content: (args: any) => $gettext('Certificate %{name} is an upstream client certificate, but its CA no longer issues client authentication', args),
+  },
+  'Certificate Validation Unavailable': {
+    title: () => $gettext('Certificate Validation Unavailable'),
+    content: (args: any) => $gettext('No enabled plugin provides the DNS provider %{provider} of certificate %{name}', args),
+  },
+  'Certificate Validation Unavailable_1': {
+    title: () => $gettext('Certificate Validation Unavailable'),
+    content: (args: any) => $gettext('The DNS credential of certificate %{name} is missing', args),
+  },
+  'Certificate Renewal Interval Too Long': {
+    title: () => $gettext('Certificate Renewal Interval Too Long'),
+    content: (args: any) => $gettext('The renewal interval of %{days} days is too long for the %{validity} day certificates Let\'s Encrypt issues from %{date}', args),
+  },
+  'Sync Password File Success': {
+    title: () => $gettext('Sync Password File Success'),
+    content: (args: any) => $gettext('Password file %{file} is up to date on %{node} again', args),
+  },
+  'Sync Password File Error': {
+    title: () => $gettext('Sync Password File Error'),
+    content: (args: any) => $gettext('Password file %{file} could not be updated on %{node}. Removed users and old passwords may still work there until a retry succeeds: %{error}', args),
   },
   'Sync Config Error': {
     title: () => $gettext('Sync Config Error'),
@@ -211,6 +255,14 @@ const notifications: Record<string, { title: () => string, content: (args: any) 
   },
   'Save Remote Site Success': {
     title: () => $gettext('Save Remote Site Success'),
+    content: (args: any) => $gettext('Site %{name} is saved to %{node} and applied', args),
+  },
+  'Remote Site Reload Pending': {
+    title: () => $gettext('Remote Site Reload Pending'),
+    content: (args: any) => $gettext('Site %{name} is saved to %{node} but not live yet, reload Nginx on the node to apply it', args),
+  },
+  'Save Remote Site Success_1': {
+    title: () => $gettext('Save Remote Site Success'),
     content: (args: any) => $gettext('Save site %{name} to %{node} successfully', args),
   },
   'Site Health Check Failed': {
@@ -258,6 +310,14 @@ const notifications: Record<string, { title: () => string, content: (args: any) 
     content: (args: any) => $gettext('Save stream %{name} to %{node} failed', args),
   },
   'Save Remote Stream Success': {
+    title: () => $gettext('Save Remote Stream Success'),
+    content: (args: any) => $gettext('Stream %{name} is saved to %{node} and applied', args),
+  },
+  'Remote Stream Reload Pending': {
+    title: () => $gettext('Remote Stream Reload Pending'),
+    content: (args: any) => $gettext('Stream %{name} is saved to %{node} but not live yet, reload Nginx on the node to apply it', args),
+  },
+  'Save Remote Stream Success_1': {
     title: () => $gettext('Save Remote Stream Success'),
     content: (args: any) => $gettext('Save stream %{name} to %{node} successfully', args),
   },

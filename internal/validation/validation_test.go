@@ -346,3 +346,61 @@ func TestRedactedRuleInSliceDive(t *testing.T) {
 		})
 	}
 }
+
+type maintenanceHostPayload struct {
+	Value string `binding:"omitempty,maintenance_host"`
+}
+
+func TestMaintenanceHostRule(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  bool
+	}{
+		{name: "empty", value: "", want: true},
+		{name: "host and port", value: "http://127.0.0.1:9000", want: true},
+		{name: "https name", value: "https://maintenance.internal", want: true},
+		{name: "no scheme", value: "maintenance.internal", want: false},
+		{name: "second statement", value: "http://127.0.0.1;internal", want: false},
+		{name: "variable", value: "http://$http_x_target", want: false},
+		{name: "zone with spaces", value: "http://[::1%25a];include%20zz.conf;add_header%20X%20]", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := validate(t, maintenanceHostPayload{Value: tt.value}); got != tt.want {
+				t.Fatalf("valid = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+type httpChallengePortPayload struct {
+	Value string `binding:"http_challenge_port"`
+}
+
+func TestHTTPChallengePortRule(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  bool
+	}{
+		{name: "empty uses the default", value: "", want: true},
+		{name: "default", value: "9180", want: true},
+		{name: "custom", value: "8443", want: true},
+		{name: "zero", value: "0", want: false},
+		{name: "too large", value: "65536", want: false},
+		{name: "not a number", value: "port", want: false},
+		{name: "second statement", value: "9180; return 200", want: false},
+		{name: "line break", value: "9180\n}\nserver {", want: false},
+		{name: "variable", value: "$server_port", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := validate(t, httpChallengePortPayload{Value: tt.value}); got != tt.want {
+				t.Fatalf("valid = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

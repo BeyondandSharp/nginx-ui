@@ -42,6 +42,7 @@ export const dnsRoutes: RouteRecordRaw[] = [
         name: 'DNS Groups',
         component: () => import('@/views/dns/DNSGroupList.vue'),
         meta: {
+          adminOnly: true,
           name: () => $gettext('Groups'),
         },
       },
@@ -50,6 +51,7 @@ export const dnsRoutes: RouteRecordRaw[] = [
         name: 'DNS DDNS',
         component: () => import('@/views/dns/DDNSManager.vue'),
         meta: {
+          disabledForReadOnly: true,
           name: () => $gettext('DDNS'),
         },
       },
@@ -58,6 +60,7 @@ export const dnsRoutes: RouteRecordRaw[] = [
         name: 'DNS Domain Records',
         component: () => import('@/views/dns/DNSRecordManager.vue'),
         meta: {
+          disabledForReadOnly: true,
           name: () => $gettext('DNS Records'),
           hiddenInSidebar: true,
           lastRouteName: 'DNS Domains',
@@ -68,6 +71,7 @@ export const dnsRoutes: RouteRecordRaw[] = [
         name: 'DNS Group Records',
         component: () => import('@/views/dns/DNSGroupRecordManager.vue'),
         meta: {
+          adminOnly: true,
           name: () => $gettext('Group Records'),
           hiddenInSidebar: true,
           lastRouteName: 'DNS Groups',

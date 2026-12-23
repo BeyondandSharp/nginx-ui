@@ -15,6 +15,17 @@ import (
 // PKCS#8, encrypted and OpenSSH keys, as well as armored PGP private keys.
 var privateKeyPEMHeader = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----`)
 
+// privateKeyPEMLine matches a PEM private key label that opens a line, as it
+// does in a key file.
+var privateKeyPEMLine = regexp.MustCompile(`(?m)^[ \t]*-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----`)
+
+// HasPrivateKeyLine reports whether a line of content opens with a PEM private
+// key label. Unlike IsSecretFileContent it ignores a label inside a line, so a
+// log entry that quotes one from a request does not read as a key file.
+func HasPrivateKeyLine(content []byte) bool {
+	return privateKeyPEMLine.Match(content)
+}
+
 // secretFileExtensions are data-file extensions reserved for secrets: private
 // keys and basic auth password files.
 var secretFileExtensions = map[string]struct{}{
@@ -64,6 +75,11 @@ func IsSecretFile(path string, content []byte, references *SecretReferences) boo
 	}
 	names := []string{path}
 	if resolved != "" {
+		// A symlink opens the file it leads to, so that file's extension
+		// counts as well.
+		if IsSecretFileContent(resolved, nil) {
+			return true
+		}
 		names = append(names, resolved)
 	}
 	for _, name := range names {
@@ -97,26 +113,41 @@ func (references *SecretReferences) opensReferencedFile(path string, files map[s
 		return false
 	}
 	info, err := references.fsys.stat(path)
-	if err != nil {
-		return false
-	}
-	for _, referenced := range files {
-		if referenced != nil && os.SameFile(info, referenced) {
+	return err == nil && holdsFile(files, info)
+}
+
+func holdsFile(files map[string]os.FileInfo, info os.FileInfo) bool {
+	for _, file := range files {
+		if file != nil && os.SameFile(info, file) {
 			return true
 		}
 	}
 	return false
 }
 
+// NamesOpenFile reports whether a secret directive names the local file that
+// was opened by the absolute name path and that info describes. It follows the
+// rules of IsSecretFile, which looks the file up by its name, and that may lead
+// to another file by now.
+func (references *SecretReferences) NamesOpenFile(path string, info os.FileInfo) bool {
+	if holdsFile(references.files, info) {
+		return true
+	}
+	variable := references.anyFile || references.matchesPattern(filepath.Clean(path)) ||
+		holdsFile(references.patternFiles, info)
+	return variable && !holdsFile(references.loaded, info)
+}
+
 // SecretBackupRedactor returns a transformer for configuration history entries
-// that replaces the content of secret files with the shared redaction
+// that replaces the content of secret files and logs with the shared redaction
 // placeholder. Editing a secret file through the configuration editor records
 // its previous content as history, so history reads must follow the same rule
 // as file reads.
 func SecretBackupRedactor(references *SecretReferences) func(*model.ConfigBackup) model.ConfigBackup {
+	isLog := logFileMatcher()
 	return func(backup *model.ConfigBackup) model.ConfigBackup {
 		redacted := *backup
-		if IsSecretFile(backup.FilePath, []byte(backup.Content), references) {
+		if isLog(backup.FilePath) || IsSecretFile(backup.FilePath, []byte(backup.Content), references) {
 			redacted.Content = settings.RedactedSensitiveValue
 		}
 		return redacted

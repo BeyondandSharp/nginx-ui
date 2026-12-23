@@ -1,5 +1,6 @@
 import type { Cert, CertRenewalMethod, CertState } from '@/api/cert'
 import { AutoCertState } from '@/constants'
+import { translatePluginText } from '@/plugin/text'
 
 /** Color family of a state, mapped to antdv-next status colors. */
 export type CertStateTone = 'success' | 'warning' | 'error' | 'processing' | 'default'
@@ -37,7 +38,11 @@ export function certStateLabel(cert: Pick<Cert, 'state' | 'days_left' | 'certifi
     case 'issuing':
       return $gettext('Issuing...')
     case 'manual':
-      return $gettext('Managed manually')
+      return cert.days_left === undefined
+        ? $gettext('Managed manually')
+        : $gettext('Managed manually · %{days} days left', {
+            days: String(Math.max(cert.days_left, 0)),
+          })
     default:
       return $gettext('Not issued yet')
   }
@@ -48,7 +53,9 @@ export function certRenewalMethodLabel(method?: CertRenewalMethod, provider?: st
   switch (method) {
     case 'dns01':
       return provider
-        ? $gettext('DNS validation · %{provider}', { provider })
+        ? $gettext('DNS validation · %{provider}', {
+            provider: translatePluginText(provider),
+          })
         : $gettext('DNS validation')
     case 'http01':
       return $gettext('HTTP validation')

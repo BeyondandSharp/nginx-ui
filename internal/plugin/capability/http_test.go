@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/plugin"
 	"github.com/0xJacky/Nginx-UI/internal/plugin/jsonrpc"
 	"github.com/0xJacky/Nginx-UI/internal/plugin/protocol"
@@ -309,6 +310,81 @@ func TestNewHTTPHandlerProxiesToTheUnixSocket(t *testing.T) {
 	assertReleasedOnce(t, host)
 }
 
+// A client may name any header in Connection, and a proxy drops the headers
+// named there. The headers the host sets must be written after that, or the
+// client decides whether the plugin sees who is calling.
+func TestNewHTTPHandlerUnixProxyKeepsHostHeadersNamedInConnection(t *testing.T) {
+	dir := socketTempDir(t)
+
+	var (
+		mu         sync.Mutex
+		sawHeaders http.Header
+	)
+	startUnixHTTPServer(t, dir, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		sawHeaders = r.Header.Clone()
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	host := &fakeHTTPHost{info: enabledInfo(), manifest: httpManifest("unix"), dataDir: dir}
+	server := newUnixProxyServer(t, host)
+
+	req, err := http.NewRequest(http.MethodGet, server.URL+"/plugins/official.http/http/hello", nil)
+	require.NoError(t, err)
+	req.Header.Set("Connection", strings.Join([]string{headerPluginUser, headerPluginUserID, headerPluginSecret, "X-Client-Hop"}, ", "))
+	req.Header.Set("X-Client-Hop", "dropped")
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, []string{"alice"}, sawHeaders.Values(headerPluginUser))
+	assert.Equal(t, []string{"7"}, sawHeaders.Values(headerPluginUserID))
+	assert.Equal(t, []string{"test-secret"}, sawHeaders.Values(headerPluginSecret))
+	assert.Empty(t, sawHeaders.Values("X-Client-Hop"), "a hop-by-hop header of the client is still dropped")
+}
+
+// The plugin keeps the forwarding headers of the reverse proxy in front of
+// the host, with the client address appended to X-Forwarded-For.
+func TestNewHTTPHandlerUnixProxyKeepsForwardedHeaders(t *testing.T) {
+	dir := socketTempDir(t)
+
+	var (
+		mu         sync.Mutex
+		sawHeaders http.Header
+	)
+	startUnixHTTPServer(t, dir, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		sawHeaders = r.Header.Clone()
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	host := &fakeHTTPHost{info: enabledInfo(), manifest: httpManifest("unix"), dataDir: dir}
+	server := newUnixProxyServer(t, host)
+
+	req, err := http.NewRequest(http.MethodGet, server.URL+"/plugins/official.http/http/hello", nil)
+	require.NoError(t, err)
+	req.Header.Set("X-Forwarded-For", "203.0.113.7")
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("X-Forwarded-Host", "ui.example.com")
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, "203.0.113.7, 127.0.0.1", sawHeaders.Get("X-Forwarded-For"))
+	assert.Equal(t, "https", sawHeaders.Get("X-Forwarded-Proto"))
+	assert.Equal(t, "ui.example.com", sawHeaders.Get("X-Forwarded-Host"))
+}
+
 func TestNewHTTPHandlerUnixProxyReturns503WhenTheSocketIsMissing(t *testing.T) {
 	dir := t.TempDir() // no listener bound here
 
@@ -432,6 +508,298 @@ func TestNewHTTPHandlerRPCReturns503OnCallError(t *testing.T) {
 	assertReleasedOnce(t, host)
 }
 
+func TestIsRedirectLocationAllowed(t *testing.T) {
+	const (
+		requestPath = "/api/plugins/official.http/http/echo"
+		prefix      = "/api/plugins/official.http/http/"
+	)
+
+	cases := []struct {
+		name     string
+		status   int
+		location string
+		want     bool
+	}{
+		{"relative inside prefix", http.StatusTemporaryRedirect, "next?x=1", true},
+		{"relative root of the prefix", http.StatusFound, "./", true},
+		{"query-only", http.StatusTemporaryRedirect, "?page=2", true},
+		{"absolute path inside prefix", http.StatusFound, "/api/plugins/official.http/http/next", true},
+		{"relative outside prefix", http.StatusTemporaryRedirect, "../users", false},
+		{"relative dot segments outside prefix", http.StatusFound, "users/../../../../api/users", false},
+		{"absolute same-origin REST API", http.StatusTemporaryRedirect, "/api/users", false},
+		{"absolute same-origin prefix lookalike", http.StatusFound, "/api/plugins/official.http/http-other", false},
+		{"encoded traversal", http.StatusFound, "/api/plugins/official.http/http/%2e%2e/users", false},
+		{"encoded dot traversal", http.StatusFound, "%2e/../%2e/../%2e/../users", false},
+		{"uppercase encoded dot traversal", http.StatusFound, "%2E/../%2E/../%2E/../users", false},
+		{"encoded separator", http.StatusFound, "/api%2fusers", false},
+		{"pipe encoded separator traversal", http.StatusFound, "|%2f%2f%2f%2f%2f..%2f..%2f..%2f..%2fusers", false},
+		{"uppercase pipe encoded separator traversal", http.StatusFound, "|%2F%2F%2F%2F%2F..%2F%2F%2F%2F%2Fusers", false},
+		{"uppercase pipe encoded backslash traversal", http.StatusFound, "|%5C%5C%5C%5C%5C..%5C..%5C..%5C..%5Cusers", false},
+		{"uppercase encoded separator traversal", http.StatusFound, "/%2F%2F%2F%2F%2F..%2F..%2F..%2F..%2Fusers", false},
+		{"lowercase encoded backslash", http.StatusFound, "/api%5cusers", false},
+		{"uppercase encoded backslash", http.StatusFound, "/api%5Cusers", false},
+		{"encoded backslash traversal", http.StatusFound, "/api/plugins/official.http/http/%2e%2e%5cusers", false},
+		{"query encoded slash is data", http.StatusTemporaryRedirect, "next?to=%2fapi%2fusers", true},
+		{"query uppercase encoded slash is data", http.StatusFound, "next?to=%2Fapi", true},
+		{"query encoded backslash is data", http.StatusFound, "next?q=%5c", true},
+		{"query encoded dot is data", http.StatusFound, "next?q=%2e%2e", true},
+		{"fragment encoded slash is data", http.StatusFound, "next#%2fapi", true},
+		{"fragment encoded backslash is data", http.StatusFound, "next#%5Capi", true},
+		{"fragment encoded dot is data", http.StatusFound, "next#%2E%2E", true},
+		{"protocol-relative", http.StatusTemporaryRedirect, "//evil.example/path", false},
+		{"absolute URL", http.StatusTemporaryRedirect, "https://ui.example.com/api/plugins/official.http/http/next", false},
+		{"backslash", http.StatusFound, `\api\users`, false},
+		{"307", http.StatusTemporaryRedirect, "/api/users", false},
+		{"308", http.StatusPermanentRedirect, "/api/users", false},
+		{"304 with Location is untouched", http.StatusNotModified, "/api/users", true},
+		{"304 without Location is untouched", http.StatusNotModified, "", true},
+		{"3xx without Location is untouched", http.StatusFound, "", true},
+		{"2xx Location is untouched", http.StatusOK, "/api/users", true},
+		{"malformed Location", http.StatusFound, "/a%zz", false},
+		{"leading space hides the absolute REST API", http.StatusFound, " /api/users", false},
+		{"leading spaces hide a protocol-relative URL", http.StatusFound, "  //evil.example/path", false},
+		{"leading tab hides the absolute REST API", http.StatusFound, "\t/api/users", false},
+		{"leading newline hides the absolute REST API", http.StatusFound, "\n/api/users", false},
+		{"whitespace only is no Location", http.StatusFound, " \t\r\n", true},
+		{"leading space same-prefix URL normalizes to an allowed path", http.StatusFound, " /api/plugins/official.http/http/next", true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want,
+				isRedirectLocationAllowed(tc.status, tc.location, requestPath, prefix))
+		})
+	}
+}
+
+func TestNewHTTPHandlerUnixProxyChecksRedirectLocation(t *testing.T) {
+	cases := []struct {
+		name         string
+		locations    []string
+		wantStatus   int
+		wantLocation string
+		wantBody     string
+	}{
+		{"relative inside prefix", []string{"next?x=1"}, http.StatusTemporaryRedirect, "next?x=1", "upstream-secret"},
+		{"absolute same-origin REST API", []string{"/api/users"}, http.StatusServiceUnavailable, "", "55219"},
+		{"protocol-relative", []string{"//evil.example/path"}, http.StatusServiceUnavailable, "", "55219"},
+		{"relative outside prefix", []string{"../users"}, http.StatusServiceUnavailable, "", "55219"},
+		{"307 absolute URL", []string{"https://ui.example.com/api/users"}, http.StatusServiceUnavailable, "", "55219"},
+		{"duplicate values safe then evil", []string{"next?x=1", "/api/users"}, http.StatusServiceUnavailable, "", "55219"},
+		{"duplicate values evil then safe", []string{"/api/users", "next?x=1"}, http.StatusServiceUnavailable, "", "55219"},
+		{"encoded separator pipe traversal", []string{"|%2f%2f%2f%2f%2f..%2f..%2f..%2f..%2fusers"}, http.StatusServiceUnavailable, "", "55219"},
+		{"uppercase encoded separator pipe traversal", []string{"|%2F%2F%2F%2F%2F..%2F%2F%2F%2F%2Fusers"}, http.StatusServiceUnavailable, "", "55219"},
+		{"uppercase encoded separator traversal", []string{"/%2F%2F%2F%2F%2F..%2F..%2F..%2F..%2Fusers"}, http.StatusServiceUnavailable, "", "55219"},
+		{"encoded dot traversal", []string{"%2e/../%2e/../%2e/../users"}, http.StatusServiceUnavailable, "", "55219"},
+		{"uppercase encoded dot traversal", []string{"%2E/../%2E/../%2E/../users"}, http.StatusServiceUnavailable, "", "55219"},
+		{"encoded dot in query is data", []string{"next?x=%2e%2e"}, http.StatusTemporaryRedirect, "next?x=%2e%2e", "upstream-secret"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" {
+				// The unix proxy tests need a real unix socket listener, which
+				// this environment does not provide; the helper and the rpc
+				// path cover the policy here.
+				t.Skip("unix sockets are not reliable in this test environment")
+			}
+			dir := socketTempDir(t)
+			startUnixHTTPServer(t, dir, func(w http.ResponseWriter, _ *http.Request) {
+				for _, location := range tc.locations {
+					w.Header().Add("Location", location)
+				}
+				w.WriteHeader(http.StatusTemporaryRedirect)
+				_, _ = w.Write([]byte("upstream-secret"))
+			})
+
+			host := &fakeHTTPHost{info: enabledInfo(), manifest: httpManifest("unix"), dataDir: dir}
+			server := newUnixProxyServer(t, host)
+
+			client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			}}
+			resp, err := client.Get(server.URL + "/plugins/official.http/http/echo")
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.wantStatus, resp.StatusCode)
+			if tc.wantLocation == "" {
+				assert.Empty(t, resp.Header.Values("Location"))
+			} else {
+				assert.Equal(t, []string{tc.wantLocation}, resp.Header.Values("Location"))
+			}
+			// The upstream body must not leak through a refused redirect, and
+			// only its own error envelope may reach the client.
+			assert.Equal(t, tc.wantBody == "upstream-secret", strings.Contains(string(body), "upstream-secret"))
+			assert.Contains(t, string(body), tc.wantBody)
+			assertReleasedOnce(t, host)
+		})
+	}
+}
+
+func TestNewHTTPHandlerRPCRefusesRedirectOutsidePrefix(t *testing.T) {
+	cases := []struct {
+		name         string
+		status       int
+		headers      map[string][]string
+		wantStatus   int
+		wantLocation string
+		wantBody     string
+	}{
+		{"relative inside prefix", http.StatusTemporaryRedirect, map[string][]string{"Location": {"next?x=1"}}, http.StatusTemporaryRedirect, "next?x=1", "rpc-secret"},
+		{"lowercase location header", http.StatusFound, map[string][]string{"location": {"/api/users"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"307", http.StatusTemporaryRedirect, map[string][]string{"Location": {"/api/users"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"308", http.StatusPermanentRedirect, map[string][]string{"Location": {"/api/users"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"protocol-relative", http.StatusFound, map[string][]string{"Location": {"//evil.example/path"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"relative outside prefix", http.StatusFound, map[string][]string{"Location": {"../users"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"leading space hides the absolute REST API", http.StatusFound, map[string][]string{"Location": {" /api/users"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"leading spaces hide a protocol-relative URL", http.StatusFound, map[string][]string{"Location": {"  //evil.example/path"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"leading tab hides the absolute REST API", http.StatusFound, map[string][]string{"Location": {"\t/api/users"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"leading newline hides the absolute REST API", http.StatusFound, map[string][]string{"Location": {"\n/api/users"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"two Location values safe then evil", http.StatusTemporaryRedirect, map[string][]string{"Location": {"/api/plugins/official.http/http/safe", "/api/users"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"two Location values evil then safe", http.StatusTemporaryRedirect, map[string][]string{"Location": {"/api/users", "/api/plugins/official.http/http/safe"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"encoded separator pipe traversal", http.StatusFound, map[string][]string{"Location": {"|%2f%2f%2f%2f%2f..%2f..%2f..%2f..%2fusers"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"uppercase encoded separator pipe traversal", http.StatusFound, map[string][]string{"Location": {"|%2F%2F%2F%2F%2F..%2F%2F%2F%2F%2Fusers"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"uppercase encoded separator traversal", http.StatusFound, map[string][]string{"Location": {"/%2F%2F%2F%2F%2F..%2F%2F%2F%2F%2Fusers"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"encoded dot traversal", http.StatusFound, map[string][]string{"Location": {"%2e/../%2e/../%2e/../users"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"uppercase encoded dot traversal", http.StatusFound, map[string][]string{"Location": {"%2E/../%2E/../%2E/../users"}}, http.StatusServiceUnavailable, "", "55219"},
+		{"encoded dot in query is data", http.StatusTemporaryRedirect, map[string][]string{"Location": {"next?x=%2e%2e"}}, http.StatusTemporaryRedirect, "next?x=%2e%2e", "rpc-secret"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := newFakeCaller()
+			caller.results[protocol.MethodHTTPHandle] = protocol.HTTPHandleResult{
+				Status:     tc.status,
+				Headers:    tc.headers,
+				BodyBase64: base64.StdEncoding.EncodeToString([]byte("rpc-secret")),
+			}
+			host := &fakeHTTPHost{info: enabledInfo(), manifest: httpManifest("rpc"), caller: caller}
+
+			c, recorder := newHTTPTestContext(http.MethodGet, "/api/plugins/official.http/http/echo",
+				nil, "official.http", "/echo")
+
+			NewHTTPHandler(host)(c)
+
+			assert.Equal(t, tc.wantStatus, recorder.Code)
+			if tc.wantLocation == "" {
+				assert.Empty(t, recorder.Header().Values("Location"))
+			} else {
+				assert.Equal(t, []string{tc.wantLocation}, recorder.Header().Values("Location"))
+			}
+			assert.Equal(t, tc.wantBody == "rpc-secret", strings.Contains(recorder.Body.String(), "rpc-secret"))
+			assert.Contains(t, recorder.Body.String(), tc.wantBody)
+			assertReleasedOnce(t, host)
+		})
+	}
+}
+
+// TestNewHTTPHandlerUnixProxyDropsAccelHeaders checks that nginx directives a
+// plugin sets never reach the client through the proxy. X-Accel-Redirect would
+// make nginx serve another path without changing the browser URL, bypassing
+// the bridge, while X-Accel-Buffering only tunes streaming and stays.
+func TestNewHTTPHandlerUnixProxyDropsAccelHeaders(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// A real unix socket listener is required; the rpc test covers the
+		// header stripping this environment cannot exercise.
+		t.Skip("unix sockets are not reliable in this test environment")
+	}
+	dir := socketTempDir(t)
+	startUnixHTTPServer(t, dir, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Accel-Redirect", "/api/users")
+		w.Header().Set("X-Accel-Buffering", "no")
+		w.Header().Set("X-Plugin-Reply", "yes")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("streamed"))
+	})
+
+	host := &fakeHTTPHost{info: enabledInfo(), manifest: httpManifest("unix"), dataDir: dir}
+	server := newUnixProxyServer(t, host)
+
+	resp, err := http.Get(server.URL + "/plugins/official.http/http/echo")
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Empty(t, resp.Header.Values("X-Accel-Redirect"), "a plugin must not send nginx an internal redirect")
+	for key := range resp.Header {
+		assert.False(t, strings.EqualFold(key, "X-Accel-Redirect"), "key %q must be stripped", key)
+	}
+	assert.Equal(t, "no", resp.Header.Get("X-Accel-Buffering"), "streaming headers stay")
+	assert.Equal(t, "yes", resp.Header.Get("X-Plugin-Reply"), "other headers stay")
+	assert.Equal(t, "streamed", string(body))
+	assertReleasedOnce(t, host)
+}
+
+// TestNewHTTPHandlerRPCStripsAccelRedirect checks the rpc fallback removes an
+// X-Accel-Redirect the plugin filled under any casing, before any header
+// reaches the client, while keeping X-Accel-Buffering, other headers and the
+// body.
+func TestNewHTTPHandlerRPCStripsAccelRedirect(t *testing.T) {
+	caller := newFakeCaller()
+	caller.results[protocol.MethodHTTPHandle] = protocol.HTTPHandleResult{
+		Status: http.StatusOK,
+		Headers: map[string][]string{
+			"x-accel-redirect":  {"/api/users"},
+			"X-Accel-Redirect":  {"/api/plugins/official.http/http/other"},
+			"X-Accel-Buffering": {"no"},
+			"X-Reply":           {"brewed"},
+		},
+		BodyBase64: base64.StdEncoding.EncodeToString([]byte("kettle")),
+	}
+	host := &fakeHTTPHost{info: enabledInfo(), manifest: httpManifest("rpc"), caller: caller}
+
+	c, recorder := newHTTPTestContext(http.MethodGet, "/api/plugins/official.http/http/echo",
+		nil, "official.http", "/echo")
+
+	NewHTTPHandler(host)(c)
+
+	assert.Equal(t, http.StatusOK, recorder.Code)
+	assert.Empty(t, recorder.Header().Values("X-Accel-Redirect"))
+	for key := range recorder.Header() {
+		assert.False(t, strings.EqualFold(key, "X-Accel-Redirect"), "key %q must be stripped", key)
+	}
+	assert.Equal(t, "no", recorder.Header().Get("X-Accel-Buffering"), "streaming headers stay")
+	assert.Equal(t, "brewed", recorder.Header().Get("X-Reply"), "other headers stay")
+	assert.Equal(t, "kettle", recorder.Body.String(), "the body stays")
+	assertReleasedOnce(t, host)
+}
+
+// TestNewHTTPHandlerRPCRefusesUnsafeLocationAcrossKeyCasings checks that a
+// plugin cannot hide an unsafe Location under a casing the check did not read.
+// The result headers are a raw map, so both keys reach the handler and Go
+// randomizes their iteration order; run the request many times so both orders
+// must be refused.
+func TestNewHTTPHandlerRPCRefusesUnsafeLocationAcrossKeyCasings(t *testing.T) {
+	const iterations = 50
+	for i := 0; i < iterations; i++ {
+		caller := newFakeCaller()
+		caller.results[protocol.MethodHTTPHandle] = protocol.HTTPHandleResult{
+			Status: http.StatusFound,
+			Headers: map[string][]string{
+				"Location": {"/api/plugins/official.http/http/safe"},
+				"location": {"/api/users"},
+			},
+			BodyBase64: base64.StdEncoding.EncodeToString([]byte("rpc-secret")),
+		}
+		host := &fakeHTTPHost{info: enabledInfo(), manifest: httpManifest("rpc"), caller: caller}
+
+		c, recorder := newHTTPTestContext(http.MethodGet, "/api/plugins/official.http/http/echo",
+			nil, "official.http", "/echo")
+
+		NewHTTPHandler(host)(c)
+
+		assert.Equal(t, http.StatusServiceUnavailable, recorder.Code, "iteration %d", i)
+		assert.Empty(t, recorder.Header().Values("Location"), "iteration %d", i)
+		assert.NotContains(t, recorder.Body.String(), "rpc-secret", "iteration %d", i)
+		assert.Contains(t, recorder.Body.String(), "55219", "iteration %d", i)
+	}
+}
+
 func TestNewHTTPHandlerProxiesWebSocketsWithoutHandshakeCredentials(t *testing.T) {
 	dir := socketTempDir(t)
 
@@ -531,4 +899,77 @@ func TestNewHTTPHandlerRPCStripsHandshakeCredentials(t *testing.T) {
 			assert.Equal(t, tc.want, params.Query)
 		})
 	}
+}
+
+// pluginSetCookies are cookies a plugin tries to set. Only the first may reach
+// the browser, the others would replace a cookie of Nginx UI.
+var pluginSetCookies = []string{
+	"theme=dark; Path=/",
+	middleware.SecureSessionCookieName + "=plugin; Path=/",
+	middleware.SecureSessionCookieName + "_http=plugin; Path=/",
+	"=" + middleware.SecureSessionCookieName + "_http=plugin",
+	"secure_session_id=plugin; Path=/",
+}
+
+func TestNewHTTPHandlerUnixProxyKeepsHostCookies(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix sockets are not reliable in this test environment")
+	}
+	dir := socketTempDir(t)
+	startUnixHTTPServer(t, dir, func(w http.ResponseWriter, r *http.Request) {
+		w.Header()["Set-Cookie"] = pluginSetCookies
+		w.Header().Set("Clear-Site-Data", `"cookies"`)
+		if middleware.IsWebSocketUpgrade(r) {
+			upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+			conn, err := upgrader.Upgrade(w, r, w.Header())
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			_ = conn.WriteMessage(websocket.TextMessage, []byte("hello"))
+			return
+		}
+		_, _ = w.Write([]byte("body"))
+	})
+	host := &fakeHTTPHost{info: enabledInfo(), manifest: httpManifest("unix"), dataDir: dir}
+	server := newUnixProxyServer(t, host)
+
+	resp, err := http.Get(server.URL + "/plugins/official.http/http/echo")
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, pluginSetCookies[:1], resp.Header.Values("Set-Cookie"))
+	assert.Empty(t, resp.Header.Values("Clear-Site-Data"))
+
+	conn, resp, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(server.URL, "http")+"/plugins/official.http/http/events", nil)
+	require.NoError(t, err)
+	defer conn.Close()
+	assert.Equal(t, pluginSetCookies[:1], resp.Header.Values("Set-Cookie"))
+	assert.Empty(t, resp.Header.Values("Clear-Site-Data"))
+	_, message, err := conn.ReadMessage()
+	require.NoError(t, err)
+	assert.Equal(t, "hello", string(message))
+}
+
+func TestNewHTTPHandlerRPCKeepsHostCookies(t *testing.T) {
+	caller := newFakeCaller()
+	caller.results[protocol.MethodHTTPHandle] = protocol.HTTPHandleResult{
+		Headers: map[string][]string{
+			"Set-Cookie":      pluginSetCookies,
+			"set-cookie":      pluginSetCookies[1:],
+			"clear-site-data": {`"cookies"`},
+			"X-Reply":         {"brewed"},
+		},
+	}
+	host := &fakeHTTPHost{info: enabledInfo(), manifest: httpManifest("rpc"), caller: caller}
+	c, recorder := newHTTPTestContext(http.MethodGet, "/api/plugins/official.http/http/echo",
+		nil, "official.http", "/echo")
+
+	NewHTTPHandler(host)(c)
+
+	assert.Equal(t, http.StatusOK, recorder.Code)
+	assert.Equal(t, pluginSetCookies[:1], recorder.Header().Values("Set-Cookie"))
+	assert.Empty(t, recorder.Header().Values("Clear-Site-Data"))
+	assert.Equal(t, "brewed", recorder.Header().Get("X-Reply"))
 }

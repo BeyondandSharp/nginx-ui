@@ -2,9 +2,11 @@
 import type { VariableRow } from './variables'
 import type { Snippet } from '@/api/snippet'
 import { useEventListener } from '@vueuse/core'
+import { message } from 'antdv-next'
 import snippet from '@/api/snippet'
 import BaseEditor from '@/components/BaseEditor'
 import FooterToolBar from '@/components/FooterToolbar'
+import { useReadOnly } from '@/composables/useReadOnly'
 import LocalizedInput from './components/LocalizedInput.vue'
 import SnippetCode from './components/SnippetCode.vue'
 import SnippetPreview from './components/SnippetPreview.vue'
@@ -14,9 +16,11 @@ import { localize, useSnippetDescription } from './description'
 import { referencedKeys } from './template'
 import { hasVariableProblems, newVariable, toRows, toVariables } from './variables'
 
+const { isReadOnly } = useReadOnly()
+
 const route = useRoute()
 const router = useRouter()
-const { message, modal } = App.useApp()
+const { modal } = App.useApp()
 const { current: language } = useSnippetDescription()
 
 // File of the snippet to edit; undefined to create a new one.
@@ -62,7 +66,7 @@ const fileName = computed(() => `${form.baseName.trim()}.conf`)
 const canRename = computed(() => isEditing.value && loaded.value?.used_by.length === 0)
 const displayName = computed(() => localize(form.names, language.value))
 const hasProblems = computed(() => hasVariableProblems(form.variables))
-const isDirty = computed(() => !isLoading.value && JSON.stringify(form) !== pristine.value)
+const isDirty = computed(() => !isReadOnly.value && !isLoading.value && JSON.stringify(form) !== pristine.value)
 const referenced = computed(() => referencedKeys(form.content))
 const undeclared = computed(() => [...referenced.value].filter(key => !form.variables.some(v => v.key.trim() === key)))
 const isIncludable = computed(() => form.variables.length === 0)
@@ -278,7 +282,7 @@ useEventListener(window, 'beforeunload', (event: BeforeUnloadEvent) => {
             </template>
           </AAlert>
         </div>
-        <section class="mt-6">
+        <section v-if="!isReadOnly" class="mt-6">
           <div class="mb-3 flex flex-wrap items-baseline gap-x-2">
             <span class="text-base font-medium">{{ include ? $gettext('Use') : $gettext('Preview') }}</span>
             <span class="hint text-sm">
@@ -316,7 +320,7 @@ useEventListener(window, 'beforeunload', (event: BeforeUnloadEvent) => {
             <AInput
               v-model:value="form.baseName"
               class="font-mono"
-              :disabled="isEditing && !canRename"
+              :disabled="isReadOnly || isEditing && !canRename"
               placeholder="static-cache"
               @input="isBaseNameTouched = true"
             >
@@ -383,13 +387,13 @@ useEventListener(window, 'beforeunload', (event: BeforeUnloadEvent) => {
         v-if="isDirty"
         class="hint text-sm"
       >{{ $gettext('Unsaved changes') }}</span>
-      <AButton @click="router.push('/sites/snippets')">
+      <AButton :disabled="false" @click="router.push('/sites/snippets')">
         {{ $gettext('Back') }}
       </AButton>
       <AButton
         type="primary"
         :loading="isSaving"
-        :disabled="!form.baseName.trim() || hasProblems"
+        :disabled="isReadOnly || !form.baseName.trim() || hasProblems"
         @click="save"
       >
         {{ $gettext('Save') }}

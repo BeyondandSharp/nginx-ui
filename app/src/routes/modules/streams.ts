@@ -18,6 +18,7 @@ export const streamsRoutes: RouteRecordRaw[] = [
     name: 'Edit Stream',
     component: () => import('@/views/stream/StreamEdit.vue'),
     meta: {
+      disabledForReadOnly: true,
       name: () => $gettext('Edit Stream'),
       hiddenInSidebar: true,
       lastRouteName: 'Manage Streams',

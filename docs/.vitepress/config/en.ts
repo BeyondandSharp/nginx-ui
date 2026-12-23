@@ -27,7 +27,8 @@ export const enConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
             { text: 'Install on Kubernetes', link: '/guide/install-kubernetes' },
             { text: 'Install on OpenWrt', link: '/guide/install-openwrt' },
             { text: 'Install on Unraid', link: '/guide/install-unraid' },
-            { text: 'Upgrading to v3', link: '/guide/upgrade-v3' }
+            { text: 'Upgrading to v3', link: '/guide/upgrade-v3' },
+            { text: 'Certificate Migration Guide', link: '/guide/cert-migration' }
           ]
         },
         {
@@ -35,7 +36,8 @@ export const enConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
           collapsed: false,
           items: [
             { text: 'Manage Host Nginx from Docker', link: '/guide/manage-host-nginx-from-docker' },
-            { text: 'Manage Multi-Host Nginx with Cluster', link: '/guide/manage-multi-host-nginx-with-cluster' }
+            { text: 'Manage Multi-Host Nginx with Cluster', link: '/guide/manage-multi-host-nginx-with-cluster' },
+            { text: 'High Availability', link: '/guide/high-availability' }
           ]
         },
         {
@@ -47,6 +49,7 @@ export const enConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
             { text: 'Project Structure', link: '/guide/project-structure' },
             { text: 'Config Template', link: '/guide/nginx-ui-template' },
             { text: 'Snippets', link: '/guide/snippets' },
+            { text: 'Password Files', link: '/guide/basic-auth' },
             { text: 'Translation', link: '/guide/dev-translate' },
             { text: 'Contributing', link: '/guide/contributing' }
           ]
@@ -58,6 +61,7 @@ export const enConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
             { text: 'Overview', link: '/guide/mcp' },
             { text: 'Configuration Management', link: '/guide/mcp-config' },
             { text: 'Nginx Service Management', link: '/guide/mcp-nginx' },
+            { text: 'Certificate Management', link: '/guide/mcp-certificate' },
           ]
         },
         {
@@ -65,14 +69,20 @@ export const enConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
           collapsed: false,
           items: [
             { text: 'Command Line Interface', link: '/guide/cli' },
+            { text: 'User Roles', link: '/guide/user-roles' },
+            { text: 'LDAP and Active Directory', link: '/guide/ldap-through-oidc' },
             { text: 'MFA Policy and Recovery', link: '/guide/mfa' },
+            { text: 'Upstream Groups', link: '/guide/upstreams' },
             { text: 'Ingress API', link: '/guide/ingress' },
+            { text: 'Protect Sites', link: '/guide/protect-sites' },
+            { text: 'Access Lists', link: '/guide/access-lists' },
           ]
         },
         {
           text: 'Configuration',
           collapsed: false,
           items: [
+            { text: 'Analytic', link: '/guide/config-analytic' },
             { text: 'App', link: '/guide/config-app' },
             { text: 'Auth', link: '/guide/config-auth' },
             { text: 'Backup', link: '/guide/config-backup' },

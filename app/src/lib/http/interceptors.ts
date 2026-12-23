@@ -6,13 +6,14 @@ import dayjs from 'dayjs'
 import JSEncrypt from 'jsencrypt'
 import { storeToRefs } from 'pinia'
 import use2FAModal, { TwoFACancelledError } from '@/components/TwoFA/use2FAModal'
+import gettext from '@/gettext'
 import { getBrowserFingerprint } from '@/lib/helper'
 import { ENCODED_PATH_PREFIX, encodePathParam, normalizeRequestUrl, PATH_PARAMS_BY_URL } from '@/lib/helper/encodePathParam'
 import { useSettingsStore, useUserStore } from '@/pinia'
 import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import router from '@/routes'
-import { handleApiError, useMessageDedupe } from './error'
-import { normalizeHttpError, shouldLogoutOnAuthFailure } from './normalizeError'
+import { handleApiError, markApiErrorReported, summarizeRequestError, useMessageDedupe } from './error'
+import { isReadOnlyUserRefusal, normalizeHttpError, shouldLogoutOnAuthFailure } from './normalizeError'
 
 const { setRequestInterceptor, setResponseInterceptor } = useAxios()
 
@@ -122,6 +123,10 @@ export function applyAuthHeaders(config: InternalAxiosRequestConfig): InternalAx
     config.headers['X-Node-ID'] = settings.node.id
   }
 
+  // Cert deploy requests forward this to plugins so their detail text
+  // matches the interface language; other endpoints ignore it.
+  config.headers['X-Locale'] = gettext.current
+
   if (secureSessionId.value) {
     config.headers['X-Secure-Session-ID'] = secureSessionId.value
   }
@@ -228,6 +233,19 @@ export function setupResponseInterceptor() {
       if (error?.code === 'ERR_CANCELED' || /canceled/i.test(error?.message || '')) {
         return Promise.reject(error)
       }
+      // Handle JSON error that comes back as Blob for blob request type.
+      // The checks below read the body.
+      if (error?.response?.data instanceof Blob && error?.response?.data?.type === 'application/json') {
+        try {
+          const text = await error.response.data.text()
+          error.response.data = JSON.parse(text)
+        }
+        catch (e) {
+          // If parsing fails, we'll continue with the original error.response.data
+          console.error('Failed to parse blob error response as JSON', e)
+        }
+      }
+
       // Setup stores and refs
       const user = useUserStore()
       const { token } = storeToRefs(user)
@@ -290,19 +308,11 @@ export function setupResponseInterceptor() {
               // the route navigation is still in flight.
               return Promise.reject(normalizeHttpError(error))
             }
+            // The role changed while the page was open; fetch the profile so
+            // the interface stops offering what is refused.
+            if (isReadOnlyUserRefusal(error) && !user.isReadOnly)
+              user.getCurrentUser().catch(() => {})
             break
-        }
-      }
-
-      // Handle JSON error that comes back as Blob for blob request type
-      if (error?.response?.data instanceof Blob && error?.response?.data?.type === 'application/json') {
-        try {
-          const text = await error.response.data.text()
-          error.response.data = JSON.parse(text)
-        }
-        catch (e) {
-          // If parsing fails, we'll continue with the original error.response.data
-          console.error('Failed to parse blob error response as JSON', e)
         }
       }
 
@@ -312,9 +322,11 @@ export function setupResponseInterceptor() {
         return Promise.reject(error)
       }
 
-      console.error(error)
+      // The raw Axios error carries the Authorization header in config.headers.
+      console.error(summarizeRequestError(error))
       const errData = normalizeHttpError(error)
       await handleApiError(errData, dedupe)
+      markApiErrorReported(errData)
 
       return Promise.reject(errData)
     },

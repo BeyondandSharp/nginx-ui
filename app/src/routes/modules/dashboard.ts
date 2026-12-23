@@ -34,6 +34,7 @@ export const dashboardRoutes: RouteRecordRaw[] = [
         component: () => import('@/views/dashboard/NginxDashBoard.vue'),
         name: 'NginxPerformance',
         meta: {
+          disabledForReadOnly: true,
           name: () => $gettext('Nginx'),
           // Performance data comes from stub_status and the nginx module
           // list, which a standalone agent does not serve.
@@ -45,6 +46,7 @@ export const dashboardRoutes: RouteRecordRaw[] = [
         component: () => import('@/views/dashboard/SiteNavigation.vue'),
         name: 'SiteNavigation',
         meta: {
+          disabledForReadOnly: true,
           name: () => $gettext('Sites'),
           // Navigation and health checks need the controller-side site
           // monitor and its WebSocket, which only a full instance serves.

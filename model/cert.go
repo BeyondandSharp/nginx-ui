@@ -8,6 +8,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
 	"github.com/go-acme/lego/v5/certcrypto"
 	"github.com/go-acme/lego/v5/certificate"
+	"github.com/uozi-tech/cosy/logger"
 	"gorm.io/gorm/clause"
 )
 
@@ -29,6 +30,21 @@ const (
 // AutoCertPaused marks a certificate whose renewal was switched off because its
 // configuration was disabled; enabling the configuration resumes it.
 const AutoCertPaused = -2
+
+// AutoCertDisabledBy values tell who set AutoCert to AutoCertDisabled. They
+// mean nothing in any other renewal state.
+const (
+	// AutoCertDisabledByUser is a renewal the user switched off. Records that
+	// were switched off before the column existed carry it too, because
+	// nothing tells who switched those off.
+	AutoCertDisabledByUser = ""
+	// AutoCertDisabledByIngress is a renewal the ingress controller switched
+	// off: the record of a superseded key type or of a deleted ingress.
+	AutoCertDisabledByIngress = "ingress"
+	// AutoCertDisabledByImport is a renewal an import of existing files over
+	// the record switched off.
+	AutoCertDisabledByImport = "import"
+)
 
 type CertDomains []string
 
@@ -95,11 +111,25 @@ type Cert struct {
 	DelegatedConfigName         string `json:"delegated_config_name"`
 	RemoteSSLCertificatePath    string `json:"remote_ssl_certificate_path"`
 	RemoteSSLCertificateKeyPath string `json:"remote_ssl_certificate_key_path"`
+	// AutoCertDisabledBy records who set AutoCert to AutoCertDisabled, one of
+	// the AutoCertDisabledBy values. Every write that sets AutoCert to
+	// AutoCertDisabled or to AutoCertEnabled maintains it: Nginx UI sets its
+	// own value when it switches the renewal off itself, and a switch by the
+	// user, in either direction, clears it. Pausing, resuming and handing a
+	// record over to another node start from AutoCertEnabled, where it is
+	// empty already.
+	AutoCertDisabledBy string `json:"-"`
 }
 
 // IsDelegated reports whether the certificate was issued for another node.
 func (c *Cert) IsDelegated() bool {
 	return c.DelegatedNodeID != 0
+}
+
+// AutoRenewalDisabledBySystem reports whether Nginx UI switched the renewal
+// of the certificate off itself, as opposed to the user.
+func (c *Cert) AutoRenewalDisabledBySystem() bool {
+	return c.AutoCert == AutoCertDisabled && c.AutoCertDisabledBy != AutoCertDisabledByUser
 }
 
 func FirstCert(confName string) (c Cert, err error) {
@@ -179,11 +209,38 @@ func (c *Cert) Updates(n *Cert) error {
 }
 
 func (c *Cert) Remove() error {
+	ids := []uint64{c.ID}
 	if c.Filename == "" {
-		return db.Delete(c).Error
+		if err := db.Delete(c).Error; err != nil {
+			return err
+		}
+		forgetCertAdvisoryRecords(ids)
+		return nil
 	}
 
-	return db.Where("filename", c.Filename).Delete(c).Error
+	// A loaded record deletes only itself: GORM adds its primary key to the
+	// conditions below. The records of another key type share the Filename
+	// and stay, so their advisory records must stay too. Only a record that
+	// just names a configuration (ID 0) deletes all of them.
+	if c.ID == 0 {
+		if err := db.Model(&Cert{}).Where("filename", c.Filename).Pluck("id", &ids).Error; err != nil {
+			return err
+		}
+	}
+	if err := db.Where("filename", c.Filename).Delete(c).Error; err != nil {
+		return err
+	}
+	forgetCertAdvisoryRecords(ids)
+	return nil
+}
+
+// forgetCertAdvisoryRecords removes the advisory records of deleted
+// certificates. The certificates are gone either way, and the daily advisory
+// check purges what is left, so a failure is only logged.
+func forgetCertAdvisoryRecords(ids []uint64) {
+	if err := DeleteCertAdvisoryRecords(db, ids...); err != nil {
+		logger.Warnf("Removing the advisory records of deleted certificates failed: %v", err)
+	}
 }
 
 // PauseAutoCert stops auto-renewal for the certificates of a configuration

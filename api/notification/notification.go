@@ -3,6 +3,8 @@ package notification
 import (
 	"net/http"
 
+	"github.com/0xJacky/Nginx-UI/api"
+	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/0xJacky/Nginx-UI/query"
 	"github.com/gin-gonic/gin"
@@ -22,13 +24,28 @@ func Get(c *gin.Context) {
 		return
 	}
 
+	if internalmcp.IsReadOnlyServiceTokenRequest(c) {
+		data = redactNotification(data)
+	}
+
 	c.JSON(http.StatusOK, data)
 }
 
+// redactNotification hides the secrets of the URLs in the details. New site
+// alerts are stored without them, older ones are not.
+func redactNotification(data *model.Notification) *model.Notification {
+	if details, ok := data.Details.(map[string]any); ok {
+		internalmcp.RedactNotificationDetails(details)
+	}
+	return data
+}
+
 func GetList(c *gin.Context) {
-	cosy.Core[model.Notification](c).
-		SetEqual("type").
-		PagingList()
+	core := cosy.Core[model.Notification](c).SetEqual("type")
+	if internalmcp.IsReadOnlyServiceTokenRequest(c) {
+		core.SetTransformer(redactNotification)
+	}
+	api.SortableColumns(core, "type", "created_at", "updated_at").PagingList()
 }
 
 func Destroy(c *gin.Context) {

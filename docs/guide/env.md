@@ -18,11 +18,19 @@ Applicable for version v2.0.0-beta.37 and above.
 | EnableHTTPS           | NGINX_UI_SERVER_ENABLE_HTTPS          |
 | EnableH2              | NGINX_UI_SERVER_ENABLE_H2             |
 | EnableH3              | NGINX_UI_SERVER_ENABLE_H3             |
+| ReadHeaderTimeoutSeconds | NGINX_UI_SERVER_READ_HEADER_TIMEOUT_SECONDS |
+| IdleTimeoutSeconds    | NGINX_UI_SERVER_IDLE_TIMEOUT_SECONDS  |
 
 ## Database
 | Configuration Setting | Environment Variable |
 |-----------------------|----------------------|
 | Name                  | NGINX_UI_DB_NAME     |
+
+## Analytic
+| Configuration Setting | Environment Variable                 |
+|-----------------------|--------------------------------------|
+| HistoryDays           | NGINX_UI_ANALYTIC_HISTORY_DAYS       |
+| NetworkInterfaces     | NGINX_UI_ANALYTIC_NETWORK_INTERFACES |
 
 ## Auth
 | Configuration Setting | Environment Variable                |
@@ -32,6 +40,13 @@ Applicable for version v2.0.0-beta.37 and above.
 | BanThresholdMinutes   | NGINX_UI_AUTH_BAN_THRESHOLD_MINUTES |
 | MaxAttempts           | NGINX_UI_AUTH_MAX_ATTEMPTS          |
 | SecureSessionTimeoutMinutes | NGINX_UI_AUTH_SECURE_SESSION_TIMEOUT_MINUTES |
+| MFARequired           | NGINX_UI_AUTH_MFA_REQUIRED          |
+| MFARequiredForSSO     | NGINX_UI_AUTH_MFA_REQUIRED_FOR_SSO  |
+
+New installations require MFA for all users. Set `NGINX_UI_AUTH_MFA_REQUIRED=false`
+before the first start to opt out. Like every variable here, it is read on every start and
+overrides `app.ini`, so remove it later if you want to manage the policy in Preference.
+See [MFA policy and recovery](./mfa#new-installations).
 
 ## Casdoor
 | Configuration Setting | Environment Variable              |
@@ -54,6 +69,15 @@ Applicable for version v2.0.0-beta.37 and above.
 | Scopes                | NGINX_UI_OIDC_SCOPES                  |
 | Identifier            | NGINX_UI_OIDC_IDENTIFIER              |
 | TrustUnverifiedEmail  | NGINX_UI_OIDC_TRUST_UNVERIFIED_EMAIL  |
+| AutoCreateUser        | NGINX_UI_OIDC_AUTO_CREATE_USER        |
+| GroupsClaim           | NGINX_UI_OIDC_GROUPS_CLAIM            |
+| AllowedGroups         | NGINX_UI_OIDC_ALLOWED_GROUPS          |
+| AdminGroups           | NGINX_UI_OIDC_ADMIN_GROUPS            |
+
+Separate several groups in `NGINX_UI_OIDC_ALLOWED_GROUPS` and
+`NGINX_UI_OIDC_ADMIN_GROUPS` with commas. A group whose
+name contains a comma can only be set in `app.ini`, see
+[AllowedGroups](./config-oidc#allowedgroups).
 
 ## Cert
 | Configuration Setting | Environment Variable                |
@@ -105,6 +129,8 @@ Applicable for version v2.0.0-beta.37 and above.
 | ContainerName         | NGINX_UI_NGINX_CONTAINER_NAME     |
 | MaintenanceDir        | NGINX_UI_NGINX_MAINTENANCE_DIR    |
 | MaintenanceTemplate   | NGINX_UI_NGINX_MAINTENANCE_TEMPLATE |
+| ListenIPv4            | NGINX_UI_NGINX_LISTEN_IPV4        |
+| ListenIPv6            | NGINX_UI_NGINX_LISTEN_IPV6        |
 
 ## Nginx Log
 
@@ -142,6 +168,7 @@ Applicable for version v2.0.0-beta.37 and above.
 | [BundledDir](./config-plugin.md#bundleddir) | NGINX_UI_PLUGIN_BUNDLED_DIR |
 | [DefaultSyncPolicy](./config-plugin.md#defaultsyncpolicy) | NGINX_UI_PLUGIN_DEFAULT_SYNC_POLICY |
 | [MarketplaceEnabled](./config-plugin.md#marketplaceenabled) | NGINX_UI_PLUGIN_MARKETPLACE_ENABLED |
+| [MarketplaceConsent](./config-plugin.md#marketplaceconsent) | NGINX_UI_PLUGIN_MARKETPLACE_CONSENT |
 | [MarketplaceSources](./config-plugin.md#marketplacesources) | NGINX_UI_PLUGIN_MARKETPLACE_SOURCES |
 | [TrustedPublicKeys](./config-plugin.md#trustedpublickeys) | NGINX_UI_PLUGIN_TRUSTED_PUBLIC_KEYS |
 | [AllowCommunityPlugins](./config-plugin.md#allowcommunityplugins) | NGINX_UI_PLUGIN_ALLOW_COMMUNITY_PLUGINS |
@@ -172,6 +199,12 @@ In skip installation mode, you can set the following environment variables to cr
 
 - NGINX_UI_PREDEFINED_USER_NAME
 - NGINX_UI_PREDEFINED_USER_PASSWORD
+
+When Nginx UI creates this user on the first start of a new installation (a
+database nobody has used yet), it also turns on **Require MFA for all users**,
+so the first sign-in enrolls a second factor. Set
+`NGINX_UI_AUTH_MFA_REQUIRED=false` to opt out. Later starts, and existing
+databases, leave the setting alone.
 
 ## Host SSH Control
 

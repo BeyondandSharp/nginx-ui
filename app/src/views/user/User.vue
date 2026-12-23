@@ -3,8 +3,11 @@ import type { User } from '@/api/user'
 import { StdCurd } from '@uozi-admin/curd'
 import user from '@/api/user'
 import { useMFAManagement } from '@/components/TwoFA/useMFAManagement'
+import { useReadOnly } from '@/composables/useReadOnly'
 import userColumns from '@/views/user/userColumns'
 import UserMFA from './UserMFA.vue'
+
+const { isReadOnly, curdProps } = useReadOnly()
 
 const table = useTemplateRef('table')
 const selectedUser = ref<User>()
@@ -22,6 +25,7 @@ async function beforeSave(data: Record<string, unknown>) {
 
 <template>
   <StdCurd
+    v-bind="curdProps"
     ref="table"
     :before-save="beforeSave"
     :scroll-x="1000"
@@ -31,12 +35,12 @@ async function beforeSave(data: Record<string, unknown>) {
     :api="user"
   >
     <template #beforeActions="{ record }">
-      <AButton type="link" size="small" @click="selectedUser = record">
+      <AButton v-if="!isReadOnly" type="link" size="small" @click="selectedUser = record">
         {{ $gettext('MFA Settings') }}
       </AButton>
     </template>
   </StdCurd>
-  <AModal :open="!!selectedUser" :title="$gettext('MFA Settings')" :footer="null" destroy-on-close @cancel="selectedUser = undefined">
+  <AModal :open="!!selectedUser" :title="$gettext('MFA Settings')" :footer="null" destroy-on-hidden @cancel="selectedUser = undefined">
     <UserMFA v-if="selectedUser" :key="selectedUser.id" :record="selectedUser" @saved="table?.refresh()" />
   </AModal>
 </template>

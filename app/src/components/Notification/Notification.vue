@@ -2,11 +2,13 @@
 import type { Ref } from 'vue'
 import type { Notification } from '@/api/notification'
 import { BellOutlined, CheckCircleOutlined, CloseCircleOutlined, DeleteOutlined, InfoCircleOutlined, WarningOutlined } from '@antdv-next/icons'
+import { message } from 'antdv-next'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import notificationApi from '@/api/notification'
 import { List, ListItem, ListItemMeta } from '@/components/List'
 import { detailRender } from '@/components/Notification/detailRender'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { NotificationTypeT } from '@/constants'
 import { useUserStore, useWebSocketEventBusStore } from '@/pinia'
 
@@ -14,7 +16,9 @@ defineProps<{
   headerRef: HTMLElement
 }>()
 
-const { message, notification } = App.useApp()
+const { isReadOnly } = useReadOnly()
+
+const { notification } = App.useApp()
 
 dayjs.extend(relativeTime)
 
@@ -112,6 +116,7 @@ function viewAll() {
         <div class="flex justify-between items-center p-2">
           <h3 class="mb-0">{{ $gettext('Notifications') }}</h3>
           <APopconfirm
+            v-if="!isReadOnly"
             :cancel-text="$gettext('No')"
             :ok-text="$gettext('OK')"
             :title="$gettext('Are you sure you want to clear all notifications?')"

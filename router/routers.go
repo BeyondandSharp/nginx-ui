@@ -9,6 +9,7 @@ import (
 	"github.com/0xJacky/Nginx-UI/api/analytic"
 	"github.com/0xJacky/Nginx-UI/api/audit"
 	"github.com/0xJacky/Nginx-UI/api/backup"
+	basicauth "github.com/0xJacky/Nginx-UI/api/basic_auth"
 	"github.com/0xJacky/Nginx-UI/api/blocklist"
 	"github.com/0xJacky/Nginx-UI/api/cert_deploy"
 	"github.com/0xJacky/Nginx-UI/api/certificate"
@@ -181,6 +182,7 @@ var ProxiedRouters = []func(*gin.RouterGroup){
 	nginx.InitRouter,
 	sites.InitRouter,
 	accesslist.InitRouter,
+	basicauth.InitRouter,
 	snippetapi.InitRouter,
 	streams.InitRouter,
 	config.InitRouter,

@@ -5,21 +5,19 @@ import type {
   AccessLocationState,
   AccessServerState,
 } from '@/api/access_list'
-import type { NgxConfig, NgxDirective } from '@/api/ngx'
 import type { CosyError } from '@/lib/http/types'
 import { useDebounceFn } from '@vueuse/core'
 import accessList from '@/api/access_list'
 import { useNgxConfigStore } from '@/components/NgxConfigEditor'
+import { patchNgxConfig } from '@/components/NgxConfigEditor/patchConfig'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { translateError } from '@/lib/http/error'
-
-function directivesKey(directives: NgxDirective[] = []) {
-  return JSON.stringify(directives.map(d => [d.directive, d.params, d.comments ?? '']))
-}
 
 // Access state of the site or stream open in the editor. The backend detects
 // and rewrites the access directives, so basic mode, advanced mode and the
 // batch actions share one implementation.
 export const useAccessControlStore = defineStore('accessControl', () => {
+  const { isReadOnly } = useReadOnly()
   const ngxConfigStore = useNgxConfigStore()
   const { ngxConfig, configText } = storeToRefs(ngxConfigStore)
 
@@ -50,7 +48,8 @@ export const useAccessControlStore = defineStore('accessControl', () => {
   let seq = 0
 
   async function refresh() {
-    if (!active.value)
+    // Parsing the submitted configuration is refused to read-only users.
+    if (!active.value || isReadOnly.value)
       return
     const ticket = ++seq
     try {
@@ -87,25 +86,6 @@ export const useAccessControlStore = defineStore('accessControl', () => {
     }
   }
 
-  // Only replace the parts the backend changed, so the directive and
-  // location editors keep their own state for everything else.
-  function patchConfig(next?: NgxConfig) {
-    if (!next)
-      return
-    next.servers?.forEach((server, i) => {
-      const current = ngxConfig.value.servers?.[i]
-      if (!current)
-        return
-      if (directivesKey(current.directives) !== directivesKey(server.directives))
-        current.directives = server.directives
-      server.locations?.forEach((location, j) => {
-        const target = current.locations?.[j]
-        if (target && target.content !== location.content)
-          target.content = location.content
-      })
-    })
-  }
-
   async function apply(changes: AccessChange[]) {
     if (changes.length === 0)
       return
@@ -118,7 +98,7 @@ export const useAccessControlStore = defineStore('accessControl', () => {
           configText.value = result.content
       }
       else {
-        patchConfig(result.config)
+        patchNgxConfig(ngxConfig.value, result.config)
       }
       if (ticket === seq) {
         servers.value = result.servers ?? []

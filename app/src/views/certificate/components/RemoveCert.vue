@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { Cert } from '@/api/cert'
+import { message } from 'antdv-next'
 import cert from '@/api/cert'
 import use2FAModal from '@/components/TwoFA/use2FAModal'
 import { AutoCertState } from '@/constants'
-import { useWebSocket } from '@/lib/websocket'
+import { openSecureWebSocket } from '@/lib/websocket'
 import { useSettingsStore } from '@/pinia'
 import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import { isStandaloneAgentInfo } from '../agentNode'
@@ -19,7 +20,6 @@ const props = defineProps<{
 
 const emit = defineEmits(['removed'])
 
-const { message } = App.useApp()
 const otpModal = use2FAModal()
 const settingsStore = useSettingsStore()
 const capabilitiesStore = useNodeCapabilitiesStore()
@@ -75,21 +75,19 @@ async function handleConfirm() {
   confirmLoading.value = true
 
   if (shouldRevoke.value) {
-    let secureSessionId = ''
+    let socket: WebSocket
     try {
-      secureSessionId = await otpModal.open()
+      const secureSessionId = await otpModal.open()
+      const { ws } = await openSecureWebSocket(`/api/certs/${props.id}/revoke`, secureSessionId, undefined, {
+        delete_on_failure: deleteOnRevokeFailure.value ? 'true' : undefined,
+        remove_remote: removeRemote.value ? 'true' : undefined,
+      })
+      socket = ws.value!
     }
     catch {
       confirmLoading.value = false
       return
     }
-
-    const { ws } = useWebSocket(`/api/certs/${props.id}/revoke`, false, undefined, {
-      'X-Secure-Session-ID': secureSessionId,
-      'delete_on_failure': deleteOnRevokeFailure.value ? 'true' : undefined,
-      'remove_remote': removeRemote.value ? 'true' : undefined,
-    })
-    const socket = ws.value!
 
     socket.onmessage = m => {
       const response = JSON.parse(m.data)

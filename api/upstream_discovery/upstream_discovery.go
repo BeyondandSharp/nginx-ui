@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/0xJacky/Nginx-UI/api"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
 	"github.com/0xJacky/Nginx-UI/internal/plugin"
@@ -33,8 +34,10 @@ func InitRouter(r *gin.RouterGroup) {
 		BeforeModify(mutationMiddleware...).
 		BeforeDestroy(mutationMiddleware...).
 		BeforeRecover(mutationMiddleware...)
+	c.AllowTrash().AllowPermanentDelete()
 	c.GetListHook(func(ctx *cosy.Ctx[model.UpstreamDiscovery]) {
 		ctx.SetFussy("upstream_name", "service").SetEqual("kind", "enabled")
+		api.SortableColumns(ctx, "upstream_name", "enabled", "created_at", "updated_at")
 		setView(ctx)
 	})
 	c.GetHook(setView)
@@ -144,6 +147,16 @@ func validateBinding(ctx *cosy.Ctx[model.UpstreamDiscovery], creating bool) {
 			ctx.AbortWithError(plugin.ErrExtraDirectivesInvalid)
 			return
 		}
+		if (creating || hasExtra) && strings.TrimSpace(ctx.Model.ExtraDirectives) != "" {
+			name := ctx.Model.UpstreamName
+			if !hasName && !creating {
+				name = ctx.OriginModel.UpstreamName
+			}
+			if err := discovery.Default().ValidateExtraDirectives(name, ctx.Model.ExtraDirectives); err != nil {
+				ctx.AbortWithError(err)
+				return
+			}
+		}
 
 		if creating {
 			return
@@ -174,8 +187,8 @@ func removeFile(ctx *cosy.Ctx[model.UpstreamDiscovery]) {
 // scheduleAgain makes a recovered binding due at once, which writes its file
 // back. A binding whose upstream name was taken meanwhile stays deleted.
 func scheduleAgain(ctx *cosy.Ctx[model.UpstreamDiscovery]) {
-	// The recover chain runs no executed hooks, so the row is updated
-	// before it is restored.
+	// The row is updated before it is restored, so that the binding is due from
+	// the moment the scheduler sees it again.
 	ctx.BeforeExecuteHook(func(ctx *cosy.Ctx[model.UpstreamDiscovery]) {
 		q := query.UpstreamDiscovery
 		taken, err := q.Where(q.UpstreamName.Eq(ctx.Model.UpstreamName), q.ID.Neq(ctx.Model.ID)).Count()

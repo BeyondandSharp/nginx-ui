@@ -10,6 +10,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// pageSandboxCSP isolates a plugin file from the host origin when a browser
+// renders it as a document: a page in the host frame, or any file opened
+// directly in a tab. `allow-scripts` keeps zero-build pages working; the
+// opaque origin cannot reach host storage, cookies or the REST API. Browsers
+// ignore the policy on script, style, image and font subresources, so the
+// bundle the host loads is not affected.
+const pageSandboxCSP = "sandbox allow-scripts"
+
 // ServeWebapp serves the browser bundle of an enabled plugin.
 func ServeWebapp(c *gin.Context) {
 	serveStatic(c, "webapp")
@@ -25,6 +33,14 @@ func ServePage(c *gin.Context) {
 // os.Root, so neither the path nor a symlink can lead outside the directory
 // the route is rooted at.
 func serveStatic(c *gin.Context, kind string) {
+	// Every response of both routes is sandboxed, whatever its status, file
+	// name or type. A plugin decides what its files contain, so an SVG, an
+	// XHTML file or an extensionless file the server sniffs as HTML would
+	// otherwise run plugin script on the host origin when opened in a tab.
+	// nosniff makes the browser keep to the Content-Type it was given.
+	c.Header("Content-Security-Policy", pageSandboxCSP)
+	c.Header("X-Content-Type-Options", "nosniff")
+
 	id := c.Param("id")
 	if !plugin.IsValidID(id) {
 		c.AbortWithStatus(http.StatusNotFound)

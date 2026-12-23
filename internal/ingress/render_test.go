@@ -21,14 +21,46 @@ func setupRender(t *testing.T, http2Directive bool) {
 	originalPort := settings.CertSettings.HTTPChallengePort
 	originalAllowed := settings.IngressSettings.AllowedBackends
 	originalHTTP2 := supportsHTTP2Directive
+	originalListenIPv4 := settings.NginxSettings.ListenIPv4
+	originalListenIPv6 := settings.NginxSettings.ListenIPv6
 	settings.CertSettings.HTTPChallengePort = "9180"
 	settings.IngressSettings.AllowedBackends = []string{"127.0.0.1/32", "::1/128"}
+	settings.NginxSettings.ListenIPv4 = ""
+	settings.NginxSettings.ListenIPv6 = ""
 	supportsHTTP2Directive = func() bool { return http2Directive }
 	t.Cleanup(func() {
 		settings.CertSettings.HTTPChallengePort = originalPort
 		settings.IngressSettings.AllowedBackends = originalAllowed
+		settings.NginxSettings.ListenIPv4 = originalListenIPv4
+		settings.NginxSettings.ListenIPv6 = originalListenIPv6
 		supportsHTTP2Directive = originalHTTP2
 	})
+}
+
+// The listens follow the listen address settings, in both HTTP/2 spellings.
+func TestRenderListenAddresses(t *testing.T) {
+	for _, http2 := range []bool{true, false} {
+		setupRender(t, http2)
+		settings.NginxSettings.ListenIPv4 = "203.0.113.10"
+		settings.NginxSettings.ListenIPv6 = "2001:db8::1"
+
+		ing := &model.Ingress{Name: "bound", Spec: basicSpec("bound.example.com")}
+		ing.Spec.TLS = model.IngressTLS{Mode: model.IngressTLSModeCert, CertID: 1}
+		rendered, err := Render(ing, RenderOptions{Cert: readyCert()})
+		require.NoError(t, err)
+
+		assert.Contains(t, rendered.SiteContent, "listen 203.0.113.10:80;")
+		assert.Contains(t, rendered.SiteContent, "listen [2001:db8::1]:80;")
+		if http2 {
+			assert.Contains(t, rendered.SiteContent, "listen 203.0.113.10:443 ssl;")
+			assert.Contains(t, rendered.SiteContent, "listen [2001:db8::1]:443 ssl;")
+		} else {
+			assert.Contains(t, rendered.SiteContent, "listen 203.0.113.10:443 ssl http2;")
+			assert.Contains(t, rendered.SiteContent, "listen [2001:db8::1]:443 ssl http2;")
+		}
+		assert.NotContains(t, rendered.SiteContent, "listen 80;")
+		assert.NotContains(t, rendered.SiteContent, "listen 443")
+	}
 }
 
 // goldenText joins the site and the upstream files the way the golden files
@@ -44,13 +76,18 @@ func goldenText(r *Rendered) string {
 	return b.String()
 }
 
-func TestRenderGolden(t *testing.T) {
-	tests := []struct {
-		name  string
-		ing   *model.Ingress
-		cert  CertState
-		http2 bool
-	}{
+// renderCase is an ingress with the certificate state it renders with and the
+// golden file, named after the case, that holds its output.
+type renderCase struct {
+	name  string
+	ing   *model.Ingress
+	cert  CertState
+	http2 bool
+}
+
+// renderCases are the golden cases of the renderer.
+func renderCases() []renderCase {
+	return []renderCase{
 		{
 			name: "basic_http",
 			ing:  &model.Ingress{Name: "basic", Spec: basicSpec("app.example.com")},
@@ -135,8 +172,10 @@ func TestRenderGolden(t *testing.T) {
 			}},
 		},
 	}
+}
 
-	for _, tt := range tests {
+func TestRenderGolden(t *testing.T) {
+	for _, tt := range renderCases() {
 		t.Run(tt.name, func(t *testing.T) {
 			setupRender(t, tt.http2)
 			rendered, err := Render(tt.ing, RenderOptions{Cert: tt.cert})
@@ -199,4 +238,20 @@ func settingsBackends(t *testing.T, allowed []string) {
 	original := settings.IngressSettings.AllowedBackends
 	settings.IngressSettings.AllowedBackends = allowed
 	t.Cleanup(func() { settings.IngressSettings.AllowedBackends = original })
+}
+
+// The HTTP-01 location of a rendered ingress proxies to a TCP port, whatever
+// the stored challenge port holds.
+func TestRenderWritesChallengePortAsTCPPort(t *testing.T) {
+	setupRender(t, true)
+	settings.CertSettings.HTTPChallengePort = "9180;\n}\nserver {\nlisten 8081;\naccess_log /etc/nginx-ui-ingress.log;\nlocation /keep {\n#"
+
+	ing := &model.Ingress{Name: "acme", Spec: basicSpec("acme.example.com")}
+	ing.Spec.TLS = model.IngressTLS{Mode: model.IngressTLSModeACME}
+	rendered, err := Render(ing, RenderOptions{})
+	require.NoError(t, err)
+
+	assert.Contains(t, rendered.SiteContent, "proxy_pass http://127.0.0.1:9180;")
+	assert.NotContains(t, rendered.SiteContent, "access_log")
+	assert.NotContains(t, rendered.SiteContent, "8081")
 }

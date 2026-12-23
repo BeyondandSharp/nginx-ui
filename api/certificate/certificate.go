@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/0xJacky/Nginx-UI/api"
 	"github.com/0xJacky/Nginx-UI/internal/agentnode"
 	"github.com/0xJacky/Nginx-UI/internal/cert"
+	"github.com/0xJacky/Nginx-UI/internal/certadvisory"
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	"github.com/0xJacky/Nginx-UI/internal/helper"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
@@ -39,6 +41,8 @@ type APICertificate struct {
 	DNSProvider string `json:"dns_provider,omitempty"`
 	// DelegatedNodeName names the node a delegated certificate was issued for.
 	DelegatedNodeName string `json:"delegated_node_name,omitempty"`
+	// Advisories lists the advisories of the certificate no ignore covers.
+	Advisories []certadvisory.Finding `json:"advisories"`
 }
 
 // delegatedNodeNames maps the ids of the nodes certificates were issued for
@@ -90,6 +94,7 @@ func Transformer(certModel *model.Cert) (certificate *APICertificate) {
 	}
 
 	return &APICertificate{
+		Advisories:        evaluateAdvisories([]*model.Cert{certModel}, nil).ForCert(certModel.ID),
 		Cert:              certModel,
 		SSLCertificate:    string(sslCertificationBytes),
 		SSLCertificateKey: string(sslCertificationKeyBytes),
@@ -118,7 +123,7 @@ func GetCertList(c *gin.Context) {
 
 	var summary *certListSummary
 	if filter != cert.FilterAll || withCounts {
-		summary, err = summarizeCertList(keyword, filter, scopeIDs)
+		summary, err = summarizeCertList(keyword, filter, scopeIDs, usageIndex)
 		if err != nil {
 			cosy.ErrHandler(c, err)
 			return
@@ -138,7 +143,14 @@ func GetCertList(c *gin.Context) {
 			tx.Find(&models)
 			providers = dnsProviderNames(models)
 			nodeNames := delegatedNodeNames(models)
+			var advisories *certadvisory.Result
+			if summary != nil {
+				advisories = summary.advisories
+			} else {
+				advisories = evaluateAdvisories(models, usageIndex)
+			}
 
+			readOnly := internalmcp.IsReadOnlyServiceTokenRequest(c)
 			rows := make([]any, 0, len(models))
 			for _, m := range models {
 				var info *cert.Info
@@ -146,6 +158,9 @@ func GetCertList(c *gin.Context) {
 					info = summary.infos[m.ID]
 				} else {
 					info, _ = cert.GetCertInfo(m.SSLCertificatePath)
+				}
+				if readOnly {
+					m.ChallengeConfig = cert.MaskChallengeConfig(m.ChallengeConfig)
 				}
 				rows = append(rows, APICertificate{
 					Cert:              m,
@@ -155,6 +170,7 @@ func GetCertList(c *gin.Context) {
 					Overview:          buildOverview(m, info),
 					DNSProvider:       providers[m.DnsCredentialID],
 					DelegatedNodeName: nodeNames[m.DelegatedNodeID],
+					Advisories:        advisories.ForCert(m.ID),
 				})
 			}
 			return rows
@@ -178,7 +194,7 @@ func GetCertList(c *gin.Context) {
 		}
 	}
 
-	core.PagingList()
+	api.SortableColumns(core, "name", "auto_cert", "key_type", "created_at", "updated_at").PagingList()
 }
 
 func GetCert(c *gin.Context) {
@@ -199,9 +215,15 @@ func GetCert(c *gin.Context) {
 	certificate := Transformer(certModel)
 	// The private key is a stored secret. Read-only service tokens keep the
 	// certificate, its metadata and the key path, while api:write tokens keep
-	// the key for export and administrators keep it for the editor.
-	if internalmcp.IsReadOnlyServiceTokenRequest(c) && certificate.SSLCertificateKey != "" {
-		certificate.SSLCertificateKey = settings.RedactedSensitiveValue
+	// the key for export and administrators keep it for the editor. The
+	// certificate file can hold more than certificates, such as the key. The
+	// challenge options belong to a plugin and are masked.
+	if internalmcp.IsReadOnlyServiceTokenRequest(c) {
+		certificate.ChallengeConfig = cert.MaskChallengeConfig(certificate.ChallengeConfig)
+		certificate.SSLCertificate = cert.CertificatesOnly(certificate.SSLCertificate)
+		if certificate.SSLCertificateKey != "" {
+			certificate.SSLCertificateKey = settings.RedactedSensitiveValue
+		}
 	}
 
 	c.JSON(http.StatusOK, certificate)
@@ -230,8 +252,8 @@ func AddCert(c *gin.Context) {
 			"name":                     "omitempty",
 			"ssl_certificate_path":     "required,certificate_path",
 			"ssl_certificate_key_path": "required,privatekey_path",
-			"ssl_certificate":          "omitempty,certificate",
-			"ssl_certificate_key":      "omitempty,privatekey",
+			"ssl_certificate":          "omitempty,certificate,notrim",
+			"ssl_certificate_key":      "omitempty,privatekey,notrim",
 			"key_type":                 "omitempty,auto_cert_key_type",
 			"challenge_method":         "omitempty,oneof=http01 dns01",
 			"profile":                  "omitempty",
@@ -279,8 +301,8 @@ func ModifyCert(c *gin.Context) {
 			"name":                     "omitempty",
 			"ssl_certificate_path":     "required,certificate_path",
 			"ssl_certificate_key_path": "required,privatekey_path",
-			"ssl_certificate":          "omitempty,certificate",
-			"ssl_certificate_key":      "omitempty,privatekey",
+			"ssl_certificate":          "omitempty,certificate,notrim",
+			"ssl_certificate_key":      "omitempty,privatekey,notrim",
 			"key_type":                 "omitempty,auto_cert_key_type",
 			"challenge_method":         "omitempty,oneof=http01 dns01",
 			"profile":                  "omitempty",
@@ -356,6 +378,9 @@ func RemoveCert(c *gin.Context) {
 	if err = query.Cert.DeleteByID(id); err != nil {
 		cosy.ErrHandler(c, err)
 		return
+	}
+	if err = model.DeleteCertAdvisoryRecords(model.UseDB(), id); err != nil {
+		logger.Warnf("Removing the advisory records of certificate %d failed: %v", id, err)
 	}
 
 	cleanupSelfSignedCertFiles(certModel)

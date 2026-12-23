@@ -29,7 +29,8 @@ export const zhCNConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
             { text: '使用 Homebrew 安装', link: '/zh_CN/guide/install-homebrew' },
             { text: '使用 Winget 安装', link: '/zh_CN/guide/install-winget' },
             { text: '安装脚本', link: '/zh_CN/guide/install-script-linux' },
-            { text: '升级到 v3', link: '/zh_CN/guide/upgrade-v3' }
+            { text: '升级到 v3', link: '/zh_CN/guide/upgrade-v3' },
+            { text: '证书迁移指南', link: '/zh_CN/guide/cert-migration' }
           ]
         },
         {
@@ -66,7 +67,9 @@ export const zhCNConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
           text: '自动化',
           collapsed: false,
           items: [
+            { text: '上游组', link: '/zh_CN/guide/upstreams' },
             { text: 'Ingress API', link: '/zh_CN/guide/ingress' },
+            { text: '保护站点', link: '/zh_CN/guide/protect-sites' },
           ]
         },
         {

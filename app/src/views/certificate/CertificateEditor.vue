@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import type { Ref } from 'vue'
-import type { AutoCertOptions } from '@/api/auto_cert'
 import type { Cert, SelfSignedCertPayload } from '@/api/cert'
 import { EditOutlined, EllipsisOutlined } from '@antdv-next/icons'
+import { message } from 'antdv-next'
 import cert, { toSelfSignedPayload } from '@/api/cert'
 import { AutoCertState, normalizePrivateKeyType } from '@/constants'
-import { getErrorMessage } from '@/lib/http'
+import { getErrorMessage, isApiErrorReported } from '@/lib/http'
 import { useGlobalStore, useSettingsStore } from '@/pinia'
 import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
+import { certificateNamesOf } from '@/utils/certificate'
 import { collectChangedPaths } from '@/utils/changedPaths'
 import { PreferenceSaveBar } from '@/views/preference/components/Shell'
 import { certEditorManagement, isCertSyncedToNode, isStandaloneAgentInfo } from './agentNode'
+import { advisoryRefresh } from './certAdvisory'
 import { isAcmeCert } from './certState'
+import CertAdvisoryAlerts from './components/advisory/CertAdvisoryAlerts.vue'
 import AutoCertManagement from './components/AutoCertManagement.vue'
 import CertificateActions from './components/CertificateActions.vue'
 import CertificateDeployTargets from './components/CertificateDeployTargets.vue'
@@ -23,9 +26,8 @@ import CertificateSyncCard from './components/CertificateSyncCard.vue'
 import RemoveCert from './components/RemoveCert.vue'
 import RenewCert from './components/RenewCert.vue'
 import SelfSignedCertManagement from './components/SelfSignedCertManagement.vue'
+import { recordIssueOptions } from './issueOptions'
 import { useCertStore } from './store'
-
-const { message } = useGlobalApp()
 
 const route = useRoute()
 const certStore = useCertStore()
@@ -44,6 +46,9 @@ const { data } = storeToRefs(certStore)
 // A standalone agent keeps no certificate of its own: this instance issues
 // and stores it, then pushes the files to the node.
 const isStandaloneAgent = computed(() => isStandaloneAgentInfo(capabilitiesStore.currentInfo))
+// Advisory fixes and ignores run on the controller only; a standalone agent
+// does not dispatch their endpoints, so the alerts stay hidden there.
+const canUseAdvisories = computed(() => !isStandaloneAgent.value)
 // A certificate delivered to the selected node is managed here, not on the
 // node, so the editor presents it as a synced certificate.
 const showsSyncedCert = computed(() => isStandaloneAgent.value
@@ -217,17 +222,10 @@ const displayName = computed(() => {
   return data.value.name || data.value.certificate_info?.subject_name || ''
 })
 
-const domains = computed(() => {
-  if (data.value.domains?.length)
-    return data.value.domains
-  const info = data.value.certificate_info
-  if (!info)
-    return []
-  return [
-    info.subject_name,
-    ...(info.subject_alt_names ?? []),
-  ].filter(Boolean)
-})
+// The certificate's subject and SANs plus the record's configured domains, so
+// a domain added to server_name whose reissue is pending or failed stays visible.
+const domains = computed(() => certificateNamesOf(data.value))
+const domainAliases = computed(() => domains.value.slice(1))
 
 // The name of an ACME certificate follows its domains and is rewritten on
 // renewal, so only other certificates can be renamed.
@@ -270,23 +268,7 @@ watch([isNew, isStandaloneAgent], ([newRecord, agent]) => {
     data.value.sync_node_ids = [settingsStore.node.id]
 }, { immediate: true })
 
-const renewOptions = computed<AutoCertOptions>(() => ({
-  // A certificate issued for a node is renewed for its configuration there.
-  name: isDelegated.value
-    ? data.value.delegated_config_name || data.value.name
-    : data.value.filename || data.value.name,
-  delegated_node_id: data.value.delegated_node_id || undefined,
-  domains: data.value.domains,
-  key_type: data.value.key_type,
-  challenge_method: data.value.challenge_method,
-  profile: data.value.profile,
-  dns_credential_id: data.value.dns_credential_id,
-  acme_user_id: data.value.acme_user_id,
-  must_staple: data.value.must_staple,
-  challenge_config: data.value.challenge_config,
-  enable_common_name: data.value.enable_common_name,
-  revoke_old: data.value.revoke_old,
-}))
+const renewOptions = computed(() => recordIssueOptions(data.value))
 
 const removeCert = useTemplateRef('removeCert')
 
@@ -329,6 +311,32 @@ async function switchAutoRenewal(enabled: boolean) {
   }
   finally {
     switchingAutoRenewal.value = false
+  }
+}
+
+// ---- Advisories ------------------------------------------------------------
+
+// A fix changes a few fields on the server. Only those are taken over, and a
+// form field only while it has no unsaved edit, so edits that are not saved
+// yet stay on the page.
+async function refreshAdvisories() {
+  const target = id.value
+  let r: Cert
+  try {
+    r = await cert.getItem(target)
+  }
+  catch {
+    return
+  }
+  if (target !== id.value)
+    return
+  const refresh = advisoryRefresh(data.value, baseline.value, r)
+  Object.assign(data.value, refresh.data)
+  // The values are plain strings and a boolean. A field the server left out
+  // must reset its baseline too, so no JSON copy, which would drop it.
+  baseline.value = {
+    ...baseline.value,
+    ...refresh.baseline,
   }
 }
 
@@ -383,7 +391,9 @@ async function save() {
   // eslint-disable-next-line ts/no-explicit-any
   catch (e: any) {
     errors.value = e.errors ?? {}
-    message.error(e.message ?? $gettext('Server error'))
+    // The interceptor already toasted an API failure; only local errors here.
+    if (!isApiErrorReported(e))
+      message.error(e.message ?? $gettext('Server error'))
   }
   finally {
     saving.value = false
@@ -452,8 +462,8 @@ function handleBack() {
             </AButton>
           </AFlex>
           <AFlex v-if="domains.length" wrap gap="small" class="mt-2">
-            <ATag v-for="domain in domains" :key="domain" class="m-0 font-mono">
-              {{ domain }}
+            <ATag class="certificate-domain">
+              {{ domains[0] }}
             </ATag>
           </AFlex>
         </template>
@@ -484,6 +494,13 @@ function handleBack() {
         />
       </AFlex>
     </div>
+
+    <CertAdvisoryAlerts
+      v-if="canUseAdvisories && !isNew && data.advisories?.length"
+      class="mt-4"
+      :advisories="data.advisories"
+      @changed="refreshAdvisories"
+    />
 
     <CertificateFacts
       v-if="!isNew && data.id"
@@ -560,6 +577,17 @@ function handleBack() {
       <ACol v-if="!isNew" :xs="24" :lg="9">
         <AFlex vertical :gap="16">
           <CertificateDeployTargets :cert-id="id" />
+          <ACard
+            v-if="domainAliases.length"
+            size="small"
+            :title="data.certificate_info ? $gettext('SAN Aliases') : $gettext('Domains')"
+          >
+            <ul class="certificate-aliases">
+              <li v-for="domain in domainAliases" :key="domain">
+                {{ domain }}
+              </li>
+            </ul>
+          </ACard>
           <CertificateLastRenewal v-if="isAcme && !showsSyncedCert" :cert="data" />
         </AFlex>
       </ACol>
@@ -599,6 +627,23 @@ function handleBack() {
 
 .editor-actions {
   flex: none;
+}
+
+.certificate-domain {
+  max-width: 100%;
+  margin: 0;
+  font-family: monospace;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.certificate-aliases {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 18px;
+  font-family: monospace;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 575px) {

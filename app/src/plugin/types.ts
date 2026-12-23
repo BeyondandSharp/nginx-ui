@@ -2,8 +2,11 @@ import type { http } from '@uozi-admin/request'
 import type { AxiosInstance } from 'axios'
 import type { Component } from 'vue'
 import type { RouteRecordRaw } from 'vue-router'
+import type { SharedEcharts } from './echarts'
 import type { PluginManifest } from '@/api/plugin'
 import type gettext from '@/gettext'
+
+export type { SharedEcharts }
 
 /**
  * Module instances the host shares with plugin bundles. A bundle must never
@@ -17,13 +20,19 @@ export interface SharedRuntime {
   antdvIcons: typeof import('@antdv-next/icons')
   vueuse: typeof import('@vueuse/core')
   gettext: typeof gettext
-  /**
-   * @deprecated The host API client, published only until the `core_api`
-   * check is enforced. Declare `core_api` and use `registry.coreHttp`.
-   */
-  http?: typeof http
   /** Resolved versions of the shared libraries, keyed by package name. */
   versions: Record<string, string>
+  /**
+   * Loads the host ECharts (modular build) and vue-echarts on first call and
+   * resolves with the same object on every call. Absent on older hosts, so
+   * check before use.
+   */
+  loadEcharts?: () => Promise<SharedEcharts>
+  /**
+   * What `loadEcharts` resolved with, set once it resolved. Lets a chunk that
+   * runs afterwards map `echarts/*` and `vue-echarts` onto it synchronously.
+   */
+  echarts?: SharedEcharts
   /** Host dialogs a plugin may open. Older hosts do not have it, so check before use. */
   ui: SharedUI
 }
@@ -168,8 +177,10 @@ export interface PluginRegistry {
   wsUrl: (path: string) => string
   /**
    * The host API client. Meant for plugins with the approved `core_api`
-   * permission: for any other plugin the first call logs a deprecation
-   * warning, and a later release rejects its calls.
+   * permission: every other call of a plugin without it rejects, except the
+   * `GET /dns_credentials` compatibility shortcut. Bundles run in the host
+   * page, so this keeps honest plugins to their declarations and is not a
+   * security boundary.
    */
   coreHttp: typeof http
   manifest: PluginManifest

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/0xJacky/Nginx-UI/api"
 	"github.com/0xJacky/Nginx-UI/internal/config"
 	internalmcp "github.com/0xJacky/Nginx-UI/internal/mcp"
 	"github.com/0xJacky/Nginx-UI/internal/middleware"
@@ -39,8 +40,10 @@ func InitRouter(r *gin.RouterGroup) {
 		BeforeModify(mutationMiddleware...).
 		BeforeDestroy(mutationMiddleware...).
 		BeforeRecover(mutationMiddleware...)
+	c.AllowTrash().AllowPermanentDelete()
 	c.GetListHook(func(ctx *cosy.Ctx[model.BlocklistSource]) {
 		ctx.SetFussy("name").SetEqual("kind", "enabled")
+		api.SortableColumns(ctx, "name", "enabled", "created_at", "updated_at")
 		setView(ctx)
 	})
 	c.GetHook(setView)
@@ -159,8 +162,8 @@ func removeFile(ctx *cosy.Ctx[model.BlocklistSource]) {
 // scheduleAgain makes a recovered source due at once, which writes its file
 // back.
 func scheduleAgain(ctx *cosy.Ctx[model.BlocklistSource]) {
-	// The recover chain runs no executed hooks, so the row is updated
-	// before it is restored.
+	// The row is updated before it is restored, so that the source is due from
+	// the moment the scheduler sees it again.
 	ctx.BeforeExecuteHook(func(ctx *cosy.Ctx[model.BlocklistSource]) {
 		q := query.BlocklistSource
 		if _, err := q.Unscoped().Where(q.ID.Eq(ctx.Model.ID)).UpdateColumnSimple(q.NextRunAt.Null()); err != nil {

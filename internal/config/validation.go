@@ -1,14 +1,16 @@
 package config
 
 import (
-	"bytes"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/0xJacky/Nginx-UI/internal/nginx"
+	"github.com/0xJacky/Nginx-UI/internal/ngxconf/lexer"
+	"github.com/0xJacky/Nginx-UI/internal/ngxconf/lua"
 	"github.com/uozi-tech/cosy"
 )
 
@@ -268,38 +270,106 @@ type validateOptions struct {
 	// outside, or into, the nginx modules directory. One policy is shared by
 	// the edited file and every file it includes.
 	paths *nginxPathPolicy
+	// existing holds the restricted statements of the configuration a
+	// generated file is derived from. A restricted statement it holds passes
+	// without allowRestricted; see ValidateDerivedConfigFile.
+	existing *sourceStatements
+	// record collects every restricted statement the walk meets, keyed the
+	// way existing is. A walk with record set only collects: it skips the
+	// content check and goes on past every error, see recordSourceStatements.
+	record *sourceStatements
+	// statement is the statement being checked, set while existing or
+	// record is in use.
+	statement *statementRef
+	// skipDataContent leaves out the UTF-8 and control character check of
+	// one file, for a file a derived configuration did not write; see
+	// ValidateDerivedConfigFile.
+	skipDataContent bool
 }
 
-type nginxConfigTokenKind int
+// sourceStatements are the restricted statements of the configuration a
+// generated file is derived from, with what the walk over it found.
+type sourceStatements struct {
+	keys map[string]struct{}
+	// rawContent is set when the source, or a file it includes, holds bytes
+	// the content check refuses, such as a comment in another encoding. A
+	// generated file copying from it may hold them as well.
+	rawContent bool
+}
 
+func newSourceStatements() *sourceStatements {
+	return &sourceStatements{keys: make(map[string]struct{})}
+}
+
+func (s *sourceStatements) has(key string) bool {
+	if s == nil {
+		return false
+	}
+	_, ok := s.keys[key]
+	return ok
+}
+
+// The two walks of validation read the same statements with different
+// escape handling, and judge them by different rules, so a statement is keyed
+// together with the walk that judged it.
 const (
-	nginxConfigTokenWord nginxConfigTokenKind = iota
-	nginxConfigTokenSymbol
+	strictStatementWalk = 's'
+	nginxStatementWalk  = 'n'
 )
 
-type nginxConfigToken struct {
-	kind   nginxConfigTokenKind
-	value  string
-	symbol rune
+// statementRef is a statement as restrictedDirectiveFound keys it: the walk
+// that judged it, its words as nginx reads them and, for a *_by_lua_block,
+// the code of the block.
+type statementRef struct {
+	walk    byte
+	values  []string
+	lua     bool
+	luaCode string
 }
 
-// nginxConfigLexer splits a configuration into the tokens nginx itself reads,
-// following ngx_conf_read_token in src/core/ngx_conf_file.c. The denylist is
-// only as good as this agreement: wherever the lexer ends a token, starts a
-// comment or opens a quote where nginx does not, a statement can be hidden
-// from the validator while nginx still runs it.
-type nginxConfigLexer struct {
-	content []byte
-	offset  int
-	// tokenStart mirrors nginx's last_space flag: the next byte may begin a
-	// new token. Only there does '#' start a comment and a quote open a
-	// quoted token.
-	tokenStart bool
-	// nginxEscapes resolves backslash escapes into the exact value
-	// ngx_conf_read_token gives the directive, instead of dropping every
-	// backslash. Include arguments need it: they name files, and a file
-	// reached through a different name would escape validation.
-	nginxEscapes bool
+// key identifies the statement exactly as nginx reads it. The words are the
+// values nginx's own escape handling gives, and Lua code is compared in the
+// form the configuration dumper writes it, which a generated file carries.
+// Every part is written with its length, so no two statements share a key
+// whatever bytes their words hold.
+func (ref *statementRef) key() string {
+	var key strings.Builder
+	key.WriteByte(ref.walk)
+	writePart := func(part string) {
+		key.WriteString(strconv.Itoa(len(part)))
+		key.WriteByte(':')
+		key.WriteString(part)
+	}
+	for _, word := range ref.values {
+		writePart(word)
+	}
+	if ref.lua {
+		key.WriteByte('{')
+		writePart(canonicalLuaCode(ref.luaCode))
+	}
+	return key.String()
+}
+
+// canonicalLuaCode returns Lua code formatted without a starting
+// indentation. The dumper formats the code of a *_by_lua_block when a
+// generated file copies it, and formatting is idempotent, so the code of the
+// source and of its copy compare equal; the lines of a long string are kept
+// as written. This trusts the formatter to keep what the code does, which
+// holds for the generated copy: it is the dumper's own output of the
+// source's code, and nothing else writes Lua code into it.
+func canonicalLuaCode(code string) string {
+	formatted, _ := lua.Format(code, lua.Options{})
+	return strings.TrimSpace(formatted)
+}
+
+// forStatement returns opts for checking one statement, carrying the
+// statement when a caller compares restricted statements.
+func (opts validateOptions) forStatement(walk byte, source statementSource) validateOptions {
+	if opts.existing == nil && opts.record == nil {
+		return opts
+	}
+	opts.statement = &statementRef{walk: walk, values: source.values, lua: source.lua, luaCode: source.luaCode}
+	return opts
 }
 
 func ValidateConfigFile(path string, content string) error {
@@ -490,8 +560,10 @@ func ValidateConfigContentBytes(content []byte) error {
 }
 
 func validateConfigContent(content []byte, opts validateOptions) error {
-	if err := ValidateDataContent(content); err != nil {
-		return err
+	if !opts.skipDataContent {
+		if err := ValidateDataContent(content); err != nil {
+			return err
+		}
 	}
 
 	if err := validateConfigDirectives(content, opts); err != nil {
@@ -506,8 +578,8 @@ func ValidateConfigDirectives(content []byte) error {
 }
 
 func validateConfigDirectives(content []byte, opts validateOptions) error {
-	if err := visitConfigStatements(content, func(statement []string) error {
-		return validateConfigStatement(statement, opts)
+	if err := visitConfigStatementsWithSource(content, func(statement []string, source statementSource) error {
+		return validateConfigStatement(statement, opts.forStatement(strictStatementWalk, source))
 	}); err != nil {
 		return err
 	}
@@ -536,8 +608,8 @@ func validateNginxPaths(content []byte, opts validateOptions) error {
 	// already resolved are not asked about again.
 	opts.paths.prefetchStatements("", content, false)
 
-	return visitConfigStatementsAsNginx(content, func(statement []string) error {
-		return validateNginxPathStatement(statement, opts)
+	return visitStatementsWithSource(content, true, func(statement []string, _ rune, source statementSource) error {
+		return validateNginxPathStatement(statement, opts.forStatement(nginxStatementWalk, source))
 	})
 }
 
@@ -625,12 +697,14 @@ func nginxWritePathArguments(statement []string) []string {
 // including it unsavable, which would be the #2087 trap again one directive
 // along.
 func validateIncludedConfigContent(content []byte, opts validateOptions) error {
-	if err := ValidateDataContent(content); err != nil {
-		return err
+	if !opts.skipDataContent {
+		if err := ValidateDataContent(content); err != nil {
+			return err
+		}
 	}
 
-	if err := visitConfigStatements(content, func(statement []string) error {
-		return validateIncludedConfigStatement(statement, opts)
+	if err := visitConfigStatementsWithSource(content, func(statement []string, source statementSource) error {
+		return validateIncludedConfigStatement(statement, opts.forStatement(strictStatementWalk, source))
 	}); err != nil {
 		return err
 	}
@@ -647,7 +721,17 @@ func validateIncludedConfigStatement(statement []string, opts validateOptions) e
 }
 
 func visitConfigStatements(content []byte, visit func([]string) error) error {
-	return visitStatements(&nginxConfigLexer{content: content, tokenStart: true}, visit)
+	return visitTerminatedStatements(content, false, func(statement []string, _ rune) error {
+		return visit(statement)
+	})
+}
+
+// visitConfigStatementsWithSource is visitConfigStatements that also passes
+// what statementSource holds about each statement.
+func visitConfigStatementsWithSource(content []byte, visit func(statement []string, source statementSource) error) error {
+	return visitStatementsWithSource(content, false, func(statement []string, _ rune, source statementSource) error {
+		return visit(statement, source)
+	})
 }
 
 // visitConfigStatementsAsNginx is visitConfigStatements with every word
@@ -655,11 +739,9 @@ func visitConfigStatements(content []byte, visit func([]string) error) error {
 // them. The denylist uses the stricter visitConfigStatements; this is for
 // arguments that must match exactly, such as include paths.
 func visitConfigStatementsAsNginx(content []byte, visit func([]string) error) error {
-	return visitStatements(&nginxConfigLexer{content: content, tokenStart: true, nginxEscapes: true}, visit)
-}
-
-func visitStatements(lexer *nginxConfigLexer, visit func([]string) error) error {
-	return visitTerminatedStatements(lexer, func(statement []string, _ rune) error { return visit(statement) })
+	return visitTerminatedStatements(content, true, func(statement []string, _ rune) error {
+		return visit(statement)
+	})
 }
 
 // visitConfigBlocksAsNginx is visitConfigStatementsAsNginx that also passes
@@ -667,41 +749,94 @@ func visitStatements(lexer *nginxConfigLexer, visit func([]string) error) error 
 // statement is the last of a block, or 0 at the end of the content. The body
 // of a *_by_lua_block is skipped with its closing brace.
 func visitConfigBlocksAsNginx(content []byte, visit func(statement []string, terminator rune) error) error {
-	return visitTerminatedStatements(&nginxConfigLexer{content: content, tokenStart: true, nginxEscapes: true}, visit)
+	return visitTerminatedStatements(content, true, visit)
 }
 
-func visitTerminatedStatements(lexer *nginxConfigLexer, visit func([]string, rune) error) error {
+func visitTerminatedStatements(content []byte, nginxEscapes bool, visit func([]string, rune) error) error {
+	return visitStatementsWithSource(content, nginxEscapes, func(statement []string, terminator rune, _ statementSource) error {
+		return visit(statement, terminator)
+	})
+}
+
+// statementSource is what a walk knows about a statement besides the words
+// it judges it by.
+type statementSource struct {
+	// values are the words as nginx reads them, with nginx's own escape
+	// handling, whichever handling the walk judges them by.
+	values []string
+	// lua is set for a *_by_lua_block, and luaCode is its code, which may
+	// be empty.
+	lua     bool
+	luaCode string
+}
+
+// visitStatementsWithSource is visitTerminatedStatements that also passes
+// what statementSource holds about each statement.
+func visitStatementsWithSource(content []byte, nginxEscapes bool, visit func(statement []string, terminator rune, source statementSource) error) error {
+	lex := lexer.New(string(content), lexer.Options{SkipComments: true, AllowUnterminated: true})
 	statement := make([]string, 0, 4)
+	values := make([]string, 0, 4)
+	// held is a token read ahead after a brace that turned out not to open
+	// Lua code; it is handled next.
+	var held *lexer.Token
 
 	for {
-		token, ok := lexer.nextToken()
-		if !ok {
-			return visit(statement, 0)
+		var tok lexer.Token
+		if held != nil {
+			tok, held = *held, nil
+		} else {
+			tok, _ = lex.Next()
 		}
-
-		if token.kind == nginxConfigTokenWord {
-			statement = append(statement, token.value)
-			continue
-		}
-
-		switch token.symbol {
-		case ';', '{':
-			if err := visit(statement, token.symbol); err != nil {
+		switch tok.Kind {
+		case lexer.EOF:
+			return visit(statement, 0, statementSource{values: values})
+		case lexer.Word:
+			if nginxEscapes {
+				statement = append(statement, tok.Value)
+			} else {
+				statement = append(statement, tok.StrictValue())
+			}
+			values = append(values, tok.Value)
+		case lexer.Semicolon:
+			if err := visit(statement, ';', statementSource{values: values}); err != nil {
 				return err
 			}
-			opensLuaBlock := token.symbol == '{' && isLuaBlockDirective(statement)
 			statement = statement[:0]
-			if opensLuaBlock {
-				lexer.skipLuaBlock()
+			values = values[:0]
+		case lexer.BlockStart:
+			// The lexer returns the body of a *_by_lua_block as one LuaCode
+			// token right after the brace. It is read here so the statement
+			// is visited with its code, and the closing '}' after it is
+			// consumed without calling visit so block-stack walkers never pop
+			// the enclosing block.
+			source := statementSource{values: values}
+			if isLuaBlockDirective(statement) {
+				next, _ := lex.Next()
+				if next.Kind == lexer.LuaCode {
+					source.lua, source.luaCode = true, next.Raw
+					_, _ = lex.Next()
+				} else {
+					held = &next
+				}
 			}
-		case '}':
+			if err := visit(statement, '{', source); err != nil {
+				return err
+			}
+			statement = statement[:0]
+			values = values[:0]
+		case lexer.LuaCode:
+			// Code the brace above did not announce. Consume its closing '}'
+			// without calling visit, as above.
+			_, _ = lex.Next()
+		case lexer.BlockEnd:
 			// nginx rejects a '}' that arrives while a statement is still
 			// open ("unexpected }"), so checking the pending words can only
 			// reject configs nginx refuses as well.
-			if err := visit(statement, token.symbol); err != nil {
+			if err := visit(statement, '}', statementSource{values: values}); err != nil {
 				return err
 			}
 			statement = statement[:0]
+			values = values[:0]
 		}
 	}
 }
@@ -768,7 +903,15 @@ func restrictedDirectiveFound(directive string, opts validateOptions) error {
 		*opts.found = append(*opts.found, RestrictedDirective{Directive: directive})
 	}
 
+	if opts.record != nil && opts.statement != nil {
+		opts.record.keys[opts.statement.key()] = struct{}{}
+	}
+
 	if opts.allowRestricted {
+		return nil
+	}
+
+	if opts.existing != nil && opts.statement != nil && opts.existing.has(opts.statement.key()) {
 		return nil
 	}
 
@@ -789,251 +932,10 @@ func restrictedWritePathFound(directive, name string, opts validateOptions) erro
 	return err
 }
 
-// isNginxConfigSpace reports the characters ngx_conf_read_token treats as
-// whitespace: space, tab, CR and LF. Other Unicode spaces such as U+00A0 are
-// ordinary token characters for nginx, so they must not end a token here.
-func isNginxConfigSpace(r rune) bool {
-	return r == ' ' || r == '\t' || r == '\r' || r == '\n'
-}
-
-func (lexer *nginxConfigLexer) nextToken() (nginxConfigToken, bool) {
-	for lexer.offset < len(lexer.content) {
-		r, size := utf8.DecodeRune(lexer.content[lexer.offset:])
-		if isNginxConfigSpace(r) {
-			lexer.offset += size
-			lexer.tokenStart = true
-			continue
-		}
-
-		// nginx only enters sharp_comment when '#' begins a token: at the
-		// start of the file, after whitespace, or after ';', '{' or '}'.
-		// Inside a token '#' is an ordinary character.
-		if r == '#' && lexer.tokenStart {
-			lexer.skipComment()
-			continue
-		}
-
-		// ';' and '{' end a statement wherever they appear outside quotes.
-		// '}' only reaches this point at a token start, since nginx treats a
-		// '}' inside a token as an ordinary character.
-		if r == ';' || r == '{' || r == '}' {
-			lexer.offset += size
-			lexer.tokenStart = true
-			return nginxConfigToken{kind: nginxConfigTokenSymbol, symbol: r}, true
-		}
-
-		// A quote opens a quoted token only at a token start; elsewhere it
-		// is an ordinary character. Right after a closing quote nginx
-		// requires whitespace, ';', '{' or ')' and rejects anything else
-		// ("unexpected ..."). Reading what follows as an unquoted token, in
-		// which '#' is literal, therefore only differs on configs nginx
-		// refuses, and never turns it into a comment that hides statements.
-		atTokenStart := lexer.tokenStart
-		lexer.tokenStart = false
-		if atTokenStart && (r == '"' || r == '\'') {
-			return lexer.readQuotedToken(r, size), true
-		}
-
-		return lexer.readUnquotedToken(), true
-	}
-
-	return nginxConfigToken{}, false
-}
-
 // isLuaBlockDirective reports a statement that opens an ngx_lua code block,
 // such as content_by_lua_block or set_by_lua_block $var.
 func isLuaBlockDirective(statement []string) bool {
-	return len(statement) > 0 && strings.HasSuffix(strings.ToLower(statement[0]), "_by_lua_block")
-}
-
-// skipLuaBlock consumes a *_by_lua_block body up to its closing '}'. ngx_lua
-// reads these bodies with its own Lua lexer (ngx_http_lua_conf_lua_block_parse),
-// not ngx_conf_read_token: quoted strings, long brackets and "--" comments are
-// opaque and only unquoted braces nest. On stock nginx the directive is unknown,
-// so nginx -t fails before anything in the body runs. Tokenizing the body with
-// nginx rules would misread ordinary Lua such as `ngx.say("a ", x)` or a table
-// field named js_enabled; skipping it the way ngx_lua does keeps the block
-// boundary where OpenResty puts it.
-func (lexer *nginxConfigLexer) skipLuaBlock() {
-	content := lexer.content
-	depth := 0
-	for lexer.offset < len(content) {
-		c := content[lexer.offset]
-		switch {
-		case c == '-' && lexer.offset+1 < len(content) && content[lexer.offset+1] == '-':
-			lexer.offset += 2
-			if level, ok := luaLongBracketLevel(content, lexer.offset); ok {
-				lexer.skipLuaLongBracket(level)
-				continue
-			}
-			for lexer.offset < len(content) && content[lexer.offset] != '\n' {
-				lexer.offset++
-			}
-		case c == '"' || c == '\'':
-			lexer.offset++
-			for lexer.offset < len(content) && content[lexer.offset] != c && content[lexer.offset] != '\n' {
-				if content[lexer.offset] == '\\' {
-					lexer.offset++
-				}
-				lexer.offset++
-			}
-			lexer.offset++
-		case c == '[':
-			if level, ok := luaLongBracketLevel(content, lexer.offset); ok {
-				lexer.skipLuaLongBracket(level)
-				continue
-			}
-			lexer.offset++
-		case c == '{':
-			depth++
-			lexer.offset++
-		case c == '}':
-			lexer.offset++
-			if depth == 0 {
-				lexer.tokenStart = true
-				return
-			}
-			depth--
-		default:
-			lexer.offset++
-		}
-	}
-	lexer.tokenStart = true
-}
-
-// luaLongBracketLevel reports whether a Lua long bracket ("[[", "[=[", ...)
-// opens at offset, and its level.
-func luaLongBracketLevel(content []byte, offset int) (int, bool) {
-	if offset >= len(content) || content[offset] != '[' {
-		return 0, false
-	}
-	level := 0
-	for i := offset + 1; i < len(content); i++ {
-		switch content[i] {
-		case '=':
-			level++
-		case '[':
-			return level, true
-		default:
-			return 0, false
-		}
-	}
-	return 0, false
-}
-
-// skipLuaLongBracket consumes a long bracket of the given level, opening
-// bracket included, up to its matching close.
-func (lexer *nginxConfigLexer) skipLuaLongBracket(level int) {
-	closing := "]" + strings.Repeat("=", level) + "]"
-	lexer.offset += level + 2
-	end := bytes.Index(lexer.content[lexer.offset:], []byte(closing))
-	if end < 0 {
-		lexer.offset = len(lexer.content)
-		return
-	}
-	lexer.offset += end + len(closing)
-}
-
-// skipComment drops a comment up to the line feed. nginx clears
-// sharp_comment only on LF, so a bare CR does not end a comment.
-func (lexer *nginxConfigLexer) skipComment() {
-	for lexer.offset < len(lexer.content) {
-		r, size := utf8.DecodeRune(lexer.content[lexer.offset:])
-		lexer.offset += size
-		if r == '\n' {
-			lexer.tokenStart = true
-			return
-		}
-	}
-}
-
-func (lexer *nginxConfigLexer) readQuotedToken(quote rune, quoteSize int) nginxConfigToken {
-	var builder strings.Builder
-	lexer.offset += quoteSize
-
-	for lexer.offset < len(lexer.content) {
-		r, size := utf8.DecodeRune(lexer.content[lexer.offset:])
-		lexer.offset += size
-
-		if r == quote {
-			break
-		}
-
-		if r == '\\' && lexer.offset < len(lexer.content) {
-			lexer.writeEscape(&builder)
-			continue
-		}
-
-		builder.WriteRune(r)
-	}
-
-	return nginxConfigToken{kind: nginxConfigTokenWord, value: builder.String()}
-}
-
-// writeEscape writes the character after a backslash, which the lexer has
-// consumed. By default the backslash is dropped. With nginxEscapes it follows
-// the copy loop of ngx_conf_read_token: a backslash before a quote or a
-// backslash is dropped, \t, \r and \n become the control characters, and any
-// other backslash stays in the word.
-func (lexer *nginxConfigLexer) writeEscape(builder *strings.Builder) {
-	escaped, escapedSize := utf8.DecodeRune(lexer.content[lexer.offset:])
-	lexer.offset += escapedSize
-	if lexer.nginxEscapes {
-		switch escaped {
-		case '"', '\'', '\\':
-		case 't':
-			escaped = '\t'
-		case 'r':
-			escaped = '\r'
-		case 'n':
-			escaped = '\n'
-		default:
-			builder.WriteByte('\\')
-		}
-	}
-	builder.WriteRune(escaped)
-}
-
-// readUnquotedToken reads a token up to the characters that end one in
-// ngx_conf_read_token: whitespace, ';' and '{'. '#', '}' and quotes are
-// ordinary characters inside a token, and a backslash keeps the next
-// character in it. A '{' right after '$' also stays in the token: nginx sets
-// its variable flag on '$' and skips '{' while the flag is set, which keeps
-// "${name}" intact.
-//
-// By default an escape drops the backslash before every character, while
-// nginx keeps it unless a quote, a backslash, t, r or n follows. That only
-// makes the words the denylist compares stricter; token boundaries are the
-// same. Include paths use nginxEscapes to get nginx's exact value.
-func (lexer *nginxConfigLexer) readUnquotedToken() nginxConfigToken {
-	var builder strings.Builder
-	variable := false
-
-	for lexer.offset < len(lexer.content) {
-		r, size := utf8.DecodeRune(lexer.content[lexer.offset:])
-
-		// The flag stays set across consecutive '{', as in nginx.
-		if r == '{' && variable {
-			lexer.offset += size
-			builder.WriteRune(r)
-			continue
-		}
-		variable = r == '$'
-
-		if isNginxConfigSpace(r) || r == ';' || r == '{' {
-			break
-		}
-
-		lexer.offset += size
-		if r == '\\' && lexer.offset < len(lexer.content) {
-			lexer.writeEscape(&builder)
-			continue
-		}
-
-		builder.WriteRune(r)
-	}
-
-	return nginxConfigToken{kind: nginxConfigTokenWord, value: builder.String()}
+	return len(statement) > 0 && lexer.IsLuaBlockDirective(statement[0])
 }
 
 // isBlockedConfigDirective implements a defense-in-depth denylist for

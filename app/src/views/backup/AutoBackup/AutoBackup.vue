@@ -4,8 +4,12 @@ import type { AutoBackup } from '@/api/backup'
 import { datetimeRender, StdCurd } from '@uozi-admin/curd'
 import { FormItem, Input, Tag } from 'antdv-next'
 import { autoBackup, runAutoBackup } from '@/api/backup'
+import { useReadOnly } from '@/composables/useReadOnly'
+import { translatePluginText } from '@/plugin/text'
 import { CronEditor, StorageConfigEditor, StoredBackups } from './components'
 import { isPluginStorageType, loadPluginBackends, pluginBackends, storageTypeLabel } from './pluginStorage'
+
+const { isReadOnly, curdProps } = useReadOnly()
 
 const { message } = useGlobalApp()
 const curd = useTemplateRef('curd')
@@ -32,7 +36,10 @@ const storageTypeSearchOptions = computed(() => [
     label: $gettext('S3'),
     value: 's3',
   },
-  ...pluginBackends.value.map(backend => ({ label: backend.name, value: backend.type })),
+  ...pluginBackends.value.map(backend => ({
+    label: translatePluginText(backend.name),
+    value: backend.type,
+  })),
 ])
 
 function getErrorMessage(error: unknown) {
@@ -396,6 +403,7 @@ const columns: StdTableColumn[] = [
 
 <template>
   <StdCurd
+    v-bind="curdProps"
     ref="curd"
     :title="$gettext('Auto Backup')"
     :columns="columns"
@@ -404,6 +412,7 @@ const columns: StdTableColumn[] = [
   >
     <template #beforeActions="{ record }">
       <AButton
+        v-if="!isReadOnly"
         type="link"
         size="small"
         :loading="runningStates[record.id] || false"
@@ -412,7 +421,7 @@ const columns: StdTableColumn[] = [
         {{ $gettext('Backup Now') }}
       </AButton>
       <AButton
-        v-if="isPluginStorageType(record.storage_type)"
+        v-if="!isReadOnly && isPluginStorageType(record.storage_type)"
         type="link"
         size="small"
         @click="showStoredBackups(record as AutoBackup)"

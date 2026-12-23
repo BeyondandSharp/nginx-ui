@@ -29,7 +29,8 @@ export const zhTWConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
             { text: '使用 Homebrew 安裝', link: '/zh_TW/guide/install-homebrew' },
             { text: '使用 Winget 安裝', link: '/zh_TW/guide/install-winget' },
             { text: '安裝指令碼', link: '/zh_TW/guide/install-script-linux' },
-            { text: '升級到 v3', link: '/zh_TW/guide/upgrade-v3' }
+            { text: '升級到 v3', link: '/zh_TW/guide/upgrade-v3' },
+            { text: '憑證遷移指南', link: '/zh_TW/guide/cert-migration' }
           ]
         },
         {
@@ -66,7 +67,9 @@ export const zhTWConfig: LocaleSpecificConfig<DefaultTheme.Config> = {
           text: '自動化',
           collapsed: false,
           items: [
+            { text: '上游群組', link: '/zh_TW/guide/upstreams' },
             { text: 'Ingress API', link: '/zh_TW/guide/ingress' },
+            { text: '保護網站', link: '/zh_TW/guide/protect-sites' },
           ]
         },
         {

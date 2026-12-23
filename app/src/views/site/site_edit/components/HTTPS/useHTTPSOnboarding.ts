@@ -5,7 +5,7 @@ import type { HTTPSOnboardingEvent, HTTPSOnboardingState } from './httpsOnboardi
 import type { HTTPSCheck, HTTPSCheckRequest, HTTPSDoneErrorEvent, HTTPSMessageArgs, HTTPSRequest } from '@/api/https'
 import https, { httpsWebSocketPath } from '@/api/https'
 import use2FAModal from '@/components/TwoFA/use2FAModal'
-import { useWebSocket } from '@/lib/websocket'
+import { openSecureWebSocket } from '@/lib/websocket'
 import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import { isStandaloneAgent } from '@/views/site/siteCapabilities'
 import { issueFailureDetail } from '../Cert/issueFailure'
@@ -126,10 +126,7 @@ export function useHTTPSOnboarding(configName: MaybeRefOrGetter<string>) {
       onboardingRequest = { ...runRequest, certificate_id: certificateId }
     }
 
-    const { ws } = useWebSocket(httpsWebSocketPath(toValue(configName)), false, undefined, {
-      'X-Secure-Session-ID': secureSessionId,
-    })
-    const current = ws.value
+    const current = await openSocket(id, httpsWebSocketPath(toValue(configName)), secureSessionId)
     if (!current) {
       dispatch(id, { type: 'socket_closed' })
       return
@@ -151,27 +148,40 @@ export function useHTTPSOnboarding(configName: MaybeRefOrGetter<string>) {
     current.onclose = () => dispatch(id, { type: 'socket_closed' })
   }
 
+  // Resolves with undefined when the connection was not authorized or the run
+  // has been replaced meanwhile.
+  async function openSocket(id: number, url: string, secureSessionId: string, skipNodeProxy = false) {
+    try {
+      const { ws, close } = await openSecureWebSocket(url, secureSessionId, undefined, undefined, skipNodeProxy)
+      if (id === runId)
+        return ws.value
+      close()
+    }
+    catch {
+      // The request reports its failure itself.
+    }
+  }
+
   // Issues the certificate on the main node, which sends it to the node, and
   // resolves with the certificate id the onboarding endpoint can load, or 0
   // after a failure.
-  function issueOnMainNode(id: number, delegated: HTTPSDelegatedIssue, secureSessionId: string, request: HTTPSRequest) {
+  async function issueOnMainNode(id: number, delegated: HTTPSDelegatedIssue, secureSessionId: string, request: HTTPSRequest) {
     const domains = lastRequest.value?.domains ?? []
     const key = JSON.stringify({ ...delegated, domains })
     dispatch(id, { type: 'step', step: 'delegate', status: 'running' })
     if (delegatedIssued?.key === key) {
       dispatch(id, { type: 'step', step: 'delegate', status: 'success' })
-      return Promise.resolve(delegatedIssued.certificateId)
+      return delegatedIssued.certificateId
     }
 
+    const current = await openSocket(
+      id,
+      `/api/nodes/${delegated.nodeId}/domain/${encodeURIComponent(toValue(configName))}/cert`,
+      secureSessionId,
+      true,
+    )
+
     return new Promise<number>(resolve => {
-      const { ws } = useWebSocket(
-        `/api/nodes/${delegated.nodeId}/domain/${encodeURIComponent(toValue(configName))}/cert`,
-        false,
-        undefined,
-        { 'X-Secure-Session-ID': secureSessionId },
-        true,
-      )
-      const current = ws.value
       let settled = false
       function settle(certificateId: number, failure?: HTTPSDoneErrorEvent) {
         if (settled)

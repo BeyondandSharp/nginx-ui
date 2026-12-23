@@ -4,9 +4,11 @@ import type { AnalyticNode } from '@/api/node'
 import { StdCurd } from '@uozi-admin/curd'
 import nodeApi from '@/api/node'
 import FooterToolBar from '@/components/FooterToolbar'
+import { useReadOnly } from '@/composables/useReadOnly'
 import envColumns from './nodeColumns'
 import SyncConfigs from './SyncConfigs.vue'
 
+const { isReadOnly, curdProps } = useReadOnly()
 const { message } = useGlobalApp()
 const curd = useTemplateRef('curd')
 const loadingFromSettings = ref(false)
@@ -128,6 +130,7 @@ function restartNginx() {
 <template>
   <div class="nodes-panel mt-4">
     <StdCurd
+      v-bind="curdProps"
       ref="curd"
       v-model:selected-row-keys="selectedNodeIds"
       v-model:selected-rows="selectedNodes"
@@ -148,7 +151,7 @@ function restartNginx() {
       disable-export
     >
       <template #beforeAdd>
-        <AButton size="small" type="link" :loading="loadingFromSettings" @click="loadFromSettings">
+        <AButton v-if="!isReadOnly" size="small" type="link" :loading="loadingFromSettings" @click="loadFromSettings">
           {{ $gettext('Load from settings') }}
         </AButton>
       </template>
@@ -175,7 +178,7 @@ function restartNginx() {
 
     <SyncConfigs ref="refSyncConfigs" />
 
-    <FooterToolBar>
+    <FooterToolBar v-if="!isReadOnly">
       <ASpace wrap>
         <ATooltip
           v-if="selectedNodeIds.length === 0"

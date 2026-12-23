@@ -39,6 +39,10 @@ const maxServiceTokenRedactionBodySize = 16 << 20
 // the route. Locally the answer to an api:write token's create or modify is
 // the whole stored record, these fields included; relayed it comes without
 // them, which is stricter.
+//
+// The ACME user handlers answer the EAB credentials as the redaction
+// placeholder to every caller, the node principal included. Their entries
+// stay for a child running an earlier version, which answers them in full.
 var serviceTokenRedactedResponseFields = map[string][]string{
 	"/api/acme_users":               {"eab_key_id", "eab_hmac_key"},
 	"/api/acme_users/:id":           {"eab_key_id", "eab_hmac_key"},
@@ -59,12 +63,13 @@ var serviceTokenRedactedResponseFields = map[string][]string{
 // serviceTokenRedactedResponseFields the keys stay and the values are replaced
 // with the shared placeholder, mirroring the local handler, so a client that
 // saves the record back sends the placeholder the child knows to keep. The
-// form values of a plugin probe kind (a site's probe_config) are hidden from
+// form values of a plugin probe kind (the probe_config of a site or an upstream server) are hidden from
 // api:write tokens too, because the plugin defines that form and any of its
 // values may be a credential.
 var serviceTokenProxyRedactions = map[string]proxyJSONRedactor{
 	"/api/site_navigation":                  redactJSONListItems(redactJSONValues("probe_config")),
 	"/api/site_navigation/health_check/:id": redactJSONValues("probe_config"),
+	"/api/upstream/socket/:socket":          redactJSONValues("probe_config"),
 }
 
 type proxyLogFunc func(message string, keysAndValues ...any)
@@ -131,7 +136,7 @@ func Proxy() gin.HandlerFunc {
 			return
 		}
 
-		proxy.Transport = nodeauth.NewTransport(node, customTransport)
+		proxy.Transport = NewCookieFilterTransport(nodeauth.NewTransport(node, customTransport), NoCookieAllowed)
 
 		route := c.FullPath()
 		isServiceToken := internalmcp.IsServiceTokenRequest(c)
@@ -200,6 +205,9 @@ func configureProxyResponse(
 		upstreamStatus := normalizeProxyResponse(resp)
 		childWithheldSecretFiles := takeSecretFilesWithheld(resp)
 		if hidesStoredSecrets {
+			if !childWithheldSecretFiles && refusesUnconfirmedSnippet(route, resp.Request, upstreamStatus) {
+				return refuseProxyResponse(resp, route, ErrProxyNodeCannotWithholdSecretFiles)
+			}
 			relayChildSecretFileRefusal(resp, route, upstreamStatus, childWithheldSecretFiles)
 		}
 		if upstreamStatus >= http.StatusOK && upstreamStatus < http.StatusMultipleChoices {
@@ -374,8 +382,13 @@ func redactResponseFields(payload map[string]any, fields []string) {
 // redactReadOnlyServiceTokenProxyResponse applies the read-only rule to a
 // child node's response. A refused read replaces the response with the same
 // cosy error the local handler returns. On a route the child classifies
-// itself, a child that did not confirm doing so gets the stricter redaction.
+// itself, a child that did not confirm doing so gets the stricter redaction,
+// and its searched list is refused.
 func redactReadOnlyServiceTokenProxyResponse(response *http.Response, route string, childWithheldSecretFiles bool) error {
+	if _, searchesContent := readOnlyServiceTokenSearchedLists[route]; searchesContent &&
+		!childWithheldSecretFiles && proxyRequestSearches(response.Request) {
+		return refuseProxyResponse(response, route, ErrProxyNodeCannotWithholdSecretFiles)
+	}
 	redact := readOnlyServiceTokenProxyRedactions[route]
 	if unconfirmed, classifiedByChild := readOnlyServiceTokenUnconfirmedProxyRedactions[route]; classifiedByChild && !childWithheldSecretFiles {
 		redact = unconfirmed
@@ -400,15 +413,24 @@ func rewriteProxyJSONResponse(response *http.Response, route string, redact prox
 		if !errors.As(err, &refusal) {
 			return fmt.Errorf("redact service token response for %s: %w", route, err)
 		}
-		// A 403 is allowed here although proxy refusals avoid it: this runs
-		// only for a service token, never for the web UI's login token, so it
-		// cannot sign the web UI out.
-		response.StatusCode = http.StatusForbidden
-		response.Status = strconv.Itoa(http.StatusForbidden) + " " + http.StatusText(http.StatusForbidden)
-		response.Header.Set("Content-Type", "application/json; charset=utf-8")
-		return writeProxyJSONResponse(response, route, refusal)
+		return refuseProxyResponse(response, route, refusal)
 	}
 	return writeProxyJSONResponse(response, route, payload)
+}
+
+// refuseProxyResponse replaces a child's answer with the cosy error the local
+// handler returns. A 403 is allowed here although proxy refusals avoid it:
+// this runs only for a service token or a read-only user, and the web UI does
+// not sign out on a 403 with the scope of a cosy error.
+func refuseProxyResponse(response *http.Response, route string, refusal error) error {
+	if response.Body != nil {
+		_ = response.Body.Close()
+	}
+	response.StatusCode = http.StatusForbidden
+	response.Status = strconv.Itoa(http.StatusForbidden) + " " + http.StatusText(http.StatusForbidden)
+	response.Header.Set("Content-Type", "application/json; charset=utf-8")
+	response.Header.Del("Content-Encoding")
+	return writeProxyJSONResponse(response, route, refusal)
 }
 
 func normalizeProxyResponse(resp *http.Response) int {

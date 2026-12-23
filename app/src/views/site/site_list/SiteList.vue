@@ -8,6 +8,7 @@ import { BatchAccessModal } from '@/components/AccessControl'
 import FooterToolBar from '@/components/FooterToolbar'
 import InspectConfig from '@/components/InspectConfig'
 import NamespaceTabs from '@/components/NamespaceTabs'
+import { useReadOnly } from '@/composables/useReadOnly'
 import { ConfigStatus } from '@/constants'
 import { useNodeCapabilitiesStore } from '@/pinia/moudule/nodeCapabilities'
 import MaintenanceConfigModal from '@/views/site/components/MaintenanceConfigModal.vue'
@@ -22,6 +23,8 @@ import {
   supportsSiteLogs,
   supportsSiteMaintenance,
 } from '@/views/site/siteCapabilities'
+
+const { isReadOnly } = useReadOnly()
 
 const route = useRoute()
 const router = useRouter()
@@ -287,6 +290,7 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
     >
       <template #beforeListActions>
         <AButton
+          v-if="!isReadOnly"
           type="link"
           size="small"
           @click="router.push({
@@ -302,7 +306,7 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
       </template>
       <template #afterActions="{ record }">
         <AButton
-          v-if="canUseLogIndex && isIndexingEnabled"
+          v-if="canUseLogIndex && !isReadOnly && isIndexingEnabled"
           type="link"
           size="small"
           @click="handleClickAnalytics(record.name)"
@@ -311,6 +315,7 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
         </AButton>
         <SiteLogActions v-if="canUseSiteLogs" :site="record" />
         <AButton
+          v-if="!isReadOnly"
           type="link"
           size="small"
           @click="handle_click_duplicate(record.name)"
@@ -318,6 +323,7 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
           {{ $gettext('Duplicate') }}
         </AButton>
         <APopconfirm
+          v-if="!isReadOnly"
           :cancel-text="$gettext('No')"
           :ok-text="$gettext('OK')"
           :title="$gettext('Are you sure you want to delete?')"
@@ -351,7 +357,7 @@ function onMaintenanceConfirm(payload: MaintenancePayload) {
       @confirm="onMaintenanceConfirm"
     />
 
-    <FooterToolBar v-if="selectedSiteNames.length > 0">
+    <FooterToolBar v-if="!isReadOnly && selectedSiteNames.length > 0">
       <template #extra>
         <!-- The toolbar is one 56px line, so the force switch sits beside the
              count rather than under it. -->
