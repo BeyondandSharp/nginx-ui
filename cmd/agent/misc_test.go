@@ -48,38 +48,6 @@ func TestIsWindowsRestoreRoot(t *testing.T) {
 	}
 }
 
-func TestIsWindowsAbsPath(t *testing.T) {
-	valid := []string{
-		`C:\`,
-		`C:\nginx\conf`,
-		`c:/nginx/conf`,
-		`\\server\share`,
-		`\\?\C:\nginx`,
-		`\\.\pipe\nginx`,
-		`//server/share`,
-	}
-	for _, path := range valid {
-		if !isWindowsAbsPath(path) {
-			t.Fatalf("expected %q to be absolute", path)
-		}
-	}
-	invalid := []string{
-		"",
-		"nginx",
-		"conf/nginx.conf",
-		`logs\access.log`,
-		`C:`,
-		`C:logs`,
-		`\nginx`,
-		`/nginx`,
-	}
-	for _, path := range invalid {
-		if isWindowsAbsPath(path) {
-			t.Fatalf("expected %q not to be absolute", path)
-		}
-	}
-}
-
 func TestIsWindowsNamedPipePath(t *testing.T) {
 	valid := []string{
 		`\\.\pipe\nginx`,

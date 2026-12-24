@@ -27,12 +27,6 @@ func probeSockets(ctx context.Context, sockets []string) map[string]*probe.Statu
 	return probe.PlainContext(ctx, sockets)
 }
 
-// resolveNginxPath resolves a path reported by `nginx -V`. Unix builds report
-// absolute paths, so the path is used as is.
-func resolveNginxPath(_, reportedPath string) string {
-	return reportedPath
-}
-
 // pathTextContains reports whether nginx configuration text contains fragment.
 // Unix paths are case-sensitive.
 func pathTextContains(content, fragment string) bool {

@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -119,17 +118,6 @@ func probeWindowsPipe(ctx context.Context, name string) bool {
 	case <-ctx.Done():
 		return false
 	}
-}
-
-// resolveNginxPath resolves a path reported by `nginx -V` against the nginx
-// executable directory. The official Windows build reports relative configure
-// paths such as conf/nginx.conf and logs/access.log, and nginx resolves them
-// from the directory that holds nginx.exe.
-func resolveNginxPath(exeDir, reportedPath string) string {
-	if reportedPath == "" || exeDir == "" || isWindowsAbsPath(reportedPath) {
-		return reportedPath
-	}
-	return filepath.Join(exeDir, reportedPath)
 }
 
 // pathTextContains reports whether nginx configuration text contains fragment.

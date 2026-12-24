@@ -55,19 +55,6 @@ func isWindowsUNCRoot(rest string) bool {
 	return share != "" && remainder == ""
 }
 
-// isWindowsAbsPath reports whether path is absolute in Windows syntax: a drive
-// root such as `C:\` or `C:/`, a UNC path or an extended-length or device path
-// starting with `\\` (or `//`). A drive-relative path such as `C:logs` is not
-// absolute.
-func isWindowsAbsPath(path string) bool {
-	if len(path) >= 2 && (path[0] == '\\' || path[0] == '/') &&
-		(path[1] == '\\' || path[1] == '/') {
-		return true
-	}
-	return len(path) >= 3 && isASCIILetter(path[0]) && path[1] == ':' &&
-		(path[2] == '\\' || path[2] == '/')
-}
-
 // isWindowsNamedPipePath reports whether path names a Windows named pipe:
 // `\\.\pipe\<name>` on this machine or `\\<server>\pipe\<name>` on another.
 func isWindowsNamedPipePath(path string) bool {
