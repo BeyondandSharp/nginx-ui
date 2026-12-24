@@ -239,10 +239,6 @@ func isDriveLetter(b byte) bool {
 	return b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z'
 }
 
-func isWindowsPathSeparator(b byte) bool {
-	return b == '\\' || b == '/'
-}
-
 // logPathAllowed reports whether the agent may serve the given log file.
 //
 // The path must be absolute, free of traversal segments and inside one of the
