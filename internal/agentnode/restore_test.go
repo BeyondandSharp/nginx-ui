@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -209,4 +210,268 @@ func TestClientRestoreNginxTimeoutIsUnknownOutcome(t *testing.T) {
 
 	_, err := ClientFor(node).RestoreNginx(context.Background(), zipPath, []string{"conf.d/nginx-ui.conf"})
 	requireAgentError(t, err, http.StatusGatewayTimeout, "outcome is unknown")
+}
+
+// restoreTestZipEntry is one entry of a test nginx archive.
+type restoreTestZipEntry struct {
+	Name     string
+	Content  string
+	Mode     os.FileMode
+	Modified time.Time
+}
+
+// writeRestoreTestZip writes a test nginx archive and returns its path and
+// exact bytes.
+func writeRestoreTestZip(t *testing.T, entries []restoreTestZipEntry) (string, []byte) {
+	t.Helper()
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	for _, entry := range entries {
+		header := &zip.FileHeader{
+			Name:   entry.Name,
+			Method: zip.Deflate,
+		}
+		header.SetMode(entry.Mode)
+		header.Modified = entry.Modified
+		part, err := writer.CreateHeader(header)
+		require.NoError(t, err)
+		_, err = part.Write([]byte(entry.Content))
+		require.NoError(t, err)
+	}
+	require.NoError(t, writer.Close())
+	path := filepath.Join(t.TempDir(), "nginx.zip")
+	require.NoError(t, os.WriteFile(path, buffer.Bytes(), 0o600))
+	return path, buffer.Bytes()
+}
+
+// restoreTestZipFile is one decoded entry of a restored nginx archive.
+type restoreTestZipFile struct {
+	Content  string
+	Mode     os.FileMode
+	Modified time.Time
+}
+
+// readRestoreTestZip decodes every entry of an archive.
+func readRestoreTestZip(t *testing.T, data []byte) map[string]restoreTestZipFile {
+	t.Helper()
+	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	require.NoError(t, err)
+	files := make(map[string]restoreTestZipFile, len(reader.File))
+	for _, file := range reader.File {
+		opened, err := file.Open()
+		require.NoError(t, err)
+		content, err := io.ReadAll(opened)
+		require.NoError(t, err)
+		require.NoError(t, opened.Close())
+		files[file.Name] = restoreTestZipFile{
+			Content:  string(content),
+			Mode:     file.Mode(),
+			Modified: file.Modified,
+		}
+	}
+	return files
+}
+
+// restoreEnabledLinkTestEntries builds an archive with enabled links in both
+// the extensionless and the .conf forms, including a collision between them.
+func restoreEnabledLinkTestEntries(timestamp time.Time) []restoreTestZipEntry {
+	const (
+		fileMode = os.FileMode(0o644)
+		linkMode = os.ModeSymlink | 0o777
+		dirMode  = os.ModeDir | 0o755
+	)
+	return []restoreTestZipEntry{
+		{Name: "nginx.conf", Content: "events {}\nhttp {}\n", Mode: fileMode, Modified: timestamp},
+		{Name: "sites-available/app", Content: "server {\n    listen 80;\n}\n", Mode: fileMode, Modified: timestamp},
+		{Name: "sites-enabled/", Mode: dirMode, Modified: timestamp},
+		{Name: "sites-enabled/app", Content: "../sites-available/app", Mode: linkMode, Modified: timestamp},
+		{Name: "sites-enabled/old_nginx_ui_maintenance", Content: "../sites-available/old", Mode: linkMode, Modified: timestamp},
+		{Name: "sites-enabled/both", Content: "../sites-available/both-legacy", Mode: linkMode, Modified: timestamp},
+		{Name: "sites-enabled/both.conf", Content: "../sites-available/both", Mode: linkMode, Modified: timestamp},
+		{Name: "sites-enabled/keep.conf", Content: "../sites-available/keep", Mode: linkMode, Modified: timestamp},
+		{Name: "streams-enabled/tcp", Content: "../streams-available/tcp", Mode: linkMode, Modified: timestamp},
+		{Name: "sites-enabled/nested/keep", Content: "server {}\n", Mode: fileMode, Modified: timestamp},
+		{Name: "conf.d/extra", Content: "# extra\n", Mode: fileMode, Modified: timestamp},
+	}
+}
+
+// restoreTestAgentRequest is the captured body of one restore request.
+type restoreTestAgentRequest struct {
+	NginxZip string   `json:"nginx_zip"`
+	Apply    string   `json:"apply"`
+	Exclude  []string `json:"exclude"`
+}
+
+// restoreTestAgent is a fake agent that answers GET /api/node and
+// POST /api/agent/restore.
+type restoreTestAgent struct {
+	mu              sync.Mutex
+	server          *httptest.Server
+	nodeOS          string
+	nodeFactsStatus int
+	nodeFactsCalls  int
+	request         *restoreTestAgentRequest
+}
+
+func newRestoreTestAgent(t *testing.T, goos string) *restoreTestAgent {
+	t.Helper()
+	agent := &restoreTestAgent{nodeOS: goos}
+	agent.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/node" && r.Method == http.MethodGet:
+			agent.mu.Lock()
+			agent.nodeFactsCalls++
+			status := agent.nodeFactsStatus
+			reportedOS := agent.nodeOS
+			agent.mu.Unlock()
+			if status != 0 {
+				writeSiteTestJSON(w, status, map[string]any{"message": "node facts unavailable"})
+				return
+			}
+			writeSiteTestJSON(w, http.StatusOK, map[string]any{
+				"node_runtime_info": map[string]any{"os": reportedOS},
+				"agent_mode":        true,
+				"agent_protocol":    2,
+			})
+		case r.URL.Path == restorePath && r.Method == http.MethodPost:
+			var request restoreTestAgentRequest
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				writeSiteTestJSON(w, http.StatusBadRequest, map[string]any{"message": "invalid body"})
+				return
+			}
+			agent.mu.Lock()
+			agent.request = &request
+			agent.mu.Unlock()
+			writeSiteTestJSON(w, http.StatusOK, map[string]any{
+				"restored": true,
+				"conf_dir": "/etc/nginx",
+				"excluded": []string{},
+			})
+		default:
+			writeSiteTestJSON(w, http.StatusNotFound, map[string]any{"message": "not found"})
+		}
+	}))
+	t.Cleanup(agent.server.Close)
+	return agent
+}
+
+func (a *restoreTestAgent) setNodeOS(goos string) {
+	a.mu.Lock()
+	a.nodeOS = goos
+	a.mu.Unlock()
+}
+
+func (a *restoreTestAgent) setNodeFactsStatus(status int) {
+	a.mu.Lock()
+	a.nodeFactsStatus = status
+	a.mu.Unlock()
+}
+
+func (a *restoreTestAgent) lastRequest(t *testing.T) restoreTestAgentRequest {
+	t.Helper()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	require.NotNil(t, a.request)
+	return *a.request
+}
+
+func (a *restoreTestAgent) nodeFactsRequestCount() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.nodeFactsCalls
+}
+
+func TestClientRestoreNginxRewritesArchiveForWindows(t *testing.T) {
+	withTestSettings(t)
+	database := newTestDB(t)
+	timestamp := time.Date(2026, time.January, 2, 3, 4, 6, 0, time.UTC)
+	input := restoreEnabledLinkTestEntries(timestamp)
+	zipPath, originalBytes := writeRestoreTestZip(t, input)
+	agent := newRestoreTestAgent(t, "windows")
+	node := newTestPairedAgentNode(t, database, "windows-agent", agent.server.URL)
+
+	_, err := ClientFor(node).RestoreNginx(context.Background(), zipPath, []string{"conf.d/nginx-ui.conf"})
+	require.NoError(t, err)
+	request := agent.lastRequest(t)
+	assert.Equal(t, "reload", request.Apply)
+	assert.Equal(t, []string{"conf.d/nginx-ui.conf"}, request.Exclude)
+	assert.Equal(t, 1, agent.nodeFactsRequestCount())
+
+	decoded, err := base64.StdEncoding.DecodeString(request.NginxZip)
+	require.NoError(t, err)
+	assert.NotEqual(t, originalBytes, decoded)
+	entries := readRestoreTestZip(t, decoded)
+	require.Len(t, entries, len(input)-1, "the extensionless collision entry must be dropped")
+
+	for _, dropped := range []string{"sites-enabled/app", "sites-enabled/old_nginx_ui_maintenance", "sites-enabled/both", "streams-enabled/tcp"} {
+		_, ok := entries[dropped]
+		assert.False(t, ok, "%s must not remain in the Windows archive", dropped)
+	}
+
+	expectedLinks := map[string]string{
+		"sites-enabled/app.conf":                      "../sites-available/app",
+		"sites-enabled/old_nginx_ui_maintenance.conf": "../sites-available/old",
+		"sites-enabled/both.conf":                     "../sites-available/both",
+		"sites-enabled/keep.conf":                     "../sites-available/keep",
+		"streams-enabled/tcp.conf":                    "../streams-available/tcp",
+	}
+	for name, target := range expectedLinks {
+		entry, ok := entries[name]
+		require.True(t, ok, "missing %s", name)
+		assert.Equal(t, target, entry.Content, "the symlink target of %s must stay intact", name)
+		assert.Equal(t, os.ModeSymlink|0o777, entry.Mode, "the mode of %s must be kept", name)
+		assert.True(t, entry.Modified.Equal(timestamp), "the timestamp of %s must be kept: %v", name, entry.Modified)
+	}
+
+	inputByName := make(map[string]restoreTestZipEntry, len(input))
+	for _, entry := range input {
+		inputByName[entry.Name] = entry
+	}
+	for _, name := range []string{"nginx.conf", "sites-available/app", "sites-enabled/", "sites-enabled/nested/keep", "conf.d/extra"} {
+		got, ok := entries[name]
+		require.True(t, ok, "missing unchanged entry %s", name)
+		want := inputByName[name]
+		assert.Equal(t, want.Content, got.Content, "content of %s", name)
+		assert.Equal(t, want.Mode, got.Mode, "mode of %s", name)
+		assert.True(t, got.Modified.Equal(want.Modified), "timestamp of %s: %v", name, got.Modified)
+	}
+}
+
+func TestClientRestoreNginxKeepsArchiveWithoutWindowsOS(t *testing.T) {
+	tests := []struct {
+		name      string
+		configure func(*restoreTestAgent)
+	}{
+		{
+			name:      "linux node",
+			configure: func(agent *restoreTestAgent) { agent.setNodeOS("linux") },
+		},
+		{
+			name:      "missing OS field",
+			configure: func(agent *restoreTestAgent) { agent.setNodeOS("") },
+		},
+		{
+			name:      "node facts unavailable",
+			configure: func(agent *restoreTestAgent) { agent.setNodeFactsStatus(http.StatusNotFound) },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			withTestSettings(t)
+			database := newTestDB(t)
+			timestamp := time.Date(2026, time.January, 2, 3, 4, 6, 0, time.UTC)
+			zipPath, zipBytes := writeRestoreTestZip(t, restoreEnabledLinkTestEntries(timestamp))
+			agent := newRestoreTestAgent(t, "")
+			tt.configure(agent)
+			node := newTestPairedAgentNode(t, database, "agent", agent.server.URL)
+
+			_, err := ClientFor(node).RestoreNginx(context.Background(), zipPath, []string{"conf.d/nginx-ui.conf"})
+			require.NoError(t, err)
+			request := agent.lastRequest(t)
+			decoded, err := base64.StdEncoding.DecodeString(request.NginxZip)
+			require.NoError(t, err)
+			assert.Equal(t, zipBytes, decoded, "the archive must be sent byte-for-byte")
+			assert.Equal(t, 1, agent.nodeFactsRequestCount())
+		})
+	}
 }

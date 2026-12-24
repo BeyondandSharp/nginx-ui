@@ -74,13 +74,15 @@ func TestWindowsSitePaths(t *testing.T) {
 
 		require.NoError(t, DisableSite(siteTestContext(), node, "app"))
 		request := agent.lastApplyRequest(t)
-		require.Len(t, request.Ops, 1)
+		require.Len(t, request.Ops, 2)
 		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/app.conf"}, request.Ops[0])
+		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/app"}, request.Ops[1])
 
 		require.NoError(t, DisableSite(siteTestContext(), node, "maint"))
 		request = agent.lastApplyRequest(t)
-		require.Len(t, request.Ops, 1)
+		require.Len(t, request.Ops, 2)
 		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/maint_nginx_ui_maintenance.conf"}, request.Ops[0])
+		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/maint_nginx_ui_maintenance"}, request.Ops[1])
 	})
 
 	t.Run("rename relinks with the .conf suffix", func(t *testing.T) {
@@ -98,10 +100,11 @@ func TestWindowsSitePaths(t *testing.T) {
 		require.NoError(t, RenameSite(siteTestContext(), node, "old", "new"))
 		request := agent.lastApplyRequest(t)
 		assert.Equal(t, "reload", request.Apply)
-		require.Len(t, request.Ops, 3)
+		require.Len(t, request.Ops, 4)
 		assert.Equal(t, FileOp{Op: "rename", From: "sites-available/old", To: "sites-available/new", IfMatch: siteTestSHA256(content)}, request.Ops[0])
 		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/old.conf"}, request.Ops[1])
-		assert.Equal(t, FileOp{Op: "symlink", Path: "sites-enabled/new.conf", Target: "../sites-available/new"}, request.Ops[2])
+		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/old"}, request.Ops[2])
+		assert.Equal(t, FileOp{Op: "symlink", Path: "sites-enabled/new.conf", Target: "../sites-available/new"}, request.Ops[3])
 	})
 
 	t.Run("batch enable and disable use .conf links", func(t *testing.T) {
@@ -119,17 +122,21 @@ func TestWindowsSitePaths(t *testing.T) {
 
 		require.NoError(t, SetSitesEnabled(siteTestContext(), node, []string{"one", "two", "three"}, true))
 		request := agent.lastApplyRequest(t)
-		require.Len(t, request.Ops, 3)
+		require.Len(t, request.Ops, 4)
 		assert.Equal(t, FileOp{Op: "symlink", Path: "sites-enabled/one.conf", Target: "../sites-available/one"}, request.Ops[0])
 		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/two_nginx_ui_maintenance.conf"}, request.Ops[1])
-		assert.Equal(t, FileOp{Op: "symlink", Path: "sites-enabled/two.conf", Target: "../sites-available/two"}, request.Ops[2])
+		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/two_nginx_ui_maintenance"}, request.Ops[2])
+		assert.Equal(t, FileOp{Op: "symlink", Path: "sites-enabled/two.conf", Target: "../sites-available/two"}, request.Ops[3])
 
 		require.NoError(t, SetSitesEnabled(siteTestContext(), node, []string{"one", "three", "two"}, false))
 		request = agent.lastApplyRequest(t)
-		require.Len(t, request.Ops, 3)
+		require.Len(t, request.Ops, 6)
 		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/one.conf"}, request.Ops[0])
-		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/three.conf"}, request.Ops[1])
-		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/two.conf"}, request.Ops[2])
+		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/one"}, request.Ops[1])
+		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/three.conf"}, request.Ops[2])
+		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/three"}, request.Ops[3])
+		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/two.conf"}, request.Ops[4])
+		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/two"}, request.Ops[5])
 
 		assert.Equal(t, 1, agent.nodeFactsRequestCount(), "the batch must reuse the cached OS")
 	})
@@ -166,8 +173,9 @@ func TestWindowsSiteStatusMapping(t *testing.T) {
 	// Disabling resolves the same name and removes the .conf link.
 	require.NoError(t, DisableSite(siteTestContext(), node, "app"))
 	request := agent.lastApplyRequest(t)
-	require.Len(t, request.Ops, 1)
+	require.Len(t, request.Ops, 2)
 	assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/app.conf"}, request.Ops[0])
+	assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/app"}, request.Ops[1])
 
 	// The status read back now says disabled, and enabling uses the .conf link.
 	require.NoError(t, EnableSite(siteTestContext(), node, "app"))
@@ -183,6 +191,7 @@ func TestLinuxSitePathsUnchanged(t *testing.T) {
 	agent.addSite(siteTestAgentSite{Name: "maint", Content: content, Status: "maintenance", Kind: "symlink"})
 	agent.addSite(siteTestAgentSite{Name: "old", Content: content, Status: "enabled", Kind: "symlink"})
 	agent.addSite(siteTestAgentSite{Name: "one", Content: content, Status: "disabled"})
+	agent.addSite(siteTestAgentSite{Name: "maint2", Content: content, Status: "maintenance", Kind: "symlink"})
 	node := newSiteTestNode(t, agent)
 
 	require.NoError(t, EnableSite(siteTestContext(), node, "app"))
@@ -206,6 +215,16 @@ func TestLinuxSitePathsUnchanged(t *testing.T) {
 	request = agent.lastApplyRequest(t)
 	require.Len(t, request.Ops, 1)
 	assert.Equal(t, FileOp{Op: "symlink", Path: "sites-enabled/one", Target: "../sites-available/one"}, request.Ops[0])
+
+	require.NoError(t, DisableSite(siteTestContext(), node, "one"))
+	request = agent.lastApplyRequest(t)
+	require.Len(t, request.Ops, 1)
+	assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/one"}, request.Ops[0])
+
+	require.NoError(t, DisableSite(siteTestContext(), node, "maint2"))
+	request = agent.lastApplyRequest(t)
+	require.Len(t, request.Ops, 1)
+	assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/maint2_nginx_ui_maintenance"}, request.Ops[0])
 
 	assert.Equal(t, 1, agent.nodeFactsRequestCount())
 }
