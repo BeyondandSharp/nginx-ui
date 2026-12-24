@@ -53,7 +53,9 @@ func ClientFor(node *model.Node) *Client {
 	return &Client{node: node}
 }
 
-// SiteEntry is one site fact returned by GET /api/agent/sites.
+// SiteEntry is one site fact returned by GET /api/agent/sites. EnabledPath is
+// the enabled link the agent found: a Windows node reports a path ending in
+// .conf, while Name stays the sites-available file name on both sides.
 type SiteEntry struct {
 	Name           string    `json:"name"`
 	AvailablePath  string    `json:"available_path"`
@@ -62,6 +64,7 @@ type SiteEntry struct {
 	Status         string    `json:"status"`
 	EnabledKind    string    `json:"enabled_kind"`
 	EnabledTarget  string    `json:"enabled_target"`
+	EnabledPath    string    `json:"enabled_path"`
 	ContentSHA256  string    `json:"content_sha256"`
 	Content        string    `json:"content"`
 	ContentOmitted bool      `json:"content_omitted"`
