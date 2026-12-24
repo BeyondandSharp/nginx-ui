@@ -28,6 +28,10 @@ const (
 	upgradePreviousSuffix     = ".previous"
 	upgradePreviousMetaSuffix = ".previous.json"
 	upgradeStagingPrefix      = ".nginx-ui-agent.new-"
+	// upgradeReplacedSuffix holds the displaced executable while a replacement
+	// is in progress. On Windows the displaced file is the running image and
+	// cannot be deleted until the next boot.
+	upgradeReplacedSuffix = ".replaced"
 
 	// upgradeVersionPattern is the only version shape the agent accepts. It is
 	// the same shape the controller and the frontend use for upgrade targets
@@ -329,14 +333,13 @@ func (m *upgradeManager) rollbackToPrevious(state *upgradeState, reason string) 
 	if err != nil || info.IsDir() {
 		return errNoUpgradePrevious
 	}
-	if err := os.Rename(previousPath, targetPath); err != nil {
-		// A cross-device or otherwise failing rename still gets a best-effort
-		// copy, keeping the documented guarantee even on unusual mounts.
-		if copyErr := copyFile(previousPath, targetPath, 0o755); copyErr != nil {
-			return fmt.Errorf("restore previous binary: %w", copyErr)
-		}
-		_ = os.Remove(previousPath)
+	displacedPath := targetPath + upgradeReplacedSuffix
+	if err := replaceRunningExecutable(targetPath, previousPath, displacedPath); err != nil {
+		return fmt.Errorf("restore previous binary: %w", err)
 	}
+	// On Windows displacedPath is the running executable; if it cannot be
+	// removed until the service restarts, the next boot cleans it up.
+	_ = os.Remove(displacedPath)
 	// The backup is consumed; its metadata no longer describes a rollback
 	// target.
 	_ = os.Remove(targetPath + upgradePreviousMetaSuffix)
@@ -356,6 +359,8 @@ func (m *upgradeManager) rollbackToPrevious(state *upgradeState, reason string) 
 func (m *upgradeManager) reconcileBoot(logger *log.Logger, currentVersion string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	m.cleanupReplacementLeftovers()
 
 	state, err := m.readState()
 	if err != nil {
@@ -401,6 +406,24 @@ func (m *upgradeManager) reconcileBoot(logger *log.Logger, currentVersion string
 	case upgradePhaseRolledBack:
 		// Terminal rolled_back state is kept for the controller to display.
 	}
+}
+
+// cleanupReplacementLeftovers removes files left behind by an interrupted
+// binary replacement: stale staging files and the displaced executable that
+// Windows could not delete while it was still the running image. The rollback
+// backup (upgradePreviousSuffix) is preserved on purpose.
+func (m *upgradeManager) cleanupReplacementLeftovers() {
+	targetPath := m.executablePath()
+	if targetPath == "" {
+		return
+	}
+	dir := filepath.Dir(targetPath)
+	if matches, err := filepath.Glob(filepath.Join(dir, upgradeStagingPrefix+"*")); err == nil {
+		for _, path := range matches {
+			_ = os.Remove(path)
+		}
+	}
+	_ = os.Remove(targetPath + upgradeReplacedSuffix)
 }
 
 func terminalUpgradePhase(phase string) bool {
@@ -465,7 +488,7 @@ func readPreviousVersionMeta(path string) (*previousVersionMeta, error) {
 }
 
 func stagedBinaryPath(targetPath, upgradeID string) string {
-	return filepath.Join(filepath.Dir(targetPath), upgradeStagingPrefix+upgradeID)
+	return filepath.Join(filepath.Dir(targetPath), upgradeStagingPrefix+upgradeID+stagedBinarySuffix)
 }
 
 // ---------------------------------------------------------------------------
@@ -769,15 +792,13 @@ func (s *server) handleUpgradePush(w http.ResponseWriter, r *http.Request) {
 	previousMetaPath := targetPath + upgradePreviousMetaSuffix
 	oldDigest, oldSize, _ := fileSHA256(targetPath)
 	_ = os.Remove(previousPath)
-	if err := os.Link(targetPath, previousPath); err != nil {
-		if copyErr := copyFile(targetPath, previousPath, 0o755); copyErr != nil {
-			_ = os.Remove(stagedPath)
-			herr := upgradeError(http.StatusInternalServerError, errUpgradeInternal,
-				"cannot back up the current agent binary: {0}", copyErr.Error())
-			m.auditRejected(verified, r, herr.message)
-			herr.write(w)
-			return
-		}
+	if err := backupRunningBinary(targetPath, previousPath); err != nil {
+		_ = os.Remove(stagedPath)
+		herr := upgradeError(http.StatusInternalServerError, errUpgradeInternal,
+			"cannot back up the current agent binary: {0}", err.Error())
+		m.auditRejected(verified, r, herr.message)
+		herr.write(w)
+		return
 	}
 	backupMeta := previousVersionMeta{
 		Version:   fromVersion,
@@ -827,7 +848,7 @@ func (s *server) handleUpgradePush(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := os.Rename(stagedPath, targetPath); err != nil {
+	if err := replaceRunningExecutable(targetPath, stagedPath, previousPath); err != nil {
 		state.Phase = upgradePhaseRolledBack
 		state.Reason = "failed to replace the agent binary"
 		_ = m.writeState(state)
@@ -1100,11 +1121,7 @@ func restartCommandAvailable(command string) bool {
 		return false
 	}
 	fields := strings.Fields(command)
-	info, err := os.Stat(fields[0])
-	if err != nil || info.IsDir() {
-		return false
-	}
-	return info.Mode()&0o111 != 0
+	return isExecutableFile(fields[0])
 }
 
 // enforceServiceRestartGuard refuses a dangerous restart command instead of
@@ -1173,8 +1190,8 @@ func stagedBinaryVersion(path string) (string, error) {
 	command := exec.CommandContext(ctx, path, "--version")
 	// The agent version can be overridden through NGINX_UI_AGENT_VERSION; the
 	// staged binary must be judged by its stamped version, not this process's
-	// environment.
-	command.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}
+	// environment. stagedVersionEnv applies the platform difference.
+	command.Env = stagedVersionEnv()
 	output, err := command.Output()
 	if err != nil {
 		return "", err

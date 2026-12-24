@@ -1102,4 +1102,65 @@ func TestUpgradeReconcileBoot(t *testing.T) {
 			t.Fatalf("state = %+v, err = %v; want cleared", updated, err)
 		}
 	})
+
+	t.Run("interrupted replacement leftovers are cleaned", func(t *testing.T) {
+		harness := newUpgradeHarness(t)
+		staleStaged := stagedBinaryPath(harness.target, testUpgradeIDTwo)
+		displaced := harness.target + upgradeReplacedSuffix
+		previous := harness.target + upgradePreviousSuffix
+		meta := harness.target + upgradePreviousMetaSuffix
+		writeTestFile(t, staleStaged, "partial", 0o755)
+		writeTestFile(t, displaced, "broken-agent-binary", 0o755)
+		writeTestFile(t, previous, "old-agent-binary", 0o755)
+		writeTestFile(t, meta, `{"version":"v3.0.5+agent.old"}`, 0o600)
+
+		harness.manager.reconcileBoot(nil, agentVersion())
+
+		for _, path := range []string{staleStaged, displaced} {
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("leftover %s was not cleaned up: %v", path, err)
+			}
+		}
+		if got := readTestFile(t, previous); got != "old-agent-binary" {
+			t.Fatalf("rollback backup was modified: %q", got)
+		}
+		if _, err := os.Stat(meta); err != nil {
+			t.Fatalf("rollback metadata was removed: %v", err)
+		}
+		if got := readTestFile(t, harness.target); got != testOldAgentBinary {
+			t.Fatalf("target was modified: %q", got)
+		}
+		if entries, err := os.ReadDir(harness.targetDir); err == nil {
+			for _, entry := range entries {
+				if strings.HasPrefix(entry.Name(), upgradeStagingPrefix) {
+					t.Fatalf("staging leftover remains: %s", entry.Name())
+				}
+			}
+		}
+	})
+}
+
+// ---------------------------------------------------------------------------
+// Windows upgrade paths that are pure string logic
+// ---------------------------------------------------------------------------
+
+func TestRestartCommandGuardAcceptsWindowsAgentService(t *testing.T) {
+	command := strings.ToLower(`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -Command Restart-Service -Name nginx-ui-agent -Force`)
+	if restartCommandTouchesNginx(command) {
+		t.Fatalf("nginx guard rejected the Windows agent service restart command")
+	}
+	if !restartCommandTouchesNginx("systemctl restart nginx") {
+		t.Fatalf("nginx guard accepted a command that restarts nginx")
+	}
+}
+
+func TestStagedBinaryPathUsesPlatformSuffix(t *testing.T) {
+	got := stagedBinaryPath(filepath.Join("dir", "nginx-ui-agent"), testUpgradeIDOne)
+	want := filepath.Join("dir", upgradeStagingPrefix+testUpgradeIDOne+stagedBinarySuffix)
+	if got != want {
+		t.Fatalf("stagedBinaryPath = %q, want %q", got, want)
+	}
+	if runtime.GOOS == "windows" && filepath.Ext(got) != ".exe" {
+		t.Fatalf("staged path on Windows must end in .exe: %q", got)
+	}
 }
