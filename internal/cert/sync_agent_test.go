@@ -35,6 +35,7 @@ func newCertSyncFixture(t *testing.T) (*model.Cert, string, string) {
 	})
 	certModel := &model.Cert{
 		Name:                  "example.com",
+		Domains:               []string{"example.com"},
 		KeyType:               certcrypto.EC256,
 		SSLCertificatePath:    filepath.Join(confDir, "ssl/example.com_EC256/fullchain.cer"),
 		SSLCertificateKeyPath: filepath.Join(confDir, "ssl/example.com_EC256/private.key"),
@@ -162,14 +163,17 @@ func TestPushCertificateToNodeRetriesTransientFailures(t *testing.T) {
 
 	var attempts atomic.Int32
 	_, node := newFakeNode(t, db, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == certSyncPathsEndpoint {
+			writeCertPathsAnswer(w, certModel.SSLCertificatePath, certModel.SSLCertificateKeyPath)
+			return
+		}
 		attempt := attempts.Add(1)
 		if attempt < 3 {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte(`{"message":"busy"}`))
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"message":"ok","id":17}`))
+		writeCertSyncOKAnswer(w, 17)
 	})
 
 	originalDelays := certSyncRetryDelays
@@ -189,6 +193,10 @@ func TestPushCertificateToNodeDoesNotRetryADeterministicFailure(t *testing.T) {
 
 	var attempts atomic.Int32
 	_, node := newFakeNode(t, db, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == certSyncPathsEndpoint {
+			writeCertPathsAnswer(w, certModel.SSLCertificatePath, certModel.SSLCertificateKeyPath)
+			return
+		}
 		attempts.Add(1)
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"message":"certificate and private key do not match"}`))
@@ -256,11 +264,15 @@ func TestManualResyncDoesNotTripTheReplicationLoopGuard(t *testing.T) {
 	certModel, _, _ := newCertSyncFixture(t)
 	require.NoError(t, db.Create(certModel).Error)
 
-	var pushes atomic.Int32
-	_, node := newFakeNode(t, db, func(w http.ResponseWriter, _ *http.Request) {
+	var pushes, lookups atomic.Int32
+	_, node := newFakeNode(t, db, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == certSyncPathsEndpoint {
+			lookups.Add(1)
+			writeCertPathsAnswer(w, certModel.SSLCertificatePath, certModel.SSLCertificateKeyPath)
+			return
+		}
 		pushes.Add(1)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"message":"ok","id":17}`))
+		writeCertSyncOKAnswer(w, 17)
 	})
 
 	originalDelays := certSyncRetryDelays
@@ -277,18 +289,22 @@ func TestManualResyncDoesNotTripTheReplicationLoopGuard(t *testing.T) {
 		assert.Equal(t, uint64(17), remoteID)
 	}
 	assert.Equal(t, int32(8), pushes.Load(), "every manual resync reached the node")
+	assert.Equal(t, int32(8), lookups.Load(), "every operation resolves the node paths once")
 }
 
 func TestAutomaticPushKeepsTheReplicationLoopGuard(t *testing.T) {
 	db := withDelegationDB(t)
 	certModel, _, _ := newCertSyncFixture(t)
 	require.NoError(t, db.Create(certModel).Error)
-	_, node := newFakeNode(t, db, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"message":"ok","id":1}`))
+	_, node := newFakeNode(t, db, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == certSyncPathsEndpoint {
+			writeCertPathsAnswer(w, certModel.SSLCertificatePath, certModel.SSLCertificateKeyPath)
+			return
+		}
+		writeCertSyncOKAnswer(w, 1)
 	})
 
-	payload, err := syncPayloadForNode(certModel)
+	payload, err := syncPayloadForNode(context.Background(), node, certModel)
 	require.NoError(t, err)
 	body, err := json.Marshal(payload)
 	require.NoError(t, err)
@@ -322,8 +338,9 @@ func TestSyncPayloadForDelegatedCertificateUsesRemotePaths(t *testing.T) {
 		RemoteSSLCertificateKeyPath: "/srv/nginx/ssl/example.com/private.key",
 	}
 	require.NoError(t, db.Create(certModel).Error)
+	fake, node := newFakeNode(t, db, nil)
 
-	payload, err := syncPayloadForNode(certModel)
+	payload, err := syncPayloadForNode(context.Background(), node, certModel)
 	require.NoError(t, err)
 	assert.Equal(t, "/srv/nginx/ssl/example.com/fullchain.cer", payload.SSLCertificatePath)
 	assert.Equal(t, "/srv/nginx/ssl/example.com/private.key", payload.SSLCertificateKeyPath)
@@ -334,4 +351,7 @@ func TestSyncPayloadForDelegatedCertificateUsesRemotePaths(t *testing.T) {
 	body, err := json.Marshal(payload)
 	require.NoError(t, err)
 	assert.Contains(t, string(body), `"delegated":true`)
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	assert.Empty(t, fake.requests, "a delegated certificate must not ask the node for its paths")
 }
