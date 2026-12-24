@@ -184,9 +184,10 @@ func (s *server) restoreNginxTree(request *restoreRequest) (*restoreResponse, *a
 		return nil, applyInternal("invalid nginx conf dir: {0}", confDir)
 	}
 	// On Windows `nginx -V` reports a relative conf-path, which nginx resolves
-	// from the directory that holds nginx.exe. Resolving it before the second
-	// check also catches a relative path such as ".." that lands on a root.
-	confDir = filepath.Clean(resolveNginxPath(s.nginx.exeDir(), confDir))
+	// from its prefix (the directory that holds nginx.exe when --prefix is
+	// empty). Resolving it before the second check also catches a relative path
+	// such as ".." that lands on a root.
+	confDir = filepath.Clean(resolveNginxPath(s.nginx.prefix(), confDir))
 	if isRestoreRootPath(confDir) {
 		return nil, applyInternal("invalid nginx conf dir: {0}", confDir)
 	}
