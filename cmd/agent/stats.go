@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentproto"
@@ -141,15 +140,12 @@ func readDiskStat(path string) diskStat {
 	if path == "" {
 		path = "/"
 	}
-	var stat syscall.Statfs_t
-	if err := syscall.Statfs(path, &stat); err != nil {
-		if err := syscall.Statfs("/", &stat); err != nil {
+	total, free, err := filesystemStats(path)
+	if err != nil {
+		if total, free, err = filesystemStats("/"); err != nil {
 			return diskStat{}
 		}
 	}
-	blockSize := uint64(stat.Bsize)
-	total := stat.Blocks * blockSize
-	free := stat.Bfree * blockSize
 	used := uint64(0)
 	if total > free {
 		used = total - free

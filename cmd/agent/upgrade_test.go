@@ -234,6 +234,102 @@ func TestHealthzReportsVersionAndInstance(t *testing.T) {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Platform primitives
+// ---------------------------------------------------------------------------
+
+func TestProcessAlive(t *testing.T) {
+	if !processAlive(os.Getpid()) {
+		t.Fatalf("processAlive(self) = false")
+	}
+	if processAlive(0) || processAlive(-1) || processAlive(1<<30) {
+		t.Fatalf("processAlive reported an invalid pid as alive")
+	}
+}
+
+func TestFindProcessIDs(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses the Linux /proc/<pid>/comm interface")
+	}
+	raw, err := os.ReadFile("/proc/self/comm")
+	if err != nil {
+		t.Fatalf("read own comm: %v", err)
+	}
+	name := strings.TrimSpace(string(raw))
+	found := false
+	for _, pid := range findProcessIDs(name) {
+		if pid == os.Getpid() {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("findProcessIDs(%q) did not include this process", name)
+	}
+	if pids := findProcessIDs("nginx-ui-agent-no-such-comm"); len(pids) != 0 {
+		t.Fatalf("findProcessIDs matched unrelated processes: %v", pids)
+	}
+}
+
+func TestIsExecutableFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix execute bits; Windows uses executable extensions")
+	}
+	dir := t.TempDir()
+	executable := filepath.Join(dir, "run.sh")
+	writeTestFile(t, executable, "#!/bin/sh\n", 0o755)
+	if !isExecutableFile(executable) {
+		t.Fatalf("isExecutableFile(%s) = false", executable)
+	}
+	regular := filepath.Join(dir, "data.txt")
+	writeTestFile(t, regular, "data\n", 0o644)
+	if isExecutableFile(regular) {
+		t.Fatalf("isExecutableFile(%s) = true for a non-executable file", regular)
+	}
+	if isExecutableFile(dir) {
+		t.Fatalf("isExecutableFile(%s) = true for a directory", dir)
+	}
+	if isExecutableFile(filepath.Join(dir, "missing")) {
+		t.Fatalf("isExecutableFile = true for a missing file")
+	}
+}
+
+func TestStagedVersionEnvDropsOverride(t *testing.T) {
+	t.Setenv("NGINX_UI_AGENT_VERSION", "v9.9.9-test")
+	for _, entry := range stagedVersionEnv() {
+		name, _, _ := strings.Cut(entry, "=")
+		if strings.EqualFold(name, "NGINX_UI_AGENT_VERSION") {
+			t.Fatalf("staged version probe environment leaks NGINX_UI_AGENT_VERSION: %q", entry)
+		}
+	}
+}
+
+func TestBackupAndReplaceExecutable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows replacement moves the running target aside")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(dir, "nginx-ui-agent")
+	staged := filepath.Join(dir, "staged")
+	backup := filepath.Join(dir, "backup")
+	writeTestFile(t, target, "old-agent-binary", 0o755)
+	writeTestFile(t, staged, "new-agent-binary", 0o755)
+	if err := backupRunningBinary(target, backup); err != nil {
+		t.Fatalf("backupRunningBinary: %v", err)
+	}
+	if err := replaceRunningExecutable(target, staged, backup); err != nil {
+		t.Fatalf("replaceRunningExecutable: %v", err)
+	}
+	if got := readTestFile(t, target); got != "new-agent-binary" {
+		t.Fatalf("target = %q, want the staged binary", got)
+	}
+	if got := readTestFile(t, backup); got != "old-agent-binary" {
+		t.Fatalf("backup = %q, want the old binary", got)
+	}
+	if _, err := os.Stat(staged); !os.IsNotExist(err) {
+		t.Fatalf("staged file still exists: %v", err)
+	}
+}
+
 func TestUpgradeCurrentReportsBuildInfo(t *testing.T) {
 	server, _ := newTestServer(t)
 	recorder := doHandler(server.handleUpgradeCurrent, http.MethodGet, "/api/upgrade/current", nil)
@@ -498,14 +594,20 @@ func TestUpgradeRejectsBadInput(t *testing.T) {
 	})
 
 	t.Run("wrong platform", func(t *testing.T) {
-		harness := newUpgradeHarness(t)
-		// Keep the real verifier so the ELF header is inspected.
-		harness.manager.verifyFn = nil
-		platform, known := elfPlatforms[runtime.GOARCH]
-		if !known {
+		if runtime.GOOS == "windows" {
+			t.Skip("ELF header validation does not apply to Windows builds")
+		}
+		switch runtime.GOARCH {
+		case "amd64", "arm64", "386", "arm", "riscv64", "ppc64", "ppc64le",
+			"s390x", "mips64", "mips64le", "loong64":
+		default:
 			t.Skipf("no ELF platform mapping for %s", runtime.GOARCH)
 		}
-		body := fakeELF(platform.machine+1, platform.class, minUpgradeBinarySize)
+		harness := newUpgradeHarness(t)
+		// Keep the real verifier so the ELF header is inspected. A zero
+		// machine and class matches no supported architecture.
+		harness.manager.verifyFn = nil
+		body := fakeELF(0, 0, minUpgradeBinarySize)
 		recorder := harness.push(t, testUpgradeVersionOne, body, testUpgradeIDOne)
 		if recorder.Code != http.StatusPreconditionFailed {
 			t.Fatalf("status = %d, want 412 (body %s)", recorder.Code, recorder.Body.String())

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -45,11 +43,6 @@ const (
 	maxUpgradeDeadlineSeconds     = 600
 
 	upgradeVersionOutputPrefix = "nginx-ui-agent"
-
-	// defaultServiceRestartCmd restarts only the agent service; the init script
-	// shipped for OpenWrt manages the nginx-ui agent, never nginx itself
-	// (resources/services/nginx-ui.openwrt).
-	defaultServiceRestartCmd = "/etc/init.d/nginx-ui restart"
 )
 
 var upgradeVersionRE = regexp.MustCompile(upgradeVersionPattern)
@@ -1137,8 +1130,8 @@ func runServiceRestartDetached(restartCmd string) {
 	if restartCmd == "" || validateServiceRestartCmd(restartCmd) != nil {
 		os.Exit(0)
 	}
-	process := exec.Command("/bin/sh", "-c", restartCmd)
-	process.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	process := shellCommand(restartCmd)
+	detachCommand(process)
 	if err := process.Start(); err != nil {
 		os.Exit(0)
 	}
@@ -1152,7 +1145,7 @@ func spawnUpgradeWatchdog(targetPath, statePath, confPath string) error {
 		args = append(args, "--config", confPath)
 	}
 	command := exec.Command(targetPath, args...)
-	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	detachCommand(command)
 	devNull, _ := os.OpenFile(os.DevNull, os.O_RDWR, 0)
 	if devNull != nil {
 		command.Stdin = devNull
@@ -1174,68 +1167,6 @@ func spawnUpgradeWatchdog(targetPath, statePath, confPath string) error {
 // Binary checks
 // ---------------------------------------------------------------------------
 
-type elfPlatform struct {
-	machine uint16
-	class   byte
-}
-
-var elfPlatforms = map[string]elfPlatform{
-	"amd64":    {62, 2},
-	"arm64":    {183, 2},
-	"386":      {3, 1},
-	"arm":      {40, 1},
-	"riscv64":  {243, 2},
-	"ppc64":    {21, 2},
-	"ppc64le":  {21, 2},
-	"s390x":    {22, 2},
-	"mips64":   {8, 2},
-	"mips64le": {10, 2},
-	"loong64":  {258, 2},
-}
-
-func checkStagedELF(path string) *upgradeHTTPError {
-	file, err := os.Open(path)
-	if err != nil {
-		return upgradeError(http.StatusInternalServerError, errUpgradeInternal,
-			"cannot read the staged binary: {0}", err.Error())
-	}
-	defer file.Close()
-
-	header := make([]byte, 64)
-	if _, err := io.ReadFull(file, header); err != nil {
-		return upgradeError(http.StatusUnsupportedMediaType, errUpgradeBadBinary,
-			"uploaded file is not an ELF binary")
-	}
-	if header[0] != 0x7f || header[1] != 'E' || header[2] != 'L' || header[3] != 'F' {
-		return upgradeError(http.StatusUnsupportedMediaType, errUpgradeBadBinary,
-			"uploaded file is not an ELF binary")
-	}
-	class := header[4]
-	osabi := header[7]
-	if osabi != 0 && osabi != 3 {
-		return upgradeError(http.StatusPreconditionFailed, errUpgradePlatform,
-			"uploaded binary targets an unsupported operating system")
-	}
-	machine := elfMachine(header)
-	platform, known := elfPlatforms[runtime.GOARCH]
-	if known {
-		if class != platform.class || machine != platform.machine {
-			return upgradeError(http.StatusPreconditionFailed, errUpgradePlatform,
-				"uploaded binary does not match this agent platform")
-		}
-	}
-	return nil
-}
-
-func elfMachine(header []byte) uint16 {
-	switch header[5] {
-	case 2: // ELFDATA2MSB
-		return binary.BigEndian.Uint16(header[18:20])
-	default:
-		return binary.LittleEndian.Uint16(header[18:20])
-	}
-}
-
 func stagedBinaryVersion(path string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -1256,8 +1187,13 @@ func stagedBinaryVersion(path string) (string, error) {
 }
 
 func verifyStagedBinary(path, version string) *upgradeHTTPError {
-	if herr := checkStagedELF(path); herr != nil {
-		return herr
+	if err := verifyStagedExecutable(path); err != nil {
+		var herr *upgradeHTTPError
+		if errors.As(err, &herr) {
+			return herr
+		}
+		return upgradeError(http.StatusUnsupportedMediaType, errUpgradeBadBinary,
+			"uploaded binary failed the format check: {0}", err.Error())
 	}
 	actual, err := stagedBinaryVersion(path)
 	if err != nil {
@@ -1333,14 +1269,6 @@ func syncDir(dir string) {
 	}
 	_ = handle.Sync()
 	_ = handle.Close()
-}
-
-func diskFreeBytes(path string) (uint64, error) {
-	var stat syscall.Statfs_t
-	if err := syscall.Statfs(path, &stat); err != nil {
-		return 0, err
-	}
-	return stat.Bavail * uint64(stat.Bsize), nil
 }
 
 func firstUpgradeError(errs ...error) string {
