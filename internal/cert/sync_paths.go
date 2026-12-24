@@ -20,6 +20,33 @@ import (
 // one of its configurations.
 const certSyncPathsEndpoint = "/api/cert_sync/paths"
 
+// ResolveNodeCertificatePayload returns a copy of payload whose certificate and
+// key paths are the ones node reports for the certificate. The client must
+// already carry the node authentication and its base URL must be node.URL; the
+// cluster sync passes the signed client it already configured for the node. A
+// node without the paths endpoint keeps the paths in payload.
+func ResolveNodeCertificatePayload(ctx context.Context, client *http.Client, node *model.Node, payload *SyncCertificatePayload) (*SyncCertificatePayload, error) {
+	if payload == nil {
+		return nil, errors.New("the certificate payload is not available")
+	}
+	certModel := &model.Cert{
+		Name:                  payload.Name,
+		Domains:               payload.Domains,
+		KeyType:               payload.KeyType,
+		SSLCertificatePath:    payload.SSLCertificatePath,
+		SSLCertificateKeyPath: payload.SSLCertificateKeyPath,
+	}
+	certPath, keyPath, err := lookupNodeCertificatePaths(ctx, client, node, certModel,
+		payload.SSLCertificatePath, payload.SSLCertificateKeyPath)
+	if err != nil {
+		return nil, err
+	}
+	resolved := *payload
+	resolved.SSLCertificatePath = certPath
+	resolved.SSLCertificateKeyPath = keyPath
+	return &resolved, nil
+}
+
 // nodeCertPathsError is a failed lookup of the certificate paths of a node. It
 // keeps the status and the answer of the node so each caller can map the
 // failure to its own error contract: the automatic push logs it, the manual

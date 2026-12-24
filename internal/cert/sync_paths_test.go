@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0xJacky/Nginx-UI/internal/nodeauth"
 	"github.com/0xJacky/Nginx-UI/model"
 	"github.com/go-acme/lego/v5/certcrypto"
 	"github.com/stretchr/testify/assert"
@@ -394,6 +395,81 @@ func TestCertificateSyncPathLookupTransportErrorSurfaces(t *testing.T) {
 		defer fake.mu.Unlock()
 		require.Len(t, fake.requests, 1, "a transport error must not fall back to the controller paths")
 		assert.Equal(t, certSyncPathsEndpoint, fake.requests[0].URL.Path)
+	})
+}
+
+func TestResolveNodeCertificatePayloadUsesNodePathsAndKeepsInput(t *testing.T) {
+	t.Run("node paths", func(t *testing.T) {
+		db := withDelegationDB(t)
+		_, certPath, keyPath := writeControllerCertFiles(t, "win-test.local", certcrypto.EC256)
+		fake, node := newFakeNode(t, db, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost && r.URL.Path == certSyncPathsEndpoint {
+				writeCertPathsAnswer(w, windowsCertPath, windowsKeyPath)
+				return
+			}
+			http.NotFound(w, r)
+		})
+		payload := &SyncCertificatePayload{
+			Name:                  "win-test.local",
+			Domains:               []string{"win-test.local"},
+			KeyType:               certcrypto.EC256,
+			SSLCertificatePath:    certPath,
+			SSLCertificateKeyPath: keyPath,
+			SSLCertificate:        "controller cert",
+			SSLCertificateKey:     "controller key",
+		}
+		client, err := nodeauth.NewUserHTTPClient(node, 0)
+		require.NoError(t, err)
+
+		resolved, err := ResolveNodeCertificatePayload(context.Background(), client, node, payload)
+		require.NoError(t, err)
+		require.NotNil(t, resolved)
+		assert.Equal(t, windowsCertPath, resolved.SSLCertificatePath)
+		assert.Equal(t, windowsKeyPath, resolved.SSLCertificateKeyPath)
+		assert.Equal(t, "controller cert", resolved.SSLCertificate)
+		assert.Equal(t, "controller key", resolved.SSLCertificateKey)
+		assert.Equal(t, "win-test.local", resolved.Name)
+		assert.Equal(t, certPath, payload.SSLCertificatePath, "the input payload must not be mutated")
+		assert.Equal(t, keyPath, payload.SSLCertificateKeyPath)
+
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		require.Len(t, fake.requests, 1)
+		assert.Equal(t, http.MethodPost, fake.requests[0].Method)
+		assert.Equal(t, certSyncPathsEndpoint, fake.requests[0].URL.Path)
+		assert.JSONEq(t, `{"name":"win-test.local","server_name":["win-test.local"],"key_type":"EC256"}`,
+			string(fake.bodies[0]))
+	})
+
+	t.Run("fallback", func(t *testing.T) {
+		db := withDelegationDB(t)
+		_, certPath, keyPath := writeControllerCertFiles(t, "example.com", certcrypto.EC256)
+		_, node := newFakeNode(t, db, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == certSyncPathsEndpoint {
+				http.NotFound(w, r)
+				return
+			}
+			http.NotFound(w, r)
+		})
+		payload := &SyncCertificatePayload{
+			Name:                  "example.com",
+			Domains:               []string{"example.com"},
+			KeyType:               certcrypto.EC256,
+			SSLCertificatePath:    certPath,
+			SSLCertificateKeyPath: keyPath,
+			SSLCertificate:        "controller cert",
+			SSLCertificateKey:     "controller key",
+		}
+		client, err := nodeauth.NewUserHTTPClient(node, 0)
+		require.NoError(t, err)
+
+		resolved, err := ResolveNodeCertificatePayload(context.Background(), client, node, payload)
+		require.NoError(t, err)
+		require.NotNil(t, resolved)
+		assert.Equal(t, certPath, resolved.SSLCertificatePath)
+		assert.Equal(t, keyPath, resolved.SSLCertificateKeyPath)
+		assert.Equal(t, "controller cert", resolved.SSLCertificate)
+		assert.Equal(t, certPath, payload.SSLCertificatePath)
 	})
 }
 

@@ -25,6 +25,9 @@ type SyncCertificatePayload struct {
 	SSLCertificate        string             `json:"ssl_certificate" binding:"notrim"`
 	SSLCertificateKey     string             `json:"ssl_certificate_key" binding:"notrim"`
 	KeyType               certcrypto.KeyType `json:"key_type"`
+	// Domains lets the node path lookup derive the certificate directory. It
+	// never travels in the certificate sync body.
+	Domains []string `json:"-"`
 	// Delegated marks a certificate the sender issued for this node and keeps
 	// renewing, so a record of this node for the same files stops renewing.
 	Delegated bool `json:"delegated,omitempty"`
