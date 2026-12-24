@@ -173,14 +173,19 @@ func readAnalyticCPUInfo() []analyticCPUInfo {
 			Mhz:       stat.Mhz,
 			CacheSize: stat.CacheSize,
 			// Windows has no equivalents for physicalId, coreId, flags or
-			// microcode; keep their keys with zero values.
+			// microcode; keep their keys with zero values. Expanded entries get
+			// a distinct coreId in expandAnalyticCPUInfo.
 			PhysicalID: "",
 			CoreID:     "",
 			Flags:      []string{},
 			Microcode:  "",
 		})
 	}
-	return infos
+	logicalCount, err := cpu.Counts(true)
+	if err != nil || logicalCount <= 0 {
+		logicalCount = runtime.NumCPU()
+	}
+	return expandAnalyticCPUInfo(infos, logicalCount)
 }
 
 func readAnalyticHostInfo() analyticHostInfo {
