@@ -28,7 +28,7 @@ func TestNodeOperatingSystemCache(t *testing.T) {
 }
 
 func TestWindowsSitePaths(t *testing.T) {
-	t.Run("enable links with the .conf suffix and clears a .conf maintenance marker", func(t *testing.T) {
+	t.Run("enable links with the .conf suffix and clears both maintenance markers", func(t *testing.T) {
 		agent := newSiteTestAgent(t)
 		agent.addSite(siteTestAgentSite{Name: "app", Content: "server {}\n", Status: "disabled"})
 		agent.addSite(siteTestAgentSite{
@@ -47,9 +47,10 @@ func TestWindowsSitePaths(t *testing.T) {
 
 		require.NoError(t, EnableSite(siteTestContext(), node, "maint"))
 		request = agent.lastApplyRequest(t)
-		require.Len(t, request.Ops, 2)
+		require.Len(t, request.Ops, 3)
 		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/maint_nginx_ui_maintenance.conf"}, request.Ops[0])
-		assert.Equal(t, FileOp{Op: "symlink", Path: "sites-enabled/maint.conf", Target: "../sites-available/maint"}, request.Ops[1])
+		assert.Equal(t, FileOp{Op: "remove_link", Path: "sites-enabled/maint_nginx_ui_maintenance"}, request.Ops[1])
+		assert.Equal(t, FileOp{Op: "symlink", Path: "sites-enabled/maint.conf", Target: "../sites-available/maint"}, request.Ops[2])
 
 		assert.Equal(t, 1, agent.nodeFactsRequestCount(), "a batch of operations must reuse the cached OS")
 	})
