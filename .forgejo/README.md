@@ -73,6 +73,10 @@ services:
 An empty `/etc/nginx` volume is seeded from the image template on first start.
 The agent has no UI and does not serve the controller's web interface.
 
+The container images are Linux only; there is no Windows container image. A
+Windows agent runs as a native service and is installed with
+`scripts/install-agent-windows.ps1` (see README.md).
+
 It runs on `nginx:alpine-slim`. Only the njs and image-filter dynamic modules are
 kept, copied from `nginx:alpine`; geoip, xslt and acme are not in the image. As
 on the full image none of them is loaded until a configuration adds a
@@ -120,8 +124,10 @@ GitHub) follow the `HTTP_PROXY` / `HTTPS_PROXY` build arguments.
 - `release/prepare.sh` builds the assets: `app-dist.tar.gz`,
   `nginx-ui-<NAME>.tar.gz` (plus `.digest`, Windows also `.zip`) for the
   targets of the upstream workflow, the standalone agent for `linux/amd64` and
-  `linux/arm64`, and `SHA256SUMS`. Linux targets are static musl builds
-  cross-compiled with toolchains from musl.cc; Windows targets use Debian
+  `linux/arm64`, `windows/amd64` and `windows/arm64`
+  (`nginx-ui-agent-windows-<arch>.exe`), and `SHA256SUMS`. Linux targets are
+  static musl builds cross-compiled with toolchains from musl.cc; Windows
+  targets use Debian
   MinGW (arm64: llvm-mingw). A target whose toolchain cannot be fetched is
   skipped with a reason, and the hook fails only when no asset can be
   produced. `RELEASE_TARGETS` limits the target list and `MUSL_CC_BASE_URL`
@@ -138,6 +144,12 @@ GitHub) follow the `HTTP_PROXY` / `HTTPS_PROXY` build arguments.
   suitable Go, for the Go toolchain itself (`golang.org/toolchain`; go.dev is
   the fallback when no module proxy is configured). The musl toolchains and
   llvm-mingw follow `HTTP_PROXY` / `HTTPS_PROXY`.
+- Windows agent packages for the controller's agent upgrade release directory
+  are built with
+  `scripts/build-agent-release.sh <version> <arch> <channel> windows` (or
+  `--os windows`), which produces `nginx-ui-agent-windows-<arch>.exe` and
+  records `"os": "windows"` through `scripts/agent-manifest.py`. When merging
+  by hand, pass `--os windows`; `--verify` checks the `os` of every entry.
 
 ## Known gaps
 
