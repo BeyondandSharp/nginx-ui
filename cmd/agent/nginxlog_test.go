@@ -240,6 +240,107 @@ func TestNginxLogListLimit(t *testing.T) {
 	}
 }
 
+func TestIsNginxPIDFile(t *testing.T) {
+	cases := []struct {
+		name    string
+		path    string
+		pidPath string
+		want    bool
+	}{
+		{
+			name:    "reported unix pid path",
+			path:    "/var/log/nginx/nginx.pid",
+			pidPath: "/var/log/nginx/nginx.pid",
+			want:    true,
+		},
+		{
+			name:    "reported path differs",
+			path:    "/var/log/nginx/nginx.pid",
+			pidPath: "/run/nginx.pid",
+			want:    false,
+		},
+		{
+			name:    "reported path is another file",
+			path:    "/var/log/nginx/access.log",
+			pidPath: "/var/log/nginx/nginx.pid",
+			want:    false,
+		},
+		{
+			name: "fallback unix name",
+			path: "/var/log/nginx/nginx.pid",
+			want: true,
+		},
+		{
+			name: "fallback windows name",
+			path: `C:\nginx\logs\nginx.pid`,
+			want: true,
+		},
+		{
+			name: "fallback case-insensitive name",
+			path: `C:\nginx\logs\NGINX.PID`,
+			want: true,
+		},
+		{
+			name: "fallback normal log",
+			path: "/var/log/nginx/access.log",
+			want: false,
+		},
+		{
+			name:    "reported windows pid path",
+			path:    `C:\nginx\logs\nginx.pid`,
+			pidPath: `C:\nginx\logs\nginx.pid`,
+			want:    true,
+		},
+		{
+			name:    "reported windows path folds separators and case",
+			path:    `c:/nginx/logs/nginx.pid`,
+			pidPath: `C:\Nginx\Logs\nginx.pid`,
+			want:    true,
+		},
+		{
+			name:    "reported windows path elsewhere",
+			path:    `C:\nginx\logs\nginx.pid`,
+			pidPath: `C:\nginx\pid\nginx.pid`,
+			want:    false,
+		},
+		{
+			name:    "reported unix path stays case-sensitive",
+			path:    "/var/log/nginx/NGINX.PID",
+			pidPath: "/var/log/nginx/nginx.pid",
+			want:    false,
+		},
+		{
+			name: "empty path",
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isNginxPIDFile(tc.path, tc.pidPath); got != tc.want {
+				t.Fatalf("isNginxPIDFile(%q, %q) = %v, want %v", tc.path, tc.pidPath, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNginxLogListExcludesPIDFile(t *testing.T) {
+	s, confDir := newTestServer(t)
+	logsDir := filepath.Join(confDir, "logs")
+	writeTestFile(t, filepath.Join(logsDir, "access.log"), "access\n", 0o644)
+	pidFile := filepath.Join(logsDir, "nginx.pid")
+	writeTestFile(t, pidFile, "12345\n", 0o644)
+	s.cfg.NginxPIDPath = pidFile
+
+	body := listNginxLogs(t, s, "")
+	byName := logListByName(body)
+	if byName["access.log"] == nil {
+		t.Fatalf("access.log missing from %v", logListPaths(body))
+	}
+	if byName["nginx.pid"] != nil {
+		t.Fatalf("nginx PID file must not be listed: %v", logListPaths(body))
+	}
+}
+
 func pageLog(t *testing.T, s *server, query string, control nginxLogControl) nginxLogPageResponse {
 	t.Helper()
 	recorder := doHandler(s.handleNginxLogPage, http.MethodPost, "/api/nginx_log/page?"+query, control)

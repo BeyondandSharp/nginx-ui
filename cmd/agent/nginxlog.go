@@ -205,12 +205,16 @@ func (s *server) handleNginxLogList(w http.ResponseWriter, r *http.Request) {
 // found in the whitelist directories.
 func (s *server) collectNginxLogs() ([]*nginxLogEntry, bool) {
 	defaults := s.logDefaults()
+	pidPath := s.nginx.pidPath()
 	seen := make(map[string]bool)
 	entries := make([]*nginxLogEntry, 0, 8)
 	truncated := false
 
 	add := func(path string) bool {
 		cleaned := filepath.Clean(path)
+		if isNginxPIDFile(cleaned, pidPath) {
+			return true
+		}
 		if seen[cleaned] {
 			return true
 		}
@@ -247,6 +251,24 @@ func (s *server) collectNginxLogs() ([]*nginxLogEntry, bool) {
 		}
 	}
 	return entries, truncated
+}
+
+// isNginxPIDFile reports whether path is the nginx PID file, which must not be
+// listed as a log. When the nginx controller reports a PID path, only that
+// path is excluded; when it cannot be determined, a file named nginx.pid is
+// skipped instead.
+func isNginxPIDFile(path, pidPath string) bool {
+	cleaned := logPathClean(path)
+	if strings.TrimSpace(pidPath) == "" {
+		base := filepath.Base(cleaned)
+		if isWindowsAbsPath(cleaned) {
+			if i := strings.LastIndexAny(cleaned, `\/`); i >= 0 {
+				base = cleaned[i+1:]
+			}
+		}
+		return strings.EqualFold(base, "nginx.pid")
+	}
+	return logPathKey(cleaned) == logPathKey(logPathClean(pidPath))
 }
 
 // nginxLogTypeOf classifies a file the way the log pages expect: the configured
