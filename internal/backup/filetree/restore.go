@@ -33,7 +33,7 @@ func CleanDirectoryPreservingStructure(dir string) error {
 // cleared instead, keeping the mount itself in place.
 func RemoveOrClearPath(path string, isDir bool) error {
 	// Try to remove the path first
-	err := os.RemoveAll(path)
+	err := removeAllPath(path)
 	if err == nil {
 		return nil
 	}
@@ -99,6 +99,7 @@ func TryParseOctal(s string, i int) (byte, int) {
 const (
 	windowsErrorAccessDenied     = 5    // ERROR_ACCESS_DENIED
 	windowsErrorSharingViolation = 32   // ERROR_SHARING_VIOLATION
+	windowsErrorLockViolation    = 33   // ERROR_LOCK_VIOLATION
 	windowsErrorUserMappedFile   = 1224 // ERROR_USER_MAPPED_FILE
 )
 
@@ -122,6 +123,27 @@ func windowsDeviceBusyError(err error) bool {
 		return false
 	}
 	return isWindowsDeviceBusyErrno(uint32(errno))
+}
+
+// isWindowsTransientPathErrno reports whether errno is a Windows error code
+// that a retried rename or remove can clear once another process closes its
+// handle. It is pure so the Windows matching can be tested on other platforms.
+func isWindowsTransientPathErrno(errno uint32) bool {
+	switch errno {
+	case windowsErrorAccessDenied, windowsErrorSharingViolation, windowsErrorLockViolation:
+		return true
+	}
+	return false
+}
+
+// windowsTransientPathError reports whether err carries one of the transient
+// Windows path error codes.
+func windowsTransientPathError(err error) bool {
+	var errno syscall.Errno
+	if !errors.As(err, &errno) {
+		return false
+	}
+	return isWindowsTransientPathErrno(uint32(errno))
 }
 
 // IsDeviceBusyError reports whether err is a "device or resource busy" error.

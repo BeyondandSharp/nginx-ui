@@ -36,11 +36,11 @@ func ApplyDirectoryWithRollback(candidate, destination string) (AppliedChange, e
 	}
 
 	if _, err := os.Lstat(destination); os.IsNotExist(err) {
-		if err := os.Rename(candidate, destination); err != nil {
+		if err := renamePath(candidate, destination); err != nil {
 			return nil, err
 		}
 		if err := SyncDirectory(parent); err != nil {
-			_ = os.RemoveAll(destination)
+			_ = removeAllPath(destination)
 			return nil, err
 		}
 		return &appliedDirectoryReplacement{destination: destination}, nil
@@ -58,28 +58,28 @@ func ApplyDirectoryWithRollback(candidate, destination string) (AppliedChange, e
 	}
 	rollbackPath := filepath.Join(rollbackDir, "original")
 
-	if err := os.Rename(destination, rollbackPath); err != nil {
+	if err := renamePath(destination, rollbackPath); err != nil {
 		if IsDeviceBusyError(err) {
-			_ = os.RemoveAll(rollbackDir)
+			_ = removeAllPath(rollbackDir)
 			return applyMountedDirectoryWithRollback(candidate, destination)
 		}
-		_ = os.RemoveAll(rollbackDir)
+		_ = removeAllPath(rollbackDir)
 		return nil, err
 	}
-	if err := os.Rename(candidate, destination); err != nil {
-		rollbackErr := os.Rename(rollbackPath, destination)
-		_ = os.RemoveAll(rollbackDir)
+	if err := renamePath(candidate, destination); err != nil {
+		rollbackErr := renamePath(rollbackPath, destination)
+		_ = removeAllPath(rollbackDir)
 		if rollbackErr != nil {
 			return nil, errors.Join(err, rollbackErr)
 		}
 		return nil, err
 	}
 	if err := SyncDirectory(parent); err != nil {
-		rollbackErr := os.RemoveAll(destination)
+		rollbackErr := removeAllPath(destination)
 		if rollbackErr == nil {
-			rollbackErr = os.Rename(rollbackPath, destination)
+			rollbackErr = renamePath(rollbackPath, destination)
 		}
-		_ = os.RemoveAll(rollbackDir)
+		_ = removeAllPath(rollbackDir)
 		if rollbackErr != nil {
 			return nil, errors.Join(err, rollbackErr)
 		}
@@ -102,11 +102,11 @@ func applyMountedDirectoryWithRollback(candidate, destination string) (*appliedD
 	rollbackPath := filepath.Join(rollbackRoot, "original")
 
 	if err := CopyDirectory(destination, rollbackPath); err != nil {
-		_ = os.RemoveAll(rollbackRoot)
+		_ = removeAllPath(rollbackRoot)
 		return nil, fmt.Errorf("snapshot mounted Nginx directory: %w", err)
 	}
 	if err := CleanDirectoryPreservingStructure(destination); err != nil {
-		_ = os.RemoveAll(rollbackRoot)
+		_ = removeAllPath(rollbackRoot)
 		return nil, fmt.Errorf("clear mounted Nginx directory: %w", err)
 	}
 	if err := CopyDirectory(candidate, destination); err == nil {
@@ -124,10 +124,10 @@ func applyMountedDirectoryWithRollback(candidate, destination string) (*appliedD
 			rollbackErr = CopyDirectory(rollbackPath, destination)
 		}
 		if rollbackErr != nil {
-			_ = os.RemoveAll(rollbackRoot)
+			_ = removeAllPath(rollbackRoot)
 			return nil, errors.Join(applyErr, fmt.Errorf("rollback mounted Nginx directory: %w", rollbackErr))
 		}
-		_ = os.RemoveAll(rollbackRoot)
+		_ = removeAllPath(rollbackRoot)
 		return nil, applyErr
 	}
 }
@@ -151,12 +151,12 @@ func (replacement *appliedDirectoryReplacement) Rollback() error {
 			err = CopyDirectory(replacement.rollbackPath, replacement.destination)
 		}
 	} else {
-		err = os.RemoveAll(replacement.destination)
+		err = removeAllPath(replacement.destination)
 		if err == nil && replacement.hadOriginal {
-			err = os.Rename(replacement.rollbackPath, replacement.destination)
+			err = renamePath(replacement.rollbackPath, replacement.destination)
 		}
 	}
-	cleanupErr := os.RemoveAll(replacement.rollbackDir)
+	cleanupErr := removeAllPath(replacement.rollbackDir)
 	replacement.destination = ""
 	if err != nil && cleanupErr != nil {
 		return errors.Join(err, cleanupErr)
@@ -173,18 +173,14 @@ func (replacement *appliedDirectoryReplacement) Commit() error {
 	}
 	var err error
 	if replacement.rollbackDir != "" {
-		err = os.RemoveAll(replacement.rollbackDir)
+		err = removeAllPath(replacement.rollbackDir)
 	}
 	replacement.destination = ""
 	return err
 }
 
-// SyncDirectory flushes a directory's metadata to stable storage.
+// SyncDirectory flushes a directory's metadata to stable storage. It is a
+// no-op on Windows, where syncing a directory handle is not supported.
 func SyncDirectory(path string) error {
-	directory, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer directory.Close()
-	return directory.Sync()
+	return syncDirectory(path)
 }
