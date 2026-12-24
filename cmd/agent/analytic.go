@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -161,6 +162,8 @@ type analyticInitResponse struct {
 	Memory      analyticMemStat        `json:"memory"`
 	Disk        analyticDiskStat       `json:"disk"`
 	LoadAvg     *loadStat              `json:"loadavg"`
+	// HistoryDays is always zero: the standalone agent keeps no history.
+	HistoryDays int `json:"history_days"`
 }
 
 type analyticRuntimeVersion struct {
@@ -581,6 +584,41 @@ func calculateAnalyticCPUUsage(before, after analyticCPUTimes) (user, total floa
 
 func clampPercent(value float64) float64 {
 	return min(100, max(0, value))
+}
+
+// expandAnalyticCPUInfo expands per-socket CPU info entries to one entry per
+// logical CPU, mirroring the per-processor /proc/cpuinfo shape Linux reports.
+// Windows' cpu.Info returns one entry per package with fewer entries than
+// logical CPUs, so each socket entry is repeated and every copy gets its own
+// logical CPU number and coreId.
+func expandAnalyticCPUInfo(socketInfos []analyticCPUInfo, logicalCount int) []analyticCPUInfo {
+	if len(socketInfos) == 0 || logicalCount <= len(socketInfos) {
+		return socketInfos
+	}
+	expanded := make([]analyticCPUInfo, 0, logicalCount)
+	remaining := logicalCount
+	for index, socket := range socketInfos {
+		repeat := int(socket.Cores)
+		if repeat < 1 {
+			repeat = 1
+		}
+		if index == len(socketInfos)-1 {
+			repeat = remaining
+		} else if maxRepeat := remaining - (len(socketInfos) - index - 1); repeat > maxRepeat {
+			repeat = maxRepeat
+		}
+		for count := 0; count < repeat; count++ {
+			entry := socket
+			entry.CPU = int32(len(expanded))
+			entry.CoreID = strconv.Itoa(len(expanded))
+			if entry.Flags == nil {
+				entry.Flags = []string{}
+			}
+			expanded = append(expanded, entry)
+		}
+		remaining -= repeat
+	}
+	return expanded
 }
 
 func countedAnalyticInterfaces() map[string]bool {
