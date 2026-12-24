@@ -304,10 +304,7 @@ func EnableSite(ctx context.Context, node *model.Node, name string) error {
 	// The standalone agent never creates the maintenance marker, but a node
 	// that was managed by the full binary may still have one.
 	if entry.Status == string(site.StatusMaintenance) {
-		ops = append(ops, FileOp{
-			Op:   "remove_link",
-			Path: agentSiteMaintenancePath(name, goos),
-		})
+		ops = append(ops, agentSiteRemoveLinkOps(name, goos, true)...)
 	}
 	ops = append(ops, FileOp{
 		Op:     "symlink",
