@@ -37,7 +37,7 @@ func ReferencedSyncPayloads(content string) []*SyncCertificatePayload {
 		}
 		seen[certPath] = true
 
-		name, keyPath, keyType := describeCertificatePair(certPath)
+		name, keyPath, domains, keyType := describeCertificatePair(certPath)
 		if keyPath == "" {
 			// Nginx pairs the directives in order, so without a record the key
 			// at the same position belongs to this certificate.
@@ -59,16 +59,17 @@ func ReferencedSyncPayloads(content string) []*SyncCertificatePayload {
 				certPath, keyPath, err)
 			continue
 		}
+		payload.Domains = domains
 		payloads = append(payloads, payload)
 	}
 
 	return payloads
 }
 
-// describeCertificatePair returns the name, key path and key type recorded for
-// the certificate file. Without a record the name falls back to the directory
-// holding the file and the key path is empty.
-func describeCertificatePair(certPath string) (name, keyPath string, keyType certcrypto.KeyType) {
+// describeCertificatePair returns the name, key path, domains and key type
+// recorded for the certificate file. Without a record the name falls back to
+// the directory holding the file and the key path is empty.
+func describeCertificatePair(certPath string) (name, keyPath string, domains []string, keyType certcrypto.KeyType) {
 	name = filepath.Base(filepath.Dir(certPath))
 
 	db := model.UseDB()
@@ -85,7 +86,7 @@ func describeCertificatePair(certPath string) (name, keyPath string, keyType cer
 		name = record.Name
 	}
 
-	return name, record.SSLCertificateKeyPath, record.GetKeyType()
+	return name, record.SSLCertificateKeyPath, record.Domains, record.GetKeyType()
 }
 
 // certificateDirectives holds the files a configuration loads through its

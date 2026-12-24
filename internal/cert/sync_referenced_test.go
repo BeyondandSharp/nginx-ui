@@ -113,6 +113,7 @@ func TestReferencedSyncPayloadsUsesCertificateRecord(t *testing.T) {
 	keyPath := filepath.Join(confDir, "ssl/example.com_EC256/private.key")
 	if err := db.Create(&model.Cert{
 		Name:                  "example.com",
+		Domains:               []string{"example.com", "www.example.com"},
 		SSLCertificatePath:    certPath,
 		SSLCertificateKeyPath: keyPath,
 		KeyType:               "P256",
@@ -128,6 +129,10 @@ func TestReferencedSyncPayloadsUsesCertificateRecord(t *testing.T) {
 	if payloads[0].Name != "example.com" || payloads[0].SSLCertificateKeyPath != keyPath ||
 		payloads[0].SSLCertificateKey != "key" {
 		t.Fatalf("pair must come from the certificate record: %+v", payloads[0])
+	}
+	if len(payloads[0].Domains) != 2 || payloads[0].Domains[0] != "example.com" ||
+		payloads[0].Domains[1] != "www.example.com" {
+		t.Fatalf("domains must come from the certificate record: %+v", payloads[0])
 	}
 }
 
