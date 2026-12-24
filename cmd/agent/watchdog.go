@@ -247,12 +247,13 @@ func rollbackFromWatchdog(options watchdogOptions, state *upgradeState, reason s
 	if err != nil || info.IsDir() {
 		return errors.New("previous agent binary is unavailable")
 	}
-	if err := os.Rename(previousPath, targetPath); err != nil {
-		if copyErr := copyFile(previousPath, targetPath, 0o755); copyErr != nil {
-			return copyErr
-		}
-		_ = os.Remove(previousPath)
+	displacedPath := targetPath + upgradeReplacedSuffix
+	if err := replaceRunningExecutable(targetPath, previousPath, displacedPath); err != nil {
+		return err
 	}
+	// On Windows displacedPath is the running executable; if it cannot be
+	// removed until the service restarts, the next boot cleans it up.
+	_ = os.Remove(displacedPath)
 	// The backup has been consumed; drop the stale metadata as well.
 	_ = os.Remove(targetPath + upgradePreviousMetaSuffix)
 	syncDir(filepath.Dir(targetPath))

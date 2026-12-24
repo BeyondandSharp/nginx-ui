@@ -1,6 +1,7 @@
 package agentnode
 
 import (
+	"archive/zip"
 	"bufio"
 	"context"
 	"encoding/base64"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 )
 
 // restorePath is the agent endpoint that replaces the complete nginx
@@ -49,6 +51,19 @@ func (c *Client) RestoreNginx(ctx context.Context, zipPath string, exclude []str
 		return nil, &Error{Status: http.StatusBadGateway, Message: "the agent node is not available"}
 	}
 
+	// nginx for Windows includes sites-enabled/*.conf and streams-enabled/*.conf,
+	// so an archive whose enabled links are extensionless must be rewritten
+	// before the node receives it. Every other OS, and an unknown one, gets the
+	// archive byte-for-byte as before.
+	if nodeOperatingSystem(ctx, c.node) == nodeOSWindows {
+		rewrittenPath, err := rewriteRestoreArchiveForWindows(zipPath)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = os.Remove(rewrittenPath) }()
+		zipPath = rewrittenPath
+	}
+
 	bodyPath, bodySize, err := writeRestoreRequestBody(zipPath, exclude)
 	if err != nil {
 		return nil, err
@@ -75,6 +90,120 @@ func (c *Client) RestoreNginx(ctx context.Context, zipPath string, exclude []str
 		response.Excluded = []string{}
 	}
 	return &response, nil
+}
+
+// restoreEnabledDirs are the archive directories whose direct children are
+// enabled links nginx includes. Windows needs a .conf suffix on them.
+var restoreEnabledDirs = [...]string{agentSitesEnabledDir + "/", "streams-enabled/"}
+
+// rewriteRestoreArchiveForWindows writes a copy of the nginx archive in which
+// every non-directory entry directly under sites-enabled/ or streams-enabled/
+// ends in .conf, the names nginx for Windows includes. Entry contents, modes
+// and timestamps are preserved, so a symlink keeps pointing at
+// ../sites-available/<name>. When both <name> and <name>.conf exist in the
+// archive, the .conf entry is kept and the extensionless one is dropped.
+// Everything else is copied unchanged. The caller must remove the returned
+// temporary file.
+func rewriteRestoreArchiveForWindows(zipPath string) (string, error) {
+	reader, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return "", fmt.Errorf("open the nginx archive: %w", err)
+	}
+	defer func() { _ = reader.Close() }()
+
+	present := make(map[string]struct{}, len(reader.File))
+	for _, file := range reader.File {
+		present[file.Name] = struct{}{}
+	}
+
+	temporary, err := os.CreateTemp("", "nginx-ui-agent-restore-windows-*.zip")
+	if err != nil {
+		return "", fmt.Errorf("create the rewritten nginx archive: %w", err)
+	}
+	path := temporary.Name()
+	discard := func(cause error) (string, error) {
+		_ = temporary.Close()
+		_ = os.Remove(path)
+		return "", cause
+	}
+
+	writer := zip.NewWriter(temporary)
+	for _, file := range reader.File {
+		name, keep := windowsRestoreEntryName(file, present)
+		if !keep {
+			continue
+		}
+		if name == file.Name {
+			if err := writer.Copy(file); err != nil {
+				_ = writer.Close()
+				return discard(fmt.Errorf("copy archive entry %s: %w", file.Name, err))
+			}
+			continue
+		}
+		if err := copyRenamedZipEntry(writer, file, name); err != nil {
+			_ = writer.Close()
+			return discard(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return discard(fmt.Errorf("finish the rewritten nginx archive: %w", err))
+	}
+	if err := temporary.Sync(); err != nil {
+		return discard(fmt.Errorf("sync the rewritten nginx archive: %w", err))
+	}
+	if err := temporary.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", fmt.Errorf("close the rewritten nginx archive: %w", err)
+	}
+	return path, nil
+}
+
+// windowsRestoreEntryName returns the archive name under which file is written
+// in the rewritten archive and whether it is kept at all.
+func windowsRestoreEntryName(file *zip.File, present map[string]struct{}) (string, bool) {
+	if !isEnabledLinkZipEntry(file) || strings.HasSuffix(file.Name, agentEnabledLinkSuffix) {
+		return file.Name, true
+	}
+	renamed := file.Name + agentEnabledLinkSuffix
+	if _, exists := present[renamed]; exists {
+		return "", false
+	}
+	return renamed, true
+}
+
+// isEnabledLinkZipEntry reports whether file is a non-directory archive entry
+// directly under sites-enabled/ or streams-enabled/.
+func isEnabledLinkZipEntry(file *zip.File) bool {
+	if strings.HasSuffix(file.Name, "/") || file.FileInfo().IsDir() {
+		return false
+	}
+	for _, dir := range restoreEnabledDirs {
+		rest, ok := strings.CutPrefix(file.Name, dir)
+		if !ok || rest == "" || strings.Contains(rest, "/") {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// copyRenamedZipEntry copies one archive entry under a new name, preserving
+// its raw compressed data and header metadata such as mode and timestamps.
+func copyRenamedZipEntry(writer *zip.Writer, file *zip.File, name string) error {
+	source, err := file.OpenRaw()
+	if err != nil {
+		return fmt.Errorf("read archive entry %s: %w", file.Name, err)
+	}
+	header := file.FileHeader
+	header.Name = name
+	target, err := writer.CreateRaw(&header)
+	if err != nil {
+		return fmt.Errorf("write archive entry %s: %w", file.Name, err)
+	}
+	if _, err := io.Copy(target, source); err != nil {
+		return fmt.Errorf("copy archive entry %s: %w", file.Name, err)
+	}
+	return nil
 }
 
 // writeRestoreRequestBody streams the JSON body of a restore request into a

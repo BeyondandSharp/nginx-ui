@@ -37,11 +37,13 @@ func withTestSettings(t *testing.T) {
 	settings.NodeSettings.Secret = "agentnode-test-node-secret"
 	settings.NodeSettings.InstanceID = "11111111-1111-4111-8111-111111111111"
 	ResetInfoCache()
+	ResetNodeOSCache()
 	t.Cleanup(func() {
 		settings.CryptoSettings.Secret = originalCrypto
 		settings.NodeSettings.Secret = originalNodeSecret
 		settings.NodeSettings.InstanceID = originalInstanceID
 		ResetInfoCache()
+		ResetNodeOSCache()
 		model.Use(nil)
 	})
 }

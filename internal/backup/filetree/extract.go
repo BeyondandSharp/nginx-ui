@@ -321,9 +321,11 @@ func normalizeArchiveEntryName(raw string) (string, error) {
 	if raw == "" || strings.ContainsRune(raw, '\x00') {
 		return "", fmt.Errorf("invalid empty or NUL-containing archive path")
 	}
-	if strings.Contains(raw, "\\") {
+	normalized, ok := normalizeArchiveEntryNameSyntax(raw)
+	if !ok {
 		return "", fmt.Errorf("archive path %q contains a platform-dependent separator", raw)
 	}
+	raw = normalized
 	if path.IsAbs(raw) || strings.HasPrefix(raw, "//") || hasWindowsVolumePrefix(raw) {
 		return "", fmt.Errorf("archive path %q is absolute", raw)
 	}
@@ -376,9 +378,11 @@ func normalizeArchiveSymlinkTarget(entryName, rawTarget string, policy Policy) (
 	if rawTarget == "" || strings.ContainsRune(rawTarget, '\x00') {
 		return "", fmt.Errorf("archive symlink %q has an invalid target", entryName)
 	}
-	if strings.Contains(rawTarget, "\\") || hasWindowsVolumePrefix(rawTarget) {
+	normalizedTarget, ok := normalizeArchiveSymlinkTargetSyntax(rawTarget)
+	if !ok {
 		return "", fmt.Errorf("archive symlink %q has a platform-dependent target %q", entryName, rawTarget)
 	}
+	rawTarget = normalizedTarget
 
 	if filepath.IsAbs(rawTarget) || path.IsAbs(rawTarget) {
 		cleanTarget := filepath.Clean(rawTarget)
@@ -459,7 +463,7 @@ func extractRegularZipEntry(root *os.Root, entry preparedZipEntry) error {
 		}
 	}
 
-	destination, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, regularFileMode(entry.file.Mode()))
+	destination, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, extractFileMode(entry.file.Mode()))
 	if err != nil {
 		return fmt.Errorf("create archive entry %q: %w", entry.name, err)
 	}
@@ -528,4 +532,32 @@ func regularFileMode(mode os.FileMode) os.FileMode {
 		return permission
 	}
 	return 0o644
+}
+
+// windowsArchiveEntryNameSyntax converts native Windows separators in an
+// archive entry name to the slash form the archive policy validates.
+func windowsArchiveEntryNameSyntax(raw string) string {
+	return strings.ReplaceAll(raw, `\`, "/")
+}
+
+// windowsSymlinkTargetSyntax converts native Windows separators in an archive
+// symlink target to the slash form the archive policy validates. Windows
+// drive-letter targets are rejected like Unix rejects backslashes.
+func windowsSymlinkTargetSyntax(rawTarget string) (string, bool) {
+	if hasWindowsVolumePrefix(rawTarget) {
+		return "", false
+	}
+	return strings.ReplaceAll(rawTarget, `\`, "/"), true
+}
+
+// windowsExtractFileMode returns the permission bits used to create an
+// extracted regular file on Windows. Windows has no Unix permission bits and
+// maps a missing owner-write bit to the read-only attribute, so the write bit
+// is always set to keep restored configuration files editable.
+func windowsExtractFileMode(mode os.FileMode) os.FileMode {
+	permission := mode.Perm()
+	if permission == 0 {
+		permission = 0o644
+	}
+	return permission | 0o200
 }

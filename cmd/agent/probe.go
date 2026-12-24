@@ -71,7 +71,7 @@ func (s *server) handleProbe(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), probeOverallTimeout)
 	defer cancel()
-	results := probe.PlainContext(ctx, sockets)
+	results := probeSockets(ctx, sockets)
 	if results == nil {
 		results = map[string]*probe.Status{}
 	}
@@ -88,16 +88,16 @@ func normalizeProbeSocket(raw string) (string, bool) {
 	if strings.ContainsAny(socket, " \t\r\n") {
 		return "", false
 	}
-	if strings.HasPrefix(socket, "unix:") {
-		path := strings.TrimPrefix(socket, "unix:")
-		if path == "" || !strings.HasPrefix(path, "/") {
+	if path, ok := strings.CutPrefix(socket, "unix:"); ok {
+		if path == "" || !acceptsProbeSocketPath(path) {
 			return "", false
 		}
 		return socket, true
 	}
-	if strings.HasPrefix(socket, "/") {
+	if acceptsProbeSocketPath(socket) {
 		// Unix sockets are normally spelled `unix:/path`, but nginx accepts a
-		// bare path in an upstream server directive as well.
+		// bare path in an upstream server directive as well. On Windows the
+		// accepted local paths also include named pipes and UNC paths.
 		return socket, true
 	}
 	host, port, err := net.SplitHostPort(socket)

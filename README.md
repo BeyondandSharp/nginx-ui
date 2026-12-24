@@ -27,6 +27,7 @@ specific to this fork.
 - [What is different from upstream](#what-is-different-from-upstream)
 - [Build from source](#build-from-source)
 - [Run controller and agent](#run-controller-and-agent)
+- [Windows agent](#windows-agent)
 - [Agent upgrades](#agent-upgrades)
 - [Versioning, release and CI](#versioning-release-and-ci)
 - [Development and tests](#development-and-tests)
@@ -102,6 +103,8 @@ specific to this fork.
   `nginx-ui --config .../app.ini agent serve`, and when both are installed on one host it registers
   the agent in the controller. `-l FILE` installs from a local Linux tarball (for example a release
   archive built by this repository); otherwise the archive of the selected channel is downloaded.
+- The standalone agent also runs on Windows as a native service, installed with
+  `scripts/install-agent-windows.ps1`; see [Windows agent](#windows-agent).
 - `scripts/sync-version.sh` propagates `VERSION` to `app/package.json` and the Helm chart
   (`charts/nginx-ui/Chart.yaml`); `--check` verifies they agree.
 
@@ -207,6 +210,84 @@ services:
 An empty `/etc/nginx` volume is seeded from the image on first start. The `-agent` image has no web
 interface.
 
+## Windows agent
+
+The standalone agent builds and runs on Windows as a native service (`windows/amd64` and
+`windows/arm64`). Supported versions are Windows 10 or later and Windows Server 2016 or later (the
+Go 1.27 toolchain baseline); the port is tested on Windows Server 2025 with nginx 1.30 for Windows.
+There is no Windows container image — use the native installer below.
+
+Install from an elevated PowerShell 5.1 session with `scripts/install-agent-windows.ps1`, using
+`nginx-ui-agent-windows-amd64.exe` from the release assets or a binary built with
+`scripts/build-agent.sh --version <version> --os windows --arch amd64`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-agent-windows.ps1 `
+  -BinaryPath .\nginx-ui-agent-windows-amd64.exe -SeedNginxConf
+```
+
+The script copies the binary to `C:\Program Files\nginx-ui-agent`, creates the data directory
+`C:\ProgramData\nginx-ui` with its ACL limited to SYSTEM and Administrators, and writes `app.ini`
+only when it does not exist (printing the generated Node Secret when it creates one). It registers
+the service with `nginx-ui-agent.exe service install --config <absolute path>`, opens the inbound
+TCP port in Windows Firewall, starts the service and waits for
+`http://127.0.0.1:<port>/healthz`. Re-running it stops and removes the existing service, replaces
+the binary, keeps `app.ini` and restarts the service. `-Uninstall` stops and removes the service,
+the install directory and the firewall rule, keeping the data directory unless `-Purge` is given.
+`-InstallDir`, `-DataDir`, `-NginxDir`, `-Port` (default 9000), `-NodeName` and `-NodeSecret`
+override the defaults.
+
+The service (`nginx-ui-agent`, display name "Nginx UI Agent") starts automatically and the Service
+Control Manager restarts it after a failure. It runs as LocalSystem and writes its log to
+`C:\ProgramData\nginx-ui\nginx-ui-agent.log`; console runs use
+`nginx-ui-agent.exe --config <path>` and log to stderr. `Get-Service`, `Start-Service`/`Stop-Service`
+or `nginx-ui-agent.exe service uninstall` manage the service.
+
+The agent stores its configuration and state in the data directory, so that directory must stay
+writable by the service (LocalSystem). The installer writes `[nginx] SbinPath` (default
+`C:\nginx\nginx.exe`), and the agent derives the nginx prefix from it and resolves relative
+`nginx -V` paths against it. `-SeedNginxConf` backs up an existing `<NginxDir>\conf\nginx.conf`
+(default `C:\nginx\conf\nginx.conf`) to `nginx.conf.bak-<timestamp>`, writes a minimal
+configuration and creates `conf.d`, `sites-available`, `sites-enabled`, `streams-available`,
+`streams-enabled` and `ssl` under `<NginxDir>\conf`. On Windows every enabled site, stream and
+`conf.d` file must end in `.conf`: a
+bare `*` include also matches `.` and `..`, which nginx then fails to read as a configuration file,
+so the seeded configuration includes `conf.d/*.conf`, `sites-enabled/*.conf` and
+`streams-enabled/*.conf`. The stock nginx for Windows `nginx.conf` includes neither directory.
+
+Windows differences:
+
+- Load average is always zero, and metrics Windows does not expose (network fifo/error/drop
+  counters, swap cached, virtualization role, some CPU topology fields) are zero or empty.
+- Enabling a site or stream creates a symlink when the process may create one; otherwise it writes
+  a copy of the target as a regular file and reconciles that copy like any other file.
+- POSIX file modes are not tracked; a write is a no-op when its content is unchanged.
+- Log rotation: nginx for Windows holds its access and error logs open without delete sharing, so
+  renaming a live log is blocked by nginx itself, not by the agent (which opens log files with
+  delete sharing). Rotate with copy-and-truncate instead; the agent's live tail follows the
+  truncation without replaying content. `nginx -s reopen` only works when issued by the same
+  account that runs nginx (the agent runs as LocalSystem).
+- Restoring a backup taken from a Linux node onto a Windows node requires a Windows-compatible
+  archive (`nginx.conf` with Windows paths and no `modules` symlink to `/usr/lib/nginx/modules`);
+  a Windows node's own backup restores normally. The controller rewrites enabled links in the
+  archive to `.conf` for a Windows target.
+- Wildcard certificate directories use `#` instead of `*` in file names, and paths are
+  case-insensitive.
+
+Publish a Windows agent package into the controller's release directory with the `windows` target
+OS (also accepted as `--os windows`):
+
+```shell
+OUT_DIR=/usr/local/share/nginx-ui/agent-releases \
+  scripts/build-agent-release.sh "v$(cat VERSION)+agent.$(date -u +%Y%m%d%H%M)" amd64 stable windows
+# → nginx-ui-agent-windows-amd64.exe and a manifest.json entry with "os": "windows"
+```
+
+The script records the artifact through `scripts/agent-manifest.py`; pass `--os windows` when
+merging an artifact by hand, and `--verify` checks the recorded `os` of every entry. The release
+workflow also builds `nginx-ui-agent-windows-amd64.exe` and
+`nginx-ui-agent-windows-arm64.exe`.
+
 ## Agent upgrades
 
 The controller never downloads agent releases from the internet. It serves standalone-agent upgrades
@@ -223,7 +304,8 @@ OUT_DIR=/usr/local/share/nginx-ui/agent-releases \
 
 `scripts/build-agent-release.sh` builds `cmd/agent` and updates the manifest through
 `scripts/agent-manifest.py`. Agent versions have the form `v<version>+agent.<YYYYMMDDHHMM>` and
-carry a channel (`stable`, `prerelease` or `dev`).
+carry a channel (`stable`, `prerelease` or `dev`); pass `windows` as the target OS to publish a
+Windows binary (see [Windows agent](#windows-agent)).
 
 On the Upgrade page of an agent node the controller lists the releases from that manifest, saves the
 channel and pushes the chosen binary. The agent replaces itself, and a watchdog rolls the binary
@@ -240,7 +322,8 @@ node; `[node] AgentUpgradeAllowLegacy` is a development-only switch.
   workflow (`.forgejo/workflows/release.yml`) runs `.forgejo/release/preflight.sh` before
   publishing and `.forgejo/release/prepare.sh` to build the assets: `nginx-ui-<NAME>.tar.gz` static
   binaries, `app-dist.tar.gz`, `nginx-ui-agent-linux-amd64` and `nginx-ui-agent-linux-arm64` (raw
-  standalone agent binaries), and `SHA256SUMS`.
+  standalone agent binaries), `nginx-ui-agent-windows-amd64.exe` and
+  `nginx-ui-agent-windows-arm64.exe` (Windows agent binaries), and `SHA256SUMS`.
 - Container images are built by `.forgejo/workflows/docker-publish.yml` from `Dockerfile.alpine`,
   `Dockerfile.trixie` and `Dockerfile.agent`. Repository settings, variables and tag rules are
   described in `.forgejo/README.md`.
@@ -289,7 +372,7 @@ When resolving conflicts, keep the Lite behavior and take upstream's new work:
 | `api/backup/restore_node.go`, `internal/backup/`, `internal/backup/filetree/`, `cmd/agent/restore.go` | Backup import and restore-to-node |
 | `internal/version/upstream.go` | Upstream release the plugin system reports |
 | `app/` | Vue 3 + TypeScript frontend, embedded into the binary (`app/dist`) |
-| `scripts/` | `sync-version.sh`, standalone agent build and manifest scripts |
+| `scripts/` | `sync-version.sh`, standalone agent build and manifest scripts, Windows installer `install-agent-windows.ps1` |
 | `.forgejo/` | Forgejo Actions workflows and release hooks |
 | `Dockerfile`, `Dockerfile.alpine`, `Dockerfile.trixie`, `Dockerfile.agent` | Controller and remote-agent images |
 | `charts/nginx-ui/` | Helm chart (version synced from `VERSION`) |

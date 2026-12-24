@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,11 +61,48 @@ type server struct {
 // which is exactly what the rollback tests need.
 var testFailAfterStartup func()
 
+// agentRuntime owns the parts of the running agent that graceful shutdown
+// stops. Both a console signal (SIGINT/SIGTERM) and the Windows service Stop
+// and Shutdown controls call stop, which is idempotent.
+type agentRuntime struct {
+	logger        *log.Logger
+	httpServer    *http.Server
+	stopRecording context.CancelFunc
+	stopOnce      sync.Once
+}
+
+func (r *agentRuntime) stop() {
+	r.stopOnce.Do(func() {
+		r.logger.Print("shutting down")
+		r.stopRecording()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := r.httpServer.Shutdown(ctx); err != nil {
+			r.logger.Printf("shutdown: %v", err)
+		}
+	})
+}
+
+// newAgentLogger returns the logger for the agent. A Windows service has no
+// console, so service mode writes to <data dir>\nginx-ui-agent.log (append);
+// console mode keeps logging to stderr.
+func newAgentLogger(confPath string, serviceMode bool) (*log.Logger, func()) {
+	if serviceMode {
+		if logger, closeLog := newServiceLogger(confPath); logger != nil {
+			return logger, closeLog
+		}
+	}
+	return log.New(os.Stderr, "agent: ", log.LstdFlags), func() {}
+}
+
 func main() {
 	// The watchdog subcommand is dispatched before flag parsing: it takes its
 	// own flags after the subcommand name.
 	if len(os.Args) > 1 && os.Args[1] == upgradeWatchdogSubcommand {
 		os.Exit(runUpgradeWatchdog(os.Args[2:], os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == serviceSubcommand {
+		os.Exit(runServiceCommand(os.Args[2:], os.Stdout, os.Stderr))
 	}
 
 	var confPath string
@@ -82,7 +120,9 @@ func main() {
 		testFailAfterStartup()
 	}
 
-	logger := log.New(os.Stderr, "agent: ", log.LstdFlags)
+	serviceMode := isWindowsService()
+	logger, closeLog := newAgentLogger(confPath, serviceMode)
+	defer closeLog()
 
 	cfg, err := loadConfig(confPath)
 	if err != nil {
@@ -139,14 +179,21 @@ func main() {
 		}
 	}()
 
-	<-shutdown
-	logger.Print("shutting down")
-	stopRecording()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := httpServer.Shutdown(ctx); err != nil {
-		logger.Printf("shutdown: %v", err)
+	agent := &agentRuntime{
+		logger:        logger,
+		httpServer:    httpServer,
+		stopRecording: stopRecording,
 	}
+	if serviceMode {
+		if err := runAgentAsService(agent); err != nil {
+			logger.Printf("service: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	<-shutdown
+	agent.stop()
 }
 
 // warnMissingServiceCommands prints a prominent warning when nginx is managed
@@ -154,6 +201,9 @@ func main() {
 // agent keeps running: the warning only says that reload would fall back to the
 // bundled nginx control paths, which are wrong when procd owns the process.
 func warnMissingServiceCommands(logger *log.Logger, cfg *agentConfig) {
+	if runtime.GOOS != "linux" {
+		return
+	}
 	if _, err := os.Stat("/etc/init.d/nginx"); err != nil {
 		return
 	}

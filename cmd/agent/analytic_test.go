@@ -41,7 +41,10 @@ func TestAnalyticInitShape(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
 	}
 	root := objectOf(t, response.Body.Bytes())
-	assertKeys(t, response.Body.Bytes(), "host", "ip_addresses", "cpu", "network", "disk_io", "memory", "disk", "loadavg")
+	assertKeys(t, response.Body.Bytes(), "host", "ip_addresses", "cpu", "network", "disk_io", "memory", "disk", "loadavg", "history_days")
+	if historyDays := decodeField[int](t, root, "history_days"); historyDays != 0 {
+		t.Fatalf("history_days = %d, want 0", historyDays)
+	}
 
 	assertKeys(t, root["host"], "hostname", "uptime", "bootTime", "procs", "os", "platform",
 		"platformFamily", "platformVersion", "kernelVersion", "kernelArch",
@@ -219,5 +222,63 @@ func TestAnalyticRecorderCapacity(t *testing.T) {
 		if length != analyticRecordCapacity {
 			t.Fatalf("%s length = %d, want %d", name, length, analyticRecordCapacity)
 		}
+	}
+}
+
+func TestExpandAnalyticCPUInfo(t *testing.T) {
+	socket := analyticCPUInfo{
+		VendorID:  "GenuineIntel",
+		Family:    "6",
+		ModelName: "Test CPU",
+		Cores:     4,
+		Mhz:       2400,
+		Flags:     []string{},
+	}
+
+	expanded := expandAnalyticCPUInfo([]analyticCPUInfo{socket}, 4)
+	if len(expanded) != 4 {
+		t.Fatalf("expanded length = %d, want 4", len(expanded))
+	}
+	seenCoreIDs := make(map[string]bool, len(expanded))
+	for index, entry := range expanded {
+		if entry.CPU != int32(index) {
+			t.Fatalf("entry %d CPU = %d", index, entry.CPU)
+		}
+		if entry.CoreID == "" || seenCoreIDs[entry.CoreID] {
+			t.Fatalf("entry %d CoreID = %q, want a distinct non-empty value", index, entry.CoreID)
+		}
+		seenCoreIDs[entry.CoreID] = true
+		if entry.VendorID != socket.VendorID || entry.Family != socket.Family ||
+			entry.ModelName != socket.ModelName || entry.Cores != socket.Cores ||
+			entry.Mhz != socket.Mhz || entry.Flags == nil {
+			t.Fatalf("entry %d did not preserve the socket fields: %+v", index, entry)
+		}
+	}
+
+	second := socket
+	second.Family = "7"
+	multi := expandAnalyticCPUInfo([]analyticCPUInfo{socket, second}, 8)
+	if len(multi) != 8 {
+		t.Fatalf("multi-socket expanded length = %d, want 8", len(multi))
+	}
+	for index, entry := range multi {
+		wantFamily := "6"
+		if index >= 4 {
+			wantFamily = "7"
+		}
+		if entry.CPU != int32(index) || entry.Family != wantFamily {
+			t.Fatalf("multi-socket entry %d = CPU %d family %q", index, entry.CPU, entry.Family)
+		}
+	}
+
+	if got := expandAnalyticCPUInfo([]analyticCPUInfo{socket, second}, 2); len(got) != 2 {
+		t.Fatalf("already per-logical-CPU entries changed length to %d", len(got))
+	}
+	if got := expandAnalyticCPUInfo(nil, 4); len(got) != 0 {
+		t.Fatalf("nil input expanded length = %d, want 0", len(got))
+	}
+	clamped := expandAnalyticCPUInfo([]analyticCPUInfo{socket, second}, 6)
+	if len(clamped) != 6 {
+		t.Fatalf("clamped expanded length = %d, want 6", len(clamped))
 	}
 }

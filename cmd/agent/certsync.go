@@ -73,7 +73,7 @@ func (c *certStore) saveLocked() error {
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, c.path); err != nil {
+	if err := fsRenameWithRetry(tmp, c.path); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
@@ -114,7 +114,7 @@ func (c *certStore) remove(certPath, keyPath string) error {
 	defer c.mu.Unlock()
 	kept := make([]certRecord, 0, len(c.records))
 	for _, record := range c.records {
-		if record.CertPath == certPath && record.KeyPath == keyPath {
+		if fsHostSamePath(record.CertPath, certPath) && fsHostSamePath(record.KeyPath, keyPath) {
 			continue
 		}
 		kept = append(kept, record)
@@ -177,7 +177,8 @@ func certificateDirName(identifiers []string, keyType string) string {
 }
 
 func (s *server) defaultCertPaths(serverName []string, keyType string) (string, string) {
-	dir := filepath.Join(s.nginx.confDir(), "ssl", certificateDirName(serverName, keyType))
+	dir := filepath.Join(s.nginx.confDir(), "ssl",
+		fsHostTargetCertificateDirName(certificateDirName(serverName, keyType)))
 	return filepath.Join(dir, "fullchain.cer"), filepath.Join(dir, "private.key")
 }
 
@@ -200,6 +201,10 @@ func certError(code int32, message string, params ...string) *cosyError {
 }
 
 func (s *server) validateCertWritePath(path string) (string, error) {
+	// The controller derives wildcard certificate directories with "#" on
+	// Windows, but a controller writing for a non-Windows target still sends
+	// "*"; map the directory component before validating and writing.
+	path = fsHostMapCertificatePath(path)
 	if path == "" || !filepath.IsAbs(path) {
 		return "", certError(50007, "certificate path must be absolute")
 	}
@@ -334,7 +339,7 @@ func (s *server) handleCertSync(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, err)
 		return
 	}
-	if certPath == keyPath {
+	if fsHostSamePath(certPath, keyPath) {
 		writeJSON(w, http.StatusInternalServerError,
 			certError(50051, "certificate and private key are required"))
 		return
@@ -512,7 +517,10 @@ func (s *server) handleCertSyncRemove(w http.ResponseWriter, r *http.Request) {
 	}
 
 	confDir := s.nginx.confDir()
-	for _, path := range []string{request.SSLCertificatePath, request.SSLCertificateKeyPath} {
+	certPath := fsHostMapCertificatePath(request.SSLCertificatePath)
+	keyPath := fsHostMapCertificatePath(request.SSLCertificateKeyPath)
+	paths := []string{certPath, keyPath}
+	for _, path := range paths {
 		if path == "" || !isUnderDirectory(path, confDir) {
 			writeJSON(w, http.StatusInternalServerError,
 				&cosyError{Scope: "cert", Code: 50006,
@@ -523,7 +531,7 @@ func (s *server) handleCertSyncRemove(w http.ResponseWriter, r *http.Request) {
 	}
 
 	removed := make([]fileSnapshot, 0, 2)
-	for _, path := range []string{request.SSLCertificatePath, request.SSLCertificateKeyPath} {
+	for _, path := range paths {
 		snapshot := snapshotFile(path)
 		if !snapshot.existed {
 			continue
@@ -553,7 +561,7 @@ func (s *server) handleCertSyncRemove(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	_ = s.certs.remove(request.SSLCertificatePath, request.SSLCertificateKeyPath)
+	_ = s.certs.remove(certPath, keyPath)
 	writeJSON(w, http.StatusOK, map[string]any{"message": "ok"})
 }
 

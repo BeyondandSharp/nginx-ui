@@ -35,6 +35,9 @@ type siteTestAgentSite struct {
 	// OmitContent makes the list report the file without its content, the way
 	// the node answers for a file above its per-file limit.
 	OmitContent bool
+	// EnabledPath is the enabled link the fake agent reports, matching the
+	// path it was created under (a .conf path on a Windows node).
+	EnabledPath string
 }
 
 // siteTestAgent is a minimal standalone agent for the controller tests. It serves
@@ -52,6 +55,12 @@ type siteTestAgent struct {
 	applyBody     string
 	abortApply    bool
 	siteRequests  []url.Values
+	// nodeOS is reported by GET /api/node. An empty value answers without an
+	// operating system, like a legacy agent.
+	nodeOS string
+	// nodeFactsStatus makes GET /api/node fail with that HTTP status.
+	nodeFactsStatus int
+	nodeFactsCalls  int
 }
 
 func newSiteTestAgent(t *testing.T) *siteTestAgent {
@@ -60,6 +69,7 @@ func newSiteTestAgent(t *testing.T) *siteTestAgent {
 		t:           t,
 		configs:     make(map[string]string),
 		applyStatus: http.StatusOK,
+		nodeOS:      "linux",
 	}
 	agent.server = httptest.NewServer(http.HandlerFunc(agent.serveHTTP))
 	t.Cleanup(agent.server.Close)
@@ -89,9 +99,32 @@ func (a *siteTestAgent) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		a.handleApply(w, r)
 	case "/api/config":
 		a.handleConfig(w, r)
+	case "/api/node":
+		a.handleNodeFacts(w, r)
 	default:
 		writeSiteTestJSON(w, http.StatusNotFound, map[string]any{"message": "not found"})
 	}
+}
+
+func (a *siteTestAgent) handleNodeFacts(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	a.nodeFactsCalls++
+	status := a.nodeFactsStatus
+	goos := a.nodeOS
+	a.mu.Unlock()
+	if status != 0 {
+		writeSiteTestJSON(w, status, map[string]any{"message": "node facts unavailable"})
+		return
+	}
+	runtimeInfo := map[string]any{}
+	if goos != "" {
+		runtimeInfo["os"] = goos
+	}
+	writeSiteTestJSON(w, http.StatusOK, map[string]any{
+		"node_runtime_info": runtimeInfo,
+		"agent_mode":        true,
+		"agent_protocol":    2,
+	})
 }
 
 func (a *siteTestAgent) handleSites(w http.ResponseWriter, r *http.Request) {
@@ -117,6 +150,7 @@ func (a *siteTestAgent) handleSites(w http.ResponseWriter, r *http.Request) {
 			"status":          entry.Status,
 			"enabled_kind":    entry.Kind,
 			"enabled_target":  entry.Target,
+			"enabled_path":    entry.EnabledPath,
 			"content_omitted": withContent && entry.Error == "" && entry.OmitContent,
 			"error":           entry.Error,
 		}
@@ -225,22 +259,32 @@ func (a *siteTestAgent) applyFileOperations(w http.ResponseWriter, request Apply
 				a.sites[index].Name = newName
 			}
 		case "symlink":
-			name := strings.TrimPrefix(op.Path, "sites-enabled/")
+			name := siteTestEnabledLinkName(op.Path)
 			if index := indexOf(name); index >= 0 {
 				a.sites[index].Status = "enabled"
 				a.sites[index].Kind = "symlink"
 				a.sites[index].Target = op.Target
+				a.sites[index].EnabledPath = "/etc/nginx/" + op.Path
 			}
 		case "remove_link":
-			name := strings.TrimPrefix(op.Path, "sites-enabled/")
-			name = strings.TrimSuffix(name, "_nginx_ui_maintenance")
+			name := siteTestEnabledLinkName(op.Path)
 			if index := indexOf(name); index >= 0 {
 				a.sites[index].Status = "disabled"
 				a.sites[index].Kind = ""
+				a.sites[index].EnabledPath = ""
 			}
 		}
 	}
 	return true
+}
+
+// siteTestEnabledLinkName maps a sites-enabled path back to its site name the
+// way a Windows agent does: the maintenance marker and the .conf suffix are not
+// part of the site name.
+func siteTestEnabledLinkName(path string) string {
+	name := strings.TrimPrefix(path, "sites-enabled/")
+	name = strings.TrimSuffix(name, ".conf")
+	return strings.TrimSuffix(name, "_nginx_ui_maintenance")
 }
 
 func (a *siteTestAgent) handleConfig(w http.ResponseWriter, r *http.Request) {
@@ -277,6 +321,24 @@ func (a *siteTestAgent) setApplyError(status int, message string) {
 	a.applyStatus = status
 	a.applyBody = message
 	a.mu.Unlock()
+}
+
+func (a *siteTestAgent) setNodeOS(goos string) {
+	a.mu.Lock()
+	a.nodeOS = goos
+	a.mu.Unlock()
+}
+
+func (a *siteTestAgent) setNodeFactsStatus(status int) {
+	a.mu.Lock()
+	a.nodeFactsStatus = status
+	a.mu.Unlock()
+}
+
+func (a *siteTestAgent) nodeFactsRequestCount() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.nodeFactsCalls
 }
 
 func writeSiteTestJSON(w http.ResponseWriter, status int, body any) {

@@ -28,9 +28,18 @@ func certificateItem(payloads []*cert.SyncCertificatePayload) (item, bool) {
 		name:     fmt.Sprintf("certificates (%d)", len(payloads)),
 		blocking: true,
 		push: func(ctx context.Context, node nodeRef) error {
+			if node.client == nil {
+				return errors.New("the node client is not available")
+			}
 			var failures []error
+			nodeModel := &model.Node{URL: node.client.BaseURL, Name: node.name}
 			for _, payload := range payloads {
-				if err := node.put(ctx, "/api/cert_sync", payload); err != nil {
+				nodePayload, err := cert.ResolveNodeCertificatePayload(ctx, node.client.GetClient(), nodeModel, payload)
+				if err != nil {
+					failures = append(failures, fmt.Errorf("%s: %w", payload.SSLCertificatePath, err))
+					continue
+				}
+				if err := node.put(ctx, "/api/cert_sync", nodePayload); err != nil {
 					failures = append(failures, fmt.Errorf("%s: %w", payload.SSLCertificatePath, err))
 				}
 			}

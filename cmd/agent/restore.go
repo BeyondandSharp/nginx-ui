@@ -180,7 +180,15 @@ func writeRestoreZip(payload string) (string, *applyHTTPError) {
 // reloads nginx. The caller holds applyMu.
 func (s *server) restoreNginxTree(request *restoreRequest) (*restoreResponse, *applyHTTPError) {
 	confDir := filepath.Clean(s.nginx.confDir())
-	if confDir == "" || confDir == "." || confDir == string(filepath.Separator) {
+	if isRestoreRootPath(confDir) {
+		return nil, applyInternal("invalid nginx conf dir: {0}", confDir)
+	}
+	// On Windows `nginx -V` reports a relative conf-path, which nginx resolves
+	// from its prefix (the directory that holds nginx.exe when --prefix is
+	// empty). Resolving it before the second check also catches a relative path
+	// such as ".." that lands on a root.
+	confDir = filepath.Clean(resolveNginxPath(s.nginx.prefix(), confDir))
+	if isRestoreRootPath(confDir) {
 		return nil, applyInternal("invalid nginx conf dir: {0}", confDir)
 	}
 

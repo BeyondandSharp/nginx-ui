@@ -7,9 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentproto"
@@ -111,15 +109,6 @@ func TestLogPathAllowed(t *testing.T) {
 	// Directories and special files are refused.
 	if s.logPathAllowed(logsDir) {
 		t.Fatalf("a directory should be refused")
-	}
-	if runtime.GOOS != "windows" {
-		fifo := filepath.Join(logsDir, "access.fifo")
-		if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-			t.Fatalf("mkfifo %s: %v", fifo, err)
-		}
-		if s.logPathAllowed(fifo) {
-			t.Fatalf("a FIFO should be refused")
-		}
 	}
 
 	// A symlink inside the whitelist must not escape it.

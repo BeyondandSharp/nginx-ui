@@ -21,6 +21,9 @@ Usage (merge a build, matching design §4.2.3):
 Usage (verify a release directory, e.g. from dev-docker.sh):
 
   agent-manifest.py --verify --dir /path/to/agent-releases
+
+--os is required when merging and must be linux or windows; --verify checks
+the os recorded in every entry (a windows artifact is normally named *.exe).
 """
 
 import argparse
@@ -33,6 +36,7 @@ import sys
 
 SCHEMA = 1
 CHANNELS = ("stable", "prerelease", "dev")
+OS_CHOICES = ("linux", "windows")
 VERSION_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 MAX_VERSION_LEN = 64
@@ -108,6 +112,9 @@ def validate_entry(root, entry, where):
         value = entry.get(field)
         if not isinstance(value, str) or not value.strip():
             fail("%s: %s must be a non-empty string" % (where, field))
+    entry_os = entry.get("os")
+    if entry_os not in OS_CHOICES:
+        fail("%s: invalid os %r (want one of %s)" % (where, entry_os, ", ".join(OS_CHOICES)))
     variant = entry.get("variant", "")
     if not isinstance(variant, str):
         fail("%s: variant must be a string" % where)
@@ -200,7 +207,7 @@ def parse_args(argv):
     parser.add_argument("--verify", action="store_true", help="verify every manifest entry against disk instead of merging")
     parser.add_argument("--version", help="release version, e.g. v3.0.6+agent.202612051200")
     parser.add_argument("--channel", default="stable", choices=CHANNELS)
-    parser.add_argument("--os", default="linux")
+    parser.add_argument("--os", choices=OS_CHOICES, help="target GOOS (required when merging; linux or windows)")
     parser.add_argument("--arch", help="GOARCH of the artifact (amd64, arm64, arm, ...)")
     parser.add_argument("--variant", default="", help="ABI variant, e.g. v7 for 32-bit arm")
     parser.add_argument("--file", help="artifact path relative to --dir")
@@ -218,7 +225,8 @@ def run_verify(root):
     for index, entry in enumerate(releases):
         validate_entry(root, entry, "%s: releases[%d]" % (path, index))
     versions = ", ".join(
-        "%s/%s%s" % (entry["version"], entry["arch"], ("/" + entry["variant"]) if entry.get("variant") else "")
+        "%s/%s/%s%s"
+        % (entry["version"], entry["os"], entry["arch"], ("/" + entry["variant"]) if entry.get("variant") else "")
         for entry in releases
     )
     print("manifest ok: %d release(s): %s" % (len(releases), versions or "(none)"))
@@ -228,6 +236,8 @@ def run_verify(root):
 def run_upsert(root, args):
     if not args.version:
         fail("--version is required when merging (or pass --verify)")
+    if not args.os:
+        fail("--os is required when merging (one of: %s)" % ", ".join(OS_CHOICES))
     if not args.arch:
         fail("--arch is required when merging (or pass --verify)")
     if not args.file:
@@ -321,11 +331,12 @@ def run_upsert(root, args):
     write_manifest(path, manifest)
 
     print(
-        "manifest: %s release(s) -> %s; upserted %s linux/%s%s file=%s size=%d sha256=%s"
+        "manifest: %s release(s) -> %s; upserted %s %s/%s%s file=%s size=%d sha256=%s"
         % (
             len(kept),
             path,
             entry["version"],
+            entry["os"],
             entry["arch"],
             ("/" + entry["variant"]) if entry["variant"] else "",
             rel_path,

@@ -557,3 +557,19 @@ func TestRestoreRouteRequiresNodeAuth(t *testing.T) {
 		t.Fatalf("authenticated restore = %d: %s", recorder.Code, recorder.Body.String())
 	}
 }
+
+func TestRestoreRefusesRootConfigDir(t *testing.T) {
+	s, _ := newTestServer(t)
+	s.cfg.NginxConfigDir = string(filepath.Separator)
+
+	response := callRestore(t, s, buildRestoreRequest(t, []restoreZipEntry{
+		{name: "nginx.conf", content: "events {}"},
+	}, applyModeNone, nil))
+	if response.code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, body = %s", response.code, response.body)
+	}
+	body := response.errorBody(t)
+	if body.Scope != "files" || body.Code != 50000 {
+		t.Fatalf("error body = %+v", body)
+	}
+}

@@ -48,30 +48,195 @@ func (s *server) logScanDirs() []string {
 
 	defaults := s.logDefaults()
 	if defaults.Access != "" {
-		candidates = append(candidates, filepath.Dir(defaults.Access))
+		candidates = append(candidates, logPathDir(defaults.Access))
 	}
 	if defaults.Error != "" {
-		candidates = append(candidates, filepath.Dir(defaults.Error))
+		candidates = append(candidates, logPathDir(defaults.Error))
 	}
 	if defaults.Prefix != "" {
-		candidates = append(candidates, filepath.Join(defaults.Prefix, "logs"))
+		candidates = append(candidates, logPathJoin(defaults.Prefix, "logs"))
 	}
 
 	dirs := make([]string, 0, len(candidates))
 	seen := make(map[string]bool, len(candidates))
 	for _, candidate := range candidates {
 		candidate = strings.TrimSpace(candidate)
-		if candidate == "" || !filepath.IsAbs(candidate) {
+		if candidate == "" || !isAbsLogPath(candidate) {
 			continue
 		}
-		cleaned := filepath.Clean(candidate)
-		if seen[cleaned] {
+		cleaned := logPathClean(candidate)
+		key := logPathKey(cleaned)
+		if seen[key] {
 			continue
 		}
-		seen[cleaned] = true
+		seen[key] = true
 		dirs = append(dirs, cleaned)
 	}
 	return dirs
+}
+
+// isWindowsAbsPath reports whether path is an absolute Windows path: a
+// drive-letter path ("C:\nginx\logs", "C:/nginx/logs") or a UNC path
+// ("\\server\share\logs"). Device namespaces ("\\?\", "\\.\") are left to the
+// host filepath implementation. The check is lexical so Windows paths can be
+// recognized and tested on any build host.
+func isWindowsAbsPath(path string) bool {
+	if len(path) >= 3 && isDriveLetter(path[0]) && path[1] == ':' && isWindowsPathSeparator(path[2]) {
+		return true
+	}
+	if len(path) < 2 || path[0] != '\\' || path[1] != '\\' {
+		return false
+	}
+	if len(path) >= 4 && (path[2] == '?' || path[2] == '.') && path[3] == '\\' {
+		return false
+	}
+	host, afterHost, found := cutWindowsPathComponent(path[2:])
+	if !found || host == "" {
+		return false
+	}
+	share, _, _ := cutWindowsPathComponent(afterHost)
+	return share != ""
+}
+
+// isAbsLogPath reports whether path is absolute on this host or written as an
+// absolute Windows path.
+func isAbsLogPath(path string) bool {
+	return filepath.IsAbs(path) || isWindowsAbsPath(path)
+}
+
+// logPathClean cleans a log path. Native paths use filepath.Clean; Windows
+// paths are normalized lexically so drive-letter and UNC paths behave the same
+// on every build host.
+func logPathClean(path string) string {
+	if !isWindowsAbsPath(path) {
+		return filepath.Clean(path)
+	}
+	volume, rest, rootTrailing := splitWindowsVolume(path)
+	parts := windowsPathParts(rest)
+	if len(parts) == 0 {
+		if strings.HasPrefix(volume, `\\`) && !rootTrailing && rest == "" {
+			return volume
+		}
+		return volume + `\`
+	}
+	return volume + `\` + strings.Join(parts, `\`)
+}
+
+// logPathDir returns the directory part of a log path, matching filepath.Dir
+// for native paths and Windows path semantics for drive-letter and UNC paths.
+func logPathDir(path string) string {
+	if !isWindowsAbsPath(path) {
+		return filepath.Dir(path)
+	}
+	cleaned := logPathClean(path)
+	volume, rest, rootTrailing := splitWindowsVolume(cleaned)
+	if rest == "" {
+		if rootTrailing {
+			return volume + `\`
+		}
+		return volume
+	}
+	last := -1
+	for i := len(rest) - 1; i >= 0; i-- {
+		if isWindowsPathSeparator(rest[i]) {
+			last = i
+			break
+		}
+	}
+	parts := windowsPathParts(rest[:last+1])
+	if len(parts) == 0 {
+		return volume + `\`
+	}
+	return volume + `\` + strings.Join(parts, `\`)
+}
+
+// logPathJoin joins a log directory and a child name, matching filepath.Join
+// for native paths and Windows path semantics for drive-letter and UNC paths.
+func logPathJoin(dir, elem string) string {
+	if !isWindowsAbsPath(dir) {
+		return filepath.Join(dir, elem)
+	}
+	cleaned := logPathClean(dir)
+	elem = strings.TrimLeft(elem, `\/`)
+	if elem == "" {
+		return cleaned
+	}
+	if strings.HasSuffix(cleaned, `\`) {
+		return logPathClean(cleaned + elem)
+	}
+	return logPathClean(cleaned + `\` + elem)
+}
+
+// logPathKey returns the deduplication key for a cleaned log path. Windows
+// paths are case-insensitive, so they are folded to lower case.
+func logPathKey(path string) string {
+	if isWindowsAbsPath(path) {
+		return strings.ToLower(path)
+	}
+	return path
+}
+
+// splitWindowsVolume splits an absolute Windows path into its volume ("C:" or
+// "\\server\share") and the remaining rooted path. rootTrailing reports that a
+// UNC root was written with a trailing separator, which Clean keeps.
+func splitWindowsVolume(path string) (volume, rest string, rootTrailing bool) {
+	if len(path) >= 2 && isDriveLetter(path[0]) && path[1] == ':' {
+		return path[:2], path[2:], true
+	}
+	host, afterHost, _ := cutWindowsPathComponent(path[2:])
+	share, afterShare, shareSeparator := cutWindowsPathComponent(afterHost)
+	volume = `\\` + host + `\` + share
+	if shareSeparator {
+		rootTrailing = true
+		if afterShare != "" {
+			rest = `\` + afterShare
+		}
+	}
+	return volume, rest, rootTrailing
+}
+
+// windowsPathParts splits a Windows path remainder into clean components,
+// dropping empty and "." elements and resolving ".." against the path root.
+func windowsPathParts(rest string) []string {
+	parts := make([]string, 0, 4)
+	for rest != "" {
+		i := 0
+		for i < len(rest) && isWindowsPathSeparator(rest[i]) {
+			i++
+		}
+		rest = rest[i:]
+		if rest == "" {
+			break
+		}
+		j := 0
+		for j < len(rest) && !isWindowsPathSeparator(rest[j]) {
+			j++
+		}
+		switch segment := rest[:j]; segment {
+		case ".":
+		case "..":
+			if len(parts) > 0 {
+				parts = parts[:len(parts)-1]
+			}
+		default:
+			parts = append(parts, segment)
+		}
+		rest = rest[j:]
+	}
+	return parts
+}
+
+func cutWindowsPathComponent(path string) (component, rest string, found bool) {
+	for i := 0; i < len(path); i++ {
+		if isWindowsPathSeparator(path[i]) {
+			return path[:i], path[i+1:], true
+		}
+	}
+	return path, "", false
+}
+
+func isDriveLetter(b byte) bool {
+	return b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z'
 }
 
 // logPathAllowed reports whether the agent may serve the given log file.
@@ -133,10 +298,10 @@ func cleanLogPath(path string) (string, bool) {
 	if strings.ContainsRune(path, 0) {
 		return "", false
 	}
-	if !filepath.IsAbs(path) {
+	if !isAbsLogPath(path) {
 		return "", false
 	}
-	cleaned := filepath.Clean(path)
+	cleaned := logPathClean(path)
 	for _, segment := range strings.Split(cleaned, string(filepath.Separator)) {
 		if segment == ".." {
 			return "", false

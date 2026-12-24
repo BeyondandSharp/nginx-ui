@@ -24,6 +24,7 @@ Nginx UI 界面本身的通用文档（站点、Stream、上游、证书、插�
 - [与上游的差异](#与上游的差异)
 - [从源码构建](#从源码构建)
 - [运行控制端与 Agent](#运行控制端与-agent)
+- [Windows 上的 Agent](#windows-上的-agent)
 - [Agent 升级](#agent-升级)
 - [版本、发布与 CI](#版本发布与-ci)
 - [开发与测试](#开发与测试)
@@ -83,6 +84,8 @@ Nginx UI 界面本身的通用文档（站点、Stream、上游、证书、插�
   9001（`--agent-port`），以 `nginx-ui --config .../app.ini agent serve` 运行；两者装在同一台主机时会自动
   把 Agent 注册到控制端。`-l FILE` 用本地 Linux 压缩包安装（例如本仓库构建出的发布包），否则下载所选通道的
   发行包。
+- 独立 Agent 也可以原生 Windows 服务运行，通过 `scripts/install-agent-windows.ps1` 安装，见
+  [Windows 上的 Agent](#windows-上的-agent)。
 - `scripts/sync-version.sh` 把 `VERSION` 同步到 `app/package.json` 和 Helm chart
   （`charts/nginx-ui/Chart.yaml`）；`--check` 用于校验两者是否一致。
 
@@ -183,6 +186,72 @@ services:
 
 空的 `/etc/nginx` 卷会在首次启动时从镜像内的模板初始化。`-agent` 镜像没有 Web 界面。
 
+## Windows 上的 Agent
+
+独立 Agent 也可以原生服务方式运行在 Windows 上（`windows/amd64`、`windows/arm64`）。支持 Windows 10
+及以上、Windows Server 2016 及以上（Go 1.27 工具链基线），并已在 Windows Server 2025 + nginx 1.30 for
+Windows 上验证。没有 Windows 容器镜像，请使用下面的原生安装脚本。
+
+在提升权限的 PowerShell 5.1 中运行 `scripts/install-agent-windows.ps1`；二进制可以使用发布资产中的
+`nginx-ui-agent-windows-amd64.exe`，或用
+`scripts/build-agent.sh --version <version> --os windows --arch amd64` 构建：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-agent-windows.ps1 `
+  -BinaryPath .\nginx-ui-agent-windows-amd64.exe -SeedNginxConf
+```
+
+脚本把二进制复制到 `C:\Program Files\nginx-ui-agent`，创建数据目录 `C:\ProgramData\nginx-ui` 并把
+ACL 限制为 SYSTEM 与 Administrators，仅在 `app.ini` 不存在时写入配置（新建时打印生成的 Node
+Secret）。它通过 `nginx-ui-agent.exe service install --config <绝对路径>` 注册服务，在 Windows 防火墙
+放行入站 TCP 端口，启动服务并等待 `http://127.0.0.1:<port>/healthz`。重复运行会停止并删除现有服务、
+替换二进制、保留 `app.ini` 并重启服务。`-Uninstall` 会停止并删除服务、安装目录和防火墙规则，默认保留
+数据目录，加 `-Purge` 一并删除。`-InstallDir`、`-DataDir`、`-NginxDir`、`-Port`（默认 9000）、
+`-NodeName` 和 `-NodeSecret` 可覆盖默认值。
+
+服务名为 `nginx-ui-agent`（显示名 “Nginx UI Agent”），自动启动，失败后由服务控制管理器重启。服务以
+LocalSystem 运行，日志写入 `C:\ProgramData\nginx-ui\nginx-ui-agent.log`；控制台运行使用
+`nginx-ui-agent.exe --config <路径>` 并输出到 stderr。可以用 `Get-Service`、
+`Start-Service`/`Stop-Service` 管理，或执行 `nginx-ui-agent.exe service uninstall` 移除服务本身。
+
+Agent 把配置和状态保存在数据目录中，因此该目录必须对服务（LocalSystem）可写。安装脚本写入
+`[nginx] SbinPath`（默认 `C:\nginx\nginx.exe`），Agent 由此推导 nginx 前缀，并以此为基准解析相对的
+`nginx -V` 路径。`-SeedNginxConf` 会把现有的 `<NginxDir>\conf\nginx.conf`（默认
+`C:\nginx\conf\nginx.conf`）备份为 `nginx.conf.bak-<timestamp>`，写入最小配置，并在
+`<NginxDir>\conf` 下创建 `conf.d`、`sites-available`、`sites-enabled`、
+`streams-available`、`streams-enabled` 和 `ssl`。在 Windows 上每个启用的站点、Stream 和 `conf.d`
+文件都必须以 `.conf` 结尾：裸 `*` 通配符也会匹配 `.` 和 `..`，nginx 随后会把目录当作配置文件读取并
+失败，因此种子配置使用 `conf.d/*.conf`、`sites-enabled/*.conf` 和 `streams-enabled/*.conf`。nginx
+for Windows 自带的 `nginx.conf` 没有包含这些目录。
+
+Windows 上的差异：
+
+- 负载平均值恒为 0；Windows 不提供的指标（网络 fifo/错误/丢包计数、swap cached、虚拟化角色、部分 CPU
+  拓扑字段）为 0 或空。
+- 启用站点或 Stream 时，进程有权限创建符号链接就创建符号链接；否则把目标内容写成普通文件副本，并按普通
+  文件对账。
+- 不跟踪 POSIX 文件权限位；内容不变时写入为空操作。
+- 日志轮转：nginx for Windows 以不带删除共享的方式打开访问日志和错误日志，因此重命名正在写入的日志会被
+  nginx 本身阻止，而不是 Agent（Agent 读取日志时以允许删除的共享模式打开）。请改用复制后截断的方式轮转；
+  Agent 的实时跟踪会跟随截断，不会重放旧内容。`nginx -s reopen` 只有在与运行 nginx 的账户相同的情况下才
+  有效（Agent 以 LocalSystem 运行）。
+- 恢复：把从 Linux 节点取得的备份恢复到 Windows 节点时，需要 Windows 兼容的归档（`nginx.conf` 使用
+  Windows 路径，且没有指向 `/usr/lib/nginx/modules` 的 `modules` 符号链接）；Windows 节点自己的备份可以
+  正常恢复。控制端会为 Windows 目标把归档中的启用链接重写为 `.conf`。
+- 通配符证书目录在 Windows 文件名中把 `*` 替换为 `#`，路径不区分大小写。
+
+构建 Windows Agent 发布包时把目标系统指定为 `windows`（也可以用 `--os windows`）：
+
+```shell
+OUT_DIR=/usr/local/share/nginx-ui/agent-releases \
+  scripts/build-agent-release.sh "v$(cat VERSION)+agent.$(date -u +%Y%m%d%H%M)" amd64 stable windows
+# → nginx-ui-agent-windows-amd64.exe，并在 manifest.json 中记录 "os": "windows"
+```
+
+脚本通过 `scripts/agent-manifest.py` 登记产物；手工合并时传 `--os windows`，`--verify` 会校验每条
+记录的 `os`。发布工作流还会构建 `nginx-ui-agent-windows-amd64.exe` 和
+`nginx-ui-agent-windows-arm64.exe`。
+
 ## Agent 升级
 
 控制端从不从互联网下载 Agent 发行包，而是从本地发布目录提供独立 Agent 的升级：`[node] AgentReleaseDir`，
@@ -196,7 +265,8 @@ OUT_DIR=/usr/local/share/nginx-ui/agent-releases \
 ```
 
 `scripts/build-agent-release.sh` 会构建 `cmd/agent` 并通过 `scripts/agent-manifest.py` 更新 manifest。Agent
-版本形如 `v<version>+agent.<YYYYMMDDHHMM>`，并带有一个通道（`stable`、`prerelease` 或 `dev`）。
+版本形如 `v<version>+agent.<YYYYMMDDHHMM>`，并带有一个通道（`stable`、`prerelease` 或 `dev`）；
+把目标系统指定为 `windows` 可以发布 Windows 二进制（见 [Windows 上的 Agent](#windows-上的-agent)）。
 
 在 Agent 节点的「升级」页上，控制端从该 manifest 列出可用发行版、保存通道并推送所选二进制。Agent 会替换自身；
 如果新版本没有在规定时间内报告目标版本，看门狗会回滚二进制（`[node] AgentUpgradeDeadlineSeconds`，默认 120 秒，
@@ -210,8 +280,9 @@ OUT_DIR=/usr/local/share/nginx-ui/agent-releases \
 - 发布标签必须是 `v<version>`（或 `<version>`）并且与 `VERSION` 一致。Forgejo 发布工作流
   （`.forgejo/workflows/release.yml`）在发布前运行 `.forgejo/release/preflight.sh`，并由
   `.forgejo/release/prepare.sh` 构建发布产物：`nginx-ui-<NAME>.tar.gz` 静态二进制、`app-dist.tar.gz`、
-  `nginx-ui-agent-linux-amd64` 与 `nginx-ui-agent-linux-arm64`（独立的 Agent 原始二进制）以及
-  `SHA256SUMS`。
+  `nginx-ui-agent-linux-amd64` 与 `nginx-ui-agent-linux-arm64`（Linux 的独立 Agent 原始二进制）、
+  `nginx-ui-agent-windows-amd64.exe` 与 `nginx-ui-agent-windows-arm64.exe`（Windows 的独立 Agent
+  二进制）以及 `SHA256SUMS`。
 - 容器镜像由 `.forgejo/workflows/docker-publish.yml` 根据 `Dockerfile.alpine`、`Dockerfile.trixie`、
   `Dockerfile.agent` 构建。仓库设置、变量与标签规则见 `.forgejo/README.md`。
 
@@ -258,7 +329,7 @@ git merge upstream/dev      # 或某个发行标签，例如 v3.3.0
 | `api/backup/restore_node.go`、`internal/backup/`、`internal/backup/filetree/`、`cmd/agent/restore.go` | 备份导入与恢复到节点 |
 | `internal/version/upstream.go` | 插件系统向上游报告的上游版本 |
 | `app/` | Vue 3 + TypeScript 前端，构建后内嵌进二进制（`app/dist`） |
-| `scripts/` | `sync-version.sh`、独立 Agent 构建与 manifest 脚本 |
+| `scripts/` | `sync-version.sh`、独立 Agent 构建与 manifest 脚本、Windows 安装脚本 `install-agent-windows.ps1` |
 | `.forgejo/` | Forgejo Actions 工作流与发布钩子 |
 | `Dockerfile`、`Dockerfile.alpine`、`Dockerfile.trixie`、`Dockerfile.agent` | 控制端与远程 Agent 镜像 |
 | `charts/nginx-ui/` | Helm chart（版本随 `VERSION` 同步） |

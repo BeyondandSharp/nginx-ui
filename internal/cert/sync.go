@@ -2,6 +2,7 @@ package cert
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,6 +25,9 @@ type SyncCertificatePayload struct {
 	SSLCertificate        string             `json:"ssl_certificate" binding:"notrim"`
 	SSLCertificateKey     string             `json:"ssl_certificate_key" binding:"notrim"`
 	KeyType               certcrypto.KeyType `json:"key_type"`
+	// Domains lets the node path lookup derive the certificate directory. It
+	// never travels in the certificate sync body.
+	Domains []string `json:"-"`
 	// Delegated marks a certificate the sender issued for this node and keeps
 	// renewing, so a record of this node for the same files stops renewing.
 	Delegated bool `json:"delegated,omitempty"`
@@ -63,16 +67,11 @@ func SyncToRemoteServer(c *model.Cert) (err error) {
 		return
 	}
 
-	payloadBytes, err := json.Marshal(payload)
-	if err != nil {
-		return
-	}
-
 	q := query.Node
 	nodes, _ := q.Where(q.ID.In(nodeIDs...)).Find()
 	for _, node := range nodes {
 		go func() {
-			err := deploy(node, c, payloadBytes)
+			err := deployToNodeWithOwnPaths(node, c, payload)
 			if err != nil {
 				logger.Error(err)
 			}
@@ -80,6 +79,32 @@ func SyncToRemoteServer(c *model.Cert) (err error) {
 	}
 
 	return
+}
+
+// deployToNodeWithOwnPaths builds the payload of one node with the paths the
+// node reports for the certificate. The certificate content in payload is read
+// once by the caller and copied, so every node receives the same pair while a
+// node whose Nginx configuration directory differs keeps its own paths. A node
+// without the paths endpoint keeps the controller paths in payload.
+func deployToNodeWithOwnPaths(node *model.Node, c *model.Cert, payload *SyncCertificatePayload) error {
+	client, err := nodeauth.NewUserHTTPClient(node, 0)
+	if err != nil {
+		return err
+	}
+	certPath, keyPath, err := lookupNodeCertificatePaths(context.Background(), client, node, c,
+		c.SSLCertificatePath, c.SSLCertificateKeyPath)
+	if err != nil {
+		return fmt.Errorf("resolve the certificate paths of node %s: %w", node.Name, err)
+	}
+
+	nodePayload := *payload
+	nodePayload.SSLCertificatePath = certPath
+	nodePayload.SSLCertificateKeyPath = keyPath
+	payloadBytes, err := json.Marshal(&nodePayload)
+	if err != nil {
+		return err
+	}
+	return deploy(node, c, payloadBytes)
 }
 
 // newSyncPayload reads a certificate pair from the Nginx target filesystem

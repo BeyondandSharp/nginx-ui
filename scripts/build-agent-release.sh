@@ -9,11 +9,13 @@
 # <OUT_DIR>/manifest.json.
 #
 # Usage:
-#   scripts/build-agent-release.sh <version> [arch] [channel]
+#   scripts/build-agent-release.sh <version> [arch] [channel] [os]
+#   scripts/build-agent-release.sh <version> [arch] [channel] --os <os>
 #
 #   version  release version, e.g. v3.0.6+agent.202612051200 (required)
 #   arch     GOARCH of the artifact (default: arm64)
 #   channel  stable|prerelease|dev (default: stable)
+#   os       GOOS of the artifact: linux|windows (default: linux; also --os)
 #
 # Environment:
 #   OUT_DIR           release directory (default: <repo>/dist/agent-releases)
@@ -24,6 +26,8 @@
 # Examples:
 #   scripts/build-agent-release.sh v3.0.6+agent.202612051200            # linux/arm64
 #   scripts/build-agent-release.sh v3.0.6+agent.202612051200 amd64
+#   scripts/build-agent-release.sh v3.0.6+agent.202612051200 amd64 stable windows
+#   scripts/build-agent-release.sh v3.0.6+agent.202612051200 amd64 stable --os windows
 #   OUT_DIR=/tmp/releases scripts/build-agent-release.sh v3.0.7+agent.202612060900 amd64 dev
 #
 # The script is idempotent: rebuilding the same (version, os, arch, variant)
@@ -35,7 +39,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 MANIFEST_TOOL="$SCRIPT_DIR/agent-manifest.py"
-VERSION_FILE="$REPO_ROOT/cmd/agent/version.go"
+BUILD_AGENT="$SCRIPT_DIR/build-agent.sh"
 
 # The system Go version does not match the project's, so the checked-in
 # toolchain module is used (design/CONTRACT.md §6).
@@ -43,7 +47,8 @@ GO_BIN="${GO_BIN:-/root/.go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.4.linux-a
 
 usage() {
   cat <<'EOF'
-Usage: build-agent-release.sh <version> [arch] [channel]
+Usage: build-agent-release.sh <version> [arch] [channel] [os]
+       build-agent-release.sh <version> [arch] [channel] --os <os>
 
 Build the standalone nginx-ui agent, compute its sha256/size and merge it into
 <OUT_DIR>/manifest.json for controller-driven upgrades.
@@ -52,6 +57,7 @@ Arguments:
   version  release version, e.g. v3.0.6+agent.202612051200 (required)
   arch     target GOARCH (default: arm64)
   channel  stable|prerelease|dev (default: stable)
+  os       target GOOS: linux|windows (default: linux; also --os)
 
 Environment:
   OUT_DIR           release directory (default: <repo>/dist/agent-releases)
@@ -66,17 +72,66 @@ die() {
   exit 1
 }
 
-if [ "$#" -lt 1 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
+if [ "$#" -lt 1 ]; then
   usage
   exit 1
 fi
 
-VERSION="$1"
-ARCH="${2:-arm64}"
-CHANNEL="${3:-stable}"
-if [ "$#" -gt 3 ]; then
-  die "unexpected extra arguments: ${*:4}"
+OS=""
+POSITIONAL=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -h|--help)
+      usage
+      exit 1
+      ;;
+    --os)
+      if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+        die "option --os requires a value"
+      fi
+      OS="$2"
+      shift 2
+      ;;
+    --os=*)
+      OS="${1#--os=}"
+      if [ -z "$OS" ]; then
+        die "option --os requires a value"
+      fi
+      shift
+      ;;
+    --)
+      shift
+      while [ "$#" -gt 0 ]; do
+        POSITIONAL+=("$1")
+        shift
+      done
+      ;;
+    -*)
+      die "unknown option: $1"
+      ;;
+    *)
+      POSITIONAL+=("$1")
+      shift
+      ;;
+  esac
+done
+if [ "${#POSITIONAL[@]}" -lt 1 ]; then
+  usage
+  exit 1
 fi
+if [ "${#POSITIONAL[@]}" -gt 4 ]; then
+  die "unexpected extra arguments: ${POSITIONAL[*]:4}"
+fi
+VERSION="${POSITIONAL[0]}"
+ARCH="${POSITIONAL[1]:-arm64}"
+CHANNEL="${POSITIONAL[2]:-stable}"
+if [ "${#POSITIONAL[@]}" -ge 4 ]; then
+  if [ -n "$OS" ] && [ "$OS" != "${POSITIONAL[3]}" ]; then
+    die "conflicting target OS: --os '$OS' vs positional '${POSITIONAL[3]}'"
+  fi
+  OS="${POSITIONAL[3]}"
+fi
+OS="${OS:-linux}"
 
 # The version is expanded inside the linker flag and compared byte for byte by
 # the agent (its --version output must equal the manifest version).
@@ -92,6 +147,10 @@ fi
 case "$CHANNEL" in
   stable|prerelease|dev) ;;
   *) die "invalid channel '$CHANNEL'; want stable, prerelease or dev" ;;
+esac
+case "$OS" in
+  linux|windows) ;;
+  *) die "invalid os '$OS'; want linux or windows" ;;
 esac
 
 # 32-bit ARM artifacts need the ABI variant in both the file name and the
@@ -111,6 +170,9 @@ if [ ! -x "$GO_BIN" ]; then
 fi
 if [ ! -f "$MANIFEST_TOOL" ]; then
   die "manifest tool is missing: $MANIFEST_TOOL"
+fi
+if [ ! -x "$BUILD_AGENT" ]; then
+  die "agent build script is missing: $BUILD_AGENT"
 fi
 if ! command -v python3 >/dev/null 2>&1; then
   die "python3 is required to write the release manifest"
@@ -132,9 +194,12 @@ if [ -n "${RELEASE_FILE_NAME:-}" ]; then
     */*|..|.|"") die "RELEASE_FILE_NAME must be a plain file name: '$FILE_NAME'" ;;
   esac
 else
-  FILE_NAME="nginx-ui-agent-linux-$ARCH"
+  FILE_NAME="nginx-ui-agent-$OS-$ARCH"
   if [ -n "$VARIANT" ]; then
     FILE_NAME="$FILE_NAME-$VARIANT"
+  fi
+  if [ "$OS" = "windows" ]; then
+    FILE_NAME="$FILE_NAME.exe"
   fi
 fi
 
@@ -144,40 +209,30 @@ if [ -z "$COMMIT" ]; then
 fi
 BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-# M2's agent-upgrade workflow may add optional build metadata variables next to
-# agentVersionValue. Inject them only when version.go declares them, so this
-# script keeps working before and after that change.
-LDFLAGS=(-s -w "-X" "main.agentVersionValue=$VERSION")
-if grep -q 'agentBuildCommit' "$VERSION_FILE" 2>/dev/null; then
-  LDFLAGS+=("-X" "main.agentBuildCommit=$COMMIT")
-fi
-if grep -q 'agentBuildTime' "$VERSION_FILE" 2>/dev/null; then
-  LDFLAGS+=("-X" "main.agentBuildTime=$BUILT_AT")
-fi
-
 TMP_OUT="$OUT_DIR/.$FILE_NAME.tmp-$$"
 cleanup() {
   rm -f "$TMP_OUT"
 }
 trap cleanup EXIT
 
-echo "==> building agent release $VERSION for linux/$ARCH${VARIANT:+ ($VARIANT)}"
+echo "==> building agent release $VERSION for $OS/$ARCH${VARIANT:+ ($VARIANT)}"
 echo "    toolchain: $GO_BIN"
 echo "    output:    $OUT_DIR/$FILE_NAME"
 
-GO_ENV=(GOTOOLCHAIN=local GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH")
-if [ -n "$VARIANT" ]; then
-  GO_ENV+=(GOARM="$GOARM")
-fi
-
 (
   cd "$REPO_ROOT"
-  env "${GO_ENV[@]}" "$GO_BIN" build \
-    -trimpath \
-    -buildvcs=false \
-    -ldflags "${LDFLAGS[*]}" \
-    -o "$TMP_OUT" \
-    ./cmd/agent
+  if [ -n "$VARIANT" ]; then
+    export GOARM
+  fi
+  # build-agent.sh owns the Go build (CGO disabled, trimpath, no VCS stamping)
+  # and injects the optional commit/build-time metadata when version.go declares it.
+  "$BUILD_AGENT" \
+    --version "$VERSION" \
+    --os "$OS" \
+    --arch "$ARCH" \
+    --out "$TMP_OUT" \
+    --commit "$COMMIT" \
+    --built-at "$BUILT_AT"
 )
 
 if [ ! -f "$TMP_OUT" ]; then
@@ -194,7 +249,7 @@ python3 "$MANIFEST_TOOL" \
   --dir "$OUT_DIR" \
   --version "$VERSION" \
   --channel "$CHANNEL" \
-  --os linux \
+  --os "$OS" \
   --arch "$ARCH" \
   --variant "$VARIANT" \
   --file "$FILE_NAME" \
@@ -206,7 +261,7 @@ python3 "$MANIFEST_TOOL" \
 HUMAN="$(awk -v bytes="$BYTES" 'BEGIN { printf "%.2f MiB", bytes / 1048576 }')"
 printf 'agent release:  %s\n' "$OUT_DIR/$FILE_NAME"
 printf 'agent version:  %s\n' "$VERSION"
-printf 'target:         linux/%s%s\n' "$ARCH" "${VARIANT:+/$VARIANT}"
+printf 'target:         %s/%s%s\n' "$OS" "$ARCH" "${VARIANT:+/$VARIANT}"
 printf 'bytes:          %s (%s)\n' "$BYTES" "$HUMAN"
 printf 'sha256:         %s\n' "$SHA256"
 printf 'commit:         %s\n' "$COMMIT"
