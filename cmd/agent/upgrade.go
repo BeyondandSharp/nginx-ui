@@ -1145,12 +1145,12 @@ func enforceServiceRestartGuard(logger *log.Logger, cfg *agentConfig) {
 func runServiceRestartDetached(restartCmd string) {
 	restartCmd = strings.TrimSpace(restartCmd)
 	if restartCmd == "" || validateServiceRestartCmd(restartCmd) != nil {
-		os.Exit(0)
+		os.Exit(restartFallbackExitCode)
 	}
 	process := shellCommand(restartCmd)
 	detachCommand(process)
 	if err := process.Start(); err != nil {
-		os.Exit(0)
+		os.Exit(restartFallbackExitCode)
 	}
 	go func() { _ = process.Wait() }()
 }
