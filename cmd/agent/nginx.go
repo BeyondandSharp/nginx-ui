@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -84,7 +85,7 @@ func (n *nginxController) sbin() string {
 	if path, err := exec.LookPath("nginx"); err == nil {
 		return path
 	}
-	return ""
+	return windowsNginxBinaryFallback(n.cfg)
 }
 
 func (n *nginxController) exeDir() string {
@@ -96,6 +97,27 @@ func (n *nginxController) exeDir() string {
 		return dir
 	}
 	return ""
+}
+
+// prefix is the nginx prefix relative configure paths resolve against: the
+// configure-time --prefix when nginx reports one, otherwise the directory of
+// the nginx executable (or the prefix hinted by [nginx] ConfigDir).
+func (n *nginxController) prefix() string {
+	return nginxPrefixFor(runtime.GOOS, n.buildArgs()["prefix"], n.exeDir(),
+		configuredNginxPrefix(n.cfg.NginxConfigDir))
+}
+
+// cmdDir is the working directory for nginx commands: the executable directory
+// on Unix and the nginx prefix on Windows, where relative paths are resolved
+// against the prefix.
+func (n *nginxController) cmdDir() string {
+	if runtime.GOOS == "windows" {
+		if prefix := n.prefix(); prefix != "" && prefix != "." {
+			return prefix
+		}
+		return ""
+	}
+	return n.exeDir()
 }
 
 // buildArgs parses the configure arguments of nginx -V once.
@@ -112,15 +134,7 @@ func (n *nginxController) buildArgs() map[string]string {
 			cmd.Dir = dir
 		}
 		output, _ := cmd.CombinedOutput()
-		for _, field := range strings.Fields(string(output)) {
-			if !strings.HasPrefix(field, "--") {
-				continue
-			}
-			parts := strings.SplitN(strings.TrimPrefix(field, "--"), "=", 2)
-			if len(parts) == 2 {
-				args[parts[0]] = parts[1]
-			}
-		}
+		args = parseNginxConfigureArguments(string(output))
 		n.buildCache = args
 	})
 	return n.buildCache
@@ -130,46 +144,43 @@ func (n *nginxController) confDir() string {
 	if n.cfg.NginxConfigDir != "" {
 		return n.cfg.NginxConfigDir
 	}
-	if confPath := n.buildArgs()["conf-path"]; confPath != "" {
-		return filepath.Dir(confPath)
-	}
-	return "/etc/nginx"
+	return nginxConfDirFor(runtime.GOOS, n.buildArgs()["conf-path"], n.prefix())
 }
 
 func (n *nginxController) confEntryFile() string {
-	if confPath := n.buildArgs()["conf-path"]; confPath != "" {
-		return confPath
-	}
-	return filepath.Join(n.confDir(), "nginx.conf")
+	return nginxConfEntryFor(runtime.GOOS, n.buildArgs()["conf-path"], n.prefix(), n.confDir())
 }
 
 func (n *nginxController) pidPath() string {
 	if n.cfg.NginxPIDPath != "" {
 		return n.cfg.NginxPIDPath
 	}
-	if pid := n.buildArgs()["pid-path"]; pid != "" {
-		return pid
-	}
-	for _, candidate := range []string{"/var/run/nginx.pid", "/run/nginx.pid", "/tmp/nginx.pid"} {
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate
-		}
-	}
-	return ""
+	return nginxPIDPathFor(runtime.GOOS, n.buildArgs()["pid-path"], n.prefix(), func(candidate string) bool {
+		_, err := os.Stat(candidate)
+		return err == nil
+	})
 }
 
 func (n *nginxController) accessLogPath() string {
 	if n.cfg.NginxAccessLogPath != "" {
 		return n.cfg.NginxAccessLogPath
 	}
-	return n.buildArgs()["http-log-path"]
+	path := n.buildArgs()["http-log-path"]
+	if path == "" {
+		return ""
+	}
+	return resolveNginxPath(n.prefix(), path)
 }
 
 func (n *nginxController) errorLogPath() string {
 	if n.cfg.NginxErrorLogPath != "" {
 		return n.cfg.NginxErrorLogPath
 	}
-	return n.buildArgs()["error-log-path"]
+	path := n.buildArgs()["error-log-path"]
+	if path == "" {
+		return ""
+	}
+	return resolveNginxPath(n.prefix(), path)
 }
 
 // modulesPath returns the nginx modules directory when it exists on this node,
@@ -177,13 +188,7 @@ func (n *nginxController) errorLogPath() string {
 // inside it, mirroring the full binary's GetModulesPath: modules are loaded by
 // their built prefix path, not by a path under the configuration directory.
 func (n *nginxController) modulesPath() string {
-	candidates := make([]string, 0, 2)
-	if modules := strings.TrimSpace(n.buildArgs()["modules-path"]); modules != "" {
-		candidates = append(candidates, modules)
-	}
-	candidates = append(candidates, "/usr/lib/nginx/modules")
-
-	for _, candidate := range candidates {
+	for _, candidate := range nginxModulesPathCandidates(runtime.GOOS, n.buildArgs()["modules-path"], n.prefix()) {
 		if !filepath.IsAbs(candidate) {
 			continue
 		}
@@ -198,15 +203,15 @@ func (n *nginxController) modulesPath() string {
 // run executes a command the way the full binary does: combined output on
 // success, and the process error on failure.
 func (n *nginxController) run(command string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), nginxCommandTimeout)
 	defer cancel()
 
 	var cmd *exec.Cmd
 	if len(args) == 0 {
-		cmd = exec.CommandContext(ctx, "/bin/sh", "-c", command)
+		cmd = shellCommandContext(ctx, command)
 	} else {
 		cmd = exec.CommandContext(ctx, command, args...)
-		if dir := n.exeDir(); dir != "" {
+		if dir := n.cmdDir(); dir != "" {
 			cmd.Dir = dir
 		}
 	}
@@ -268,57 +273,57 @@ func (n *nginxController) restartNow() (string, error) {
 		sbin = "nginx"
 	}
 	if n.isRunning() {
-		if _, err := exec.LookPath("start-stop-daemon"); err == nil {
-			pid := n.pidPath()
-			if out, err := n.run("start-stop-daemon", "--stop", "--quiet", "--oknodo",
-				"--retry=TERM/30/KILL/5", "--pidfile", pid); err != nil {
-				return out, err
+		if useStartStopDaemon {
+			if _, err := exec.LookPath("start-stop-daemon"); err == nil {
+				pid := n.pidPath()
+				if out, err := n.run("start-stop-daemon", "--stop", "--quiet", "--oknodo",
+					"--retry=TERM/30/KILL/5", "--pidfile", pid); err != nil {
+					return out, err
+				}
+				return n.run("start-stop-daemon", "--start", "--quiet", "--pidfile", pid, "--exec", sbin)
 			}
-			return n.run("start-stop-daemon", "--start", "--quiet", "--pidfile", pid, "--exec", sbin)
 		}
-		if out, err := n.run(sbin, "-s", "quit"); err != nil {
+		out, err := n.run(sbin, "-s", "quit")
+		if err != nil && useStartStopDaemon {
 			return out, err
 		}
+		stopped := false
 		for i := 0; i < 100; i++ {
 			if !n.isRunning() {
+				stopped = true
 				break
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
+		if !stopped && !useStartStopDaemon {
+			terminateNginxProcess(n.pid())
+			for i := 0; i < 100; i++ {
+				if !n.isRunning() {
+					stopped = true
+					break
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			if !stopped {
+				if err != nil {
+					return out, err
+				}
+				return out, errors.New("nginx did not stop after quit and termination")
+			}
+		}
 	}
-	return n.run(sbin)
+	return startNginxProcess(n, sbin)
 }
 
 func (n *nginxController) isRunning() bool {
 	if pidPath := n.pidPath(); pidPath != "" {
 		if raw, err := os.ReadFile(pidPath); err == nil {
-			if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 0 {
-				if _, err := os.Stat("/proc/" + strconv.Itoa(pid)); err == nil {
-					return true
-				}
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 0 && processAlive(pid) {
+				return true
 			}
 		}
 	}
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		if _, err := strconv.Atoi(entry.Name()); err != nil {
-			continue
-		}
-		comm, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "comm"))
-		if err != nil {
-			continue
-		}
-		if strings.TrimSpace(string(comm)) == "nginx" {
-			return true
-		}
-	}
-	return false
+	return len(findProcessIDs(nginxProcessName)) > 0
 }
 
 // pid returns the nginx master PID from the configured pid file, or 0 when the
@@ -336,7 +341,7 @@ func (n *nginxController) pid() int {
 	if err != nil || pid <= 0 {
 		return 0
 	}
-	if _, err := os.Stat("/proc/" + strconv.Itoa(pid)); err != nil {
+	if !processAlive(pid) {
 		return 0
 	}
 	return pid
