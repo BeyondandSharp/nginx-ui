@@ -20,6 +20,10 @@ const (
 	// relative to the agent's conf_dir; the agent validates the whitelist.
 	agentSitesAvailableDir = "sites-available"
 	agentSitesEnabledDir   = "sites-enabled"
+	// agentEnabledLinkSuffix is the suffix a Windows node needs on an enabled
+	// link because its nginx.conf includes sites-enabled/*.conf (a bare
+	// wildcard matches "." and ".." with FindFirstFile).
+	agentEnabledLinkSuffix = ".conf"
 	// agentMaintenanceSuffix is the marker the full binary uses for the
 	// maintenance mode the standalone agent does not offer.
 	agentMaintenanceSuffix = "_nginx_ui_maintenance"
@@ -55,11 +59,22 @@ func agentSiteAvailablePath(name string) string {
 	return agentSitesAvailableDir + "/" + name
 }
 
-func agentSiteEnabledPath(name string) string {
+// agentSiteEnabledPath returns the path of the enabled link of a site. Only a
+// Windows node gets the .conf suffix; every other operating system keeps the
+// extensionless link it has always used.
+func agentSiteEnabledPath(name string, goos string) string {
+	if goos == nodeOSWindows {
+		return agentSitesEnabledDir + "/" + name + agentEnabledLinkSuffix
+	}
 	return agentSitesEnabledDir + "/" + name
 }
 
-func agentSiteMaintenancePath(name string) string {
+// agentSiteMaintenancePath returns the path of the maintenance marker of a
+// site, with the same Windows .conf suffix rule as agentSiteEnabledPath.
+func agentSiteMaintenancePath(name string, goos string) string {
+	if goos == nodeOSWindows {
+		return agentSitesEnabledDir + "/" + name + agentMaintenanceSuffix + agentEnabledLinkSuffix
+	}
 	return agentSitesEnabledDir + "/" + name + agentMaintenanceSuffix
 }
 
@@ -264,18 +279,19 @@ func EnableSite(ctx context.Context, node *model.Node, name string) error {
 		return nil
 	}
 
+	goos := nodeOperatingSystem(ctx, node)
 	var ops []FileOp
 	// The standalone agent never creates the maintenance marker, but a node
 	// that was managed by the full binary may still have one.
 	if entry.Status == string(site.StatusMaintenance) {
 		ops = append(ops, FileOp{
 			Op:   "remove_link",
-			Path: agentSiteMaintenancePath(name),
+			Path: agentSiteMaintenancePath(name, goos),
 		})
 	}
 	ops = append(ops, FileOp{
 		Op:     "symlink",
-		Path:   agentSiteEnabledPath(name),
+		Path:   agentSiteEnabledPath(name, goos),
 		Target: "../" + agentSiteAvailablePath(name),
 	})
 	if _, err := ClientFor(node).ApplyFiles(ctx, ApplyRequest{Ops: ops, Apply: "reload"}); err != nil {
@@ -301,9 +317,11 @@ func DisableSite(ctx context.Context, node *model.Node, name string) error {
 	var ops []FileOp
 	switch entry.Status {
 	case string(site.StatusEnabled):
-		ops = append(ops, FileOp{Op: "remove_link", Path: agentSiteEnabledPath(name)})
+		goos := nodeOperatingSystem(ctx, node)
+		ops = append(ops, FileOp{Op: "remove_link", Path: agentSiteEnabledPath(name, goos)})
 	case string(site.StatusMaintenance):
-		ops = append(ops, FileOp{Op: "remove_link", Path: agentSiteMaintenancePath(name)})
+		goos := nodeOperatingSystem(ctx, node)
+		ops = append(ops, FileOp{Op: "remove_link", Path: agentSiteMaintenancePath(name, goos)})
 	default:
 		// Already disabled: keep the operation idempotent so a cluster sync
 		// can converge a node without an unnecessary reload.
@@ -398,11 +416,12 @@ func RenameSite(ctx context.Context, node *model.Node, oldName string, newName s
 	}}
 	relinked := false
 	if entry.Status == string(site.StatusEnabled) {
+		goos := nodeOperatingSystem(ctx, node)
 		ops = append(ops,
-			FileOp{Op: "remove_link", Path: agentSiteEnabledPath(oldName)},
+			FileOp{Op: "remove_link", Path: agentSiteEnabledPath(oldName, goos)},
 			FileOp{
 				Op:     "symlink",
-				Path:   agentSiteEnabledPath(newName),
+				Path:   agentSiteEnabledPath(newName, goos),
 				Target: "../" + agentSiteAvailablePath(newName),
 			},
 		)
@@ -529,6 +548,7 @@ func SetSitesEnabled(ctx context.Context, node *model.Node, names []string, enab
 	}
 
 	var ops []FileOp
+	goos := nodeOperatingSystem(ctx, node)
 	for _, name := range unique {
 		entry := entries[name]
 		if enabled {
@@ -538,12 +558,12 @@ func SetSitesEnabled(ctx context.Context, node *model.Node, names []string, enab
 			if entry.Status == string(site.StatusMaintenance) {
 				ops = append(ops, FileOp{
 					Op:   "remove_link",
-					Path: agentSiteMaintenancePath(name),
+					Path: agentSiteMaintenancePath(name, goos),
 				})
 			}
 			ops = append(ops, FileOp{
 				Op:     "symlink",
-				Path:   agentSiteEnabledPath(name),
+				Path:   agentSiteEnabledPath(name, goos),
 				Target: "../" + agentSiteAvailablePath(name),
 			})
 			continue
@@ -551,9 +571,9 @@ func SetSitesEnabled(ctx context.Context, node *model.Node, names []string, enab
 
 		switch entry.Status {
 		case string(site.StatusEnabled):
-			ops = append(ops, FileOp{Op: "remove_link", Path: agentSiteEnabledPath(name)})
+			ops = append(ops, FileOp{Op: "remove_link", Path: agentSiteEnabledPath(name, goos)})
 		case string(site.StatusMaintenance):
-			ops = append(ops, FileOp{Op: "remove_link", Path: agentSiteMaintenancePath(name)})
+			ops = append(ops, FileOp{Op: "remove_link", Path: agentSiteMaintenancePath(name, goos)})
 		}
 	}
 
