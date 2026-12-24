@@ -69,7 +69,7 @@ func (s *credentialStore) saveLocked() error {
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, s.path); err != nil {
+	if err := fsRenameWithRetry(tmp, s.path); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}

@@ -68,7 +68,7 @@ func (s *server) handleAgentSites(w http.ResponseWriter, r *http.Request) {
 		if entry.IsDir() {
 			continue
 		}
-		if nameFilter != "" && entry.Name() != nameFilter {
+		if nameFilter != "" && !fsHostSamePath(entry.Name(), nameFilter) {
 			continue
 		}
 
@@ -128,11 +128,15 @@ func (s *server) handleAgentSites(w http.ResponseWriter, r *http.Request) {
 // when the target is missing, and it does not require the target to exist.
 func (s *server) siteEnabledState(confDir, name string) (status, kind, target string) {
 	enabledDir := filepath.Join(confDir, "sites-enabled")
-	if status, kind, target, ok := lstatEnabledState(filepath.Join(enabledDir, name)); ok {
-		return status, kind, target
+	for _, candidate := range fsHostEnabledLinkNames(name) {
+		if status, kind, target, ok := lstatEnabledState(filepath.Join(enabledDir, candidate)); ok {
+			return status, kind, target
+		}
 	}
-	if _, kind, _, ok := lstatEnabledState(filepath.Join(enabledDir, name+maintenanceSuffix)); ok {
-		return siteStatusMaintenance, kind, ""
+	for _, candidate := range fsHostEnabledLinkNames(name + maintenanceSuffix) {
+		if _, kind, _, ok := lstatEnabledState(filepath.Join(enabledDir, candidate)); ok {
+			return siteStatusMaintenance, kind, ""
+		}
 	}
 	return siteStatusDisabled, "", ""
 }

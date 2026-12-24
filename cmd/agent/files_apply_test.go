@@ -570,3 +570,63 @@ func TestFilesApplyBusy(t *testing.T) {
 		t.Fatalf("Retry-After = %q", got)
 	}
 }
+
+// TestFilesApplyRollbackRestoresEnabledRegularFile covers the snapshot of a
+// regular file at an enabled link path, which is how Windows stores an enabled
+// site when creating a symlink is not permitted.
+func TestFilesApplyRollbackRestoresEnabledRegularFile(t *testing.T) {
+	s, confDir := newTestServer(t)
+	available := filepath.Join(confDir, "sites-available")
+	enabled := filepath.Join(confDir, "sites-enabled")
+	writeTestFile(t, filepath.Join(available, "site"), "old site", 0o644)
+	writeTestFile(t, filepath.Join(enabled, "site"), "old site", 0o644)
+
+	s.nginx.testFn = func() (string, error) {
+		return "nginx: [emerg] invalid config", errors.New("exit status 1")
+	}
+
+	response := applyFiles(t, s, applyRequest{Ops: []applyOpRequest{
+		{Op: applyOpWrite, Path: "sites-available/site", Content: "new site"},
+		{Op: applyOpWrite, Path: "sites-enabled/site", Content: "new enabled copy"},
+	}})
+	if response.code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, body = %s", response.code, response.body)
+	}
+	if got := readTestFile(t, filepath.Join(enabled, "site")); got != "old site" {
+		t.Fatalf("enabled regular file was not restored: %q", got)
+	}
+	info, err := os.Lstat(filepath.Join(enabled, "site"))
+	if err != nil {
+		t.Fatalf("lstat enabled: %v", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		t.Fatalf("rollback changed the kind of the enabled file: %v", info.Mode())
+	}
+	if got := readTestFile(t, filepath.Join(available, "site")); got != "old site" {
+		t.Fatalf("available file was not restored: %q", got)
+	}
+}
+
+// TestFilesApplyEnabledLinkSuffixFollowsWindowsNaming checks that Windows accepts
+// the ".conf" enabled link name while Linux keeps requiring the exact site name.
+func TestFilesApplyEnabledLinkSuffixFollowsWindowsNaming(t *testing.T) {
+	s, confDir := newTestServer(t)
+	writeTestFile(t, filepath.Join(confDir, "sites-available", "app"), "server {}\n", 0o644)
+
+	response := applyFiles(t, s, applyRequest{Ops: []applyOpRequest{{
+		Op: applyOpSymlink, Path: "sites-enabled/app.conf", Target: "../sites-available/app",
+	}}})
+	if fsPlatformGOOS != "windows" {
+		if response.code != http.StatusForbidden {
+			t.Fatalf("linux .conf link: status = %d, body = %s", response.code, response.body)
+		}
+		return
+	}
+	if response.code != http.StatusOK {
+		t.Fatalf("windows .conf link: status = %d, body = %s", response.code, response.body)
+	}
+	site := siteByName(t, listSites(t, s, ""), "app")
+	if site.Status != siteStatusEnabled {
+		t.Fatalf("windows .conf link status = %+v", site)
+	}
+}
