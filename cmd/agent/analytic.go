@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/0xJacky/Nginx-UI/internal/agentproto"
@@ -937,13 +936,10 @@ func readAnalyticDiskUsage() analyticDiskStat {
 		if analyticVirtualFilesystems[fstype] {
 			continue
 		}
-		var filesystem syscall.Statfs_t
-		if err := syscall.Statfs(mountpoint, &filesystem); err != nil {
+		total, free, err := filesystemStats(mountpoint)
+		if err != nil {
 			continue
 		}
-		blockSize := uint64(filesystem.Bsize)
-		total := filesystem.Blocks * blockSize
-		free := filesystem.Bfree * blockSize
 		used := uint64(0)
 		if total > free {
 			used = total - free
@@ -962,12 +958,11 @@ func readAnalyticDiskUsage() analyticDiskStat {
 			Percentage: percentage,
 		})
 
-		var fileInfo syscall.Stat_t
-		if err := syscall.Stat(mountpoint, &fileInfo); err == nil {
-			if _, ok := seen[fileInfo.Dev]; ok {
+		if dev, ok := deviceID(mountpoint); ok {
+			if _, dup := seen[dev]; dup {
 				continue
 			}
-			seen[fileInfo.Dev] = struct{}{}
+			seen[dev] = struct{}{}
 		}
 		totalSize += total
 		totalUsed += used
