@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -72,7 +71,7 @@ func resolveExistingSymlinks(path string) (string, error) {
 			}
 			return resolved, nil
 		}
-		if !errors.Is(err, os.ErrNotExist) {
+		if !fsIsNotExist(err) {
 			return "", err
 		}
 		parent := filepath.Dir(current)
@@ -95,10 +94,7 @@ func isUnderDirectory(path, directory string) bool {
 	}
 	resolvedPath = filepath.Clean(resolvedPath)
 	resolvedDirectory = filepath.Clean(resolvedDirectory)
-	if resolvedPath == resolvedDirectory {
-		return true
-	}
-	return strings.HasPrefix(resolvedPath, resolvedDirectory+string(filepath.Separator))
+	return fsHostPathWithin(resolvedPath, resolvedDirectory)
 }
 
 func configPathError(path, confDir string) *cosyError {
@@ -269,7 +265,7 @@ func writeFileAtomic(path string, content []byte, mode os.FileMode) error {
 	if err := os.Chmod(tempPath, mode); err != nil {
 		return err
 	}
-	return os.Rename(tempPath, path)
+	return fsRenameWithRetry(tempPath, path)
 }
 
 func configResponse(values map[string]any) map[string]any {
@@ -585,13 +581,14 @@ func (s *server) handleConfigRename(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotAcceptable, map[string]any{"message": "target file already exists"})
 		return
 	}
-	if err := os.Rename(origPath, newPath); err != nil {
+	if err := fsRenameWithRetry(origPath, newPath); err != nil {
 		writeJSON(w, http.StatusInternalServerError,
 			&cosyError{Scope: "config", Code: 50000, Message: err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"path": strings.TrimLeft(filepath.Join(request.BasePath, request.NewName), "/"),
+		"path": strings.TrimLeft(filepath.Join(request.BasePath, request.NewName),
+			"/"+string(filepath.Separator)),
 	})
 }
 
@@ -612,7 +609,7 @@ func (s *server) handleConfigDelete(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, err)
 		return
 	}
-	if filepath.Clean(fullPath) == confDir {
+	if fsHostSamePath(filepath.Clean(fullPath), confDir) {
 		writeJSON(w, http.StatusInternalServerError,
 			&cosyError{Scope: "config", Code: 50013, Message: "cannot delete the nginx conf dir"})
 		return
@@ -636,12 +633,13 @@ func (s *server) handleConfigDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func isProtectedPath(fullPath, name, entry string) bool {
-	if fullPath == entry {
+	if fsHostSamePath(fullPath, entry) {
 		return true
 	}
 	protected := []string{"sites-enabled", "sites-available", "streams-enabled", "streams-available", "conf.d"}
 	for _, value := range protected {
-		if name == value || strings.HasSuffix(fullPath, "/"+value) {
+		if fsHostSamePath(name, value) ||
+			strings.HasSuffix(fsHostPathKey(fullPath), fsHostPathKey(string(filepath.Separator)+value)) {
 			return true
 		}
 	}

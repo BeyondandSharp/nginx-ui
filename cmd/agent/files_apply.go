@@ -395,7 +395,7 @@ func (s *server) resolveApplyPath(raw string) (applyPath, *applyHTTPError) {
 
 	confDir := filepath.Clean(s.nginx.confDir())
 	abs := filepath.Join(confDir, parts[0], parts[1])
-	if filepath.Clean(abs) == filepath.Clean(s.nginx.confEntryFile()) {
+	if fsHostSamePath(filepath.Clean(abs), filepath.Clean(s.nginx.confEntryFile())) {
 		return path, applyForbidden("the nginx entry configuration is not writable")
 	}
 	if !isUnderDirectory(abs, confDir) {
@@ -420,20 +420,28 @@ func (s *server) validateApplySymlinkTarget(link applyPath, raw string) (string,
 		return "", applyForbidden("symlink target escapes the nginx conf dir")
 	}
 	expectedDir := applyAvailableForEnabled[link.dir]
-	expected := filepath.Join(confDir, expectedDir, link.name)
 
 	resolvedReal, err := resolveExistingSymlinks(resolved)
 	if err != nil {
 		return "", applyForbidden("symlink target cannot be resolved")
 	}
-	expectedReal, err := resolveExistingSymlinks(expected)
-	if err != nil {
+	expectedNames := fsHostEnabledLinkBaseNames(link.name)
+	resolvedExpected := 0
+	for _, expectedName := range expectedNames {
+		expected := filepath.Join(confDir, expectedDir, expectedName)
+		expectedReal, resolveErr := resolveExistingSymlinks(expected)
+		if resolveErr != nil {
+			continue
+		}
+		resolvedExpected++
+		if fsHostSamePath(filepath.Clean(resolvedReal), filepath.Clean(expectedReal)) {
+			return filepath.Clean(filepath.FromSlash(raw)), nil
+		}
+	}
+	if resolvedExpected == 0 {
 		return "", applyForbidden("symlink target cannot be resolved")
 	}
-	if filepath.Clean(resolvedReal) != filepath.Clean(expectedReal) {
-		return "", applyForbidden("symlink target must point at {0}", filepath.Join(expectedDir, link.name))
-	}
-	return filepath.Clean(filepath.FromSlash(raw)), nil
+	return "", applyForbidden("symlink target must point at {0}", filepath.Join(expectedDir, link.name))
 }
 
 // validateApplyContent validates the bytes that will be written. The
@@ -579,7 +587,7 @@ func (s *server) planApplyOp(op applyPreparedOp) (applyPlan, *applyHTTPError) {
 		return s.planApplyWrite(op)
 	case applyOpRemove, applyOpRemoveLink:
 		info, err := os.Lstat(op.path.abs)
-		if errors.Is(err, os.ErrNotExist) {
+		if fsIsNotExist(err) {
 			return applyPlan{noop: true}, nil
 		}
 		if err != nil {
@@ -591,13 +599,18 @@ func (s *server) planApplyOp(op applyPreparedOp) (applyPlan, *applyHTTPError) {
 		return applyPlan{}, nil
 	case applyOpSymlink:
 		info, err := os.Lstat(op.path.abs)
-		if errors.Is(err, os.ErrNotExist) {
+		if fsIsNotExist(err) {
 			return applyPlan{}, nil
 		}
 		if err != nil {
 			return applyPlan{}, applyInternal("cannot inspect {0}: {1}", op.path.abs, err.Error())
 		}
 		if info.Mode()&os.ModeSymlink == 0 {
+			// Windows falls back to a regular file with the target's content
+			// when creating a symlink needs a privilege the agent lacks.
+			if info.Mode().IsRegular() && fsLinkFallbackMatches(op.path.abs, op.link) {
+				return applyPlan{noop: true}, nil
+			}
 			return applyPlan{}, applyConflict("path already exists and is not a symlink: {0}",
 				op.path.dir+"/"+op.path.name)
 		}
@@ -623,7 +636,7 @@ func (s *server) planApplyWrite(op applyPreparedOp) (applyPlan, *applyHTTPError)
 	}
 	info, err := os.Lstat(target)
 	exists := err == nil
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err != nil && !fsIsNotExist(err) {
 		return applyPlan{}, applyInternal("cannot inspect {0}: {1}", target, err.Error())
 	}
 	if exists && info.IsDir() {
@@ -653,7 +666,7 @@ func (s *server) planApplyWrite(op applyPreparedOp) (applyPlan, *applyHTTPError)
 		}
 	}
 
-	if exists && bytes.Equal(existing, op.content) && existingMode == op.mode.Perm() {
+	if exists && bytes.Equal(existing, op.content) && fsHostModeMatches(existingMode, op.mode) {
 		return applyPlan{noop: true, write: target}, nil
 	}
 	return applyPlan{write: target}, nil
@@ -664,10 +677,10 @@ func (s *server) planApplyRename(op applyPreparedOp) (applyPlan, *applyHTTPError
 	toInfo, toErr := os.Lstat(op.to.abs)
 	fromExists := fromErr == nil
 	toExists := toErr == nil
-	if fromErr != nil && !errors.Is(fromErr, os.ErrNotExist) {
+	if fromErr != nil && !fsIsNotExist(fromErr) {
 		return applyPlan{}, applyInternal("cannot inspect {0}: {1}", op.from.abs, fromErr.Error())
 	}
-	if toErr != nil && !errors.Is(toErr, os.ErrNotExist) {
+	if toErr != nil && !fsIsNotExist(toErr) {
 		return applyPlan{}, applyInternal("cannot inspect {0}: {1}", op.to.abs, toErr.Error())
 	}
 	if fromExists && fromInfo.IsDir() {
@@ -726,12 +739,12 @@ func (s *server) runApplyOp(op applyPreparedOp, plan applyPlan) error {
 	case applyOpRemove, applyOpRemoveLink:
 		return os.Remove(op.path.abs)
 	case applyOpRename:
-		return os.Rename(op.from.abs, op.to.abs)
+		return fsRenameWithRetry(op.from.abs, op.to.abs)
 	case applyOpSymlink:
 		if err := os.MkdirAll(filepath.Dir(op.path.abs), 0o755); err != nil {
 			return err
 		}
-		return os.Symlink(op.link, op.path.abs)
+		return fsCreateSymlink(op.link, op.path.abs)
 	default:
 		return fmt.Errorf("unknown operation %q", op.op)
 	}
@@ -744,7 +757,7 @@ func (s *server) applyWriteTarget(path applyPath) (string, *applyHTTPError) {
 	target := path.abs
 	for depth := 0; depth < 16; depth++ {
 		info, err := os.Lstat(target)
-		if errors.Is(err, os.ErrNotExist) {
+		if fsIsNotExist(err) {
 			return target, nil
 		}
 		if err != nil {
@@ -773,13 +786,7 @@ func (s *server) applyWriteTarget(path applyPath) (string, *applyHTTPError) {
 // sameSymlinkTarget reports whether two link targets point at the same path
 // once resolved relative to the link.
 func sameSymlinkTarget(linkPath, first, second string) bool {
-	resolve := func(target string) string {
-		if filepath.IsAbs(target) {
-			return filepath.Clean(target)
-		}
-		return filepath.Clean(filepath.Join(filepath.Dir(linkPath), target))
-	}
-	return resolve(first) == resolve(second)
+	return fsHostSameSymlinkTarget(linkPath, first, second)
 }
 
 func snapshotApplyPaths(paths []string) []applySnapshot {
@@ -787,10 +794,11 @@ func snapshotApplyPaths(paths []string) []applySnapshot {
 	snapshots := make([]applySnapshot, 0, len(paths))
 	for _, path := range paths {
 		cleaned := filepath.Clean(path)
-		if _, ok := seen[cleaned]; ok {
+		key := fsHostPathKey(cleaned)
+		if _, ok := seen[key]; ok {
 			continue
 		}
-		seen[cleaned] = struct{}{}
+		seen[key] = struct{}{}
 		snapshots = append(snapshots, snapshotApplyPath(cleaned))
 	}
 	return snapshots
@@ -830,7 +838,7 @@ func restoreApplySnapshots(snapshots []applySnapshot) error {
 		snapshot := snapshots[index]
 		switch snapshot.kind {
 		case "missing":
-			if err := os.Remove(snapshot.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := os.Remove(snapshot.path); err != nil && !fsIsNotExist(err) {
 				errs = append(errs, err.Error())
 			}
 		case "file":
@@ -840,7 +848,7 @@ func restoreApplySnapshots(snapshots []applySnapshot) error {
 		case "symlink":
 			_ = os.Remove(snapshot.path)
 			if err := os.MkdirAll(filepath.Dir(snapshot.path), 0o755); err == nil {
-				if err := os.Symlink(snapshot.link, snapshot.path); err != nil {
+				if err := fsCreateSymlink(snapshot.link, snapshot.path); err != nil {
 					errs = append(errs, err.Error())
 				}
 			} else {
