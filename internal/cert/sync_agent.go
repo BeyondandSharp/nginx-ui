@@ -328,8 +328,12 @@ func PushCertificateToNode(ctx context.Context, node *model.Node, certModel *mod
 // pushCertificateWithRetry sends one certificate pair to the node and retries
 // the failures that are worth retrying.
 func pushCertificateWithRetry(ctx context.Context, node *model.Node, certModel *model.Cert) (uint64, error) {
-	payload, err := syncPayloadForNode(certModel)
+	payload, err := syncPayloadForNode(ctx, node, certModel)
 	if err != nil {
+		var requestErr *AgentRequestError
+		if errors.As(err, &requestErr) {
+			return 0, err
+		}
 		return 0, &AgentRequestError{
 			Status:  http.StatusConflict,
 			Message: fmt.Sprintf("the controller does not hold the files of certificate %s", certificateLabel(certModel)),
@@ -438,6 +442,18 @@ func RemoveCertificateFromNode(ctx context.Context, node *model.Node, certModel 
 		return errors.New("the node or the certificate is not available")
 	}
 	certPath, keyPath := NodeCertificatePaths(certModel)
+	if !certModel.IsDelegated() && certificatePathsLookupRequired(certModel) {
+		// The lookup is a read, so it must not consume the replication loop
+		// budget of the delete that follows.
+		client, err := nodeauth.NewUserHTTPClient(node, nodeRequestTimeout)
+		if err != nil {
+			return err
+		}
+		certPath, keyPath, err = lookupNodeCertificatePaths(ctx, client, node, certModel, certPath, keyPath)
+		if err != nil {
+			return nodePathsRequestError(node, err)
+		}
+	}
 	return nodeRequest(ctx, node, http.MethodDelete, certSyncEndpoint, SyncPaths{
 		SSLCertificatePath:    certPath,
 		SSLCertificateKeyPath: keyPath,
@@ -446,12 +462,32 @@ func RemoveCertificateFromNode(ctx context.Context, node *model.Node, certModel 
 
 // syncPayloadForNode builds the cert_sync request body for one certificate. A
 // delegated certificate travels to its remote paths and keeps the delegated
-// marker, so a node that keeps its own certificate records does not renew it.
-func syncPayloadForNode(certModel *model.Cert) (*SyncCertificatePayload, error) {
+// marker without asking the node, so a node that keeps its own certificate
+// records does not renew it. A synchronized certificate is sent to the paths
+// its node reports, which are the controller paths when the node has no paths
+// endpoint.
+func syncPayloadForNode(ctx context.Context, node *model.Node, certModel *model.Cert) (*SyncCertificatePayload, error) {
 	certPath, keyPath := NodeCertificatePaths(certModel)
 	payload, err := newSyncPayload(certModel.Name, certModel.SSLCertificatePath, certModel.SSLCertificateKeyPath, certModel.GetKeyType())
 	if err != nil {
 		return nil, err
+	}
+	if !certModel.IsDelegated() && node != nil && certificatePathsLookupRequired(certModel) {
+		lookupCtx, cancel := context.WithTimeout(ctx, certSyncPushTimeout)
+		defer cancel()
+		client, clientErr := nodeauth.NewUserHTTPClient(node, certSyncPushTimeout)
+		if clientErr != nil {
+			return nil, &AgentRequestError{
+				Status:    http.StatusGatewayTimeout,
+				Message:   "failed to prepare the request to the node",
+				Transport: true,
+				Err:       clientErr,
+			}
+		}
+		certPath, keyPath, err = lookupNodeCertificatePaths(lookupCtx, client, node, certModel, certPath, keyPath)
+		if err != nil {
+			return nil, nodePathsAgentError(node, err)
+		}
 	}
 	payload.SSLCertificatePath = certPath
 	payload.SSLCertificateKeyPath = keyPath
