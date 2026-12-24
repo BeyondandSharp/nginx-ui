@@ -8,6 +8,7 @@
 # (dev-docker.sh, CI) can record exactly what they deployed.
 #
 # Usage: scripts/build-agent.sh --version <version> [--os <os>] [--arch <arch>] [--out <path>]
+#        [--commit <sha>] [--built-at <timestamp>]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,10 +23,13 @@ OS="linux"
 ARCH="amd64"
 VERSION=""
 OUT=""
+COMMIT=""
+BUILT_AT=""
 
 usage() {
   cat <<'EOF'
 Usage: build-agent.sh --version <version> [--os <os>] [--arch <arch>] [--out <path>]
+                       [--commit <sha>] [--built-at <timestamp>]
 
 Build the standalone nginx-ui agent from ./cmd/agent.
 
@@ -33,11 +37,14 @@ Options:
   --os       target GOOS (default: linux)
   --arch     target GOARCH (default: amd64)
   --version  version injected into main.agentVersionValue (required)
-  --out      output path (default: <repo>/dist/nginx-ui-agent-<os>-<arch>)
+  --out      output path (default: <repo>/dist/nginx-ui-agent-<os>-<arch>, with .exe on windows)
+  --commit   short git commit injected into main.agentBuildCommit (optional)
+  --built-at RFC3339 UTC timestamp injected into main.agentBuildTime (optional)
   -h, --help show this help and exit
 
 Environment:
   GO_BIN     Go toolchain to use (default: the toolchain pinned in CONTRACT.md §6)
+  GOARM      ARM ABI, 5|6|7 (passed through when --arch arm)
 EOF
 }
 
@@ -71,6 +78,16 @@ while [ "$#" -gt 0 ]; do
       OUT="$2"
       shift 2
       ;;
+    --commit)
+      require_value "$@"
+      COMMIT="$2"
+      shift 2
+      ;;
+    --built-at)
+      require_value "$@"
+      BUILT_AT="$2"
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
@@ -97,6 +114,19 @@ case "$VERSION" in
     ;;
 esac
 
+case "$COMMIT" in
+  *[[:space:]]*)
+    echo "--commit must not contain whitespace: $COMMIT" >&2
+    exit 2
+    ;;
+esac
+case "$BUILT_AT" in
+  *[[:space:]]*)
+    echo "--built-at must not contain whitespace: $BUILT_AT" >&2
+    exit 2
+    ;;
+esac
+
 if [ -z "$OS" ] || [ -z "$ARCH" ]; then
   echo "--os and --arch must not be empty" >&2
   exit 2
@@ -110,6 +140,9 @@ fi
 
 if [ -z "$OUT" ]; then
   OUT="$REPO_ROOT/dist/nginx-ui-agent-$OS-$ARCH"
+  if [ "$OS" = "windows" ]; then
+    OUT="$OUT.exe"
+  fi
 fi
 
 # The build runs from the repository root, so anchor a relative --out to the
@@ -128,14 +161,23 @@ echo "    output:    $OUT"
 
 # -trimpath and -buildvcs=false keep the binary reproducible from a plain source
 # tree; -s -w strips the symbol table. CGO_ENABLED=0 keeps the agent static, as
-# required for lightweight nodes.
+# required for lightweight nodes. Build metadata is injected only when
+# cmd/agent/version.go declares the corresponding variables.
+LDFLAGS=(-s -w "-X" "main.agentVersionValue=$VERSION")
+if [ -n "$COMMIT" ] && grep -q 'agentBuildCommit' "$REPO_ROOT/cmd/agent/version.go" 2>/dev/null; then
+  LDFLAGS+=("-X" "main.agentBuildCommit=$COMMIT")
+fi
+if [ -n "$BUILT_AT" ] && grep -q 'agentBuildTime' "$REPO_ROOT/cmd/agent/version.go" 2>/dev/null; then
+  LDFLAGS+=("-X" "main.agentBuildTime=$BUILT_AT")
+fi
+
 (
   cd "$REPO_ROOT"
   GOTOOLCHAIN=local GOWORK=off CGO_ENABLED=0 GOOS="$OS" GOARCH="$ARCH" \
     "$GO_BIN" build \
     -trimpath \
     -buildvcs=false \
-    -ldflags "-s -w -X main.agentVersionValue=$VERSION" \
+    -ldflags "${LDFLAGS[*]}" \
     -o "$OUT" \
     ./cmd/agent
 )

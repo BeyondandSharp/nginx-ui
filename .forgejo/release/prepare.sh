@@ -14,6 +14,8 @@
 #   * nginx-ui-<NAME>.zip / .zip.digest      -- Windows targets only
 #   * nginx-ui-agent-linux-amd64             -- standalone agent, raw binary
 #   * nginx-ui-agent-linux-arm64             -- standalone agent, raw binary
+#   * nginx-ui-agent-windows-amd64.exe       -- standalone agent, PE binary
+#   * nginx-ui-agent-windows-arm64.exe       -- standalone agent, PE binary
 #   * SHA256SUMS                             -- sha256 of every asset above
 #
 # Targets whose toolchain cannot be provisioned inside this container are
@@ -575,12 +577,21 @@ build_agent() {
   agent_ldflags="-s -w -X main.agentVersionValue=$agent_version_value -X main.agentBuildCommit=$agent_commit -X main.agentBuildTime=$agent_built_at"
 
   info "standalone agent version: $agent_version_value (commit $agent_commit)"
-  for agent_arch in amd64 arm64; do
-    agent_out="$ASSETS/nginx-ui-agent-linux-$agent_arch"
-    info "building standalone agent for linux/$agent_arch"
-    if ! ( cd "$WORKSPACE" && env CGO_ENABLED=0 GOTOOLCHAIN=local GOOS=linux GOARCH="$agent_arch" \
+  # The Windows binaries double as the compile check for the agent's Windows
+  # port: unlike the optional release targets below, a failed agent build fails
+  # the hook instead of skipping an asset.
+  for agent_target in linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
+    agent_goos="${agent_target%%/*}"
+    agent_arch="${agent_target##*/}"
+    agent_ext=""
+    if [ "$agent_goos" = "windows" ]; then
+      agent_ext=".exe"
+    fi
+    agent_out="$ASSETS/nginx-ui-agent-$agent_goos-$agent_arch$agent_ext"
+    info "building standalone agent for $agent_goos/$agent_arch"
+    if ! ( cd "$WORKSPACE" && env CGO_ENABLED=0 GOTOOLCHAIN=local GOOS="$agent_goos" GOARCH="$agent_arch" \
       "$GO_BIN" build -trimpath -buildvcs=false -ldflags "$agent_ldflags" -o "$agent_out" ./cmd/agent ); then
-      warn "failed to build the standalone agent for linux/$agent_arch"
+      warn "failed to build the standalone agent for $agent_goos/$agent_arch"
       return 1
     fi
     [ -s "$agent_out" ] || { warn "the standalone agent binary is empty: $agent_out"; return 1; }
