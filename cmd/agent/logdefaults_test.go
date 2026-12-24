@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -41,6 +43,9 @@ func TestLogDefaultsMatchDefaultLogDir(t *testing.T) {
 	})
 
 	t.Run("nginx -V paths and prefix", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("the fake nginx -V fixture is a Unix shell script")
+		}
 		s, _ := newTestServer(t)
 		script := filepath.Join(t.TempDir(), "nginx")
 		writeTestFile(t, script, `#!/bin/sh
@@ -75,6 +80,161 @@ echo "configure arguments: --prefix=/usr/local/nginx --conf-path=/etc/nginx/ngin
 		// log is still accepted (the controller behaves the same way).
 		if !s.logPathAllowed("/var/log/nginx/site.log") {
 			t.Fatalf("a file in the default log directory should be allowed")
+		}
+	})
+}
+
+func TestIsWindowsAbsPath(t *testing.T) {
+	cases := []struct {
+		path string
+		want bool
+	}{
+		{`C:\nginx\logs\access.log`, true},
+		{`c:/nginx/logs/access.log`, true},
+		{`C:\`, true},
+		{`C:/`, true},
+		{`\\server\share`, true},
+		{`\\server\share\logs\access.log`, true},
+		{`\\server\share\`, true},
+		{`\\server`, false},
+		{`\\server\`, false},
+		{`\\`, false},
+		{`C:nginx\logs`, false},
+		{`C:`, false},
+		{`\nginx\logs`, false},
+		{`relative/logs`, false},
+		{`/var/log/nginx/access.log`, false},
+		{`\\?\C:\nginx\logs`, false},
+		{`\\.\pipe\logs`, false},
+	}
+	for _, tc := range cases {
+		if got := isWindowsAbsPath(tc.path); got != tc.want {
+			t.Errorf("isWindowsAbsPath(%q) = %v, want %v", tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestIsAbsLogPath(t *testing.T) {
+	native := filepath.Join(t.TempDir(), "access.log")
+	cases := []struct {
+		path string
+		want bool
+	}{
+		{native, true},
+		{`C:\nginx\logs\access.log`, true},
+		{`C:/nginx/logs/access.log`, true},
+		{`\\server\share\logs\access.log`, true},
+		{`C:relative\logs`, false},
+		{filepath.Join("relative", "logs"), false},
+		{"", false},
+	}
+	for _, tc := range cases {
+		if got := isAbsLogPath(tc.path); got != tc.want {
+			t.Errorf("isAbsLogPath(%q) = %v, want %v", tc.path, got, tc.want)
+		}
+	}
+}
+
+// TestCleanLogPathWindowsPaths covers the pure lexical validation of Windows
+// absolute log paths, which can be exercised from a Linux build host.
+func TestCleanLogPathWindowsPaths(t *testing.T) {
+	cases := []struct {
+		path string
+		want string
+		ok   bool
+	}{
+		{`C:\nginx\logs\access.log`, `C:\nginx\logs\access.log`, true},
+		{`C:/nginx/logs/access.log`, `C:\nginx\logs\access.log`, true},
+		{`C:\nginx\logs\..\logs\access.log`, `C:\nginx\logs\access.log`, true},
+		{`C:\..\logs\access.log`, `C:\logs\access.log`, true},
+		{`C:\`, `C:\`, true},
+		{`\\server\share\logs\access.log`, `\\server\share\logs\access.log`, true},
+		{`\\server\share\logs\..\logs\access.log`, `\\server\share\logs\access.log`, true},
+		{`\\server\share`, `\\server\share`, true},
+		{`C:relative\logs`, "", false},
+		{`relative\logs`, "", false},
+	}
+	for _, tc := range cases {
+		cleaned, ok := cleanLogPath(tc.path)
+		if ok != tc.ok || (ok && cleaned != tc.want) {
+			t.Errorf("cleanLogPath(%q) = (%q, %v), want (%q, %v)", tc.path, cleaned, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+func TestLogPathWindowsDirAndJoin(t *testing.T) {
+	dirCases := []struct {
+		path string
+		want string
+	}{
+		{`C:\nginx\logs\access.log`, `C:\nginx\logs`},
+		{`C:/nginx/logs/access.log`, `C:\nginx\logs`},
+		{`C:\access.log`, `C:\`},
+		{`C:\`, `C:\`},
+		{`\\server\share\logs\access.log`, `\\server\share\logs`},
+		{`\\server\share\access.log`, `\\server\share\`},
+		{`\\server\share`, `\\server\share`},
+	}
+	for _, tc := range dirCases {
+		if got := logPathDir(tc.path); got != tc.want {
+			t.Errorf("logPathDir(%q) = %q, want %q", tc.path, got, tc.want)
+		}
+	}
+
+	joinCases := []struct {
+		dir  string
+		elem string
+		want string
+	}{
+		{`C:\nginx`, "logs", `C:\nginx\logs`},
+		{`C:/nginx/`, "logs", `C:\nginx\logs`},
+		{`C:\`, "logs", `C:\logs`},
+		{`\\server\share`, "logs", `\\server\share\logs`},
+		{`\\server\share\`, "logs", `\\server\share\logs`},
+	}
+	for _, tc := range joinCases {
+		if got := logPathJoin(tc.dir, tc.elem); got != tc.want {
+			t.Errorf("logPathJoin(%q, %q) = %q, want %q", tc.dir, tc.elem, got, tc.want)
+		}
+	}
+}
+
+func TestLogScanDirsWindowsAbsolutePaths(t *testing.T) {
+	t.Run("drive and UNC defaults", func(t *testing.T) {
+		s, _ := newTestServer(t)
+		s.cfg.NginxSbinPath = filepath.Join(t.TempDir(), "missing-nginx")
+		s.cfg.NginxAccessLogPath = `C:\nginx\logs\access.log`
+		s.cfg.NginxErrorLogPath = `\\server\share\logs\error.log`
+		s.cfg.NginxLogDirWhiteList = []string{
+			`D:/logs`,
+			`\\server\share\extra`,
+			`relative/logs`,
+			`C:\nginx\logs`,
+		}
+
+		got := s.logScanDirs()
+		want := []string{
+			`D:\logs`,
+			`\\server\share\extra`,
+			`C:\nginx\logs`,
+			`\\server\share\logs`,
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("logScanDirs() = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("case-insensitive dedup", func(t *testing.T) {
+		s, _ := newTestServer(t)
+		s.cfg.NginxSbinPath = filepath.Join(t.TempDir(), "missing-nginx")
+		s.cfg.NginxAccessLogPath = ""
+		s.cfg.NginxErrorLogPath = ""
+		s.cfg.NginxLogDirWhiteList = []string{`C:\Nginx\Logs`, `c:\nginx\logs`}
+
+		got := s.logScanDirs()
+		want := []string{`C:\Nginx\Logs`}
+		if !slices.Equal(got, want) {
+			t.Fatalf("logScanDirs() = %q, want %q", got, want)
 		}
 	})
 }

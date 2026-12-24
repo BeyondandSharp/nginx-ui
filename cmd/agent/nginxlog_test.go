@@ -6,7 +6,9 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -556,5 +558,87 @@ func TestNginxLogTailFrames(t *testing.T) {
 	if message := readTailFrame(t, conn, reader); !strings.Contains(message, "LogDirWhiteList") &&
 		!strings.Contains(message, "log directory whitelist") {
 		t.Fatalf("outside-path tail error = %q", message)
+	}
+}
+
+// TestOpenLogFile covers the shared log opener used by the page and tail
+// endpoints.
+func TestOpenLogFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "access.log")
+	writeTestFile(t, path, "line-1\nline-2\n", 0o644)
+
+	file, err := openLogFile(path)
+	if err != nil {
+		t.Fatalf("openLogFile(%s): %v", path, err)
+	}
+	content, err := io.ReadAll(file)
+	if err != nil {
+		_ = file.Close()
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("close %s: %v", path, err)
+	}
+	if string(content) != "line-1\nline-2\n" {
+		t.Fatalf("read = %q", content)
+	}
+
+	if _, err := openLogFile(filepath.Join(dir, "missing.log")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("openLogFile missing error = %v, want os.ErrNotExist", err)
+	}
+}
+
+// TestOpenLogFileAllowsRotation pins the Windows sharing contract: an open log
+// handle must not block nginx's rename or delete rotation, and the handle-based
+// FileInfo must still identify the old file after the path is replaced.
+func TestOpenLogFileAllowsRotation(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "access.log")
+	writeTestFile(t, path, "rotating\n", 0o644)
+
+	file, err := openLogFile(path)
+	if err != nil {
+		t.Fatalf("openLogFile: %v", err)
+	}
+	defer func() { _ = file.Close() }()
+
+	info, err := file.Stat()
+	if err != nil {
+		t.Fatalf("stat open handle: %v", err)
+	}
+	same, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat while open: %v", err)
+	}
+	if !os.SameFile(info, same) {
+		t.Fatalf("os.SameFile reported an unchanged file as rotated")
+	}
+
+	rotated := path + ".1"
+	if err := os.Rename(path, rotated); err != nil {
+		t.Fatalf("rename while open: %v (the handle must allow rotation)", err)
+	}
+	writeTestFile(t, path, "replacement\n", 0o644)
+	replaced, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat replacement: %v", err)
+	}
+	if os.SameFile(info, replaced) {
+		t.Fatalf("handle FileInfo still matches the replacement file after rotation")
+	}
+
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		t.Fatalf("seek: %v", err)
+	}
+	content, err := io.ReadAll(file)
+	if err != nil {
+		t.Fatalf("read rotated handle: %v", err)
+	}
+	if string(content) != "rotating\n" {
+		t.Fatalf("read rotated handle = %q", content)
+	}
+	if err := os.Remove(rotated); err != nil {
+		t.Fatalf("remove while open: %v (the handle must allow deletion)", err)
 	}
 }

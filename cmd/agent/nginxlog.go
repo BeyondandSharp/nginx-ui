@@ -364,7 +364,7 @@ func (s *server) handleNginxLogPage(w http.ResponseWriter, r *http.Request) {
 		page = totalPage
 	}
 
-	file, err := os.Open(logPath)
+	file, err := openLogFile(logPath)
 	if err != nil {
 		writeNginxLogPageError(w, nginxLogError(50000, err.Error()))
 		return
@@ -476,9 +476,9 @@ func (s *server) handleDefaultLogDir(w http.ResponseWriter, r *http.Request) {
 
 	dir := ""
 	if defaults.Access != "" {
-		dir = filepath.Dir(defaults.Access)
+		dir = logPathDir(defaults.Access)
 	} else if defaults.Prefix != "" {
-		dir = filepath.Join(defaults.Prefix, "logs")
+		dir = logPathJoin(defaults.Prefix, "logs")
 	}
 
 	access := ""
@@ -588,15 +588,15 @@ func (s *server) tailNginxLog(ctx context.Context, conn *wsConn, controls <-chan
 	}
 
 	for {
-		path, info, logErr := s.resolveNginxLogFile(control.Path, control.Type)
+		path, _, logErr := s.resolveNginxLogFile(control.Path, control.Type)
 		if logErr != nil {
 			return logErr
 		}
-		file, err := os.Open(path)
+		file, err := openLogFile(path)
 		if err != nil {
 			return err
 		}
-		next, err := s.followNginxLog(ctx, conn, controls, path, file, info)
+		next, err := s.followNginxLog(ctx, conn, controls, path, file)
 		if err != nil {
 			return err
 		}
@@ -610,9 +610,17 @@ func (s *server) tailNginxLog(ctx context.Context, conn *wsConn, controls <-chan
 // followNginxLog streams appended lines from one file. It returns the next
 // control frame when the client switches logs, or nil when the session ends.
 // It owns file and closes it on every return, including after a rotation.
-func (s *server) followNginxLog(ctx context.Context, conn *wsConn, controls <-chan nginxLogControl, path string, file *os.File, info os.FileInfo) (*nginxLogControl, error) {
+func (s *server) followNginxLog(ctx context.Context, conn *wsConn, controls <-chan nginxLogControl, path string, file *os.File) (*nginxLogControl, error) {
 	defer func() { _ = file.Close() }()
 
+	// Capture the file identity from the open handle. On Windows os.Stat only
+	// records the path and resolves the file id lazily inside os.SameFile, so
+	// an os.Stat result would be compared against the path it already points
+	// at and a rename rotation would look like the same file.
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
 	offset := info.Size()
 	pending := make([]byte, 0, nginxLogTailLineLimit)
 	poll := time.NewTicker(nginxLogTailPollInterval)
@@ -644,11 +652,15 @@ func (s *server) followNginxLog(ctx context.Context, conn *wsConn, controls <-ch
 				if err := file.Close(); err != nil {
 					return nil, err
 				}
-				file, err = os.Open(path)
+				file, err = openLogFile(path)
 				if err != nil {
 					return nil, err
 				}
-				info = current
+				info, err = file.Stat()
+				if err != nil {
+					return nil, err
+				}
+				current = info
 				offset = 0
 				pending = pending[:0]
 				if current.Size() == 0 {
