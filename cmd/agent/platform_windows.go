@@ -125,7 +125,9 @@ func shellCommand(command string) *exec.Cmd {
 }
 
 // isExecutableFile reports whether path is an existing file with a Windows
-// executable extension that CreateProcess can start directly.
+// executable extension (.exe, .cmd, .bat, .ps1): a plausible command entry
+// point on this platform. Only .exe files are started directly by
+// CreateProcess; .cmd, .bat and .ps1 rely on their shell association.
 func isExecutableFile(path string) bool {
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() {
