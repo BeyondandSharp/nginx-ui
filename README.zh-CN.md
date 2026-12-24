@@ -231,7 +231,13 @@ Windows 上的差异：
 - 启用站点或 Stream 时，进程有权限创建符号链接就创建符号链接；否则把目标内容写成普通文件副本，并按普通
   文件对账。
 - 不跟踪 POSIX 文件权限位；内容不变时写入为空操作。
-- 读取 nginx 日志不会阻塞轮转，因为日志文件以允许删除的共享模式打开。
+- 日志轮转：nginx for Windows 以不带删除共享的方式打开访问日志和错误日志，因此重命名正在写入的日志会被
+  nginx 本身阻止，而不是 Agent（Agent 读取日志时以允许删除的共享模式打开）。请改用复制后截断的方式轮转；
+  Agent 的实时跟踪会跟随截断，不会重放旧内容。`nginx -s reopen` 只有在与运行 nginx 的账户相同的情况下才
+  有效（Agent 以 LocalSystem 运行）。
+- 恢复：把从 Linux 节点取得的备份恢复到 Windows 节点时，需要 Windows 兼容的归档（`nginx.conf` 使用
+  Windows 路径，且没有指向 `/usr/lib/nginx/modules` 的 `modules` 符号链接）；Windows 节点自己的备份可以
+  正常恢复。控制端会为 Windows 目标把归档中的启用链接重写为 `.conf`。
 - 通配符证书目录在 Windows 文件名中把 `*` 替换为 `#`，路径不区分大小写。
 
 构建 Windows Agent 发布包时把目标系统指定为 `windows`（也可以用 `--os windows`）：

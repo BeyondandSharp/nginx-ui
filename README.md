@@ -262,7 +262,15 @@ Windows differences:
 - Enabling a site or stream creates a symlink when the process may create one; otherwise it writes
   a copy of the target as a regular file and reconciles that copy like any other file.
 - POSIX file modes are not tracked; a write is a no-op when its content is unchanged.
-- Reading nginx logs does not block rotation, because log files are opened with delete sharing.
+- Log rotation: nginx for Windows holds its access and error logs open without delete sharing, so
+  renaming a live log is blocked by nginx itself, not by the agent (which opens log files with
+  delete sharing). Rotate with copy-and-truncate instead; the agent's live tail follows the
+  truncation without replaying content. `nginx -s reopen` only works when issued by the same
+  account that runs nginx (the agent runs as LocalSystem).
+- Restoring a backup taken from a Linux node onto a Windows node requires a Windows-compatible
+  archive (`nginx.conf` with Windows paths and no `modules` symlink to `/usr/lib/nginx/modules`);
+  a Windows node's own backup restores normally. The controller rewrites enabled links in the
+  archive to `.conf` for a Windows target.
 - Wildcard certificate directories use `#` instead of `*` in file names, and paths are
   case-insensitive.
 
