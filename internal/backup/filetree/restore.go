@@ -1,6 +1,7 @@
 package filetree
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -93,13 +94,49 @@ func TryParseOctal(s string, i int) (byte, int) {
 	return 0, 0
 }
 
+// Windows error codes that mean a path is open elsewhere. They come from
+// winerror.h; package syscall only declares ERROR_ACCESS_DENIED of them.
+const (
+	windowsErrorAccessDenied     = 5    // ERROR_ACCESS_DENIED
+	windowsErrorSharingViolation = 32   // ERROR_SHARING_VIOLATION
+	windowsErrorUserMappedFile   = 1224 // ERROR_USER_MAPPED_FILE
+)
+
+// isWindowsDeviceBusyErrno reports whether errno is a Windows error code that
+// means a path is held open. It is pure so the Windows matching can be tested
+// on other platforms.
+func isWindowsDeviceBusyErrno(errno uint32) bool {
+	switch errno {
+	case windowsErrorAccessDenied, windowsErrorSharingViolation, windowsErrorUserMappedFile:
+		return true
+	}
+	return false
+}
+
+// windowsDeviceBusyError reports whether err carries one of the Windows busy
+// error codes. os.Rename and os.RemoveAll wrap the syscall.Errno in an
+// *os.LinkError or *os.PathError, so the error is unwrapped first.
+func windowsDeviceBusyError(err error) bool {
+	var errno syscall.Errno
+	if !errors.As(err, &errno) {
+		return false
+	}
+	return isWindowsDeviceBusyErrno(uint32(errno))
+}
+
 // IsDeviceBusyError reports whether err is a "device or resource busy" error.
+// On Windows a sharing violation, access denied and a user-mapped file count
+// as busy, so a directory held open by nginx or the log tailer can still fall
+// back to clear-and-refill.
 func IsDeviceBusyError(err error) bool {
 	if err == nil {
 		return false
 	}
 
 	if errno, ok := err.(syscall.Errno); ok && errno == syscall.EBUSY {
+		return true
+	}
+	if isPlatformBusyError(err) {
 		return true
 	}
 

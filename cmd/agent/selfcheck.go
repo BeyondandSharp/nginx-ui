@@ -66,8 +66,9 @@ type selfCheckReport struct {
 }
 
 func (s *server) selfCheckTasks() []selfCheckTask {
-	confDir := s.nginx.confDir()
-	entry := s.nginx.confEntryFile()
+	exeDir := s.nginx.exeDir()
+	confDir := resolveNginxPath(exeDir, s.nginx.confDir())
+	entry := resolveNginxPath(exeDir, s.nginx.confEntryFile())
 
 	return []selfCheckTask{
 		{
@@ -163,7 +164,7 @@ func (s *server) selfCheckTasks() []selfCheckTask {
 			Description:   "Check if the nginx PID path exists. By default, this path is obtained from 'nginx -V'. If it cannot be obtained, an error will be reported. In this case, you need to modify the configuration file to specify the Nginx PID path.Refer to the docs for more details: https://nginxui.com/zh_CN/guide/config-nginx.html#pidpath",
 			RequiresNginx: true,
 			Check: func() error {
-				if s.nginx.pidPath() == "" {
+				if resolveNginxPath(exeDir, s.nginx.pidPath()) == "" {
 					return newSelfCheckError(errCodePIDPath, "PID path not exist")
 				}
 				return nil
@@ -187,7 +188,7 @@ func (s *server) selfCheckTasks() []selfCheckTask {
 			Description:   "Check if the nginx access log path exists. By default, this path is obtained from 'nginx -V'. If it cannot be obtained or the obtained path does not point to a valid, existing file, an error will be reported. In this case, you need to modify the configuration file to specify the access log path.Refer to the docs for more details: https://nginxui.com/zh_CN/guide/config-nginx.html#accesslogpath",
 			RequiresNginx: true,
 			Check: func() error {
-				path := s.nginx.accessLogPath()
+				path := resolveNginxPath(exeDir, s.nginx.accessLogPath())
 				if path == "" {
 					return newSelfCheckError(errCodeAccessLog, "Access log path not exist")
 				}
@@ -203,7 +204,7 @@ func (s *server) selfCheckTasks() []selfCheckTask {
 			Description:   "Check if the nginx error log path exists. By default, this path is obtained from 'nginx -V'. If it cannot be obtained or the obtained path does not point to a valid, existing file, an error will be reported. In this case, you need to modify the configuration file to specify the error log path. Refer to the docs for more details: https://nginxui.com/zh_CN/guide/config-nginx.html#errorlogpath",
 			RequiresNginx: true,
 			Check: func() error {
-				path := s.nginx.errorLogPath()
+				path := resolveNginxPath(exeDir, s.nginx.errorLogPath())
 				if path == "" {
 					return newSelfCheckError(errCodeErrorLog, "Error log path not exist")
 				}
@@ -221,8 +222,7 @@ func nginxConfIncludes(entry, directory string) bool {
 	if err != nil {
 		return false
 	}
-	content := string(raw)
-	return strings.Contains(content, directory)
+	return pathTextContains(string(raw), directory)
 }
 
 func (s *server) selfCheckReports() []selfCheckReport {
