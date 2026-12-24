@@ -10,6 +10,12 @@ import (
 	"syscall"
 )
 
+// isPlatformBusyError reports whether err carries a platform-specific busy
+// error. Unix reports EBUSY, which IsDeviceBusyError already matches.
+func isPlatformBusyError(err error) bool {
+	return false
+}
+
 // isDeviceDifferent checks if path is on a different device than its parent
 func isDeviceDifferent(path string) bool {
 	var pathStat, parentStat syscall.Stat_t
