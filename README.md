@@ -200,7 +200,7 @@ on volumes:
 ```yaml
 services:
   agent:
-    image: beyondandsharp/nginx-ui:<tag>-agent
+    image: beyondandsharp/nginx-ui-lite:<tag>-agent
     restart: unless-stopped
     ports: ["80:80", "443:443", "9000:9000"]
     volumes:

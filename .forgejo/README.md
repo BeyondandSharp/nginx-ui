@@ -61,7 +61,7 @@ secret from the controller is mounted:
 ```yaml
 services:
   agent:
-    image: beyondandsharp/nginx-ui:0.1.0-dev-agent
+    image: beyondandsharp/nginx-ui-lite:0.1.0-dev-agent
     restart: unless-stopped
     ports: ["80:80", "443:443", "9000:9000"]
     volumes:
