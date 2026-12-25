@@ -14,7 +14,7 @@ together with its own versioning, release and container workflows.
 | | |
 |---|---|
 | Upstream base | Nginx UI **v3.3.0** (`internal/version/upstream.go`) |
-| Version | **0.3.0** (`VERSION`) |
+| Version | **0.4.0** (`VERSION`) |
 | License | AGPL-3.0 (`LICENSE`) |
 
 General documentation of the Nginx UI interface — sites, streams, upstreams, certificates, plugins,
@@ -94,9 +94,11 @@ specific to this fork.
 - CI/CD runs on Forgejo Actions in `.forgejo/` (release, container publish, promote and delete
   workflows; see `.forgejo/README.md`). The upstream `.github` directory is intentionally absent.
 - `Dockerfile.agent` builds the remote-agent image: the standalone agent and the NGINX it manages,
-  with no UI, no database and no user accounts (ports 80, 443 and 9000). `Dockerfile.alpine` and
-  `Dockerfile.trixie` build the controller image from source (frontend, static backend and the
-  bundled DNS-01 plugin); `Dockerfile` remains the prepared-context image definition.
+  with no UI, no database and no user accounts (ports 80, 443 and 9000). It runs on
+  `nginx:alpine-slim` and keeps only the njs and image-filter dynamic modules; geoip, xslt and acme
+  are not in the image. `Dockerfile.alpine` and `Dockerfile.trixie` build the controller image from
+  source (frontend, static backend and the bundled DNS-01 plugin); `Dockerfile` remains the
+  prepared-context image definition.
 - `install-central.sh` installs the controller and/or an agent on Linux (systemd, OpenRC or SysV
   init): `-c` controller only, `-a` agent only, both by default. It configures the controller on
   `--controller-port` (default 9000) and the agent on `--agent-port` (default 9001) as

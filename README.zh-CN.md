@@ -13,7 +13,7 @@
 | | |
 |---|---|
 | 上游基线 | Nginx UI **v3.3.0**（`internal/version/upstream.go`） |
-| 版本 | **0.3.0**（`VERSION`） |
+| 版本 | **0.4.0**（`VERSION`） |
 | 许可证 | AGPL-3.0（`LICENSE`） |
 
 Nginx UI 界面本身的通用文档（站点、Stream、上游、证书、插件、MCP、CLI 以及配置参考）参见上游文档
@@ -77,7 +77,8 @@ Nginx UI 界面本身的通用文档（站点、Stream、上游、证书、插�
 - CI/CD 运行在 `.forgejo/` 下的 Forgejo Actions 上（发布、容器镜像、晋级与删除工作流，见
   `.forgejo/README.md`）。上游的 `.github` 目录已被有意移除。
 - `Dockerfile.agent` 构建远程 Agent 镜像：独立 Agent 加它所管理的 NGINX，没有 UI、没有数据库、没有用户
-  账户（端口 80、443、9000）。`Dockerfile.alpine` 与 `Dockerfile.trixie` 从源码构建控制端镜像（前端、
+  账户（端口 80、443、9000）。镜像基于 `nginx:alpine-slim`，只保留 njs 与 image-filter 两个动态模块，
+  不含 geoip、xslt 和 acme。`Dockerfile.alpine` 与 `Dockerfile.trixie` 从源码构建控制端镜像（前端、
   静态后端以及内置的 DNS-01 插件）；`Dockerfile` 仍是面向预构建上下文的镜像定义。
 - `install-central.sh` 在 Linux 上安装控制端和/或 Agent（支持 systemd、OpenRC、SysV init）：`-c`
   只装控制端，`-a` 只装 Agent，默认两者都装。控制端默认端口 9000（`--controller-port`），Agent 默认端口
